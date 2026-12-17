@@ -14,6 +14,11 @@
     box-sizing: border-box;
 }
 .rc-root *, .rc-root *::before, .rc-root *::after { box-sizing: border-box; }
+/* 旧版安卓 WebView 不支持 color-mix 时的退路 */
+@supports not (color: color-mix(in srgb, red 50%, transparent)) {
+    .rc-root { --rc-soft: rgba(127, 127, 127, 0.14); --rc-muted: var(--rc-fg); }
+}
+.rc-root .rc-error { border: 1px solid var(--rc-period, #d46a7e); }
 
 /* 细栏：位于聊天与输入框之间，属于正常文档流，不覆盖输入。 */
 .rc-bar {
@@ -75,18 +80,40 @@
 .rc-root .rc-link { color: var(--rc-muted); text-decoration: underline; padding: 4px 6px; }
 .rc-root .rc-on { background: var(--rc-soft); border-color: var(--rc-accent); color: var(--rc-accent); }
 
-/* 面板：底部弹出，手机上占满宽度。 */
+/* 面板：底部弹出，手机上占满宽度。以原生 dialog 顶层显示，先清掉浏览器/宿主对 dialog 的默认样式。 */
 .rc-overlay {
     position: fixed;
     inset: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
     z-index: 9000;
     display: flex;
     align-items: flex-end;
     justify-content: center;
     background: rgba(0, 0, 0, 0.35);
 }
+dialog.rc-dialog {
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    outline: 0;
+    background: rgba(0, 0, 0, 0.35);
+    overflow: hidden;
+}
+dialog.rc-dialog:not([open]) { display: none; }
+dialog.rc-dialog::backdrop { background: transparent; }
+/* 无 showModal 时的退路：尽量压过宿主层级 */
+dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 .rc-sheet {
-    width: min(520px, 100%);
+    width: 100%;
+    max-width: 520px;
+    max-height: 86vh;
     max-height: min(86vh, 86dvh);
     display: flex;
     flex-direction: column;

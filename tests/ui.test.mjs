@@ -467,3 +467,199 @@ test('onboarding without open chat still finishes and shows host error', async (
     assert.equal(ov.length, 1);
     assert.match(ov[0].textContent, /请先打开聊天/);
 });
+
+// ---------- 真实入口回归：原生 dialog 顶层、宿主异常诊断、引导冲突、焦点 ----------
+// 为假 DOM 补上浏览器行为：dialog.showModal 需已挂载、close 异步派发 close 事件、焦点与 querySelectorAll。
+function withDialogs(env) {
+    const { doc } = env;
+    doc.topLayer = [];
+    doc.activeElement = doc.body;
+    const proto = Node.prototype;
+    proto.contains ??= function (n) { while (n) { if (n === this) return true; n = n.parentNode; } return false; };
+    proto.querySelectorAll ??= function (sel) { const tags = sel.split(',').map(s => s.trim().toUpperCase()); return this.findAll(n => tags.includes(n.tagName)); };
+    proto.focus ??= function () { this.ownerDocument.activeElement = this; };
+    const create = doc.createElement;
+    doc.createElement = t => {
+        const n = create(t);
+        if (n.tagName !== 'DIALOG') return n;
+        n.open = false;
+        n.showModal = function () {
+            if (!doc.documentElement.contains(this)) { const e = new Error('InvalidStateError: not connected'); e.name = 'InvalidStateError'; throw e; }
+            if (this.open) { const e = new Error('InvalidStateError: already open'); e.name = 'InvalidStateError'; throw e; }
+            this.open = true; doc.topLayer.push(this);
+        };
+        n.close = function () {
+            if (!this.open) return;
+            this.open = false; doc.topLayer = doc.topLayer.filter(x => x !== this);
+            setTimeout(() => this.dispatch('close'), 0);
+        };
+        const rm = n.remove;
+        n.remove = function () { doc.topLayer = doc.topLayer.filter(x => x !== this); rm.call(this); };
+        return n;
+    };
+    return env;
+}
+function setupReal(stateMut, apiMut) {
+    const env = withDialogs(makeDocument());
+    globalThis.document = env.doc;
+    const s = defaultState();
+    stateMut?.(s);
+    const api = makeApi(s);
+    apiMut?.(api);
+    const ui = mountUI(api);
+    api.bind(ui);
+    return { ...env, api, ui };
+}
+const topDialog = doc => doc.topLayer.at(-1) || null;
+const isPanel = n => !!n && n.findAll(x => hasCls(x, 'rc-tabs')).length === 1;
+
+test('real entry buttons open the panel as top-layer modal and close it', async () => {
+    const { doc, form, ui } = setupReal(s => { s.settings.onboardingDone = true; });
+    assert.equal(doc.topLayer.length, 0);
+    const entries = [
+        ['魔法棒', () => doc.getElementById('rc_wand')],
+        ['扩展设置', () => byText(doc.getElementById('rc_settings'), '打开如常')],
+        ['细栏日期', () => byText(form, '3月10日 周一')],
+        ['细栏⋯', () => byText(form, '⋯')],
+    ];
+    for (const [name, get] of entries) {
+        get().dispatch('click');
+        const d = topDialog(doc);
+        assert.ok(isPanel(d), name + ' opens panel');
+        assert.equal(d.tagName, 'DIALOG');
+        assert.equal(d.open, true, name + ' uses showModal');
+        assert.equal(d.parentNode, doc.body);
+        assert.equal(overlays(doc).length, 1);
+        byText(d, '×').dispatch('click');
+        assert.equal(doc.topLayer.length, 0, name + ' close leaves top layer');
+        assert.equal(overlays(doc).length, 0);
+        await tick();
+    }
+    // 点遮罩（dialog 自身）关闭，Esc 触发的 cancel 也关闭
+    doc.getElementById('rc_wand').dispatch('click');
+    topDialog(doc).dispatch('click');
+    assert.equal(overlays(doc).length, 0);
+    doc.getElementById('rc_wand').dispatch('click');
+    let cancelled = false;
+    topDialog(doc).dispatch('cancel', { preventDefault: () => { cancelled = true; } });
+    assert.ok(cancelled, 'native cancel is intercepted');
+    assert.equal(overlays(doc).length, 0);
+    // 宿主刷新不会重复 showModal 或叠加弹层
+    doc.getElementById('rc_wand').dispatch('click');
+    const d = topDialog(doc);
+    ui.refresh(); ui.refresh();
+    assert.equal(topDialog(doc), d);
+    assert.equal(doc.topLayer.length, 1);
+    ui.destroy();
+    assert.equal(doc.topLayer.length, 0);
+});
+
+test('panel opens without story date or open chat (host no-chat state)', () => {
+    const { doc, form } = setupReal(s => {
+        s.settings.onboardingDone = true; s.storyDate = null; s.events = []; s.cycle = {};
+    }, api => {
+        // 与 index.js 未打开聊天时的返回形状一致
+        api.getState = () => ({ settings: structuredClone(api.raw.settings), storyDate: null, events: [], cycle: {}, cycleInfo: null, preview: '' });
+    });
+    byText(form, '设定剧情日').dispatch('click');
+    const d = topDialog(doc);
+    assert.ok(isPanel(d));
+    assert.match(d.textContent, /剧情今天/);
+    for (const tab of ['周期', '设置', '日历']) {
+        byText(d, tab).dispatch('click');
+        assert.equal(topDialog(doc), d, tab + ' keeps same dialog');
+        assert.doesNotMatch(d.textContent, /无法显示|失败/, tab);
+    }
+});
+
+test('onboarding and panel never stack; panel from wand replaces onboarding', async () => {
+    const { doc, api } = setupReal();
+    assert.equal(doc.topLayer.length, 1);
+    assert.ok(byText(topDialog(doc), '直接开始'), 'onboarding is modal');
+    doc.getElementById('rc_wand').dispatch('click');
+    assert.equal(doc.topLayer.length, 1);
+    assert.ok(isPanel(topDialog(doc)));
+    assert.equal(overlays(doc).length, 1);
+    byText(topDialog(doc), '×').dispatch('click');
+    await tick();
+    assert.equal(doc.topLayer.length, 1);
+    assert.ok(byText(topDialog(doc), '直接开始'), 'onboarding returns after panel closes');
+    // Esc 只隐藏本次引导，不写设置
+    topDialog(doc).dispatch('cancel', { preventDefault() {} });
+    await tick();
+    assert.equal(doc.topLayer.length, 0);
+    assert.equal(overlays(doc).length, 0);
+    assert.equal(api.calls.length, 0, 'Esc does not mark onboarding done');
+});
+
+test('host getState failure still opens a visible, diagnosable panel', () => {
+    const toasts = [];
+    globalThis.toastr = { error: (m) => toasts.push(m) };
+    try {
+        let fail = false;
+        const { doc } = setupReal(s => { s.settings.onboardingDone = true; }, api => {
+            const base = api.getState;
+            api.getState = () => { if (fail) throw new Error('chat_metadata 未就绪'); return base(); };
+        });
+        fail = true;
+        doc.getElementById('rc_wand').dispatch('click');
+        const d = topDialog(doc);
+        assert.ok(isPanel(d), 'panel opens with last good state');
+        assert.match(d.textContent, /读取状态失败：chat_metadata 未就绪/);
+        assert.match(d.textContent, /控制台/);
+        assert.ok(toasts.some(t => /chat_metadata 未就绪/.test(t)), 'toast shown');
+        fail = false;
+        byText(d, '设置').dispatch('click');
+        assert.doesNotMatch(topDialog(doc).textContent, /读取状态失败/, 'error clears after recovery');
+    } finally { delete globalThis.toastr; }
+});
+
+test('first getState failure and malformed state still open from real buttons', () => {
+    const t1 = setupReal(null, api => { api.getState = () => { throw new Error('宿主未初始化'); }; });
+    t1.doc.getElementById('rc_wand').dispatch('click');
+    assert.ok(isPanel(topDialog(t1.doc)));
+    assert.match(topDialog(t1.doc).textContent, /宿主未初始化/);
+
+    // 剧情日不是字符串会让日历页抛错：面板仍打开、显示原因，其他页可用
+    const t2 = setupReal(s => { s.settings.onboardingDone = true; }, api => {
+        const base = api.getState;
+        api.getState = () => ({ ...base(), storyDate: 20250310 });
+    });
+    t2.doc.getElementById('rc_wand').dispatch('click');
+    const d = topDialog(t2.doc);
+    assert.ok(isPanel(d));
+    assert.match(d.textContent, /这一页暂时无法显示/);
+    assert.match(d.textContent, /渲染日历页失败/);
+    byText(d, '设置').dispatch('click');
+    assert.match(topDialog(t2.doc).textContent, /启用如常/);
+});
+
+test('without showModal falls back to open fixed layer', () => {
+    const { doc } = setup(s => { s.settings.onboardingDone = true; });
+    doc.getElementById('rc_wand').dispatch('click');
+    const d = overlays(doc)[0];
+    assert.equal(d.tagName, 'DIALOG');
+    assert.equal(d.getAttribute('open'), '');
+    assert.ok(hasCls(d, 'rc-fallback'));
+});
+
+test('external refresh keeps focus, typed draft and open folds', () => {
+    const { doc, ui } = setupReal(s => { s.settings.onboardingDone = true; });
+    ui.open('calendar');
+    let d = topDialog(doc);
+    byText(d, '＋').dispatch('click');
+    const title = d.findAll(n => n.tagName === 'INPUT' && n.attributes.placeholder === '例如：第一次见面')[0];
+    title.focus();
+    title.value = '初雪';
+    title.dispatch('input');
+    const fold = d.findAll(n => n.tagName === 'DETAILS')[0];
+    fold.open = true; fold.dispatch('toggle');
+    ui.refresh(); // 宿主事件触发的刷新
+    assert.equal(topDialog(doc), d, 'same dialog reused');
+    const now = doc.activeElement;
+    assert.equal(now.tagName, 'INPUT');
+    assert.equal(now.attributes.placeholder, '例如：第一次见面');
+    assert.ok(d.contains(now), 'focus stays inside panel');
+    assert.equal(now.value, '初雪');
+    assert.equal(d.findAll(n => n.tagName === 'DETAILS')[0].getAttribute('open'), '', 'fold stays open');
+});

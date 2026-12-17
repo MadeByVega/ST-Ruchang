@@ -165,6 +165,7 @@ export function mountUI(api) {
     const ui = {
         open: false, tab: 'calendar', view: null, selected: null, editing: null, confirmDel: null,
         smartAsk: false, busy: false, msg: '', pregResult: null, onboardHidden: false, destroyed: false,
+        hostError: '', errors: {}, folds: new Set(),
     };
     let state = null;
     let bar = null, overlay = null, onboard = null, wand = null, drawer = null;
@@ -187,6 +188,57 @@ export function mountUI(api) {
         return n;
     }
     const byId = id => (doc.getElementById ? doc.getElementById(id) : null);
+    const errText = err => err?.message || String(err);
+
+    // 出错时既写控制台也给可见提示，避免点击后“无反应”
+    const toasted = new Set();
+    function report(where, err) {
+        const text = `${where}失败：${errText(err)}`;
+        globalThis.console?.error?.('[如常]', where, err);
+        if (!toasted.has(text)) {
+            toasted.add(text);
+            try { globalThis.toastr?.error?.(text + '（详情见控制台 [如常]）', '如常', { preventDuplicates: true }); } catch { /* 提示失败不影响渲染 */ }
+        }
+        return text;
+    }
+
+    // 弹层优先用原生 dialog.showModal 进入顶层，避免被宿主层级或其他弹窗遮住；不支持时退回固定定位
+    function showLayer(node, onCancel, onClosed) {
+        node.addEventListener('cancel', e => { e.preventDefault?.(); onCancel(); });
+        node.addEventListener('close', () => onClosed());
+        doc.body.appendChild(node);
+        let modal = false;
+        if (typeof node.showModal === 'function') {
+            try { if (!node.open) node.showModal(); modal = true; } catch (err) { globalThis.console?.warn?.('[如常] showModal 不可用，改用普通弹层', err); }
+        }
+        if (!modal) {
+            node.setAttribute('open', '');
+            node.className += ' rc-fallback';
+        }
+        return node;
+    }
+    function hideLayer(node) {
+        if (!node) return;
+        try { if (node.open && typeof node.close === 'function') node.close(); } catch { /* 已关闭 */ }
+        node.remove();
+    }
+    const FOCUSABLE = 'input,select,textarea,button,summary';
+    function focusKey(root) {
+        const a = doc.activeElement;
+        if (!a || !root?.contains?.(a) || !root.querySelectorAll) return null;
+        const i = [...root.querySelectorAll(FOCUSABLE)].indexOf(a);
+        if (i < 0) return null;
+        let start = null, end = null;
+        try { start = a.selectionStart; end = a.selectionEnd; } catch { /* 日期等输入框不支持选区 */ }
+        return { i, tag: a.tagName, label: a.getAttribute?.('aria-label') ?? null, start, end };
+    }
+    function restoreFocus(root, key) {
+        if (!key || !root?.querySelectorAll) return;
+        const n = [...root.querySelectorAll(FOCUSABLE)][key.i];
+        if (!n || n.tagName !== key.tag || (n.getAttribute?.('aria-label') ?? null) !== key.label) return;
+        try { n.focus({ preventScroll: true }); } catch { return; }
+        try { if (key.start != null) n.setSelectionRange(key.start, key.end); } catch { /* 忽略 */ }
+    }
 
     async function act(fn, okMsg = '') {
         if (ui.busy) return;
@@ -242,7 +294,10 @@ export function mountUI(api) {
         return el('button', { type: 'button', class: 'rc-btn ' + cls, text, title, 'aria-label': title, onclick: onClick });
     }
     function fold(title, ...body) {
-        return el('details', { class: 'rc-fold' }, el('summary', { text: title }), el('div', { class: 'rc-fold-body' }, body));
+        const d = el('details', { class: 'rc-fold', open: ui.folds.has(title) }, el('summary', { text: title }), el('div', { class: 'rc-fold-body' }, body));
+        // 刷新重建面板时保留展开状态
+        d.addEventListener('toggle', () => { if (d.open) ui.folds.add(title); else ui.folds.delete(title); });
+        return d;
     }
     function modeBlock(mode, custom, onMode, onCustom) {
         return el('div', { class: 'rc-mode' },
@@ -495,28 +550,49 @@ export function mountUI(api) {
         return out;
     }
 
+    function panelBody() {
+        try {
+            return ui.tab === 'cycle' ? renderCycle() : ui.tab === 'settings' ? renderSettings() : renderCalendar();
+        } catch (err) {
+            // 某页渲染异常时仍打开面板并显示原因，其他页可切换
+            return [el('div', { class: 'rc-card rc-error', role: 'alert' },
+                el('b', { text: '这一页暂时无法显示' }),
+                el('small', { class: 'rc-hint', text: report('渲染' + ({ cycle: '周期', settings: '设置' }[ui.tab] || '日历') + '页', err) }))];
+        }
+    }
     function renderPanel() {
         if (!ui.open) {
-            if (overlay) { overlay.remove(); overlay = null; }
+            if (overlay) { const n = overlay; overlay = null; hideLayer(n); }
             return;
         }
-        const prevScroll = overlay?.querySelector?.('.rc-body')?.scrollTop || 0;
         const tabs = { calendar: '日历', cycle: '周期', settings: '设置' };
-        const body = el('div', { class: 'rc-body' },
-            ui.tab === 'cycle' ? renderCycle() : ui.tab === 'settings' ? renderSettings() : renderCalendar());
-        const node = el('div', { class: 'rc-root rc-overlay', onclick: e => { if (e.target === node) closePanel(); } },
-            el('div', { class: 'rc-sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': '如常' },
-                el('div', { class: 'rc-head' },
-                    el('b', { class: 'rc-title', text: '如常' }),
-                    el('div', { class: 'rc-tabs', role: 'tablist' },
-                        Object.entries(tabs).map(([k, t]) => el('button', { type: 'button', role: 'tab', 'aria-selected': String(ui.tab === k), class: 'rc-tab' + (ui.tab === k ? ' rc-on' : ''), text: t, onclick: () => { ui.tab = k; ui.msg = ''; ui.editing = null; refresh(); } }))),
-                    btn('×', closePanel, 'rc-icon', '关闭')),
-                ui.msg ? el('div', { class: 'rc-msg', role: 'status', text: ui.msg }) : null,
-                body));
-        if (overlay) overlay.remove();
-        doc.body.appendChild(node);
+        const notes = [ui.hostError, ...Object.values(ui.errors)].filter(Boolean);
+        const body = el('div', { class: 'rc-body' }, panelBody());
+        const sheet = el('div', { class: 'rc-sheet' },
+            el('div', { class: 'rc-head' },
+                el('b', { class: 'rc-title', text: '如常' }),
+                el('div', { class: 'rc-tabs', role: 'tablist' },
+                    Object.entries(tabs).map(([k, t]) => el('button', { type: 'button', role: 'tab', 'aria-selected': String(ui.tab === k), class: 'rc-tab' + (ui.tab === k ? ' rc-on' : ''), text: t, onclick: () => { ui.tab = k; ui.msg = ''; ui.editing = null; refresh(); } }))),
+                btn('×', closePanel, 'rc-icon', '关闭')),
+            notes.length ? el('div', { class: 'rc-msg rc-error', role: 'alert', text: notes.join('；') + '（详情见控制台 [如常]）' }) : null,
+            ui.msg ? el('div', { class: 'rc-msg', role: 'status', text: ui.msg }) : null,
+            body);
+        if (overlay && overlay.parentNode) {
+            // 复用同一个弹层，只换内容：保留顶层状态、滚动位置和焦点
+            const old = overlay.querySelector?.('.rc-sheet');
+            const prevScroll = overlay.querySelector?.('.rc-body')?.scrollTop || 0;
+            const fk = focusKey(old);
+            if (old) overlay.replaceChild ? overlay.replaceChild(sheet, old) : (old.remove(), overlay.appendChild(sheet));
+            else overlay.appendChild(sheet);
+            body.scrollTop = prevScroll;
+            restoreFocus(sheet, fk);
+            return;
+        }
+        const node = el('dialog', { class: 'rc-root rc-overlay rc-dialog', 'aria-modal': 'true', 'aria-label': '如常', onclick: e => { if (e.target === node) closePanel(); } }, sheet);
         overlay = node;
-        body.scrollTop = prevScroll;
+        showLayer(node, closePanel, () => { if (overlay === node && ui.open) closePanel(); });
+        // 首次打开时把焦点放进面板，方便键盘与读屏
+        try { sheet.querySelector?.('.rc-tab.rc-on')?.focus?.({ preventScroll: true }); } catch { /* 忽略 */ }
     }
 
     // ---------- 首次引导 ----------
@@ -524,10 +600,10 @@ export function mountUI(api) {
         const s = S();
         const show = state && s.enabled !== false && !s.onboardingDone && !ui.onboardHidden && !ui.open;
         if (!show) {
-            if (onboard) { onboard.remove(); onboard = null; }
+            if (onboard) { const n = onboard; onboard = null; hideLayer(n); }
             return;
         }
-        if (onboard) return; // 保留用户正在填写的内容
+        if (onboard && onboard.parentNode) return; // 保留用户正在填写的内容
         const draft = { date: state.storyDate || '', cycle: s.cycleEnabled !== false };
         const finish = tab => act(async () => {
             ui.onboardHidden = true;
@@ -538,17 +614,21 @@ export function mountUI(api) {
                 try { await api.setStoryDate(draft.date); } catch (err) { ui.open = true; ui.tab = 'calendar'; throw err; }
             }
         });
-        onboard = el('div', { class: 'rc-root rc-overlay' },
-            el('div', { class: 'rc-sheet rc-onboard', role: 'dialog', 'aria-label': '如常 引导' },
+        const skip = () => act(async () => { ui.onboardHidden = true; await api.updateSettings({ onboardingDone: true }); });
+        const node = el('dialog', { class: 'rc-root rc-overlay rc-dialog', 'aria-label': '如常 引导' },
+            el('div', { class: 'rc-sheet rc-onboard' },
                 el('div', { class: 'rc-big', text: '如常' }),
                 el('p', { class: 'rc-desc', text: '记住剧情里的日子：今天几号、纪念日、周期。默认本地运行，不额外调用模型。' }),
                 field('剧情今天（可空，自动识别）', el('input', { class: 'rc-input', type: 'date', value: draft.date, oninput: e => { draft.date = e.target.value; } })),
                 toggle('启用周期', draft.cycle, v => { draft.cycle = v; }),
                 el('div', { class: 'rc-row rc-end' },
-                    btn('跳过', () => act(async () => { ui.onboardHidden = true; await api.updateSettings({ onboardingDone: true }); }), 'rc-link'),
+                    btn('跳过', skip, 'rc-link'),
                     btn('调整', () => finish('settings'), 'rc-ghost'),
                     btn('直接开始', () => finish(null), 'rc-primary'))));
-        doc.body.appendChild(onboard);
+        onboard = node;
+        // Esc 只隐藏本次引导，不改设置；宿主意外关闭时同样只隐藏
+        const hide = () => { if (onboard === node) { ui.onboardHidden = true; refresh(); } };
+        showLayer(node, hide, hide);
     }
 
     // ---------- 魔法棒与扩展设置 ----------
@@ -556,7 +636,7 @@ export function mountUI(api) {
         const menu = byId('extensionsMenu');
         if (!menu) return;
         if (!wand) {
-            wand = el('div', { id: 'rc_wand', class: 'list-group-item flex-container flexGap5 interactable', tabindex: '0', title: '如常', onclick: () => openPanel() },
+            wand = el('div', { id: 'rc_wand', class: 'list-group-item flex-container flexGap5 interactable', tabindex: '0', role: 'button', title: '如常', onclick: () => openPanel(), onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault?.(); openPanel(); } } },
                 el('div', { class: 'fa-solid fa-calendar-days extensionsMenuExtension' }),
                 el('span', { text: '如常' }));
         }
@@ -587,21 +667,53 @@ export function mountUI(api) {
 
     function render() {
         if (ui.destroyed) return;
-        renderBar();
-        renderPanel();
-        renderOnboarding();
-        renderWand();
-        renderDrawer();
+        // 各部件独立渲染：一处异常不会连带入口、面板一起失效
+        const parts = { 细栏: renderBar, 面板: renderPanel, 引导: renderOnboarding, 魔法棒入口: renderWand, 扩展设置: renderDrawer };
+        for (const [name, fn] of Object.entries(parts)) {
+            try {
+                fn();
+                delete ui.errors[name];
+            } catch (err) {
+                ui.errors[name] = report('渲染' + name, err);
+                if (name === '面板' && ui.open) renderPanelFallback();
+            }
+        }
+    }
+    // 面板主体都无法构建时的最小可关闭弹层，保证点击入口一定有可见反馈
+    function renderPanelFallback() {
+        try {
+            if (overlay) { const n = overlay; overlay = null; hideLayer(n); }
+            const node = el('dialog', { class: 'rc-root rc-overlay rc-dialog', 'aria-label': '如常' },
+                el('div', { class: 'rc-sheet' },
+                    el('div', { class: 'rc-head' }, el('b', { class: 'rc-title', text: '如常' }), btn('×', closePanel, 'rc-icon', '关闭')),
+                    el('div', { class: 'rc-body' },
+                        el('div', { class: 'rc-card rc-error', role: 'alert' },
+                            el('b', { text: '面板无法显示' }),
+                            el('small', { class: 'rc-hint', text: [ui.hostError, ui.errors['面板']].filter(Boolean).join('；') + '（详情见控制台 [如常]）' })))));
+            overlay = node;
+            showLayer(node, closePanel, () => { if (overlay === node && ui.open) closePanel(); });
+        } catch (err) {
+            globalThis.console?.error?.('[如常] 备用面板也无法显示', err);
+        }
+    }
+    function readState(v) {
+        state = v && typeof v === 'object' ? v : state;
+        ui.hostError = v && typeof v === 'object' ? '' : report('读取状态', new Error('宿主返回了空状态'));
     }
     function refresh() {
         if (ui.destroyed) return;
         let s;
-        try { s = api.getState(); } catch (err) { globalThis.console?.error?.('[如常]', err); return; }
-        if (s && typeof s.then === 'function') {
-            s.then(v => { state = v; render(); }, err => globalThis.console?.error?.('[如常]', err));
+        try { s = api.getState(); } catch (err) {
+            // 宿主状态读取失败：保留上次状态继续渲染，面板内显示原因
+            ui.hostError = report('读取状态', err);
+            render();
             return;
         }
-        state = s;
+        if (s && typeof s.then === 'function') {
+            s.then(v => { readState(v); render(); }, err => { ui.hostError = report('读取状态', err); render(); });
+            return;
+        }
+        readState(s);
         render();
     }
     const onKey = e => { if (e.key === 'Escape' && ui.open) closePanel(); };
@@ -614,7 +726,8 @@ export function mountUI(api) {
         destroy() {
             ui.destroyed = true;
             doc.removeEventListener?.('keydown', onKey);
-            for (const n of [bar, overlay, onboard, wand, drawer]) n?.remove();
+            for (const n of [overlay, onboard]) hideLayer(n);
+            for (const n of [bar, wand, drawer]) n?.remove();
             bar = overlay = onboard = wand = drawer = null;
         },
     };
