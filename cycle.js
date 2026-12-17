@@ -3,12 +3,12 @@ const DAY = 86400000;
 const DEFAULT_NAMES = {
     period: '经期', follicular: '卵泡期', ovulation: '排卵期', luteal: '黄体期',
 };
-const DEFAULT_DESCRIPTIONS = {
+export const DEFAULT_DESCRIPTIONS = Object.freeze({
     period: '可能更容易感到疲倦，适合按自己的节奏休息。',
     follicular: '精力可能逐渐恢复。',
     ovulation: '可能更有活力，感受因角色设定而异。',
     luteal: '可能更敏感，也可能和平常一样。',
-};
+});
 const MODES = new Set(['player', 'notice', 'care', 'custom']);
 
 function parseDate(value) {
@@ -98,7 +98,8 @@ export function getCycleInfo(cycle, storyDate) {
     const description = cleanText(cycle.phaseDescriptions?.[phase]) || DEFAULT_DESCRIPTIONS[phase];
     const reactions = Array.isArray(cycle.reactions) ? cycle.reactions.flatMap((reaction, i) => {
         const name = cleanText(reaction?.name);
-        if (!name || (Array.isArray(reaction.phases) && !reaction.phases.includes(phase))) return [];
+        if (!name || name === '新反应' || (Array.isArray(reaction.phases) && !reaction.phases.includes(phase))) return [];
+        // Keep the original row index in the draw for existing saved cycles.
         return draw(seed, 'reaction', periodStart, i, name) < probability(reaction.probability) ? [name] : [];
     }) : [];
     return {
@@ -183,8 +184,7 @@ function sharedFacts(state) {
         const details = info.pregnancy
             ? [`虚构孕期：${info.pregnancy.weeks}周${info.pregnancy.days}天`]
             : [`剧情生理阶段：${info.phaseName}`];
-        const description = cleanText(state.cycle.phaseDescriptions?.[info.phase]);
-        if (!info.pregnancy && description) details.push(description);
+        if (!info.pregnancy && info.description) details.push(info.description);
         if (!info.pregnancy && info.reactions.length) details.push(`可能的感受：${info.reactions.join('、')}`);
         facts.cycle = details.join('；');
     }
@@ -235,7 +235,9 @@ export function getPromptView(state, kind, mode) {
     const activeMode = config.mode ?? 'notice';
     const facts = sharedFacts(state)[kind];
     const actual = mode === activeMode && mode !== 'player' ? renderPrompt(template, facts) : '';
-    const exampleFacts = kind === 'cycle' ? '剧情生理阶段：经期' : '相遇：第100天里程碑';
+    const exampleFacts = kind === 'cycle'
+        ? `剧情生理阶段：${cleanText(state?.cycle?.phaseNames?.period) || DEFAULT_NAMES.period}；${cleanText(state?.cycle?.phaseDescriptions?.period) || DEFAULT_DESCRIPTIONS.period}`
+        : '相遇：第100天里程碑';
     const example = mode === 'player' ? '仅玩家查看，不发送提示词。' : renderPrompt(template, exampleFacts);
     return { template, defaultTemplate: fallback, actual, example };
 }

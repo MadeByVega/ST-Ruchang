@@ -134,6 +134,8 @@ function makeApi(initial = defaultState()) {
     return api;
 }
 const tick = () => new Promise(r => setTimeout(r, 0));
+// 提示词模板编辑框（不含阶段描述的多行输入）
+const promptAreas = root => root.findAll(n => n.tagName === 'TEXTAREA' && n.attributes['aria-label'] !== '阶段描述');
 const byText = (root, text) => root.findAll(n => n.tagName === 'BUTTON' && n.textContent === text)[0];
 const hasCls = (n, c) => (' ' + n.className + ' ').includes(' ' + c + ' ');
 const overlays = doc => doc.body.children.filter(n => hasCls(n, 'rc-overlay'));
@@ -207,11 +209,16 @@ test('mounts bar before send_form, wand item, settings drawer and onboarding', (
 });
 
 test('onboarding start saves date and marks done; skip works', async () => {
-    const { doc, api } = setup(s => { s.storyDate = null; });
+    const { doc, api } = setup(s => { s.storyDate = null; s.storyYear = '2025'; });
     const ob = obCard(doc);
-    const date = ob.findAll(n => n.tagName === 'INPUT' && n.attributes.type === 'date')[0];
-    date.value = '2025-06-01';
-    date.dispatch('input');
+    assert.equal(ob.findAll(n => n.tagName === 'INPUT' && n.attributes.type === 'date').length, 0, 'no system date box');
+    ob.findAll(n => n.attributes['aria-label'] === '剧情今天')[0].dispatch('click');
+    assert.equal(api.calls.length, 0, 'opening the picker never writes');
+    const m = ob.findAll(n => n.attributes['aria-label'] === '月')[0];
+    m.value = '6'; m.dispatch('change');
+    ob.findAll(n => n.tagName === 'BUTTON' && n.attributes['aria-label'] === '2025-06-01')[0].dispatch('click');
+    assert.equal(api.calls.length, 0, 'picking only fills the draft');
+    assert.match(ob.textContent, /剧情今天：2025-06-01/);
     byText(ob, '直接开始').dispatch('click');
     await tick(); await tick();
     assert.deepEqual(api.calls[0], ['updateSettings', { onboardingDone: true, cycleEnabled: true }]);
@@ -342,10 +349,10 @@ test('cycle tab: basics, reactions, modes, description as text', async () => {
     await tick();
     assert.deepEqual(api.calls.at(-1), ['updateCycle', { mode: 'care' }]);
     ov = overlays(doc)[0];
-    assert.ok(ov.findAll(n => n.tagName === 'TEXTAREA').length === 0);
+    assert.ok(promptAreas(ov).length === 0);
     byText(ov, '自定义').dispatch('click');
     await tick();
-    assert.equal(overlays(doc)[0].findAll(n => n.tagName === 'TEXTAREA').length, 1);
+    assert.equal(promptAreas(overlays(doc)[0]).length, 1);
 });
 
 test('pregnancy: auto judged by host after enabling; try is preview only; reset', async () => {
@@ -536,9 +543,13 @@ test('onboarding without open chat still finishes and shows host error', async (
     const { doc, api } = setup(s => { s.storyDate = null; });
     api.setStoryDate = async () => { throw new Error('请先打开聊天'); };
     const ob = obCard(doc);
-    const date = ob.findAll(n => n.tagName === 'INPUT' && n.attributes.type === 'date')[0];
-    date.value = '2025-06-01';
-    date.dispatch('input');
+    ob.findAll(n => n.attributes['aria-label'] === '剧情今天')[0].dispatch('click');
+    const y = ob.findAll(n => n.attributes['aria-label'] === '年份')[0];
+    assert.equal(y.value, '', 'no real-world year');
+    y.value = '2025'; y.dispatch('input'); y.dispatch('change');
+    const m = ob.findAll(n => n.attributes['aria-label'] === '月')[0];
+    m.value = '6'; m.dispatch('change');
+    ob.findAll(n => n.tagName === 'BUTTON' && n.attributes['aria-label'] === '2025-06-01')[0].dispatch('click');
     byText(ob, '直接开始').dispatch('click');
     await tick(); await tick();
     assert.equal(api.raw.settings.onboardingDone, true);
@@ -1267,7 +1278,7 @@ test('cycle prompt: view actual vs sample, save/restore per mode keeps other key
     let d = openPrompt(doc);
     assert.match(actualOf(d), /^剧情生理阶段：经期；容易累$/);
     assert.match(d.textContent, /示例（虚构内容，不会发送）/);
-    assert.equal(sampleOf(d), '剧情生理阶段：经期');
+    assert.equal(sampleOf(d), '剧情生理阶段：经期；容易累', 'sample uses the phase description (cycle.js 0.1.4)');
     assert.equal(tplArea(d).length, 1);
     assert.equal(tplArea(d)[0].value, '{内容}');
     pick(tplArea(d)[0], '轻轻提一句', 'input');
@@ -1304,7 +1315,7 @@ test('custom mode: legacy customInstruction shown in the single editor, saved to
     const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; s.cycle.mode = 'custom'; s.cycle.customInstruction = '旧说法'; s.cycle.phaseDescriptions = { period: '容易累' }; });
     ui.open('cycle');
     const d = promptBox(doc);
-    assert.equal(overlays(doc)[0].findAll(n => n.tagName === 'TEXTAREA').length, 1, 'only one editor');
+    assert.equal(promptAreas(overlays(doc)[0]).length, 1, 'only one editor');
     assert.equal(tplArea(d)[0].value, '{内容}。旧说法');
     pick(tplArea(d)[0], '{内容}，新说法', 'input');
     byText(d, '保存').dispatch('click');
@@ -1374,4 +1385,151 @@ test('prompt editor degrades when host lacks getPromptView', () => {
     delete api.getPromptView;
     ui.open('cycle');
     assert.match(openPrompt(doc).textContent, /未提供提示词查看/);
+});
+
+// ---------- 0.1.4：剧情今天主题月历、阶段默认描述、数字框、反应所属阶段 ----------
+const noDateBox = root => root.findAll(n => n.tagName === 'INPUT' && n.attributes.type === 'date').length === 0;
+const storyCard = root => byAria(root, '剧情今天').parentNode.parentNode;
+
+test('calendar story today: theme mini calendar, locates story date, cross-year jump, no system date box', async () => {
+    const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; });
+    ui.open('calendar');
+    let ov = overlays(doc)[0];
+    assert.ok(noDateBox(storyCard(ov)), 'no native date input for story today');
+    assert.match(byAria(ov, '剧情今天').textContent, /2025-03-10/);
+    byAria(ov, '剧情今天').dispatch('click');
+    assert.equal(api.calls.length, 0, 'opening never writes');
+    ov = overlays(doc)[0];
+    let card = storyCard(ov);
+    assert.equal(byAria(card, '年份').value, '2025');
+    assert.equal(byAria(card, '月').children.find(o => o.selected).value, '3');
+    assert.deepEqual(selCells(card), ['2025-03-10'], 'current story date located');
+    for (let i = 0; i < 3; i++) byText(storyCard(overlays(doc)[0]), '‹').dispatch('click');
+    card = storyCard(overlays(doc)[0]);
+    assert.equal(byAria(card, '年份').value, '2024');
+    assert.equal(byAria(card, '月').children.find(o => o.selected).value, '12');
+    const y = byAria(card, '年份');
+    pick(y, '2030', 'input'); y.dispatch('change');
+    card = storyCard(overlays(doc)[0]);
+    assert.equal(byAria(card, '年份').value, '2030', 'year can be typed to jump');
+    assert.equal(api.calls.length, 0, 'navigation never writes');
+    dayCell(card, '2030-12-24').dispatch('click');
+    await tick();
+    assert.deepEqual(api.calls.at(-1), ['setStoryDate', '2030-12-24']);
+    ov = overlays(doc)[0];
+    assert.equal(byAria(storyCard(ov), '年份'), undefined, 'collapses after calibrating');
+    assert.ok(byText(ov, '+1') && byText(ov, '交还自动'), 'existing ±1 and auto kept');
+});
+
+test('calendar story today: year-only and no date at all; never fills a real date', async () => {
+    const t1 = setup(s => { s.settings.onboardingDone = true; s.storyDate = null; s.storyYear = '2031'; });
+    t1.ui.open('calendar');
+    byAria(overlays(t1.doc)[0], '剧情今天').dispatch('click');
+    let card = storyCard(overlays(t1.doc)[0]);
+    assert.equal(byAria(card, '年份').value, '2031');
+    assert.deepEqual(selCells(card), []);
+    dayCell(card, '2031-01-05').dispatch('click');
+    await tick();
+    assert.deepEqual(t1.api.calls, [['setStoryDate', '2031-01-05']]);
+
+    const t2 = setup(s => { s.settings.onboardingDone = true; s.storyDate = null; });
+    t2.ui.open('calendar');
+    byAria(overlays(t2.doc)[0], '剧情今天').dispatch('click');
+    card = storyCard(overlays(t2.doc)[0]);
+    assert.equal(byAria(card, '年份').value, '', 'no real-world year');
+    assert.equal(card.findAll(n => hasCls(n, 'rc-cell')).length, 0);
+    assert.match(card.textContent, /请先填写四位年份/);
+    const y = byAria(card, '年份');
+    pick(y, '1999', 'input'); y.dispatch('change');
+    pick(byAria(storyCard(overlays(t2.doc)[0]), '月'), '9');
+    dayCell(storyCard(overlays(t2.doc)[0]), '1999-09-09').dispatch('click');
+    await tick();
+    assert.deepEqual(t2.api.calls, [['setStoryDate', '1999-09-09']]);
+});
+
+test('onboarding story today uses the mini calendar and locates an existing story date', () => {
+    const { doc, api } = setup();
+    const ob = obCard(doc);
+    assert.ok(noDateBox(ob));
+    byAria(ob, '剧情今天').dispatch('click');
+    assert.equal(byAria(ob, '年份').value, '2025');
+    assert.deepEqual(selCells(ob), ['2025-03-10']);
+    byText(ob, '收起').dispatch('click');
+    assert.equal(byAria(ob, '年份'), undefined);
+    assert.equal(api.calls.length, 0);
+});
+
+test('phase descriptions: defaults from cycle.js fill missing/blank, custom kept, editable', async () => {
+    const { DEFAULT_DESCRIPTIONS } = await import('../cycle.js');
+    assert.ok(DEFAULT_DESCRIPTIONS && DEFAULT_DESCRIPTIONS.period, 'cycle.js exports DEFAULT_DESCRIPTIONS');
+    const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; s.cycle.phaseDescriptions = { period: '自定义经期', follicular: '   ' }; });
+    ui.open('cycle');
+    const descs = () => overlays(doc)[0].findAll(n => n.attributes['aria-label'] === '阶段描述');
+    const vals = descs().map(n => n.value);
+    assert.equal(vals[0], '自定义经期', 'non-empty custom not overwritten');
+    assert.equal(vals[1], DEFAULT_DESCRIPTIONS.follicular, 'blank filled with default');
+    assert.equal(vals[2], DEFAULT_DESCRIPTIONS.ovulation, 'missing filled with default');
+    assert.equal(vals[3], DEFAULT_DESCRIPTIONS.luteal);
+    assert.equal(descs()[0].tagName, 'TEXTAREA', 'multi-line for short phone rows');
+    assert.equal(api.calls.length, 0, 'showing defaults does not write');
+    pick(descs()[3], '想吃甜的');
+    await tick();
+    assert.deepEqual(api.calls.at(-1), ['updateCycle', { phaseDescriptions: { period: '自定义经期', follicular: '   ', luteal: '想吃甜的' } }]);
+});
+
+test('pregnancy probability: label and input on one row with bounded number box; 0 kept', () => {
+    const { doc, ui } = setup(s => { s.settings.onboardingDone = true; s.cycle.pregnancy = { enabled: true, probability: 0, conceivedDate: null }; });
+    ui.open('cycle');
+    const ov = overlays(doc)[0];
+    const lab = ov.findAll(n => n.tagName === 'LABEL' && n.textContent.startsWith('怀孕概率%'))[0];
+    assert.ok(hasCls(lab, 'rc-preg-prob'));
+    const inp = labelInput(ov, '怀孕概率%');
+    assert.ok(hasCls(inp, 'rc-num'));
+    assert.equal(inp.value, '0');
+});
+
+test('style: number boxes bounded against theme height; pregnancy row inline', async () => {
+    const css = await (await import('node:fs/promises')).readFile(new URL('../style.css', import.meta.url), 'utf8');
+    const rule = /\.rc-root input\.rc-input\.rc-num\s*\{([^}]*)\}/.exec(css)?.[1] || '';
+    for (const p of [/max-width:\s*72px/, /height:\s*34px/, /max-height:\s*34px/, /min-height:\s*0/]) assert.match(rule, p);
+    assert.match(/\.rc-field\.rc-preg-prob\s*\{([^}]*)\}/.exec(css)?.[1] || '', /flex-direction:\s*row/);
+});
+
+test('reactions: optional with example; all phases by default, single or multi phase, existing kept', async () => {
+    const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; s.cycle.reactions = [{ name: '腹痛', probability: 0.6 }, { name: '嘴馋', probability: 0.4, phases: ['luteal', 'period'] }]; });
+    ui.open('cycle');
+    let ov = overlays(doc)[0];
+    assert.match(ov.textContent, /可能的反应（可选）/);
+    assert.match(ov.textContent, /例如/);
+    const groups = () => overlays(doc)[0].findAll(n => n.attributes['aria-label'] === '所属阶段');
+    const pressed = g => g.children.filter(b => b.attributes['aria-pressed'] === 'true').map(b => b.textContent);
+    assert.deepEqual(pressed(groups()[0]), ['全部阶段'], 'missing phases means all');
+    assert.deepEqual(pressed(groups()[1]).sort(), ['经期', '黄体期'].sort(), 'existing multi-select kept');
+    assert.equal(api.calls.length, 0, 'no reaction added automatically');
+    byText(groups()[0], '经期').dispatch('click');
+    await tick();
+    assert.deepEqual(api.calls.at(-1)[1].reactions[0], { name: '腹痛', probability: 0.6, phases: ['period'] });
+    assert.deepEqual(api.calls.at(-1)[1].reactions[1], { name: '嘴馋', probability: 0.4, phases: ['luteal', 'period'] });
+    byText(groups()[0], '卵泡期').dispatch('click');
+    await tick();
+    assert.deepEqual(api.calls.at(-1)[1].reactions[0].phases, ['period', 'follicular']);
+    byText(groups()[0], '全部阶段').dispatch('click');
+    await tick();
+    assert.deepEqual(api.calls.at(-1)[1].reactions[0], { name: '腹痛', probability: 0.6 }, 'all phases drops the key');
+    byText(groups()[1], '经期').dispatch('click');
+    await tick();
+    assert.deepEqual(api.calls.at(-1)[1].reactions[1].phases, ['luteal']);
+    byText(groups()[1], '黄体期').dispatch('click');
+    await tick();
+    assert.equal('phases' in api.calls.at(-1)[1].reactions[1], false, 'deselecting the last returns to all');
+});
+
+test('smart recognition: one plain sentence on scope, manual and cost, not pregnancy', () => {
+    const { doc, ui } = setup(s => { s.settings.onboardingDone = true; });
+    ui.open('settings');
+    const t = overlays(doc)[0].textContent;
+    assert.match(t, /只提取剧情日期和纪念日/);
+    assert.match(t, /不影响怀孕/);
+    assert.match(t, /手动/);
+    assert.match(t, /可能收费/);
 });

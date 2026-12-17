@@ -1,4 +1,5 @@
 // 如常 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
+import { DEFAULT_DESCRIPTIONS } from './cycle.js?v=0.1.4';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -360,7 +361,7 @@ export function mountUI(api) {
         ui.msg = '';
         ui.editing = null; ui.confirmDel = null; ui.smartAsk = false;
         ui.conn = null; ui.confirmConn = null; // 关闭面板即丢弃未保存的密钥草稿
-        ui.anchor = null; ui.pregResult = null; // 收起小月历；试算结果不跨次保留
+        ui.anchor = null; ui.storyPick = null; ui.pregResult = null; // 收起小月历；试算结果不跨次保留
         refresh();
         // 内嵌面板收起后把焦点交还给抽屉按钮，不滚动页面
         if (inlineFocus) { try { q(drawer, 'rc-open-main')?.focus?.({ preventScroll: true }); } catch { /* 忽略 */ } }
@@ -374,8 +375,14 @@ export function mountUI(api) {
             el('span', { class: 'rc-switch-text', text: label }),
             hint ? el('small', { class: 'rc-hint', text: hint }) : null);
     }
-    function field(label, control) {
-        return el('label', { class: 'rc-field' }, el('span', { class: 'rc-field-label', text: label }), control);
+    function field(label, control, cls = '') {
+        return el('label', { class: 'rc-field' + (cls ? ' ' + cls : '') }, el('span', { class: 'rc-field-label', text: label }), control);
+    }
+    // 可多选的小按钮：用 aria-pressed 表示选中
+    function pressBtn(text, on, onClick, title) {
+        const b = btn(text, onClick, on ? 'rc-on' : '', title);
+        b.setAttribute('aria-pressed', String(!!on));
+        return b;
     }
     function select(value, options, onChange) {
         return el('select', { class: 'rc-input', onchange: e => onChange(e.target.value) },
@@ -522,12 +529,23 @@ export function mountUI(api) {
         const story = state?.storyDate || null;
         const out = [];
         if (s.timeEnabled !== false) {
+            const sp = ui.storyPick;
+            const head = el('button', { type: 'button', class: 'rc-datefield' + (sp ? ' rc-on' : ''), 'aria-expanded': String(!!sp), 'aria-label': '剧情今天',
+                onclick: () => { ui.storyPick = sp ? null : calAt(story); refresh(); } },
+                el('span', { class: 'rc-field-label', text: story ? `剧情今天 ${story} ${weekday(story)}` : '剧情今天（未设定，自动识别）' }),
+                el('span', { class: 'rc-datefield-icon', 'aria-hidden': 'true', text: sp ? '▴' : '▾' }));
+            const pickStory = d => act(async () => { if (d !== story) await api.setStoryDate(d); ui.storyPick = null; }, '已校准');
             out.push(el('div', { class: 'rc-card' },
-                el('div', { class: 'rc-row rc-center' },
-                    el('span', { class: 'rc-field-label', text: '剧情今天' }),
-                    el('input', { class: 'rc-input rc-grow', type: 'date', value: story || '', 'aria-label': '剧情日', onchange: e => { if (toDays(e.target.value) != null) act(() => api.setStoryDate(e.target.value), '已校准'); } }),
+                el('div', { class: 'rc-row rc-center rc-story-row' },
+                    head,
                     story ? btn('−1', () => act(() => api.setStoryDate(addDays(story, -1))), 'rc-ghost', '前一天') : null,
                     story ? btn('+1', () => act(() => api.setStoryDate(addDays(story, 1))), 'rc-ghost', '后一天') : null),
+                sp ? el('div', { class: 'rc-pick rc-story-pick' }, miniCal(sp, {
+                    pre: story, today: story, onPick: pickStory,
+                    hint: ym => !ym ? '剧情里还没有日期，请先填写四位年份，再点日期。'
+                        : story ? `当前 ${shortDate(story)}，点其他日期即可校准。` : '点日期即设为剧情今天。',
+                    actions: [btn('收起', () => { ui.storyPick = null; refresh(); }, 'rc-ghost')],
+                })) : null,
                 el('small', { class: 'rc-hint', text: story ? '会随剧情自动推进；手动改动即为校准。' : '未设定时会从剧情中自动识别。' }),
                 story ? btn('交还自动', () => act(() => api.setStoryDate(null), '已改回自动'), 'rc-link') : null));
         }
@@ -602,6 +620,42 @@ export function mountUI(api) {
         return out;
     }
 
+    // ---------- 主题内小月历（剧情今天、引导、上次经期共用；不调用系统日期框） ----------
+    // 定位：已有日期所在月 > 剧情年份 1 月 > 空年份（待手填）。只用于显示，不写入，不读现实日期。
+    function calAt(date) {
+        const base = toDays(date) != null ? date : (defaultStoryYear(state) ? `${defaultStoryYear(state)}-01` : '');
+        return { year: base.slice(0, 4), month: base ? +base.slice(5, 7) : 1 };
+    }
+    // cal={year,month} 由调用方保存在 ui 上；pre=预选日；today=剧情今天高亮；点日调用 onPick(d)；redraw 用于局部重绘
+    function miniCal(cal, { pre, today, onPick, hint, actions, redraw = refresh }) {
+        const validYear = /^\d{4}$/.test(cal.year);
+        const ym = validYear ? `${cal.year}-${String(cal.month).padStart(2, '0')}` : null;
+        const go = n => {
+            if (!/^\d{4}$/.test(cal.year)) { redraw(); return; } // 年份尚未填完整
+            const v = shiftMonth(`${cal.year}-${String(cal.month).padStart(2, '0')}`, n);
+            cal.year = v.slice(0, 4); cal.month = +v.slice(5, 7); redraw(); };
+        const nav = el('div', { class: 'rc-row rc-center rc-mc-nav' },
+            btn('‹', () => go(-1), 'rc-icon', '上个月'),
+            el('input', { class: 'rc-input rc-year', type: 'text', inputmode: 'numeric', maxlength: '4', 'aria-label': '年份', placeholder: '年份', value: cal.year,
+                oninput: e => { cal.year = e.target.value.replace(/\D/g, '').slice(0, 4); },
+                onchange: () => redraw() }),
+            labeled(select(String(cal.month), Array.from({ length: 12 }, (_, i) => [String(i + 1), `${i + 1}月`]), v => { cal.month = +v; redraw(); }), '月'),
+            btn('›', () => go(1), 'rc-icon', '下个月'));
+        const grid = ym ? el('div', { class: 'rc-grid rc-mc-grid', role: 'grid', 'aria-label': `${cal.year}年${cal.month}月` },
+            ['一', '二', '三', '四', '五', '六', '日'].map(w => el('span', { class: 'rc-wd', text: w })),
+            monthGrid(ym).map(d => {
+                if (!d) return el('span', { class: 'rc-cell rc-blank' });
+                const cls = ['rc-cell'];
+                if (d === today) cls.push('rc-today');
+                if (d === pre) cls.push('rc-sel');
+                return el('button', { type: 'button', class: cls.join(' '), 'aria-label': d, 'aria-pressed': String(d === pre), onclick: () => onPick(d) }, String(+d.slice(8)));
+            })) : null;
+        return el('div', { class: 'rc-minical' },
+            nav, grid,
+            el('small', { class: 'rc-hint rc-anchor-hint', text: hint(ym) }),
+            el('div', { class: 'rc-row rc-end' }, actions));
+    }
+
     // ---------- 周期页 ----------
     // 上次经期开始：点字段原地展开主题内小月历，不调用系统日期框。
     // 已存日期优先；未存时预选剧情今天；只有剧情年份时定位到该年；都没有则手填年份。展开不写入，点日或“使用剧情今天”才保存。
@@ -610,53 +664,25 @@ export function mountUI(api) {
         const story = toDays(state?.storyDate) != null ? state.storyDate : null;
         const pre = saved || story; // 预选日（仅显示）
         const a = ui.anchor;
-        const openPicker = () => {
-            const base = pre || (defaultStoryYear(state) ? `${defaultStoryYear(state)}-01` : '');
-            ui.anchor = { year: base.slice(0, 4), month: base ? +base.slice(5, 7) : 1 };
-            refresh();
-        };
+        const openPicker = () => { ui.anchor = calAt(pre); refresh(); };
         const closePicker = () => { ui.anchor = null; refresh(); };
         const save = d => act(async () => { if (d !== saved) await api.updateCycle({ anchorDate: d }); ui.anchor = null; }, '已保存');
         const head = el('button', { type: 'button', class: 'rc-datefield' + (a ? ' rc-on' : ''), 'aria-expanded': String(!!a), 'aria-label': '上次经期开始', onclick: () => (a ? closePicker() : openPicker()) },
             el('span', { class: 'rc-field-label', text: '上次经期开始' + (saved ? `：${saved}` : '（未填，自动推算）') }),
             el('span', { class: 'rc-datefield-icon', 'aria-hidden': 'true', text: a ? '▴' : '▾' }));
         if (!a) return el('div', { class: 'rc-anchor' }, head);
-
-        const validYear = /^\d{4}$/.test(a.year);
-        const ym = validYear ? `${a.year}-${String(a.month).padStart(2, '0')}` : null;
-        const go = n => {
-            if (!/^\d{4}$/.test(a.year)) { refresh(); return; } // 年份尚未填完整
-            const v = shiftMonth(`${a.year}-${String(a.month).padStart(2, '0')}`, n);
-            a.year = v.slice(0, 4); a.month = +v.slice(5, 7); refresh(); };
-        const nav = el('div', { class: 'rc-row rc-center rc-mc-nav' },
-            btn('‹', () => go(-1), 'rc-icon', '上个月'),
-            el('input', { class: 'rc-input rc-year', type: 'text', inputmode: 'numeric', maxlength: '4', 'aria-label': '年份', placeholder: '年份', value: a.year,
-                oninput: e => { a.year = e.target.value.replace(/\D/g, '').slice(0, 4); },
-                onchange: () => refresh() }),
-            labeled(select(String(a.month), Array.from({ length: 12 }, (_, i) => [String(i + 1), `${i + 1}月`]), v => { a.month = +v; refresh(); }), '月'),
-            btn('›', () => go(1), 'rc-icon', '下个月'));
-        const grid = ym ? el('div', { class: 'rc-grid rc-mc-grid', role: 'grid', 'aria-label': `${a.year}年${a.month}月` },
-            ['一', '二', '三', '四', '五', '六', '日'].map(w => el('span', { class: 'rc-wd', text: w })),
-            monthGrid(ym).map(d => {
-                if (!d) return el('span', { class: 'rc-cell rc-blank' });
-                const cls = ['rc-cell'];
-                if (d === story) cls.push('rc-today');
-                if (d === pre) cls.push('rc-sel');
-                return el('button', { type: 'button', class: cls.join(' '), 'aria-label': d, 'aria-pressed': String(d === pre), onclick: () => save(d) }, String(+d.slice(8)));
-            })) : null;
-        let hint;
-        if (!ym) hint = '剧情里还没有日期，请先填写四位年份。';
-        else if (saved) hint = `已记 ${saved}，点其他日期即可修改。`;
-        else if (story) hint = `已预选剧情今天 ${shortDate(story)}，尚未保存；点日期或“使用剧情今天”保存。`;
-        else hint = '点日期即可保存。';
+        const hint = ym => {
+            if (!ym) return '剧情里还没有日期，请先填写四位年份。';
+            if (saved) return `已记 ${saved}，点其他日期即可修改。`;
+            if (story) return `已预选剧情今天 ${shortDate(story)}，尚未保存；点日期或“使用剧情今天”保存。`;
+            return '点日期即可保存。';
+        };
         return el('div', { class: 'rc-anchor rc-open' }, head,
-            el('div', { class: 'rc-minical' },
-                nav, grid,
-                el('small', { class: 'rc-hint rc-anchor-hint', text: hint }),
-                el('div', { class: 'rc-row rc-end' },
-                    saved ? btn('清除，改回自动', () => act(async () => { await api.updateCycle({ anchorDate: null }); ui.anchor = null; }, '已清除，改为自动推算'), 'rc-link') : null,
-                    btn('收起', closePicker, 'rc-ghost'),
-                    story ? btn('使用剧情今天', () => save(story), 'rc-primary') : null)));
+            miniCal(a, { pre, today: story, onPick: save, hint, actions: [
+                saved ? btn('清除，改回自动', () => act(async () => { await api.updateCycle({ anchorDate: null }); ui.anchor = null; }, '已清除，改为自动推算'), 'rc-link') : null,
+                btn('收起', closePicker, 'rc-ghost'),
+                story ? btn('使用剧情今天', () => save(story), 'rc-primary') : null,
+            ] }));
     }
     function renderCycle() {
         const s = S(), c = C(), info = state?.cycleInfo;
@@ -686,20 +712,44 @@ export function mountUI(api) {
         const phaseKeys = [...new Set([...Object.keys(DEFAULT_PHASES), ...Object.keys(c.phaseNames || {}), ...Object.keys(c.phaseDescriptions || {}), info?.phase].filter(Boolean))];
         const reactions = Array.isArray(c.reactions) ? c.reactions : [];
         const saveReactions = list => setC({ reactions: list });
+        const phaseLabel = k => (typeof c.phaseNames?.[k] === 'string' && c.phaseNames[k].trim()) || DEFAULT_PHASES[k] || k;
+        // 阶段描述：非空自定义原样显示；缺失或空白时填入真实默认描述，可直接改
+        const phaseDesc = k => {
+            const v = c.phaseDescriptions?.[k];
+            return typeof v === 'string' && v.trim() ? v : (DEFAULT_DESCRIPTIONS?.[k] || '');
+        };
+        // r.phases 缺省为全部阶段；选空即回到全部；保留已有的多选与未知阶段键
+        const setPhases = (i, list) => saveReactions(reactions.map((x, j) => {
+            if (j !== i) return x;
+            const { phases, ...rest } = x || {};
+            return list && list.length ? { ...rest, phases: list } : rest;
+        }));
+        const reactionRow = (r, i) => {
+            const all = !Array.isArray(r?.phases);
+            const cur = all ? [] : r.phases;
+            const keys = [...new Set([...phaseKeys, ...cur])];
+            const flip = k => setPhases(i, cur.includes(k) ? cur.filter(x => x !== k) : [...cur, k]);
+            return el('div', { class: 'rc-react' },
+                el('div', { class: 'rc-phase' },
+                    el('input', { class: 'rc-input rc-grow', type: 'text', maxlength: '20', 'aria-label': '反应', value: r?.name || '', onchange: e => saveReactions(reactions.map((x, j) => j === i ? { ...x, name: e.target.value.trim() } : x)) }),
+                    el('input', { class: 'rc-input rc-num', type: 'number', min: '0', max: '100', inputmode: 'numeric', 'aria-label': '概率', value: toPct(r?.probability), onchange: e => saveReactions(reactions.map((x, j) => j === i ? { ...x, probability: fromPct(e.target.value) } : x)) }),
+                    btn('×', () => saveReactions(reactions.filter((_, j) => j !== i)), 'rc-icon', '删除反应')),
+                el('div', { class: 'rc-seg rc-react-phases', role: 'group', 'aria-label': '所属阶段' },
+                    pressBtn('全部阶段', all, () => setPhases(i, null), '全部阶段'),
+                    keys.map(k => pressBtn(phaseLabel(k), cur.includes(k), () => flip(k), phaseLabel(k)))));
+        };
         out.push(fold('高级',
             field('规律性', select(c.regularity || 'regular', REGULARITY_LABELS, v => setC({ regularity: v }))),
             toggle('显示排卵日', !!c.ovulationEnabled, v => setC({ ovulationEnabled: v })),
             modeBlock('cycle', c.mode || 'notice', m => setC({ mode: m }),
                 t => api.updateCycle({ templates: withTemplate(c.templates, c.mode || 'notice', t) })),
             el('div', { class: 'rc-sub', text: '阶段名称与描述' }),
-            phaseKeys.map(k => el('div', { class: 'rc-phase' },
+            phaseKeys.map(k => el('div', { class: 'rc-phase rc-phase-edit' },
                 el('input', { class: 'rc-input', type: 'text', maxlength: '12', 'aria-label': '阶段名称', placeholder: DEFAULT_PHASES[k] || k, value: c.phaseNames?.[k] || '', onchange: e => setC({ phaseNames: { ...(c.phaseNames || {}), [k]: e.target.value.trim() } }) }),
-                el('input', { class: 'rc-input rc-grow', type: 'text', maxlength: '80', 'aria-label': '阶段描述', placeholder: '描述（可空）', value: c.phaseDescriptions?.[k] || '', onchange: e => setC({ phaseDescriptions: { ...(c.phaseDescriptions || {}), [k]: e.target.value.trim() } }) }))),
-            el('div', { class: 'rc-sub', text: '可能的反应 · 概率%' }),
-            reactions.map((r, i) => el('div', { class: 'rc-phase' },
-                el('input', { class: 'rc-input rc-grow', type: 'text', maxlength: '20', 'aria-label': '反应', value: r?.name || '', onchange: e => saveReactions(reactions.map((x, j) => j === i ? { ...x, name: e.target.value.trim() } : x)) }),
-                el('input', { class: 'rc-input rc-num', type: 'number', min: '0', max: '100', inputmode: 'numeric', 'aria-label': '概率', value: toPct(r?.probability), onchange: e => saveReactions(reactions.map((x, j) => j === i ? { ...x, probability: fromPct(e.target.value) } : x)) }),
-                btn('×', () => saveReactions(reactions.filter((_, j) => j !== i)), 'rc-icon', '删除反应'))),
+                el('textarea', { class: 'rc-input rc-desc-input', rows: '2', maxlength: '160', 'aria-label': '阶段描述', placeholder: '描述（可空，留空用默认）', value: phaseDesc(k), onchange: e => setC({ phaseDescriptions: { ...(c.phaseDescriptions || {}), [k]: e.target.value.trim() } }) }))),
+            el('div', { class: 'rc-sub', text: '可能的反应（可选）· 概率%' }),
+            el('small', { class: 'rc-hint', text: '给周期加随机小状态：每个周期按概率抽一次，抽中时显示在上方，并按上面“怎么告诉角色”发送。可选全部阶段或单独阶段，例如“腹痛 60% · 经期”“嘴馋 40% · 黄体期”。' }),
+            reactions.map(reactionRow),
             btn('＋ 反应', () => saveReactions([...reactions, { name: '新反应', probability: 0.3 }]), 'rc-ghost')));
 
         const preg = c.pregnancy || { enabled: false, probability: DEFAULT_PREG_P, conceivedDate: null };
@@ -716,7 +766,7 @@ export function mountUI(api) {
             el('small', { class: 'rc-hint', text: '开启后，新发的剧情里出现明确已发生的相关情节时，会按概率自动判定一次，无需再点；写得隐晦时可能识别不到。同一剧情日结果固定。' }),
             toggle('允许怀孕情节', !!preg.enabled, v => setPreg({ enabled: v })),
             preg.enabled ? [
-                field('怀孕概率%', el('input', { class: 'rc-input rc-num', type: 'number', min: '0', max: '100', inputmode: 'numeric', value: toPct(pProb), onchange: e => setPreg({ probability: fromPct(e.target.value) }) })),
+                field('怀孕概率%', el('input', { class: 'rc-input rc-num', type: 'number', min: '0', max: '100', inputmode: 'numeric', value: toPct(pProb), onchange: e => setPreg({ probability: fromPct(e.target.value) }) }), 'rc-preg-prob'),
                 preg.conceivedDate
                     ? el('div', { class: 'rc-row rc-center' },
                         el('span', { class: 'rc-grow', text: `受孕 ${preg.conceivedDate}${info?.pregnancy ? ` · 预产期 ${info.pregnancy.dueDate}` : ''}` }),
@@ -826,7 +876,7 @@ export function mountUI(api) {
 
         const smart = smartParts(s);
         out.push(fold('智能识别（可选）',
-            el('small', { class: 'rc-hint', text: '默认只在本地识别，不花费额度。开启后仅在你点击时调用一次模型。' }),
+            el('small', { class: 'rc-hint', text: '只提取剧情日期和纪念日，不影响怀孕判定；开启后仅在你手动点“识别一次”时调用模型，可能收费。' }),
             toggle('允许智能识别', !!s.smartEnabled, v => { ui.smartAsk = false; setS({ smartEnabled: v }); }),
             smart.listErr ? el('small', { class: 'rc-hint rc-warn', role: 'alert', text: smart.listErr }) : null,
             s.smartEnabled ? [
@@ -865,7 +915,7 @@ export function mountUI(api) {
             el('div', { class: 'rc-head' },
                 el('b', { class: 'rc-title', text: '如常' }),
                 el('div', { class: 'rc-tabs', role: 'tablist' },
-                    Object.entries(tabs).map(([k, t]) => el('button', { type: 'button', role: 'tab', 'aria-selected': String(ui.tab === k), class: 'rc-tab' + (ui.tab === k ? ' rc-on' : ''), text: t, onclick: () => { ui.tab = k; ui.msg = ''; ui.editing = null; ui.anchor = null; ui.pregResult = null; refresh(); } }))),
+                    Object.entries(tabs).map(([k, t]) => el('button', { type: 'button', role: 'tab', 'aria-selected': String(ui.tab === k), class: 'rc-tab' + (ui.tab === k ? ' rc-on' : ''), text: t, onclick: () => { ui.tab = k; ui.msg = ''; ui.editing = null; ui.anchor = null; ui.storyPick = null; ui.pregResult = null; refresh(); } }))),
                 btn('×', closePanel, 'rc-icon rc-close', '关闭')),
             notes.length ? el('div', { class: 'rc-msg rc-error', role: 'alert', text: notes.join('；') + '（详情见控制台 [如常]）' }) : null,
             ui.msg ? el('div', { class: 'rc-msg', role: 'status', text: ui.msg }) : null,
@@ -936,10 +986,34 @@ export function mountUI(api) {
             }
         });
         const skip = () => act(async () => { ui.onboardHidden = true; await api.updateSettings({ onboardingDone: true }); });
+        // 剧情今天：点开主题小月历选日，只记在草稿里，“直接开始/调整”时才保存；只重绘本卡片的日期区，保留其余输入
+        const dateBox = el('div', { class: 'rc-ob-date' });
+        let cal = null; // 每张引导卡片各自的展开状态
+        const drawDate = () => {
+            const open = !!cal;
+            const head = el('button', { type: 'button', class: 'rc-datefield' + (open ? ' rc-on' : ''), 'aria-expanded': String(open), 'aria-label': '剧情今天',
+                onclick: () => { cal = open ? null : calAt(draft.date); drawDate(); } },
+                el('span', { class: 'rc-field-label', text: draft.date ? `剧情今天：${draft.date}` : '剧情今天（可空，自动识别）' }),
+                el('span', { class: 'rc-datefield-icon', 'aria-hidden': 'true', text: open ? '▴' : '▾' }));
+            clear(dateBox);
+            dateBox.appendChild(head);
+            if (open) {
+                dateBox.appendChild(miniCal(cal, {
+                    pre: toDays(draft.date) != null ? draft.date : null, today: state?.storyDate || null, redraw: drawDate,
+                    onPick: d => { draft.date = d; cal = null; drawDate(); },
+                    hint: ym => (ym ? '点日期即选中，开始时保存。' : '剧情里还没有日期，可先填写四位年份再点日期，或留空自动识别。'),
+                    actions: [
+                        draft.date ? btn('不设定', () => { draft.date = ''; cal = null; drawDate(); }, 'rc-link') : null,
+                        btn('收起', () => { cal = null; drawDate(); }, 'rc-ghost'),
+                    ],
+                }));
+            }
+        };
+        drawDate();
         return el('div', { class: 'rc-sheet rc-onboard', 'aria-label': '如常 引导' },
             el('div', { class: 'rc-big', text: '如常' }),
             el('p', { class: 'rc-desc', text: '记住剧情里的日子：今天几号、纪念日、周期。默认本地运行，不额外调用模型。' }),
-            field('剧情今天（可空，自动识别）', el('input', { class: 'rc-input', type: 'date', value: draft.date, oninput: e => { draft.date = e.target.value; } })),
+            dateBox,
             toggle('启用周期', draft.cycle, v => { draft.cycle = v; }),
             el('div', { class: 'rc-row rc-end' },
                 btn('跳过', skip, 'rc-link'),

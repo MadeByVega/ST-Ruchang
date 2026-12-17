@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getCycleInfo, buildInjection, evaluatePregnancy, previewPregnancy, isPregnancyOpportunity, getPromptView } from '../cycle.js';
+import { getCycleInfo, buildInjection, evaluatePregnancy, previewPregnancy, isPregnancyOpportunity, getPromptView, DEFAULT_DESCRIPTIONS } from '../cycle.js';
 
 const cycle = () => ({
     seed: 'story-a', enabled: true, mode: 'notice', anchorDate: '2024-01-01',
@@ -212,4 +212,61 @@ test('prompt views never send samples or facts when disabled or unavailable', ()
     assert.equal(getPromptView(state, 'cycle', 'notice').actual, '');
     assert.equal(getPromptView(state, 'anniversaries', 'notice').actual, '');
     assert.deepEqual(getPromptView(state, 'unknown', 'notice'), { template: '', defaultTemplate: '', actual: '', example: '' });
+});
+
+test('phase descriptions fall back for missing or blank values in views and injections', () => {
+    const c = { ...cycle(), phaseDescriptions: { period: '  ', follicular: '自定义描述' } };
+    const state = { storyDate: '2024-01-01', cycle: c, settings: {} };
+    assert.equal(getCycleInfo(c, state.storyDate).description, DEFAULT_DESCRIPTIONS.period);
+    assert.ok(buildInjection(state).includes(DEFAULT_DESCRIPTIONS.period));
+    assert.ok(getPromptView(state, 'cycle', 'notice').example.includes(DEFAULT_DESCRIPTIONS.period));
+    state.storyDate = '2024-01-06';
+    assert.equal(getCycleInfo(c, state.storyDate).description, '自定义描述');
+    assert.ok(buildInjection(state).includes('自定义描述'));
+    c.mode = 'player';
+    assert.equal(buildInjection(state), '');
+    c.mode = 'notice';
+    c.pregnancy = { enabled: true, conceivedDate: '2024-01-01' };
+    assert.equal(buildInjection(state), '虚构孕期：2周5天');
+    state.settings.injectEnabled = false;
+    assert.equal(buildInjection(state), '');
+});
+
+test('reactions respect phases and ignore placeholders without rerolling on refresh', () => {
+    const c = { ...cycle(), reactions: [
+        { name: '经期反应', probability: 1, phases: ['period'] },
+        { name: '卵泡反应', probability: 1, phases: ['follicular'] },
+        { name: '排卵反应', probability: 1, phases: ['ovulation'] },
+        { name: '黄体反应', probability: 1, phases: ['luteal'] },
+        { name: '不适用', probability: 1, phases: [] },
+        { name: '新反应', probability: 1 }, { name: '  ', probability: 1 },
+        { name: '概率反应', probability: 0.5 }, { name: '不会出现', probability: 0 },
+    ] };
+    for (const [date, expected] of [['2024-01-01', '经期反应'], ['2024-01-06', '卵泡反应'],
+        ['2024-01-14', '排卵反应'], ['2024-01-20', '黄体反应']]) {
+        const result = getCycleInfo(c, date).reactions;
+        assert.ok(result.includes(expected));
+        assert.ok(result.every(name => name === expected || name === '概率反应'));
+        assert.deepEqual(getCycleInfo(c, date).reactions, result);
+        const withBlank = { ...c, reactions: [...c.reactions, { name: '新反应', probability: 1 }, { name: '' }] };
+        assert.deepEqual(getCycleInfo(withBlank, date).reactions, result);
+    }
+    const outcomes = new Set();
+    for (let year = 2024; year < 2030; year++) {
+        const date = `${year}-01-01`;
+        const a = getCycleInfo(c, date).reactions.includes('概率反应');
+        outcomes.add(a);
+        assert.equal(getCycleInfo(c, date).reactions.includes('概率反应'), a);
+    }
+    assert.equal(outcomes.size, 2);
+});
+
+test('saved reaction rolls keep the original row index algorithm', () => {
+    const c = { ...cycle(), reactions: [
+        { name: '疲倦', probability: 0.5 }, { name: '头痛', probability: 0.5 }, { name: '困倦', probability: 0.5 },
+    ] };
+    assert.deepEqual(getCycleInfo(c, '2024-01-01').reactions, ['头痛', '困倦']);
+    assert.deepEqual(getCycleInfo(c, '2024-01-29').reactions, ['头痛']);
+    assert.deepEqual(getCycleInfo(c, '2024-02-26').reactions, ['疲倦']);
+    assert.deepEqual(getCycleInfo(c, '2024-03-25').reactions, []);
 });

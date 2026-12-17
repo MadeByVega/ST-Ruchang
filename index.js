@@ -1,19 +1,23 @@
 import { user_avatar } from '/scripts/personas.js';
 import * as stUser from '/scripts/user.js';
-import { mountUI } from './ui.js?v=0.1.3';
-import { getCycleInfo, buildInjection, previewPregnancy, getPromptView } from './cycle.js?v=0.1.3';
-import { deriveTimeline, messagesHash, validDate } from './timeline.js?v=0.1.3';
-import { settings, globalData, chatData, cycleData } from './storage.js?v=0.1.3';
-import { recognize, CUSTOM_PREFIX } from './smart.js?v=0.1.3';
-import { createCustomConnections } from './custom-connections.js?v=0.1.3';
-import { currentConception, resetPregnancy, considerPregnancy } from './pregnancy.js?v=0.1.3';
-import { getDatePromptView } from './date-prompt.js?v=0.1.3';
+import * as stScript from '/script.js';
+import * as stGroup from '/scripts/group-chats.js';
+import { mountUI } from './ui.js?v=0.1.4';
+import { getCycleInfo, buildInjection, previewPregnancy, getPromptView } from './cycle.js?v=0.1.4';
+import { deriveTimeline, messagesHash, validDate } from './timeline.js?v=0.1.4';
+import { settings, globalData, chatData, cycleData } from './storage.js?v=0.1.4';
+import { recognize, CUSTOM_PREFIX } from './smart.js?v=0.1.4';
+import { createCustomConnections } from './custom-connections.js?v=0.1.4';
+import { currentConception, resetPregnancy, considerPregnancy } from './pregnancy.js?v=0.1.4';
+import { getDatePromptView } from './date-prompt.js?v=0.1.4';
+import { createUpdateReloadGuard } from './update-reload.js?v=0.1.4';
 
 const context = () => SillyTavern.getContext();
 const customConnections=createCustomConnections(context,()=>stUser.accountsEnabled && !stUser.currentUser ? null : (stUser.getCurrentUserHandle?.() || stUser.currentUser?.handle || 'default-user'));
 const hashMessages = c => messagesHash(c.chat);
 const chatKey = c => JSON.stringify([c.groupId ?? null,c.characterId ?? null,c.chatId ?? null]);
-let view, cachedKey='', cachedTimeline, seenChat=null, seenEvents=new Set(), observedChat=null, observedCount=0;
+let view, cachedKey='', cachedTimeline, seenChat=null, seenEvents=new Set(), observedChat=null, observedCount=0, recognizing=0, reloadGuard;
+export function onExtensionUpdate() { reloadGuard?.onUpdate(); }
 function state() {
     const c=context(), opts=settings(c);
     if (!c.chatId) return {settings:opts,storyDate:null,storyYear:null,events:[],cycle:{},cycleInfo:null,preview:''};
@@ -57,7 +61,7 @@ const api={
     listCustomConnections() { return customConnections.list(); },
     saveCustomConnection(data) { const id=customConnections.save(data); refresh(); return id; },
     deleteCustomConnection(id) { customConnections.delete(id); refresh(); },
-    async recognizeOnce() { const c=requireChat(), id=chatKey(c), hash=hashMessages(c), index=c.chat.length, opts=settings(c); const custom=opts.smartProfileId?.startsWith(CUSTOM_PREFIX) ? customConnections.resolve(opts.smartProfileId) : null; const result=await recognize(c,opts,c.chat,custom); const now=context(); if (chatKey(now)!==id || hashMessages(now)!==hash) throw new Error('聊天已变化，识别结果未保存'); const d=chatData(now); d.smart ??=[]; d.smart=d.smart.filter(x=>x.prefix!==hash); d.smart.push({...result,index,prefix:hash}); now.saveMetadataDebounced(); refresh(); return result; },
+    async recognizeOnce() { const c=requireChat(), id=chatKey(c), hash=hashMessages(c), index=c.chat.length, opts=settings(c); const custom=opts.smartProfileId?.startsWith(CUSTOM_PREFIX) ? customConnections.resolve(opts.smartProfileId) : null; recognizing++; try { const result=await recognize(c,opts,c.chat,custom); const now=context(); if (chatKey(now)!==id || hashMessages(now)!==hash) throw new Error('聊天已变化，识别结果未保存'); const d=chatData(now); d.smart ??=[]; d.smart=d.smart.filter(x=>x.prefix!==hash); d.smart.push({...result,index,prefix:hash}); now.saveMetadataDebounced(); refresh(); return result; } finally { recognizing--; } },
     tryPregnancy() { return previewPregnancy(state().cycle); },
 };
 
@@ -74,6 +78,11 @@ function onNewMessage(index,type,fromUser) {
 }
 function init() {
     const c=context(); globalData(c); observedChat=chatKey(c); observedCount=c.chat.length; view=mountUI(api);
+    let extensionName=''; try { extensionName=decodeURIComponent(new URL(import.meta.url).pathname.split('/').at(-2) || ''); } catch { /* 不确定扩展目录时不会自动刷新 */ }
+    reloadGuard=createUpdateReloadGuard({doc:document,location:globalThis.location,getContext:context,extensionName,
+        isGenerating:()=>typeof stScript.isGenerating==='function' ? stScript.isGenerating() : (typeof stScript.is_send_press==='boolean' && typeof stGroup.is_group_generating==='boolean' ? stScript.is_send_press || stGroup.is_group_generating : true),
+        isBusy:()=>recognizing || !!stScript.isChatSaving,
+        notify:message=>{ if (globalThis.toastr?.warning) globalThis.toastr.warning(message,'如常',{timeOut:0,extendedTimeOut:0}); else globalThis.alert?.(message); }});
     if (c.eventTypes.CHAT_CHANGED) c.eventSource.on(c.eventTypes.CHAT_CHANGED,onChatChanged);
     if (c.eventTypes.MESSAGE_SENT) c.eventSource.on(c.eventTypes.MESSAGE_SENT,(index)=>onNewMessage(index,'sent',true));
     if (c.eventTypes.MESSAGE_RECEIVED) c.eventSource.on(c.eventTypes.MESSAGE_RECEIVED,(index,type)=>onNewMessage(index,type,false));

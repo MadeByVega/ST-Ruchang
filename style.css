@@ -196,7 +196,6 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
     color-scheme: light dark;
 }
 .rc-root textarea.rc-input { resize: vertical; }
-.rc-root .rc-num { width: 72px; flex: 0 0 72px; }
 .rc-root .rc-row > .rc-input.rc-grow { width: auto; }
 
 /* 开关 */
@@ -327,6 +326,28 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 .rc-edit { background: none; border: 1px dashed var(--rc-line); }
 .rc-phase { display: flex; gap: 6px; align-items: center; }
 .rc-phase > .rc-input:first-child:not(.rc-grow) { width: 34%; flex: 0 0 34%; }
+/* 阶段描述：多行可见，手机短行不截断 */
+.rc-phase-edit { align-items: flex-start; }
+.rc-phase-edit > .rc-input:first-child { width: 30%; flex: 0 0 30%; max-width: 110px; }
+.rc-root .rc-phase-edit > textarea.rc-desc-input { flex: 1 1 auto; min-width: 0; width: auto; min-height: 52px; resize: vertical; white-space: pre-wrap; word-break: break-word; line-height: 1.35; }
+/* 可能的反应：名称/概率一行，所属阶段一行小按钮 */
+.rc-react { display: flex; flex-direction: column; gap: 4px; padding: 6px 0; border-top: 1px solid var(--rc-line); }
+.rc-react-phases .rc-btn { min-height: 26px; padding: 2px 8px; font-size: 0.88em; }
+/* 数字框：限定宽高，避免主题对 input 的 min-height/padding 把它撑成方块 */
+.rc-root input.rc-input.rc-num {
+    width: 72px; min-width: 0; max-width: 72px; flex: 0 0 72px;
+    height: 34px; min-height: 0; max-height: 34px;
+    padding: 4px 6px; margin: 0; line-height: 1.2; text-align: center;
+}
+/* 怀孕概率：标签与输入同一行 */
+.rc-root .rc-field.rc-preg-prob { flex-direction: row; align-items: center; justify-content: flex-start; gap: 8px; }
+.rc-root .rc-preg-prob > .rc-field-label { font-size: 0.92em; color: var(--rc-fg); }
+/* 剧情今天：字段按钮与 ±1 同一行 */
+.rc-story-row { flex-wrap: nowrap; }
+.rc-story-row > .rc-datefield { flex: 1 1 auto; min-width: 0; }
+.rc-story-row > .rc-datefield .rc-field-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rc-ob-date, .rc-story-pick { display: flex; flex-direction: column; gap: 4px; }
+.rc-root .rc-story-pick .rc-year, .rc-root .rc-ob-date .rc-year { flex: 0 0 76px; width: 76px; text-align: center; }
 .rc-pre {
     margin: 0;
     white-space: pre-wrap;
