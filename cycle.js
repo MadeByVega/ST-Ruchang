@@ -62,7 +62,7 @@ export function getCycleInfo(cycle, storyDate) {
     if (cycle.pregnancy?.enabled === true && gestation !== null) {
         return {
             date: storyDate, day: null, length: null, phase: null, phaseName: '孕期', description: '',
-            periodStart: null, ovulationDate: null, reactions: [],
+            periodStart: null, nextPeriodDate: null, daysUntilNextPeriod: null, ovulationDate: null, reactions: [],
             pregnancy: { weeks: Math.floor(gestation / 7), days: gestation % 7, dueDate: formatDate(conception + 266) },
         };
     }
@@ -105,6 +105,8 @@ export function getCycleInfo(cycle, storyDate) {
     return {
         date: storyDate, day, length, phase, phaseName, description,
         periodStart: formatDate(periodStart),
+        nextPeriodDate: formatDate(periodStart + length),
+        daysUntilNextPeriod: periodStart + length - today,
         ovulationDate: cycle.ovulationEnabled === true ? formatDate(periodStart + ovulationDay - 1) : null,
         reactions, pregnancy: null,
     };
@@ -181,12 +183,7 @@ function sharedFacts(state) {
         || parseDate(state.storyDate) === null) return facts;
     const info = state.settings?.cycleEnabled === false ? null : getCycleInfo(state.cycle, state.storyDate);
     if (info) {
-        const details = info.pregnancy
-            ? [`虚构孕期：${info.pregnancy.weeks}周${info.pregnancy.days}天`]
-            : [`剧情生理阶段：${info.phaseName}`];
-        if (!info.pregnancy && info.description) details.push(info.description);
-        if (!info.pregnancy && info.reactions.length) details.push(`可能的感受：${info.reactions.join('、')}`);
-        facts.cycle = details.join('；');
+        facts.cycle = cycleFacts(info, state.cycle);
     }
     const anniversary = state.settings?.anniversaries;
     if (anniversary?.enabled === true && state.settings?.calendarEnabled !== false) {
@@ -194,6 +191,22 @@ function sharedFacts(state) {
         facts.anniversaries = notes.join('；');
     }
     return facts;
+}
+
+function cycleFacts(info, cycle) {
+    if (info.pregnancy) return `虚构孕期：${info.pregnancy.weeks}周${info.pregnancy.days}天`;
+    const details = [`剧情生理阶段：${info.phaseName}`];
+    const periodName = cleanText(cycle?.phaseNames?.period) || DEFAULT_NAMES.period;
+    if (info.phase === 'period') {
+        const start = info.periodStart ? `，本次开始于${info.periodStart}` : '';
+        details.push(`${periodName}第${info.day}天${start}`);
+    }
+    if (info.nextPeriodDate) {
+        details.push(`下次预计${periodName}：${info.nextPeriodDate}（还有${info.daysUntilNextPeriod}天）`);
+    }
+    if (info.description) details.push(info.description);
+    if (info.reactions.length) details.push(`可能的感受：${info.reactions.join('、')}`);
+    return details.join('；');
 }
 
 function promptConfig(state, kind) {
@@ -235,9 +248,11 @@ export function getPromptView(state, kind, mode) {
     const activeMode = config.mode ?? 'notice';
     const facts = sharedFacts(state)[kind];
     const actual = mode === activeMode && mode !== 'player' ? renderPrompt(template, facts) : '';
+    const exampleCycle = { anchorDate: '2024-01-01', length: state?.cycle?.length,
+        periodLength: state?.cycle?.periodLength, phaseNames: state?.cycle?.phaseNames,
+        phaseDescriptions: state?.cycle?.phaseDescriptions };
     const exampleFacts = kind === 'cycle'
-        ? `剧情生理阶段：${cleanText(state?.cycle?.phaseNames?.period) || DEFAULT_NAMES.period}；${cleanText(state?.cycle?.phaseDescriptions?.period) || DEFAULT_DESCRIPTIONS.period}`
-        : '相遇：第100天里程碑';
+        ? cycleFacts(getCycleInfo(exampleCycle, '2024-01-01'), exampleCycle) : '相遇：第100天里程碑';
     const example = mode === 'player' ? '仅玩家查看，不发送提示词。' : renderPrompt(template, exampleFacts);
     return { template, defaultTemplate: fallback, actual, example };
 }

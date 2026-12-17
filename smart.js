@@ -1,4 +1,4 @@
-import { validDate, fingerprint } from './timeline.js?v=0.1.4';
+import { validDate, fingerprint } from './timeline.js?v=0.1.5';
 export const CUSTOM_PREFIX = 'ruchang-custom:';
 
 // Accept a base URL or a complete chat/completions URL, never another origin.

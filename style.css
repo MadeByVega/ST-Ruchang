@@ -358,6 +358,19 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
     max-height: 180px;
     overflow: auto;
 }
+/* 实际发送/示例改用 div，并压住主题对 pre/代码块的不换行与限高 */
+.rc-root .rc-pre { display: block; height: auto; white-space: pre-wrap; overflow-wrap: anywhere; text-overflow: clip; }
+/* 注入预览：剧情日/周期/纪念日分行 */
+.rc-inject { display: flex; flex-direction: column; gap: 6px; }
+.rc-inject-row { display: grid; grid-template-columns: 4em 1fr; column-gap: 8px; align-items: start; font-size: 0.88em; }
+.rc-inject-k { color: var(--rc-muted); }
+.rc-inject-v { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.rc-inject-off .rc-inject-v { color: var(--rc-muted); font-style: italic; }
+.rc-inject-wrap { display: flex; flex-direction: column; gap: 6px; }
+.rc-inject-check { grid-column: 2; font-size: 0.9em; color: var(--rc-muted); }
+.rc-check-present { color: inherit; }
+.rc-check-missing { color: var(--rc-period); }
+.rc-cycle-detail { display: block; }
 .rc-confirm { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 10px; border: 1px solid var(--rc-accent); }
 .rc-root .rc-warn { color: var(--rc-period); }
 .rc-anchor { display: flex; flex-direction: column; gap: 4px; }

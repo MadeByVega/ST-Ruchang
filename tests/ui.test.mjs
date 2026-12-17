@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mountUI, describeEvent, monthGrid, addDays, diffDays, toDays, resolveAnchor, defaultStoryYear } from '../ui.js';
-import { getPromptView } from '../cycle.js';
+import { getPromptView, buildInjection, getCycleInfo } from '../cycle.js';
 import { getDatePromptView } from '../date-prompt.js';
 
 // ---------- 最小假 DOM ----------
@@ -117,7 +117,7 @@ function makeApi(initial = defaultState()) {
         getState: () => ({
             ...structuredClone(st),
             cycleInfo: st.settings.cycleEnabled ? { date: st.storyDate, day: 3, length: 28, phase: 'period', phaseName: '经期', description: '<b>x</b>', periodStart: '2025-03-08', ovulationDate: '2025-03-22', reactions: ['腹痛'], pregnancy: st.cycle.pregnancy?.enabled && st.cycle.pregnancy.conceivedDate ? { weeks: 3, days: 2, dueDate: '2025-11-22' } : null } : null,
-            preview: '[如常] 剧情日 2025-03-10',
+            preview: [getDatePromptView(st, st.settings.dateMode || 'notice').actual, buildInjection(st)].filter(Boolean).join('\n'),
         }),
         updateSettings: async p => { calls.push(['updateSettings', p]); Object.assign(st.settings, p); after(); },
         setStoryDate: async d => { calls.push(['setStoryDate', d]); st.storyDate = d; after(); },
@@ -192,7 +192,7 @@ test('mounts bar before send_form, wand item, settings drawer and onboarding', (
     assert.equal(form.children[1].id, 'send_form');
     assert.equal(chat.children.length, 0, 'never writes into chat messages');
     assert.match(bar.textContent, /3月10日/);
-    assert.match(bar.textContent, /经期 D3/);
+    assert.match(bar.textContent, /经期 · 第3天/);
     assert.ok(doc.getElementById('rc_wand'));
     assert.equal(doc.getElementById('rc_wand').parentNode.id, 'extensionsMenu');
     assert.equal(doc.getElementById('rc_settings').parentNode.id, 'extensions_settings2');
@@ -436,7 +436,10 @@ test('settings: module toggles, preview, smart needs confirm with cost/scope', a
     const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; });
     ui.open('settings');
     let ov = overlays(doc)[0];
-    assert.match(ov.textContent, /\[如常\] 剧情日 2025-03-10/);
+    const row = (root, kind) => root.findAll(n => n.attributes['data-kind'] === kind)[0];
+    assert.equal(row(ov, 'date').textContent, '剧情日准备写入：当前剧情日期：2025-03-10。');
+    assert.equal(row(ov, 'cycle').textContent, '周期准备写入：' + api.getPromptView('cycle', 'notice').actual);
+    assert.match(row(ov, 'anniversaries').textContent, /^纪念日不写入：今天没有纪念日或里程碑$/);
     for (const t of ['剧情日', '纪念日', '周期', '提醒', '写入提示词', '细栏', '同一玩家人设共享周期']) {
         assert.ok(ov.findAll(n => n.tagName === 'LABEL' && n.textContent.startsWith(t)).length, t);
     }
@@ -514,7 +517,7 @@ test('works with real cycle.js shapes (phase keys, 0..1 probabilities, pregnancy
     const ui = mountUI(api);
     api.bind(ui);
     const bar = env.form.children[0];
-    assert.match(bar.textContent, /经期 D3/);
+    assert.match(bar.textContent, /经期 · 第3天/);
     assert.ok(hasCls(bar.findAll(n => hasCls(n, 'rc-cycle'))[0], 'rc-period'));
     ui.open('cycle');
     let ov = overlays(env.doc)[0];
@@ -899,7 +902,7 @@ test('wand and bar use native SillyTavern Popup with HTMLElement content; reentr
     assert.equal(overlays(doc).length, 0, 'no self-built dialog');
     assert.equal(doc.topLayer.length, 0);
     // 已打开时再点：复用同一个弹窗，只切换内容
-    byText(form, '经期 D3').dispatch('click');
+    byText(form, '经期 · 第3天').dispatch('click');
     assert.equal(pops.length, 1);
     assert.equal(pops.created.length, 1);
     assert.match(p.dlg.textContent, /上次经期开始/);
@@ -1270,15 +1273,17 @@ function openPrompt(doc) {
 const actualOf = d => d.findAll(n => hasCls(n, 'rc-actual'))[0].textContent;
 const sampleOf = d => d.findAll(n => hasCls(n, 'rc-sample'))[0]?.textContent;
 const tplArea = d => d.findAll(n => n.tagName === 'TEXTAREA');
+// 真实 cycle.js 对默认测试状态（剧情日 2025-03-10，上次 2025-03-08）生成的周期事实
+const CYCLE_FACTS = '剧情生理阶段：经期；经期第3天，本次开始于2025-03-08；下次预计经期：2025-04-05（还有26天）；容易累';
 
 test('cycle prompt: view actual vs sample, save/restore per mode keeps other keys, player sends nothing', async () => {
     const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; s.cycle.templates = { care: '关心{内容}' }; s.cycle.phaseDescriptions = { period: '容易累' }; });
     ui.open('cycle');
     assert.equal(tplArea(promptBox(doc)).length, 0, 'collapsed by default');
     let d = openPrompt(doc);
-    assert.match(actualOf(d), /^剧情生理阶段：经期；容易累$/);
+    assert.equal(actualOf(d), CYCLE_FACTS);
     assert.match(d.textContent, /示例（虚构内容，不会发送）/);
-    assert.equal(sampleOf(d), '剧情生理阶段：经期；容易累', 'sample uses the phase description (cycle.js 0.1.4)');
+    assert.equal(sampleOf(d), '剧情生理阶段：经期；经期第1天，本次开始于2024-01-01；下次预计经期：2024-01-29（还有28天）；容易累', 'sample uses the phase description');
     assert.equal(tplArea(d).length, 1);
     assert.equal(tplArea(d)[0].value, '{内容}');
     pick(tplArea(d)[0], '轻轻提一句', 'input');
@@ -1286,7 +1291,7 @@ test('cycle prompt: view actual vs sample, save/restore per mode keeps other key
     await tick();
     assert.deepEqual(api.calls.at(-1), ['updateCycle', { templates: { care: '关心{内容}', notice: '轻轻提一句' } }]);
     d = promptBox(doc);
-    assert.equal(actualOf(d), '剧情生理阶段：经期；容易累。轻轻提一句', 'missing placeholder: facts first');
+    assert.equal(actualOf(d), CYCLE_FACTS + '。轻轻提一句', 'missing placeholder: facts first');
     assert.equal(tplArea(d)[0].value, '轻轻提一句');
     byText(d, '恢复默认').dispatch('click');
     await tick();
@@ -1302,7 +1307,7 @@ test('cycle prompt: view actual vs sample, save/restore per mode keeps other key
     await tick();
     d = promptBox(doc);
     assert.equal(tplArea(d)[0].value, '关心{内容}', 'each mode edits its own template');
-    assert.equal(actualOf(d), '关心剧情生理阶段：经期；容易累');
+    assert.equal(actualOf(d), '关心' + CYCLE_FACTS);
     byText(overlays(doc)[0], '仅用户').dispatch('click');
     await tick();
     d = promptBox(doc);
@@ -1322,7 +1327,7 @@ test('custom mode: legacy customInstruction shown in the single editor, saved to
     await tick();
     assert.deepEqual(api.calls.at(-1), ['updateCycle', { templates: { custom: '{内容}，新说法' } }]);
     assert.equal(api.raw.cycle.customInstruction, '旧说法', 'legacy field untouched');
-    assert.equal(actualOf(promptBox(doc)), '剧情生理阶段：经期；容易累，新说法');
+    assert.equal(actualOf(promptBox(doc)), CYCLE_FACTS + '，新说法');
 });
 
 test('anniversary prompt: empty facts say not sent, save keeps settings and other templates', async () => {
@@ -1347,13 +1352,16 @@ test('anniversary prompt: empty facts say not sent, save keeps settings and othe
     assert.equal(actualOf(promptBox(doc)), '初遇：第100天里程碑');
 });
 
-test('date prompt in settings: player/notice only, default notice, save/clear dateTemplate, full preview kept', async () => {
+test('date prompt in settings: off/notice only, default notice, save/clear dateTemplate, full preview kept', async () => {
     const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; });
     ui.open('settings');
     let ov = overlays(doc)[0];
-    assert.match(ov.textContent, /\[如常\] 剧情日 2025-03-10/, 'full injection preview kept');
+    assert.ok(ov.findAll(n => n.tagName === 'SUMMARY' && n.textContent === '告诉角色今天的日期').length, 'renamed fold');
+    assert.equal(ov.findAll(n => n.tagName === 'SUMMARY' && n.textContent === '剧情日提示').length, 0);
+    assert.equal(injRow(ov, 'date').textContent, '剧情日准备写入：当前剧情日期：2025-03-10。', 'full injection preview kept');
+    assert.equal(injRow(ov, 'cycle').textContent, '周期准备写入：' + api.getPromptView('cycle', 'notice').actual);
     const seg = promptBox(doc).parentNode.findAll(n => hasCls(n, 'rc-seg'))[0];
-    assert.deepEqual(seg.children.map(b => b.textContent), ['仅用户', '仅告知']);
+    assert.deepEqual(seg.children.map(b => b.textContent), ['关闭', '仅告知']);
     assert.ok(hasCls(byText(seg, '仅告知'), 'rc-on'), 'default notice');
     let d = openPrompt(doc);
     assert.equal(actualOf(d), '当前剧情日期：2025-03-10。');
@@ -1372,12 +1380,115 @@ test('date prompt in settings: player/notice only, default notice, save/clear da
     byText(promptBox(doc), '恢复默认').dispatch('click');
     await tick();
     assert.deepEqual(api.calls.at(-1), ['updateSettings', { dateTemplate: '' }]);
-    byText(promptBox(doc).parentNode, '仅用户').dispatch('click');
+    byText(promptBox(doc).parentNode, '关闭').dispatch('click');
     await tick();
-    assert.deepEqual(api.calls.at(-1), ['updateSettings', { dateMode: 'player' }]);
-    d = promptBox(doc);
-    assert.equal(actualOf(d), '仅用户：本项不发送给角色。');
-    assert.equal(tplArea(d).length, 0);
+    assert.deepEqual(api.calls.at(-1), ['updateSettings', { dateMode: 'off' }]);
+    ov = overlays(doc)[0];
+    assert.equal(promptBox(doc), undefined, 'off hides the template editor');
+    assert.ok(hasCls(byText(ov, '关闭'), 'rc-on'));
+    assert.equal(injRow(ov, 'date').textContent, '剧情日不写入：已关闭，不告诉角色日期');
+    assert.equal(api.getState().preview.includes('当前剧情日期'), false, 'off sends no date');
+    assert.equal(api.getState().storyDate, '2025-03-10', 'story calendar unaffected');
+    assert.match(injRow(ov, 'cycle').textContent, /^周期准备写入：/, 'cycle unaffected');
+    byText(ov, '仅告知').dispatch('click');
+    await tick();
+    assert.deepEqual(api.calls.at(-1), ['updateSettings', { dateMode: 'notice' }]);
+    assert.equal(actualOf(promptBox(doc)), '当前剧情日期：2025-03-10。');
+});
+
+test('date mode: legacy player shows as off without rewriting; clicking off again does nothing', async () => {
+    const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; s.settings.dateMode = 'player'; });
+    ui.open('settings');
+    const ov = overlays(doc)[0];
+    const off = byText(ov, '关闭');
+    assert.equal(off.getAttribute('aria-checked'), 'true');
+    assert.equal(byText(ov, '仅用户'), undefined, 'date has no separate player option');
+    assert.equal(promptBox(doc), undefined);
+    off.dispatch('click');
+    await tick();
+    assert.equal(api.calls.length, 0);
+    assert.equal(injRow(ov, 'date').textContent, '剧情日不写入：已关闭，不告诉角色日期');
+});
+
+test('cycle bar and detail: countdown instead of D-number, period day, custom names, pregnancy', async () => {
+    const base = { date: '2025-03-30', day: 23, length: 28, phase: 'luteal', phaseName: '黄体期', description: '', periodStart: '2025-03-08', nextPeriodDate: '2025-04-05', daysUntilNextPeriod: 6, ovulationDate: null, reactions: [], pregnancy: null };
+    const mk = (info, mut) => {
+        const t = setup(s => { s.settings.onboardingDone = true; mut?.(s); });
+        const get = t.api.getState;
+        t.api.getState = () => ({ ...get(), cycleInfo: info });
+        t.ui.refresh();
+        return t;
+    };
+    let t = mk(base);
+    const chip = () => t.form.children[0].findAll(n => hasCls(n, 'rc-cycle'))[0].textContent;
+    assert.equal(chip(), '黄体期 · 距下次经期约6天');
+    assert.doesNotMatch(t.form.children[0].textContent, /D23/);
+    t.ui.open('cycle');
+    let ov = overlays(t.doc)[0];
+    assert.match(ov.textContent, /本次经期从 2025-03-08 开始，今天是那天起第 23 天（本周期共 28 天）/);
+    assert.match(ov.textContent, /下次经期预计 2025-04-05（约6天后）/);
+    assert.doesNotMatch(ov.textContent, /第 23 \/ 28 天/);
+    t.ui.destroy();
+
+    t = mk({ ...base, day: 2, phase: 'period', phaseName: '月事', daysUntilNextPeriod: 27 }, s => { s.cycle.phaseNames = { period: '月事' }; });
+    assert.equal(chip(), '月事 · 第2天');
+    t.ui.destroy();
+    t = mk({ ...base, phaseName: '低潮' }, s => { s.cycle.phaseNames = { period: '月事', luteal: '低潮' }; });
+    assert.equal(chip(), '低潮 · 距下次月事约6天');
+    t.ui.destroy();
+    t = mk({ ...base, day: null, phase: null, phaseName: '孕期', periodStart: null, nextPeriodDate: null, daysUntilNextPeriod: null, pregnancy: { weeks: 5, days: 1, dueDate: '2025-11-01' } });
+    assert.equal(chip(), '孕5周+1');
+    t.ui.open('cycle');
+    ov = overlays(t.doc)[0];
+    assert.match(ov.textContent, /预产期 2025-11-01/);
+    assert.doesNotMatch(ov.textContent, /下次经期预计/);
+    t.ui.destroy();
+});
+
+test('cycle detail with real cycle.js info uses periodStart and nextPeriodDate', () => {
+    const { doc, ui } = realSetup();
+    ui.open('cycle');
+    const ov = overlays(doc)[0];
+    assert.match(ov.textContent, /本次经期从 \d{4}-\d{2}-\d{2} 开始，今天是那天起第 \d+ 天/);
+    assert.match(ov.textContent, /下次经期预计 \d{4}-\d{2}-\d{2}/);
+    ui.destroy();
+});
+
+test('injection preview separates prepared content from last assembly check', () => {
+    const t = setup(s => { s.settings.onboardingDone = true; });
+    t.ui.open('settings');
+    let ov = overlays(t.doc)[0];
+    assert.equal(ov.findAll(n => hasCls(n, 'rc-inject-check')).length, 0, 'no per-row check before any check');
+    assert.match(ov.textContent, /上次组装：尚未核对。/);
+    t.ui.destroy();
+
+    const t2 = setup(s => { s.settings.onboardingDone = true; });
+    const get = t2.api.getState;
+    t2.api.getState = () => ({ ...get(), requestCheck: { date: 'present', cycle: 'missing', anniversaries: 'off' } });
+    t2.ui.open('settings');
+    ov = overlays(t2.doc)[0];
+    assert.equal(injRow(ov, 'date').textContent, '剧情日准备写入：当前剧情日期：2025-03-10。上次组装：已找到');
+    assert.match(injRow(ov, 'cycle').textContent, /^周期准备写入：.*上次组装：未找到$/);
+    assert.equal(injRow(ov, 'anniversaries').textContent, '纪念日不写入：今天没有纪念日或里程碑上次组装：当时未写入');
+    assert.match(ov.textContent, /只表示酒馆组装请求时是否包含，不代表角色已读/);
+    assert.doesNotMatch(ov.textContent, /尚未核对/);
+    t2.ui.destroy();
+
+    const t3 = setup(s => { s.settings.onboardingDone = true; });
+    const get3 = t3.api.getState;
+    t3.api.getState = () => ({ ...get3(), requestCheck: { date: 'unknown', cycle: 'weird' } });
+    t3.ui.open('settings');
+    ov = overlays(t3.doc)[0];
+    assert.match(injRow(ov, 'date').textContent, /上次组装：无法核对$/);
+    assert.match(injRow(ov, 'cycle').textContent, /上次组装：无法核对$/);
+    assert.match(injRow(ov, 'anniversaries').textContent, /上次组装：无法核对$/);
+    t3.ui.destroy();
+});
+
+test('ui.js imports cycle.js with the 0.1.5 cache key', async () => {
+    const { readFile } = await import('node:fs/promises');
+    const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
+    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.5'/);
 });
 
 test('prompt editor degrades when host lacks getPromptView', () => {
@@ -1532,4 +1643,126 @@ test('smart recognition: one plain sentence on scope, manual and cost, not pregn
     assert.match(t, /不影响怀孕/);
     assert.match(t, /手动/);
     assert.match(t, /可能收费/);
+});
+
+// ---------- 0.1.5：自定义空模板 → 仅告知，注入预览分行（真实 cycle.js / date-prompt.js） ----------
+function realSetup(mut) {
+    const env = makeDocument();
+    globalThis.document = env.doc;
+    const st = defaultState();
+    st.settings.onboardingDone = true;
+    st.settings.personaSharing = true;
+    st.storyDate = '2024-08-13';
+    st.events = [];
+    st.cycle.mode = 'custom';
+    st.cycle.anchorDate = '2024-08-01';
+    mut?.(st);
+    const api = makeApi(st);
+    // 与 index.js state() 相同：cycleInfo 与 preview 都来自真实模块
+    api.getState = () => {
+        const m = structuredClone(api.raw);
+        m.cycleInfo = getCycleInfo(m.cycle, m.storyDate);
+        m.preview = [getDatePromptView(m, m.settings.dateMode || 'notice').actual, buildInjection(m)].filter(Boolean).join('\n');
+        return m;
+    };
+    const ui = mountUI(api);
+    api.bind(ui);
+    return { ...env, api, ui };
+}
+const injRow = (root, kind) => root.findAll(n => n.attributes['data-kind'] === kind)[0];
+
+test('custom with empty template: preview and cycle tab say why; switching to notice survives blur→change and shows cycle countdown', async () => {
+    const { doc, api, ui } = realSetup();
+    ui.open('settings');
+    let ov = overlays(doc)[0];
+    assert.equal(api.getState().preview, '当前剧情日期：2024-08-13。', 'real host preview has only the date');
+    assert.equal(injRow(ov, 'date').textContent, '剧情日准备写入：当前剧情日期：2024-08-13。');
+    assert.equal(injRow(ov, 'cycle').textContent, '周期不写入：自定义模板未填写');
+    assert.ok(hasCls(injRow(ov, 'cycle'), 'rc-inject-off'));
+    assert.equal(ov.findAll(n => n.tagName === 'PRE').length, 0, 'no theme-styled pre in settings');
+
+    ui.open('cycle');
+    ov = overlays(doc)[0];
+    assert.match(ov.textContent, /周期选了“自定义”但模板未填写，暂不发送给角色/);
+    assert.match(ov.textContent, /自定义模板未填写，本项暂不发送。/);
+
+    // 正在编辑阶段描述时按下“仅告知”：blur 引起的 change 写入不能在 click 前换掉按钮
+    const notice = byText(ov, '仅告知');
+    const desc = ov.findAll(n => n.attributes['aria-label'] === '阶段描述')[0];
+    notice.dispatch('pointerdown');
+    desc.value = '想喝热水';
+    desc.dispatch('change');
+    await tick();
+    assert.ok(api.calls.some(c => c[0] === 'updateCycle' && c[1].phaseDescriptions), 'blur edit saved');
+    assert.ok(notice.isConnected, 'pressed button not replaced before click');
+    notice.dispatch('pointerup');
+    notice.dispatch('click');
+    await tick(); await tick();
+    assert.equal(api.raw.cycle.mode, 'notice');
+    assert.equal(api.raw.cycle.phaseDescriptions.period, '想喝热水');
+    ov = overlays(doc)[0];
+    assert.match(ov.textContent, /已切换为“仅告知”/);
+    assert.doesNotMatch(ov.textContent, /模板未填写/);
+    assert.equal(byText(ov, '仅告知').getAttribute('aria-checked'), 'true');
+
+    ui.open('settings');
+    ov = overlays(doc)[0];
+    const actual = api.getPromptView('cycle', 'notice').actual;
+    assert.match(actual, /下次预计经期：\d{4}-\d{2}-\d{2}（还有\d+天）/);
+    assert.ok(api.getState().preview.includes(actual));
+    assert.equal(injRow(ov, 'cycle').textContent, '周期准备写入：' + actual);
+    assert.equal(injRow(ov, 'date').textContent, '剧情日准备写入：当前剧情日期：2024-08-13。');
+    ui.destroy();
+});
+
+test('mode switch while another write is pending is queued, not dropped; reread mismatch is reported', async () => {
+    const { doc, api, ui } = realSetup();
+    let unblock;
+    const slow = api.updateSettings;
+    api.updateSettings = p => new Promise(r => { unblock = () => { slow(p).then(r); }; });
+    let ov;
+    // 先发起一个慢写入（设置页的开关走 updateSettings）
+    ui.open('settings');
+    ov = overlays(doc)[0];
+    const bar = ov.findAll(n => n.tagName === 'LABEL' && n.textContent === '细栏')[0].findAll(n => n.tagName === 'INPUT')[0];
+    bar.checked = false; bar.dispatch('change');
+    ui.open('cycle');
+    ov = overlays(doc)[0];
+    byText(ov, '仅告知').dispatch('click');
+    await tick();
+    assert.equal(api.raw.cycle.mode, 'custom', 'waits for the pending write');
+    unblock();
+    await tick(); await tick(); await tick();
+    assert.equal(api.raw.settings.barEnabled, false);
+    assert.equal(api.raw.cycle.mode, 'notice', 'queued switch applied');
+
+    // 宿主未真正写入时给出可见原因
+    api.updateCycle = async () => {};
+    ov = overlays(doc)[0];
+    byText(ov, '主动关心').dispatch('click');
+    await tick(); await tick();
+    assert.match(overlays(doc)[0].textContent, /切换到“主动关心”未写入，请重试/);
+    ui.destroy();
+});
+
+test('injection preview reasons: player only, no story date, module off, inject off', () => {
+    let env = realSetup(s => { s.cycle.mode = 'player'; s.settings.dateMode = 'player'; s.settings.anniversaries.enabled = false; });
+    env.ui.open('settings');
+    let ov = overlays(env.doc)[0];
+    assert.equal(injRow(ov, 'date').textContent, '剧情日不写入：已关闭，不告诉角色日期', 'legacy player shown as off');
+    assert.equal(injRow(ov, 'cycle').textContent, '周期不写入：仅用户，不发送');
+    assert.equal(injRow(ov, 'anniversaries').textContent, '纪念日不写入：纪念日提醒已关闭');
+    env.ui.destroy();
+    env = realSetup(s => { s.storyDate = null; s.settings.cycleEnabled = false; });
+    env.ui.open('settings');
+    ov = overlays(env.doc)[0];
+    assert.equal(injRow(ov, 'date').textContent, '剧情日不写入：无剧情日期');
+    assert.equal(injRow(ov, 'cycle').textContent, '周期不写入：周期已关闭');
+    env.ui.destroy();
+    env = realSetup(s => { s.settings.injectEnabled = false; });
+    env.ui.open('settings');
+    ov = overlays(env.doc)[0];
+    assert.match(ov.textContent, /写入提示词已关闭，不写入。/);
+    assert.equal(injRow(ov, 'cycle'), undefined);
+    env.ui.destroy();
 });

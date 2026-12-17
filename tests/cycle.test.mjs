@@ -190,7 +190,7 @@ test('prompt views share the exact injection and keep templates independent', ()
     assert.equal(getPromptView(state, 'cycle', 'player').actual, '');
     assert.doesNotMatch(buildInjection(state), /第100天里程碑.*第100天里程碑/);
     assert.match(cycleView.example, /经期/);
-    assert.doesNotMatch(buildInjection(state), /经期/);
+    assert.doesNotMatch(buildInjection(state), /2024-01-29/);
     state.cycle.templates.care = '';
     assert.equal(getPromptView(state, 'cycle', 'care').template, cycleView.defaultTemplate);
     state.settings.anniversaries.templates.custom = '  ';
@@ -269,4 +269,40 @@ test('saved reaction rolls keep the original row index algorithm', () => {
     assert.deepEqual(getCycleInfo(c, '2024-01-29').reactions, ['头痛']);
     assert.deepEqual(getCycleInfo(c, '2024-02-26').reactions, ['疲倦']);
     assert.deepEqual(getCycleInfo(c, '2024-03-25').reactions, []);
+});
+
+test('cycle facts include current and next dates with stable countdowns and custom names', () => {
+    const c = { ...cycle(), phaseNames: { period: '月潮' } };
+    const state = { storyDate: '2024-01-01', cycle: c, settings: {} };
+    let info = getCycleInfo(c, state.storyDate);
+    assert.equal(info.nextPeriodDate, '2024-01-29');
+    assert.equal(info.daysUntilNextPeriod, 28);
+    assert.match(buildInjection(state), /月潮第1天，本次开始于2024-01-01/);
+    assert.match(buildInjection(state), /下次预计月潮：2024-01-29（还有28天）/);
+    assert.equal(getPromptView(state, 'cycle', 'notice').actual, getPromptView(state, 'cycle', 'notice').example);
+    state.storyDate = '2024-01-28';
+    info = getCycleInfo(c, state.storyDate);
+    assert.equal(info.daysUntilNextPeriod, 1);
+    assert.match(buildInjection(state), /还有1天/);
+    assert.doesNotMatch(buildInjection(state), /本次开始于|月潮第\d+天/);
+    state.storyDate = '2024-01-29';
+    assert.match(buildInjection(state), /月潮第1天，本次开始于2024-01-29/);
+    for (const regularity of ['occasional', 'irregular']) {
+        const variable = { ...c, regularity };
+        for (const date of ['2023-12-01', '2024-01-01', '2024-02-15', '2025-07-23']) {
+            const current = getCycleInfo(variable, date);
+            const next = getCycleInfo(variable, current.nextPeriodDate);
+            assert.equal(next.day, 1);
+            assert.equal(next.periodStart, current.nextPeriodDate);
+            assert.equal((Date.parse(current.nextPeriodDate) - Date.parse(date)) / 86400000, current.daysUntilNextPeriod);
+        }
+    }
+    c.mode = 'player';
+    assert.equal(buildInjection(state), '');
+    c.mode = 'notice';
+    c.pregnancy = { enabled: true, conceivedDate: '2024-01-01' };
+    assert.equal(getCycleInfo(c, state.storyDate).nextPeriodDate, null);
+    assert.doesNotMatch(buildInjection(state), /月潮|2024-01-29|还有/);
+    state.settings.cycleEnabled = false;
+    assert.equal(buildInjection(state), '');
 });

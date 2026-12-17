@@ -2,25 +2,26 @@ import { user_avatar } from '/scripts/personas.js';
 import * as stUser from '/scripts/user.js';
 import * as stScript from '/script.js';
 import * as stGroup from '/scripts/group-chats.js';
-import { mountUI } from './ui.js?v=0.1.4';
-import { getCycleInfo, buildInjection, previewPregnancy, getPromptView } from './cycle.js?v=0.1.4';
-import { deriveTimeline, messagesHash, validDate } from './timeline.js?v=0.1.4';
-import { settings, globalData, chatData, cycleData } from './storage.js?v=0.1.4';
-import { recognize, CUSTOM_PREFIX } from './smart.js?v=0.1.4';
-import { createCustomConnections } from './custom-connections.js?v=0.1.4';
-import { currentConception, resetPregnancy, considerPregnancy } from './pregnancy.js?v=0.1.4';
-import { getDatePromptView } from './date-prompt.js?v=0.1.4';
-import { createUpdateReloadGuard } from './update-reload.js?v=0.1.4';
+import { mountUI } from './ui.js?v=0.1.5';
+import { getCycleInfo, buildInjection, previewPregnancy, getPromptView } from './cycle.js?v=0.1.5';
+import { deriveTimeline, messagesHash, validDate } from './timeline.js?v=0.1.5';
+import { settings, globalData, chatData, cycleData } from './storage.js?v=0.1.5';
+import { recognize, CUSTOM_PREFIX } from './smart.js?v=0.1.5';
+import { createCustomConnections } from './custom-connections.js?v=0.1.5';
+import { currentConception, resetPregnancy, considerPregnancy } from './pregnancy.js?v=0.1.5';
+import { getDatePromptView } from './date-prompt.js?v=0.1.5';
+import { createUpdateReloadGuard } from './update-reload.js?v=0.1.5';
+import { expectedLines, checkAssembled } from './request-check.js?v=0.1.5';
 
 const context = () => SillyTavern.getContext();
 const customConnections=createCustomConnections(context,()=>stUser.accountsEnabled && !stUser.currentUser ? null : (stUser.getCurrentUserHandle?.() || stUser.currentUser?.handle || 'default-user'));
 const hashMessages = c => messagesHash(c.chat);
 const chatKey = c => JSON.stringify([c.groupId ?? null,c.characterId ?? null,c.chatId ?? null]);
-let view, cachedKey='', cachedTimeline, seenChat=null, seenEvents=new Set(), observedChat=null, observedCount=0, recognizing=0, reloadGuard;
+let view, cachedKey='', cachedTimeline, seenChat=null, seenEvents=new Set(), observedChat=null, observedCount=0, recognizing=0, reloadGuard, requestCheck=null, requestCheckChat=null, activeRequest=null;
 export function onExtensionUpdate() { reloadGuard?.onUpdate(); }
 function state() {
     const c=context(), opts=settings(c);
-    if (!c.chatId) return {settings:opts,storyDate:null,storyYear:null,events:[],cycle:{},cycleInfo:null,preview:''};
+    if (!c.chatId) return {settings:opts,storyDate:null,storyYear:null,events:[],cycle:{},cycleInfo:null,preview:'',requestCheck:null};
     const data=chatData(c), baseCycle=cycleData(c,user_avatar), hash=hashMessages(c);
     const cycle={...baseCycle,pregnancy:{...baseCycle.pregnancy,conceivedDate:currentConception(data,c.chat,chatKey(c),user_avatar,baseCycle.pregnancy?.conceivedDate)}};
     const smart=(data.smart || []).filter(x=>x.index<=c.chat.length && x.prefix===messagesHash(c.chat.slice(0,x.index)));
@@ -35,11 +36,12 @@ function state() {
     model.cycleInfo=getCycleInfo(cycle,model.storyDate);
     const dateLine=getDatePromptView(model,opts.dateMode || 'notice').actual;
     model.preview=[dateLine,buildInjection(model)].filter(Boolean).join('\n');
+    model.requestCheck=requestCheckChat===chatKey(c) ? requestCheck : null;
     return model;
 }
 function refresh() {
     const c=context(), s=state();
-    c.setExtensionPrompt('ruchang',s.settings.enabled ? s.preview || '' : '',1,Math.min(4,c.chat.length),false,0);
+    c.setExtensionPrompt('ruchang',s.settings.enabled ? s.preview || '' : '',1,Math.min(1,c.chat.length),false,0);
     const current=new Set(s.events.filter(e=>e.source==='auto').map(e=>e.id));
     if (seenChat===chatKey(c) && c.chatId && s.settings.enabled && s.settings.calendarEnabled && s.settings.remindersEnabled) {
         const added=s.events.filter(e=>e.source==='auto' && !seenEvents.has(e.id));
@@ -56,7 +58,7 @@ const api={
     setStoryDate(date) { const c=requireChat(), data=chatData(c); if (date && !validDate(date)) throw new Error('日期无效'); data.calibration=date ? {date,index:c.chat.length,prefix:hashMessages(c)} : null; c.saveMetadataDebounced(); refresh(); },
     saveEvent(event) { const c=requireChat(), data=chatData(c); if (!validDate(event.date) || !String(event.title||'').trim()) throw new Error('请填写名称和有效日期'); data.events ??=[]; data.overrides ??={}; const id=event.id || `manual-${crypto.randomUUID()}`; const record={...event,id,title:String(event.title).trim(),source:event.source||'manual'}; if (record.source==='auto' || id.startsWith('auto-') || id.startsWith('smart-')) data.overrides[id]=record; else { const i=data.events.findIndex(e=>e.id===id); if(i<0) data.events.push(record); else data.events[i]=record; } c.saveMetadataDebounced(); refresh(); },
     deleteEvent(id) { const c=requireChat(), d=chatData(c); d.events=(d.events||[]).filter(e=>e.id!==id); d.tombstones ??=[]; if (!d.tombstones.includes(id)) d.tombstones.push(id); c.saveMetadataDebounced(); refresh(); },
-    updateCycle(patch) { const c=requireChat(), shared=settings(c).personaSharing && user_avatar, target=cycleData(c,user_avatar); if (patch.pregnancy) { const old=state().cycle.pregnancy; if (old?.conceivedDate && patch.pregnancy.conceivedDate===null) { resetPregnancy(chatData(c),c.chat,chatKey(c),user_avatar); c.saveMetadataDebounced(); } patch={...patch,pregnancy:{...patch.pregnancy,conceivedDate:patch.pregnancy.conceivedDate===null ? null : (target.pregnancy?.conceivedDate || null)}}; } Object.assign(target,patch); shared ? c.saveSettingsDebounced() : c.saveMetadataDebounced(); refresh(); },
+    updateCycle(patch) { const c=requireChat(), opts=settings(c), shared=opts.personaSharing && user_avatar, target=cycleData(c,user_avatar); if (patch.pregnancy) { const old=state().cycle.pregnancy; if (old?.conceivedDate && patch.pregnancy.conceivedDate===null) { resetPregnancy(chatData(c),c.chat,chatKey(c),user_avatar); c.saveMetadataDebounced(); } patch={...patch,pregnancy:{...patch.pregnancy,conceivedDate:patch.pregnancy.conceivedDate===null ? null : (target.pregnancy?.conceivedDate || null)}}; } if (opts.enabled && opts.cycleEnabled && !Object.hasOwn(patch,'enabled') && ['notice','care'].includes(patch.mode)) patch={...patch,enabled:true}; Object.assign(target,patch); shared ? c.saveSettingsDebounced() : c.saveMetadataDebounced(); refresh(); },
     getConnections() { let profiles=[]; try { profiles=context().ConnectionManagerRequestService.getSupportedProfiles().map(p=>({id:p.id,name:p.name})); } catch { /* 酒馆连接不可用时仍列出独立接口 */ } return [...profiles,...customConnections.list().map(({id,name})=>({id,name}))]; },
     listCustomConnections() { return customConnections.list(); },
     saveCustomConnection(data) { const id=customConnections.save(data); refresh(); return id; },
@@ -65,7 +67,33 @@ const api={
     tryPregnancy() { return previewPregnancy(state().cycle); },
 };
 
-function onChatChanged() { const c=context(); observedChat=chatKey(c); observedCount=c.chat.length; refresh(); }
+function onChatChanged() { const c=context(); observedChat=chatKey(c); observedCount=c.chat.length; requestCheck=null; requestCheckChat=null; activeRequest=null; refresh(); }
+function expectedFor(s) { return expectedLines(s,(kind,mode)=>kind==='date' ? getDatePromptView(s,mode) : getPromptView(s,kind,mode)); }
+function showRequestCheck() { try { view?.refresh(); } catch { /* 核对结果不能影响生成 */ } }
+function onGenerationStarted(type,options,dryRun) {
+    refresh();
+    if (dryRun || type==='quiet' || options?.quiet_prompt || !['normal','regenerate','swipe','continue','group_chat'].includes(type)) { activeRequest=null; return; }
+    try {
+        const c=context(), s=state(), event=c.eventTypes.GENERATE_AFTER_DATA;
+        requestCheckChat=chatKey(c);
+        const ambiguous=!!activeRequest;
+        activeRequest=recognizing ? null : {chat:chatKey(c),api:c.mainApi,ambiguous};
+        requestCheck=checkAssembled(expectedFor(s),null,c.mainApi,false);
+        if (activeRequest && event && typeof c.eventSource.makeLast==='function') c.eventSource.makeLast(event,onGenerationData);
+        else activeRequest=null;
+    } catch { activeRequest=null; requestCheck={date:'unknown',cycle:'unknown',anniversaries:'unknown'}; }
+    showRequestCheck();
+}
+function onGenerationData(data,dryRun) {
+    try {
+        const c=context(), active=activeRequest;
+        if (!active || dryRun || recognizing || active.chat!==chatKey(c) || active.api!==c.mainApi) return;
+        activeRequest=null;
+        if (active.ambiguous) return;
+        const s=state(); requestCheck=checkAssembled(expectedFor(s),data,c.mainApi,true);
+        showRequestCheck();
+    } catch { activeRequest=null; requestCheck={date:'unknown',cycle:'unknown',anniversaries:'unknown'}; showRequestCheck(); }
+}
 function onNewMessage(index,type,fromUser) {
     const c=context(), key=chatKey(c), n=Number(index);
     if (key!==observedChat) { observedChat=key; observedCount=c.chat.length; refresh(); return; }
@@ -87,7 +115,10 @@ function init() {
     if (c.eventTypes.MESSAGE_SENT) c.eventSource.on(c.eventTypes.MESSAGE_SENT,(index)=>onNewMessage(index,'sent',true));
     if (c.eventTypes.MESSAGE_RECEIVED) c.eventSource.on(c.eventTypes.MESSAGE_RECEIVED,(index,type)=>onNewMessage(index,type,false));
     if (c.eventTypes.MESSAGE_DELETED) c.eventSource.on(c.eventTypes.MESSAGE_DELETED,()=>{ observedCount=context().chat.length; refresh(); });
-    for(const key of ['MESSAGE_EDITED','MESSAGE_SWIPED','MESSAGE_UPDATED','PERSONA_CHANGED','GENERATION_STARTED']) {
+    if (c.eventTypes.PERSONA_CHANGED) c.eventSource.on(c.eventTypes.PERSONA_CHANGED,()=>{requestCheck=null;requestCheckChat=null;activeRequest=null;refresh();});
+    if (c.eventTypes.GENERATION_STARTED) c.eventSource.on(c.eventTypes.GENERATION_STARTED,onGenerationStarted);
+    for(const key of ['GENERATION_ENDED','GENERATION_STOPPED']) if(c.eventTypes[key]) c.eventSource.on(c.eventTypes[key],()=>{activeRequest=null;});
+    for(const key of ['MESSAGE_EDITED','MESSAGE_SWIPED','MESSAGE_UPDATED']) {
         if(c.eventTypes[key]) c.eventSource.on(c.eventTypes[key],refresh);
     }
     refresh();

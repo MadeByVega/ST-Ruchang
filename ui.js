@@ -1,5 +1,5 @@
 // 如常 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS } from './cycle.js?v=0.1.4';
+import { DEFAULT_DESCRIPTIONS } from './cycle.js?v=0.1.5';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -16,12 +16,17 @@ const MODE_LABELS = {
     custom: '自定义',
 };
 const MODE_HINTS = {
+    off: '不把剧情日期发给角色；日历、周期和纪念日照常推算。',
     player: '只在你的细栏与日历显示，不向角色发送该项。',
     notice: '简短告诉角色，不要求角色回应。',
     care: '告诉角色，并请角色自然地关心你。',
     custom: '按你写的话告诉角色。',
 };
 const REGULARITY_LABELS = { regular: '规律', occasional: '偶有波动', irregular: '不规律' };
+// 剧情日只给“关闭/仅告知”；旧的 player（仅用户）同样不发送，合并显示为关闭
+const DATE_MODE_LABELS = { off: '关闭', notice: '仅告知' };
+const dateModeOf = s => (s?.dateMode === 'off' || s?.dateMode === 'player' ? 'off' : 'notice');
+const CHECK_LABELS = { present: '已找到', missing: '未找到', off: '当时未写入', unknown: '无法核对' };
 const DEFAULT_PHASES = { period: '经期', follicular: '卵泡期', ovulation: '排卵期', luteal: '黄体期' };
 const MILESTONES = [100, 200, 300, 365, 520, 666, 777, 999, 1000, 1314];
 const PREG_REASONS = { disabled: '未开启允许怀孕', 'invalid-opportunity': '缺少剧情日', 'already-conceived': '已受孕' };
@@ -328,25 +333,55 @@ export function mountUI(api) {
         try { if (key.start != null) n.setSelectionRange(key.start, key.end); } catch { /* 忽略 */ }
     }
 
-    async function act(fn, okMsg = '') {
-        if (ui.busy) return;
+    // 操作串行执行：设置写入（queue）在忙时排队，不丢；其他操作忙时给出可见提示
+    let pending = 0, chain = Promise.resolve();
+    function act(fn, okMsg = '', { queue = false } = {}) {
+        if (pending && !queue) { ui.msg = '上一步还在处理，请稍后再点。'; refresh(); return Promise.resolve(); }
+        const idle = pending === 0;
+        pending++;
         ui.busy = true;
-        try {
-            await fn();
-            ui.msg = okMsg;
-        } catch (err) {
-            ui.msg = '出错了：' + (err?.message || String(err));
-            if (!ui.open) ui.notice = ui.msg; // 面板未打开时在扩展设置里就地显示
-            globalThis.console?.error?.('[如常]', err);
-        } finally {
-            ui.busy = false;
-            if (!ui.destroyed) refresh();
-        }
+        const run = async () => {
+            try {
+                await fn();
+                ui.msg = okMsg;
+            } catch (err) {
+                ui.msg = '出错了：' + (err?.message || String(err));
+                if (!ui.open) ui.notice = ui.msg; // 面板未打开时在扩展设置里就地显示
+                globalThis.console?.error?.('[如常]', err);
+            } finally {
+                pending--;
+                ui.busy = pending > 0;
+                if (!ui.destroyed) refresh();
+            }
+        };
+        chain = idle ? run() : chain.then(run);
+        return chain;
     }
     const S = () => state?.settings || {};
     const C = () => state?.cycle || {};
-    const setS = patch => act(() => api.updateSettings(patch));
-    const setC = patch => act(() => api.updateCycle(patch));
+    const setS = patch => act(() => api.updateSettings(patch), '', { queue: true });
+    const setC = patch => act(() => api.updateCycle(patch), '', { queue: true });
+
+    // 提示词视图：只读宿主真实结果，失败返回 null
+    function promptView(kind, mode) {
+        try { return typeof api.getPromptView === 'function' ? api.getPromptView(kind, mode) || null : null; } catch (err) { report('读取提示词', err); return null; }
+    }
+    // 各项当前模式与写入方式；切换后重读宿主状态确认已写入
+    const MODE_IO = {
+        date: { read: st => st?.settings?.dateMode || 'notice', write: m => api.updateSettings({ dateMode: m }) },
+        cycle: { read: st => st?.cycle?.mode ?? 'notice', write: m => api.updateCycle({ mode: m }) },
+        anniversaries: { read: st => st?.settings?.anniversaries?.mode ?? 'notice', write: m => api.updateSettings({ anniversaries: { ...(S().anniversaries || {}), mode: m } }) },
+    };
+    function switchMode(kind, m, label) {
+        return act(async () => {
+            await MODE_IO[kind].write(m);
+            const fresh = await api.getState();
+            if (fresh && typeof fresh === 'object') state = fresh;
+            if (MODE_IO[kind].read(fresh) !== m) throw new Error(`切换到“${label}”未写入，请重试`);
+        }, `已切换为“${label}”`, { queue: true });
+    }
+    const customEmpty = (kind, mode) => mode === 'custom' && !promptView(kind, 'custom')?.template;
+    const CUSTOM_EMPTY = '自定义模板未填写，本项暂不发送。';
 
     function openPanel(tab, where = 'popup') {
         ui.open = true;
@@ -433,9 +468,10 @@ export function mountUI(api) {
         d.appendChild(body);
         if (!view) { body.appendChild(el('small', { class: 'rc-hint rc-warn', role: 'alert', text: err || '读取提示词失败。' })); return d; }
         const sending = mode !== 'player' && !!view.actual;
+        const none = mode === 'player' ? '仅用户：本项不发送给角色。'
+            : mode === 'custom' && !view.template ? CUSTOM_EMPTY : '现在没有可发送的剧情内容，本项暂不发送。';
         body.appendChild(el('div', { class: 'rc-sub', text: '实际发送' }));
-        body.appendChild(el('pre', { class: 'rc-pre rc-actual' + (sending ? '' : ' rc-none'),
-            text: mode === 'player' ? '仅用户：本项不发送给角色。' : (view.actual || '现在没有可发送的剧情内容，本项暂不发送。') }));
+        body.appendChild(el('div', { class: 'rc-pre rc-actual' + (sending ? '' : ' rc-none'), text: sending ? view.actual : none }));
         if (mode === 'player') return d;
         const dk = `${kind}:${mode}`;
         ui.drafts ??= {};
@@ -450,17 +486,23 @@ export function mountUI(api) {
         if (view.example) {
             body.appendChild(el('div', { class: 'rc-example' },
                 el('div', { class: 'rc-sub', text: '示例（虚构内容，不会发送）' }),
-                el('pre', { class: 'rc-pre rc-sample', text: view.example })));
+                el('div', { class: 'rc-pre rc-sample', text: view.example })));
         }
         return d;
     }
-    function modeBlock(kind, mode, onMode, onSave, labels = MODE_LABELS) {
+    function modeBlock(kind, mode, onSave, labels = MODE_LABELS) {
         return el('div', { class: 'rc-mode' },
             el('div', { class: 'rc-sub', text: '怎么告诉角色' }),
             el('div', { class: 'rc-seg', role: 'radiogroup', 'aria-label': '怎么告诉角色' },
-                Object.entries(labels).map(([k, t]) => btn(t, () => onMode(k), k === mode ? 'rc-on' : ''))),
+                Object.entries(labels).map(([k, t]) => {
+                    const b = btn(t, () => { if (k !== mode) switchMode(kind, k, t); }, k === mode ? 'rc-on' : '');
+                    b.setAttribute('role', 'radio');
+                    b.setAttribute('aria-checked', String(k === mode));
+                    return b;
+                })),
             el('small', { class: 'rc-hint', text: MODE_HINTS[mode] || '' }),
-            promptEditor(kind, mode, onSave));
+            customEmpty(kind, mode) ? el('small', { class: 'rc-hint rc-warn', role: 'alert', text: CUSTOM_EMPTY + '请填写模板并保存，或改选其他方式。' }) : null,
+            mode === 'off' ? null : promptEditor(kind, mode, onSave));
     }
 
     // ---------- 常驻细栏 ----------
@@ -472,6 +514,16 @@ export function mountUI(api) {
             if (d.next && d.next.in <= 30 && (!best || d.next.in < best.in)) best = { ...d.next, title: ev.title };
         }
         return best;
+    }
+    // 经期阶段的显示名（可自定义），用于“距下次经期”等说法
+    const periodName = () => (typeof C().phaseNames?.period === 'string' && C().phaseNames.period.trim()) || DEFAULT_PHASES.period;
+    const phaseText = info => info.phaseName || DEFAULT_PHASES[info.phase] || info.phase || '周期';
+    // 细栏：经期显示第几天；其他阶段显示距下次经期天数，避免“D23”被看成日期
+    function cycleChipText(info) {
+        const name = phaseText(info);
+        if (info.phase === 'period' && Number.isFinite(info.day)) return `${name} · 第${info.day}天`;
+        if (Number.isFinite(info.daysUntilNextPeriod)) return `${name} · 距下次${periodName()}约${info.daysUntilNextPeriod}天`;
+        return name;
     }
     function renderBar() {
         const s = S();
@@ -490,7 +542,7 @@ export function mountUI(api) {
         const info = state?.cycleInfo;
         if (s.cycleEnabled !== false && info) {
             const p = info.pregnancy;
-            const text = p ? `孕${p.weeks}周${p.days ? '+' + p.days : ''}` : `${info.phaseName || DEFAULT_PHASES[info.phase] || info.phase || '周期'} D${info.day}`;
+            const text = p ? `孕${p.weeks}周${p.days ? '+' + p.days : ''}` : cycleChipText(info);
             chips.push(actBtn(text, 'popup', 'cycle', 'rc-chip rc-cycle' + (info.phase === 'period' ? ' rc-period' : ''), '周期'));
         }
         const ne = s.remindersEnabled !== false ? nextEvent() : null;
@@ -612,7 +664,6 @@ export function mountUI(api) {
             list.appendChild(fold('提醒方式',
                 toggle('纪念日提醒', ann.enabled !== false, v => setS({ anniversaries: { ...ann, enabled: v } })),
                 modeBlock('anniversaries', ann.mode || 'notice',
-                    m => setS({ anniversaries: { ...ann, mode: m } }),
                     t => api.updateSettings({ anniversaries: { ...ann, templates: withTemplate(ann.templates, ann.mode || 'notice', t) } }))));
             out.push(list);
         }
@@ -695,13 +746,23 @@ export function mountUI(api) {
         if (info) {
             const names = reactionNames(info.reactions);
             const p = info.pregnancy;
+            const pn = periodName();
+            const detail = p ? [`预产期 ${p.dueDate}`] : [
+                info.periodStart && Number.isFinite(info.day) ? `本次${pn}从 ${info.periodStart} 开始，今天是那天起第 ${info.day} 天（本周期共 ${info.length} 天）` : null,
+                info.nextPeriodDate ? `下次${pn}预计 ${info.nextPeriodDate}${Number.isFinite(info.daysUntilNextPeriod) ? `（约${info.daysUntilNextPeriod}天后）` : ''}` : null,
+                info.ovulationDate && c.ovulationEnabled ? `排卵 ${shortDate(info.ovulationDate)}` : null,
+            ].filter(Boolean);
             out.push(el('div', { class: 'rc-card rc-sum' },
-                el('div', { class: 'rc-big', text: p ? `孕 ${p.weeks} 周 ${p.days || 0} 天` : (info.phaseName || DEFAULT_PHASES[info.phase] || info.phase || '') }),
-                el('small', { class: 'rc-hint', text: p ? `预产期 ${p.dueDate}` : `第 ${info.day} / ${info.length} 天${info.ovulationDate && c.ovulationEnabled ? ' · 排卵 ' + shortDate(info.ovulationDate) : ''}` }),
+                el('div', { class: 'rc-big', text: p ? `孕 ${p.weeks} 周 ${p.days || 0} 天` : phaseText(info) }),
+                detail.map(t => el('small', { class: 'rc-hint rc-cycle-detail', text: t })),
                 info.description ? el('p', { class: 'rc-desc', text: info.description }) : null,
                 names.length ? el('div', { class: 'rc-tags' }, names.map(n => el('span', { class: 'rc-tag', text: n }))) : null));
         } else {
             out.push(el('div', { class: 'rc-card' }, el('small', { class: 'rc-hint', text: '有剧情日后即可推算。' })));
+        }
+        if (customEmpty('cycle', c.mode || 'notice')) {
+            out.push(el('div', { class: 'rc-card' }, el('small', { class: 'rc-hint rc-warn', role: 'alert',
+                text: '周期选了“自定义”但模板未填写，暂不发送给角色。请在“高级”里填写并保存，或改选“仅告知”。' })));
         }
         out.push(el('div', { class: 'rc-card' },
             anchorPicker(c),
@@ -741,7 +802,7 @@ export function mountUI(api) {
         out.push(fold('高级',
             field('规律性', select(c.regularity || 'regular', REGULARITY_LABELS, v => setC({ regularity: v }))),
             toggle('显示排卵日', !!c.ovulationEnabled, v => setC({ ovulationEnabled: v })),
-            modeBlock('cycle', c.mode || 'notice', m => setC({ mode: m }),
+            modeBlock('cycle', c.mode || 'notice',
                 t => api.updateCycle({ templates: withTemplate(c.templates, c.mode || 'notice', t) })),
             el('div', { class: 'rc-sub', text: '阶段名称与描述' }),
             phaseKeys.map(k => el('div', { class: 'rc-phase rc-phase-edit' },
@@ -858,6 +919,41 @@ export function mountUI(api) {
             ui.conn && !ui.conn.id ? connEditor(ui.conn, null) : null,
             !ui.conn ? btn('＋ 添加', () => { ui.conn = { name: '', url: '', model: '', key: '', rememberKey: true, show: false }; refresh(); }, 'rc-ghost') : null);
     }
+    // 注入预览：逐项显示宿主真实的实际发送内容；未注入时给出原因
+    function injectPreview() {
+        const s = S(), c = C(), ann = s.anniversaries || {};
+        if (s.enabled === false) return el('small', { class: 'rc-hint', text: '如常已停用，不写入。' });
+        if (s.injectEnabled === false) return el('small', { class: 'rc-hint', text: '写入提示词已关闭，不写入。' });
+        const preview = String(state?.preview || '');
+        const noDate = toDays(state?.storyDate) == null;
+        const rows = [
+            ['date', '剧情日', dateModeOf(s),
+                s.timeEnabled === false ? '剧情日已关闭' : null, '无剧情日期'],
+            ['cycle', '周期', c.mode ?? 'notice',
+                s.cycleEnabled === false || c.enabled === false ? '周期已关闭' : null, '暂无可发送内容'],
+            ['anniversaries', '纪念日', ann.mode ?? 'notice',
+                s.calendarEnabled === false ? '纪念日已关闭' : ann.enabled !== true ? '纪念日提醒已关闭' : null, '今天没有纪念日或里程碑'],
+        ];
+        const check = state?.requestCheck && typeof state.requestCheck === 'object' ? state.requestCheck : null;
+        const list = el('div', { class: 'rc-inject' }, rows.map(([kind, label, mode, off, empty]) => {
+            const view = off ? null : promptView(kind, mode);
+            let reason = off;
+            if (!reason && mode === 'off') reason = '已关闭，不告诉角色日期';
+            if (!reason && mode === 'player') reason = '仅用户，不发送';
+            if (!reason && noDate) reason = '无剧情日期';
+            if (!reason && mode === 'custom' && !view?.template) reason = '自定义模板未填写';
+            const actual = reason ? '' : String(view?.actual || '');
+            let text = reason || (actual ? actual : empty);
+            if (actual && !preview.includes(actual)) text = actual + '（未出现在本次写入中，请重新打开面板）';
+            const last = check ? CHECK_LABELS[check[kind]] || CHECK_LABELS.unknown : null;
+            return el('div', { class: 'rc-inject-row' + (actual ? '' : ' rc-inject-off'), 'data-kind': kind },
+                el('span', { class: 'rc-inject-k', text: label }),
+                el('span', { class: 'rc-inject-v', text: actual ? `准备写入：${text}` : `不写入：${text}` }),
+                last ? el('span', { class: 'rc-inject-check rc-check-' + (CHECK_LABELS[check[kind]] ? check[kind] : 'unknown'), text: `上次组装：${last}` }) : null);
+        }));
+        return el('div', { class: 'rc-inject-wrap' }, list,
+            el('small', { class: 'rc-hint rc-inject-note', text: check ? '“上次组装”只表示酒馆组装请求时是否包含，不代表角色已读。' : '上次组装：尚未核对。' }));
+    }
     function renderSettings() {
         const s = S();
         const out = [];
@@ -866,13 +962,10 @@ export function mountUI(api) {
             el('div', { class: 'rc-toggles' }, MODULES.map(([k, t]) => toggle(t, s[k] !== false, v => setS({ [k]: v })))),
             toggle('同一玩家人设共享周期', !!s.personaSharing, v => setS({ personaSharing: v }), '换角色或聊天时沿用同一玩家人设的周期。')));
         if (s.timeEnabled !== false) {
-            const dm = s.dateMode === 'player' ? 'player' : 'notice';
-            out.push(fold('剧情日提示',
-                modeBlock('date', dm, m => setS({ dateMode: m }), t => api.updateSettings({ dateTemplate: t }),
-                    { player: MODE_LABELS.player, notice: MODE_LABELS.notice })));
+            out.push(fold('告诉角色今天的日期',
+                modeBlock('date', dateModeOf(s), t => api.updateSettings({ dateTemplate: t }), DATE_MODE_LABELS)));
         }
-        out.push(fold('注入预览',
-            el('pre', { class: 'rc-pre', text: s.injectEnabled === false ? '（写入提示词已关闭）' : (state?.preview || '（当前没有要写入的内容）') })));
+        out.push(fold('注入预览', injectPreview()));
 
         const smart = smartParts(s);
         out.push(fold('智能识别（可选）',
@@ -1151,21 +1244,38 @@ export function mountUI(api) {
         state = v && typeof v === 'object' ? v : state;
         ui.hostError = v && typeof v === 'object' ? '' : report('读取状态', new Error('宿主返回了空状态'));
     }
+    // 指针按在面板内时推迟重绘：输入框 blur→change 写入引起的重建不会换掉正被点的按钮而吞掉点击
+    let holdTimer = null;
+    function hold(e) {
+        let t = e?.target;
+        if (t && t.nodeType === 3) t = t.parentNode;
+        if (!t?.closest?.('.rc-root')) return;
+        clearTimeout(holdTimer);
+        ui.hold = true;
+    }
+    function release(delay) {
+        clearTimeout(holdTimer);
+        holdTimer = setTimeout(() => {
+            ui.hold = false;
+            if (ui.deferred && !ui.destroyed) { ui.deferred = false; render(); }
+        }, delay);
+    }
+    const draw = () => { if (ui.hold) ui.deferred = true; else render(); };
     function refresh() {
         if (ui.destroyed) return;
         let s;
         try { s = api.getState(); } catch (err) {
             // 宿主状态读取失败：保留上次状态继续渲染，面板内显示原因
             ui.hostError = report('读取状态', err);
-            render();
+            draw();
             return;
         }
         if (s && typeof s.then === 'function') {
-            s.then(v => { readState(v); render(); }, err => { ui.hostError = report('读取状态', err); render(); });
+            s.then(v => { readState(v); draw(); }, err => { ui.hostError = report('读取状态', err); draw(); });
             return;
         }
         readState(s);
-        render();
+        draw();
     }
 
     // ---------- 入口事件委托（document 捕获阶段，先于主题与宿主的冒泡处理） ----------
@@ -1202,7 +1312,7 @@ export function mountUI(api) {
             }
         };
     }
-    const onClick = guarded(e => { const n = actTarget(e); if (n) runAct(n, e); });
+    const onClick = guarded(e => { if (ui.hold) release(0); const n = actTarget(e); if (n) runAct(n, e); });
     const onChange = guarded(e => {
         const t = e?.target;
         const key = t?.getAttribute?.('data-rc-set');
@@ -1218,6 +1328,11 @@ export function mountUI(api) {
     doc.addEventListener?.('click', onClick, true);
     doc.addEventListener?.('change', onChange, true);
     doc.addEventListener?.('keydown', onKey, true);
+    const onDown = e => { if (!ui.destroyed) hold(e); };
+    const onUp = () => { if (ui.hold) release(400); }; // 没有后续 click（如拖动）时稍后放开
+    const onCancel = () => { if (ui.hold) release(0); };
+    const PTR = [['pointerdown', onDown], ['mousedown', onDown], ['touchstart', onDown], ['pointerup', onUp], ['mouseup', onUp], ['touchend', onUp], ['pointercancel', onCancel], ['touchcancel', onCancel]];
+    for (const [t, f] of PTR) doc.addEventListener?.(t, f, true);
 
     refresh();
     return {
@@ -1228,6 +1343,8 @@ export function mountUI(api) {
             doc.removeEventListener?.('click', onClick, true);
             doc.removeEventListener?.('change', onChange, true);
             doc.removeEventListener?.('keydown', onKey, true);
+            for (const [t, f] of PTR) doc.removeEventListener?.(t, f, true);
+            clearTimeout(holdTimer);
             for (const r of [popup, obPopup]) closeNative(r);
             hideLayer(overlay);
             for (const n of [bar, wand, drawer]) n?.remove();
