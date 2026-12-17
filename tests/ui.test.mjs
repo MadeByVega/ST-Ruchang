@@ -39,12 +39,30 @@ class Node {
     }
     set textContent(v) { for (const c of [...this.childNodes]) c.remove(); this._text = String(v); }
     get textContent() { return this._text + this.childNodes.map(c => c.textContent).join(''); }
+    get nodeType() { return this.tagName === '#TEXT' ? 3 : 1; }
+    get isConnected() { return this.ownerDocument.documentElement.contains(this); }
+    contains(n) { while (n) { if (n === this) return true; n = n.parentNode; } return false; }
+    matches(sel) {
+        if (sel.startsWith('[')) return sel.slice(1, -1) in this.attributes;
+        if (sel.startsWith('#')) return this.id === sel.slice(1);
+        return (' ' + this.className + ' ').includes(' ' + sel.replace(/^\./, '') + ' ');
+    }
+    closest(sel) { let n = this; while (n) { if (n.tagName !== '#TEXT' && n.matches(sel)) return n; n = n.parentNode; } return null; }
+    scrollIntoView(opts) { this.ownerDocument.scrolls.push([this, opts]); }
     addEventListener(t, f) { (this.listeners[t] ||= []).push(f); }
     removeEventListener(t, f) { this.listeners[t] = (this.listeners[t] || []).filter(x => x !== f); }
+    // 模拟浏览器事件顺序：document 捕获 → 目标到根冒泡 → document 冒泡；支持 stopPropagation
     dispatch(type, extra = {}) {
-        const ev = { type, target: this, key: extra.key, ...extra };
+        const ev = {
+            type, target: this, key: extra.key, stopped: false, defaultPrevented: false,
+            stopPropagation() { this.stopped = true; }, preventDefault() { this.defaultPrevented = true; }, ...extra,
+        };
+        const doc = this.ownerDocument;
+        for (const l of [...(doc.listeners[type] || [])]) if (l.capture && !ev.stopped) l.f(ev);
         let n = this;
-        while (n) { for (const f of n.listeners[type] || []) f(ev); n = n.parentNode; }
+        while (n && !ev.stopped) { for (const f of [...(n.listeners[type] || [])]) f(ev); n = n.parentNode; }
+        if (!ev.stopped) for (const l of [...(doc.listeners[type] || [])]) if (!l.capture) l.f(ev);
+        return ev;
     }
     walk(fn) { fn(this); for (const c of this.childNodes) c.walk(fn); }
     findAll(pred) { const out = []; this.walk(n => { if (n !== this && pred(n)) out.push(n); }); return out; }
@@ -57,14 +75,16 @@ class TextNode extends Node {
     constructor(t, doc) { super('#text', doc); this._text = t; }
 }
 function makeDocument() {
-    const doc = { listeners: {} };
+    delete globalThis.SillyTavern; // 默认没有酒馆原生 Popup，需要时由 installNativePopup 安装
+    const doc = { listeners: {}, scrolls: [] };
     doc.createElement = t => new Node(t, doc);
     doc.createTextNode = t => new TextNode(t, doc);
     doc.documentElement = new Node('html', doc);
     doc.body = doc.documentElement.appendChild(new Node('body', doc));
     doc.getElementById = id => doc.documentElement.findAll(n => n.id === id)[0] || null;
-    doc.addEventListener = (t, f) => (doc.listeners[t] ||= []).push(f);
-    doc.removeEventListener = (t, f) => { doc.listeners[t] = (doc.listeners[t] || []).filter(x => x !== f); };
+    doc.addEventListener = (t, f, capture = false) => (doc.listeners[t] ||= []).push({ f, capture: !!capture });
+    doc.removeEventListener = (t, f, capture = false) => { doc.listeners[t] = (doc.listeners[t] || []).filter(x => x.f !== f || x.capture !== !!capture); };
+    doc.fire = (t, ev) => { for (const l of [...(doc.listeners[t] || [])]) l.f({ target: doc.body, preventDefault() {}, stopPropagation() {}, ...ev }); };
     const mk = (parent, id) => { const n = doc.createElement('div'); n.setAttribute('id', id); parent.appendChild(n); return n; };
     const sheld = mk(doc.body, 'sheld');
     const chat = mk(sheld, 'chat');
@@ -113,6 +133,9 @@ const tick = () => new Promise(r => setTimeout(r, 0));
 const byText = (root, text) => root.findAll(n => n.tagName === 'BUTTON' && n.textContent === text)[0];
 const hasCls = (n, c) => (' ' + n.className + ' ').includes(' ' + c + ' ');
 const overlays = doc => doc.body.children.filter(n => hasCls(n, 'rc-overlay'));
+const drawerOf = doc => doc.getElementById('rc_settings');
+const slotOf = doc => drawerOf(doc).querySelector('rc-inline');
+const obCard = doc => drawerOf(doc).querySelector('rc-ob-slot').querySelector('rc-onboard');
 
 function setup(stateMut) {
     const env = makeDocument();
@@ -167,9 +190,11 @@ test('mounts bar before send_form, wand item, settings drawer and onboarding', (
     assert.ok(doc.getElementById('rc_wand'));
     assert.equal(doc.getElementById('rc_wand').parentNode.id, 'extensionsMenu');
     assert.equal(doc.getElementById('rc_settings').parentNode.id, 'extensions_settings2');
-    assert.equal(overlays(doc).length, 1, 'onboarding shown once');
+    assert.equal(overlays(doc).length, 0, 'onboarding never uses a self-built overlay');
+    assert.ok(obCard(doc), 'onboarding is inline in extension settings');
     ui.refresh();
-    assert.equal(overlays(doc).length, 1);
+    assert.equal(drawerOf(doc).findAll(n => hasCls(n, 'rc-onboard')).length, 1, 'refresh does not duplicate onboarding');
+    assert.equal(overlays(doc).length, 0);
     assert.equal(doc.body.findAll(n => hasCls(n, 'rc-bar')).length, 1, 'refresh does not duplicate bar');
     ui.destroy();
     assert.equal(doc.body.findAll(n => typeof n.className === 'string' && n.className.includes('rc-')).length, 0);
@@ -179,7 +204,7 @@ test('mounts bar before send_form, wand item, settings drawer and onboarding', (
 
 test('onboarding start saves date and marks done; skip works', async () => {
     const { doc, api } = setup(s => { s.storyDate = null; });
-    const ob = overlays(doc)[0];
+    const ob = obCard(doc);
     const date = ob.findAll(n => n.tagName === 'INPUT' && n.attributes.type === 'date')[0];
     date.value = '2025-06-01';
     date.dispatch('input');
@@ -187,22 +212,23 @@ test('onboarding start saves date and marks done; skip works', async () => {
     await tick(); await tick();
     assert.deepEqual(api.calls[0], ['updateSettings', { onboardingDone: true, cycleEnabled: true }]);
     assert.deepEqual(api.calls[1], ['setStoryDate', '2025-06-01']);
+    assert.equal(obCard(doc), null);
     assert.equal(overlays(doc).length, 0);
 
     const t2 = setup();
-    byText(overlays(t2.doc)[0], '跳过').dispatch('click');
+    byText(obCard(t2.doc), '跳过').dispatch('click');
     await tick();
     assert.deepEqual(t2.api.calls, [['updateSettings', { onboardingDone: true }]]);
-    assert.equal(overlays(t2.doc).length, 0);
+    assert.equal(obCard(t2.doc), null);
 });
 
-test('onboarding adjust opens settings tab', async () => {
+test('onboarding adjust opens settings tab inline', async () => {
     const { doc } = setup();
-    byText(overlays(doc)[0], '调整').dispatch('click');
+    byText(obCard(doc), '调整').dispatch('click');
     await tick(); await tick();
-    const ov = overlays(doc);
-    assert.equal(ov.length, 1);
-    assert.ok(ov[0].findAll(n => hasCls(n, 'rc-tab') && hasCls(n, 'rc-on'))[0].textContent === '设置');
+    assert.equal(overlays(doc).length, 0);
+    assert.equal(obCard(doc), null, 'onboarding gives way to panel');
+    assert.equal(slotOf(doc).findAll(n => hasCls(n, 'rc-tab') && hasCls(n, 'rc-on'))[0].textContent, '设置');
 });
 
 test('bar hide persists and wand reopens panel', async () => {
@@ -405,11 +431,11 @@ test('late host mount points are picked up on refresh; Escape closes', () => {
     assert.equal(doc.getElementById('rc_wand').parentNode, m);
     ui.open('settings');
     assert.equal(overlays(doc).length, 1);
-    doc.listeners.keydown.forEach(f => f({ key: 'Escape' }));
-    assert.equal(overlays(doc).length, 1, 'onboarding remains while panel closed');
-    assert.ok(byText(overlays(doc)[0], '直接开始'));
+    doc.fire('keydown', { key: 'Escape' });
+    assert.equal(overlays(doc).length, 0, 'Escape closes fallback panel');
+    assert.ok(byText(obCard(doc), '直接开始'), 'onboarding remains in extension settings while panel closed');
     ui.destroy();
-    assert.equal((doc.listeners.keydown || []).length, 0);
+    for (const t of ['keydown', 'click', 'change']) assert.equal((doc.listeners[t] || []).length, 0, t + ' listener removed');
 });
 
 
@@ -456,16 +482,15 @@ test('works with real cycle.js shapes (phase keys, 0..1 probabilities, pregnancy
 test('onboarding without open chat still finishes and shows host error', async () => {
     const { doc, api } = setup(s => { s.storyDate = null; });
     api.setStoryDate = async () => { throw new Error('请先打开聊天'); };
-    const ob = overlays(doc)[0];
+    const ob = obCard(doc);
     const date = ob.findAll(n => n.tagName === 'INPUT' && n.attributes.type === 'date')[0];
     date.value = '2025-06-01';
     date.dispatch('input');
     byText(ob, '直接开始').dispatch('click');
     await tick(); await tick();
     assert.equal(api.raw.settings.onboardingDone, true);
-    const ov = overlays(doc);
-    assert.equal(ov.length, 1);
-    assert.match(ov[0].textContent, /请先打开聊天/);
+    assert.equal(overlays(doc).length, 0);
+    assert.match(slotOf(doc).textContent, /请先打开聊天/, 'error shown inline where the user clicked');
 });
 
 // ---------- 真实入口回归：原生 dialog 顶层、宿主异常诊断、引导冲突、焦点 ----------
@@ -513,12 +538,11 @@ function setupReal(stateMut, apiMut) {
 const topDialog = doc => doc.topLayer.at(-1) || null;
 const isPanel = n => !!n && n.findAll(x => hasCls(x, 'rc-tabs')).length === 1;
 
-test('real entry buttons open the panel as top-layer modal and close it', async () => {
+test('without native Popup, wand and bar fall back to a top-layer dialog and close it', async () => {
     const { doc, form, ui } = setupReal(s => { s.settings.onboardingDone = true; });
     assert.equal(doc.topLayer.length, 0);
     const entries = [
         ['魔法棒', () => doc.getElementById('rc_wand')],
-        ['扩展设置', () => byText(doc.getElementById('rc_settings'), '打开如常')],
         ['细栏日期', () => byText(form, '3月10日 周一')],
         ['细栏⋯', () => byText(form, '⋯')],
     ];
@@ -572,23 +596,26 @@ test('panel opens without story date or open chat (host no-chat state)', () => {
     }
 });
 
-test('onboarding and panel never stack; panel from wand replaces onboarding', async () => {
-    const { doc, api } = setupReal();
-    assert.equal(doc.topLayer.length, 1);
-    assert.ok(byText(topDialog(doc), '直接开始'), 'onboarding is modal');
+test('native onboarding popup gives way to the panel and returns; Esc only hides it', async () => {
+    const env = setupReal();
+    const { doc, api } = env;
+    const pops = installNativePopup(doc);
+    env.ui.refresh();
+    assert.equal(pops.length, 1);
+    assert.ok(byText(pops[0].dlg, '直接开始'), 'onboarding shown through native Popup');
+    assert.equal(doc.topLayer.length, 0, 'no self-built modal');
     doc.getElementById('rc_wand').dispatch('click');
-    assert.equal(doc.topLayer.length, 1);
-    assert.ok(isPanel(topDialog(doc)));
-    assert.equal(overlays(doc).length, 1);
-    byText(topDialog(doc), '×').dispatch('click');
     await tick();
-    assert.equal(doc.topLayer.length, 1);
-    assert.ok(byText(topDialog(doc), '直接开始'), 'onboarding returns after panel closes');
-    // Esc 只隐藏本次引导，不写设置
-    topDialog(doc).dispatch('cancel', { preventDefault() {} });
+    assert.equal(pops.length, 1, 'onboarding closed, never stacked with panel');
+    assert.ok(isPanel(pops[0].dlg));
+    byText(pops[0].dlg, '×').dispatch('click');
     await tick();
-    assert.equal(doc.topLayer.length, 0);
-    assert.equal(overlays(doc).length, 0);
+    assert.equal(pops.length, 1);
+    assert.ok(byText(pops[0].dlg, '直接开始'), 'onboarding returns after panel closes');
+    pops[0].complete(null); // 用户在酒馆弹窗里按 Esc
+    await tick();
+    assert.equal(pops.length, 0);
+    assert.equal(obCard(doc), null, 'hidden for this session everywhere');
     assert.equal(api.calls.length, 0, 'Esc does not mark onboarding done');
 });
 
@@ -662,4 +689,212 @@ test('external refresh keeps focus, typed draft and open folds', () => {
     assert.ok(d.contains(now), 'focus stays inside panel');
     assert.equal(now.value, '初雪');
     assert.equal(d.findAll(n => n.tagName === 'DETAILS')[0].getAttribute('open'), '', 'fold stays open');
+});
+
+// ---------- 0.1.1 真机回归：扩展设置内嵌、原生 Popup、事件委托 ----------
+// 模拟 SillyTavern.getContext().Popup：内容为 HTMLElement，show() 返回关闭时兑现的 Promise，关闭动画异步结束后移除 dlg。
+function installNativePopup(doc, { failShow = false } = {}) {
+    const open = [];
+    class FakePopup {
+        constructor(content, type, input, opts) {
+            this.content = content; this.type = type; this.opts = opts;
+            this.dlg = doc.createElement('dialog');
+            this.dlg.className = 'popup';
+            this.dlg.appendChild(content);
+            FakePopup.created.push(this);
+        }
+        show() {
+            if (failShow) throw new Error('popup_template 缺失');
+            doc.body.appendChild(this.dlg);
+            open.push(this);
+            return new Promise(r => { this.resolve = r; });
+        }
+        complete(result) {
+            if (this.done) return Promise.resolve();
+            this.done = true;
+            this.dlg.setAttribute('closing', '');
+            setTimeout(() => { this.dlg.remove(); open.splice(open.indexOf(this), 1); this.resolve(result); }, 0);
+            return Promise.resolve();
+        }
+        completeCancelled() { return this.complete(null); }
+    }
+    FakePopup.created = [];
+    globalThis.SillyTavern = { getContext: () => ({ Popup: FakePopup, POPUP_TYPE: { TEXT: 1, DISPLAY: 4 } }) };
+    open.created = FakePopup.created;
+    return open;
+}
+// 宿主/主题用 cloneNode 或 innerHTML 重建：结构和属性一样，但监听全部丢失
+function cloneDeep(n) {
+    if (n.tagName === '#TEXT') return n.ownerDocument.createTextNode(n._text);
+    const c = n.ownerDocument.createElement(n.tagName.toLowerCase());
+    for (const [k, v] of Object.entries(n.attributes)) c.setAttribute(k, v);
+    c.className = n.className; c._text = n._text; c.checked = n.checked;
+    for (const k of n.childNodes) c.appendChild(cloneDeep(k));
+    return c;
+}
+
+test('extension settings buttons open the full panel inline, keep button nodes and scroll it into view', async () => {
+    const { doc, api } = setupReal(s => { s.settings.onboardingDone = true; });
+    const drawer = drawerOf(doc);
+    const main = byText(drawer, '打开如常');
+    const settingsBtn = byText(drawer, '设置');
+    main.focus();
+    const ev = main.dispatch('click');
+    assert.ok(ev.stopped, 'click is not passed on to theme/host handlers');
+    assert.equal(overlays(doc).length, 0, 'no overlay');
+    assert.equal(doc.topLayer.length, 0, 'no modal');
+    const slot = slotOf(doc);
+    assert.ok(isPanel(slot), 'full panel rendered below the drawer buttons');
+    assert.equal(slot.parentNode, main.parentNode.parentNode, 'inside the same drawer');
+    assert.equal(byText(drawer, '收起如常'), main, 'button node kept, only text changes');
+    assert.equal(main.getAttribute('aria-expanded'), 'true');
+    assert.equal(doc.activeElement, main, 'focus stays on the button');
+    assert.deepEqual(doc.scrolls.at(-1), [slot, { block: 'start', inline: 'nearest' }], 'panel scrolled into view');
+    // 面板里的操作照常工作，抽屉按钮不重建
+    byText(slot, '周期').dispatch('click');
+    assert.match(slot.textContent, /上次经期开始/);
+    settingsBtn.dispatch('click');
+    assert.equal(byText(drawer, '收起设置'), settingsBtn);
+    assert.equal(slot.findAll(n => hasCls(n, 'rc-tab') && hasCls(n, 'rc-on'))[0].textContent, '设置');
+    const inj = slot.findAll(n => n.tagName === 'LABEL' && n.textContent === '写入提示词')[0].findAll(n => n.tagName === 'INPUT')[0];
+    inj.checked = false; inj.dispatch('change');
+    await tick();
+    assert.deepEqual(api.calls.at(-1), ['updateSettings', { injectEnabled: false }]);
+    assert.ok(isPanel(slotOf(doc)), 'stays open after host refresh');
+    assert.equal(byText(drawer, '收起如常'), main);
+    // 关闭后焦点回到按钮；开关可反复进入
+    slot.findAll(n => hasCls(n, 'rc-tab'))[0].focus();
+    byText(slot, '×').dispatch('click');
+    assert.equal(slot.childNodes.length, 0);
+    assert.equal(doc.activeElement, main);
+    assert.equal(main.textContent, '打开如常');
+    for (let i = 0; i < 3; i++) {
+        main.dispatch('click');
+        assert.ok(isPanel(slotOf(doc)), 'reopen ' + i);
+        main.dispatch('click');
+        assert.equal(slotOf(doc).childNodes.length, 0, 'collapse ' + i);
+    }
+    assert.equal(drawerOf(doc).findAll(n => n.tagName === 'BUTTON' && n.textContent === '打开如常')[0], main);
+    // 抽屉开关通过委托写设置
+    const en = drawer.querySelector('rc-set-enabled');
+    assert.equal(en.checked, true);
+    en.checked = false; en.dispatch('change');
+    await tick();
+    assert.deepEqual(api.calls.at(-1), ['updateSettings', { enabled: false }]);
+    assert.equal(doc.getElementById('rc_settings'), drawer);
+});
+
+test('entries survive host DOM clone/replacement and theme handlers that stop propagation', async () => {
+    const { doc, ui } = setupReal(s => { s.settings.onboardingDone = true; });
+    const host = doc.getElementById('extensions_settings2');
+    // 主题在祖先上拦截冒泡并把页面滚回顶部
+    let hijacked = 0;
+    host.addEventListener('click', e => { hijacked++; e.stopPropagation(); });
+    // 宿主把抽屉替换成无监听的克隆
+    const clone = cloneDeep(drawerOf(doc));
+    host.replaceChildren(clone);
+    byText(clone, '打开如常').dispatch('click');
+    assert.equal(hijacked, 0, 'delegated in capture phase before theme handler');
+    assert.ok(isPanel(clone.querySelector('rc-inline')), 'panel renders inside the clone that was clicked');
+    assert.equal(byText(clone, '收起如常').tagName, 'BUTTON');
+    ui.refresh();
+    assert.equal(doc.documentElement.findAll(n => n.id === 'rc_settings').length, 1, 'no duplicate drawer');
+    // 宿主整体替换扩展设置容器：刷新后重新挂回
+    const fresh = doc.createElement('div'); fresh.setAttribute('id', 'extensions_settings2');
+    host.parentNode.insertBefore(fresh, host); host.remove();
+    ui.refresh();
+    assert.equal(drawerOf(doc).parentNode, fresh);
+    assert.ok(isPanel(slotOf(doc)), 'open inline panel kept after remount');
+    byText(drawerOf(doc), '收起如常').dispatch('click');
+    assert.equal(slotOf(doc).childNodes.length, 0);
+    // 魔法棒项被克隆替换后仍可打开
+    const menu = doc.getElementById('extensionsMenu');
+    const wandClone = cloneDeep(doc.getElementById('rc_wand'));
+    menu.replaceChildren(wandClone);
+    wandClone.dispatch('click');
+    assert.ok(isPanel(topDialog(doc)));
+    byText(topDialog(doc), '×').dispatch('click');
+    // 键盘：Enter 打开 div 形式的魔法棒项
+    let prevented = false;
+    doc.fire('keydown', { key: 'Enter', target: wandClone, preventDefault() { prevented = true; } });
+    assert.ok(prevented);
+    assert.ok(isPanel(topDialog(doc)));
+});
+
+test('wand and bar use native SillyTavern Popup with HTMLElement content; reentry and close stay consistent', async () => {
+    const env = setupReal(s => { s.settings.onboardingDone = true; });
+    const { doc, form, ui } = env;
+    const pops = installNativePopup(doc);
+    doc.getElementById('rc_wand').dispatch('click');
+    assert.equal(pops.length, 1);
+    const p = pops[0];
+    assert.equal(p.type, 1);
+    assert.equal(p.opts.okButton, false, 'only our own controls');
+    assert.ok(hasCls(p.content, 'rc-popup') && hasCls(p.content, 'rc-root'), 'HTMLElement content');
+    assert.ok(isPanel(p.dlg));
+    assert.equal(overlays(doc).length, 0, 'no self-built dialog');
+    assert.equal(doc.topLayer.length, 0);
+    // 已打开时再点：复用同一个弹窗，只切换内容
+    byText(form, '经期 D3').dispatch('click');
+    assert.equal(pops.length, 1);
+    assert.equal(pops.created.length, 1);
+    assert.match(p.dlg.textContent, /上次经期开始/);
+    byText(p.dlg, '设置').dispatch('click');
+    assert.match(p.dlg.textContent, /启用如常/);
+    // Esc 由酒馆弹窗处理，我们的按键监听不重复关闭
+    doc.fire('keydown', { key: 'Escape' });
+    assert.equal(p.done, undefined);
+    // 关闭动画未结束就再次点击：开新弹窗，旧的结束后不影响新状态
+    byText(p.dlg, '×').dispatch('click');
+    assert.equal(p.done, true);
+    doc.getElementById('rc_wand').dispatch('click');
+    assert.equal(pops.created.length, 2);
+    await tick();
+    assert.equal(pops.length, 1);
+    assert.ok(isPanel(pops[0].dlg), 'new popup still open after old one finished closing');
+    // 用户用酒馆的关闭/Esc 关掉后可以再次打开
+    pops[0].complete(null);
+    await tick();
+    assert.equal(pops.length, 0);
+    byText(form, '⋯').dispatch('click');
+    assert.equal(pops.length, 1);
+    assert.ok(isPanel(pops[0].dlg));
+    // 从抽屉打开会让出原生弹窗，改为内嵌
+    byText(drawerOf(doc), '打开如常').dispatch('click');
+    await tick();
+    assert.equal(pops.length, 0);
+    assert.ok(isPanel(slotOf(doc)));
+    doc.getElementById('rc_wand').dispatch('click');
+    assert.equal(slotOf(doc).childNodes.length, 0);
+    assert.equal(pops.length, 1);
+    ui.destroy();
+    await tick();
+    assert.equal(pops.length, 0, 'destroy closes native popup');
+});
+
+test('native Popup failure falls back visibly; action errors are shown in extension settings', async () => {
+    const toasts = [];
+    globalThis.toastr = { error: m => toasts.push(m) };
+    try {
+        const env = setupReal(s => { s.settings.onboardingDone = true; });
+        const { doc, api, form } = env;
+        installNativePopup(doc, { failShow: true });
+        doc.getElementById('rc_wand').dispatch('click');
+        const d = topDialog(doc);
+        assert.ok(isPanel(d), 'falls back to own dialog');
+        assert.match(d.textContent, /打开酒馆弹窗失败：popup_template 缺失/);
+        assert.ok(toasts.some(t => /popup_template/.test(t)));
+        byText(d, '×').dispatch('click');
+        await tick();
+        // 面板未打开时的操作失败：在抽屉里就地显示
+        api.updateSettings = async () => { throw new Error('保存失败'); };
+        byText(form, '×').dispatch('click');
+        await tick();
+        const msg = drawerOf(doc).querySelector('rc-drawer-msg');
+        assert.equal(msg.hidden, false);
+        assert.match(msg.textContent, /出错了：保存失败/);
+        // 下一次成功操作清掉提示
+        byText(drawerOf(doc), '打开如常').dispatch('click');
+        assert.equal(msg.hidden, true);
+    } finally { delete globalThis.toastr; }
 });

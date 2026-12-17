@@ -1,9 +1,9 @@
 import { user_avatar } from '/scripts/personas.js';
-import { mountUI } from './ui.js';
-import { getCycleInfo, buildInjection, evaluatePregnancy } from './cycle.js';
-import { deriveTimeline, messagesHash, validDate } from './timeline.js';
-import { settings, globalData, chatData, cycleData } from './storage.js';
-import { recognize } from './smart.js';
+import { mountUI } from './ui.js?v=0.1.2';
+import { getCycleInfo, buildInjection, evaluatePregnancy } from './cycle.js?v=0.1.2';
+import { deriveTimeline, messagesHash, validDate } from './timeline.js?v=0.1.2';
+import { settings, globalData, chatData, cycleData } from './storage.js?v=0.1.2';
+import { recognize } from './smart.js?v=0.1.2';
 
 const context = () => SillyTavern.getContext();
 const hashMessages = c => messagesHash(c.chat);

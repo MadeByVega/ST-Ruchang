@@ -166,9 +166,11 @@ export function mountUI(api) {
         open: false, tab: 'calendar', view: null, selected: null, editing: null, confirmDel: null,
         smartAsk: false, busy: false, msg: '', pregResult: null, onboardHidden: false, destroyed: false,
         hostError: '', errors: {}, folds: new Set(),
+        // where：inline=扩展设置抽屉内嵌；popup=酒馆原生 Popup（不可用时退回自建弹层）
+        where: 'popup', scrollTo: false, ob: null, notice: '', obNativeFailed: false,
     };
     let state = null;
-    let bar = null, overlay = null, onboard = null, wand = null, drawer = null;
+    let bar = null, overlay = null, wand = null, drawer = null, popup = null, obPopup = null;
 
     function el(tag, attrs, ...kids) {
         const n = doc.createElement(tag);
@@ -202,7 +204,59 @@ export function mountUI(api) {
         return text;
     }
 
-    // 弹层优先用原生 dialog.showModal 进入顶层，避免被宿主层级或其他弹窗遮住；不支持时退回固定定位
+    const q = (root, cls) => root?.querySelector?.('.' + cls) || null;
+    const connected = n => !!n && (n.isConnected ?? !!doc.documentElement?.contains?.(n));
+    const clear = n => { if (n) n.replaceChildren ? n.replaceChildren() : (n.textContent = ''); };
+
+    // 酒馆原生弹窗：运行时从 SillyTavern.getContext() 取 Popup / POPUP_TYPE，不静态导入宿主模块
+    function nativeApi() {
+        try {
+            const ctx = globalThis.SillyTavern?.getContext?.();
+            if (ctx && typeof ctx.Popup === 'function' && ctx.POPUP_TYPE) return ctx;
+        } catch (err) { globalThis.console?.warn?.('[如常] 读取酒馆弹窗接口失败', err); }
+        return null;
+    }
+    // 把 HTMLElement 内容交给原生 Popup；关闭（含 Esc 与我们主动关闭）后调用 onClosed(rec)
+    function openNative(content, onClosed) {
+        const ctx = nativeApi();
+        if (!ctx) return null;
+        const host = el('div', { class: 'rc-root rc-popup' }, content);
+        const type = ctx.POPUP_TYPE.TEXT ?? ctx.POPUP_TYPE.DISPLAY;
+        const p = new ctx.Popup(host, type, '', { okButton: false, cancelButton: false, wide: true, leftAlign: true, allowVerticalScrolling: true, animation: 'fast' });
+        const rec = { p, host, closing: false, byUs: false };
+        let shown;
+        try { shown = p.show(); } catch (err) {
+            try { p.dlg?.remove?.(); } catch { /* 清理失败不影响退路 */ }
+            throw err;
+        }
+        const done = () => { rec.closing = true; onClosed(rec); };
+        Promise.resolve(shown).then(done, err => { report('原生弹窗', err); done(); });
+        return rec;
+    }
+    function closeNative(rec) {
+        if (!rec || rec.closing) return;
+        rec.closing = true; rec.byUs = true;
+        try {
+            const r = typeof rec.p.completeCancelled === 'function' ? rec.p.completeCancelled() : rec.p.complete(null);
+            Promise.resolve(r).catch(err => report('关闭弹窗', err));
+        } catch (err) {
+            report('关闭弹窗', err);
+            try { rec.p.dlg?.remove?.(); } catch { /* 忽略 */ }
+        }
+    }
+    // 只换容器里的 .rc-sheet：保留外层节点、滚动位置与焦点
+    function placeSheet(container, sheet) {
+        const old = q(container, 'rc-sheet');
+        const prevScroll = q(container, 'rc-body')?.scrollTop || 0;
+        const fk = focusKey(old);
+        if (old && old.parentNode) { old.parentNode.insertBefore(sheet, old); old.remove(); }
+        else container.appendChild(sheet);
+        const body = q(sheet, 'rc-body');
+        if (body) body.scrollTop = prevScroll;
+        restoreFocus(sheet, fk);
+    }
+
+    // 备用弹层（仅在酒馆原生 Popup 不可用时）：原生 dialog.showModal，不支持时退回固定定位
     function showLayer(node, onCancel, onClosed) {
         node.addEventListener('cancel', e => { e.preventDefault?.(); onCancel(); });
         node.addEventListener('close', () => onClosed());
@@ -248,6 +302,7 @@ export function mountUI(api) {
             ui.msg = okMsg;
         } catch (err) {
             ui.msg = '出错了：' + (err?.message || String(err));
+            if (!ui.open) ui.notice = ui.msg; // 面板未打开时在扩展设置里就地显示
             globalThis.console?.error?.('[如常]', err);
         } finally {
             ui.busy = false;
@@ -259,16 +314,21 @@ export function mountUI(api) {
     const setS = patch => act(() => api.updateSettings(patch));
     const setC = patch => act(() => api.updateCycle(patch));
 
-    function openPanel(tab) {
+    function openPanel(tab, where = 'popup') {
         ui.open = true;
+        ui.where = where === 'inline' ? 'inline' : 'popup';
+        if (ui.where === 'inline') ui.scrollTo = true;
         if (tab) ui.tab = tab;
         refresh();
     }
     function closePanel() {
+        const inlineFocus = ui.where === 'inline' && !!q(drawer, 'rc-inline')?.contains?.(doc.activeElement);
         ui.open = false;
         ui.msg = '';
         ui.editing = null; ui.confirmDel = null; ui.smartAsk = false;
         refresh();
+        // 内嵌面板收起后把焦点交还给抽屉按钮，不滚动页面
+        if (inlineFocus) { try { q(drawer, 'rc-open-main')?.focus?.({ preventScroll: true }); } catch { /* 忽略 */ } }
     }
 
     // ---------- 小组件 ----------
@@ -292,6 +352,10 @@ export function mountUI(api) {
     }
     function btn(text, onClick, cls = '', title) {
         return el('button', { type: 'button', class: 'rc-btn ' + cls, text, title, 'aria-label': title, onclick: onClick });
+    }
+    // 入口按钮不挂直接监听，由 document 捕获阶段按 data-rc-act 委托处理：宿主克隆/替换节点或主题拦截冒泡时仍有效
+    function actBtn(text, actName, tab, cls = '', title) {
+        return el('button', { type: 'button', class: 'rc-btn ' + cls, text, title, 'aria-label': title, 'data-rc-act': actName, 'data-rc-tab': tab });
     }
     function fold(title, ...body) {
         const d = el('details', { class: 'rc-fold', open: ui.folds.has(title) }, el('summary', { text: title }), el('div', { class: 'rc-fold-body' }, body));
@@ -330,22 +394,22 @@ export function mountUI(api) {
         const chips = [];
         if (s.timeEnabled !== false) {
             chips.push(state?.storyDate
-                ? btn(`${shortDate(state.storyDate)} ${weekday(state.storyDate)}`, () => openPanel('calendar'), 'rc-chip', '剧情日历')
-                : btn('设定剧情日', () => openPanel('calendar'), 'rc-chip rc-dim', '设定剧情日'));
+                ? actBtn(`${shortDate(state.storyDate)} ${weekday(state.storyDate)}`, 'popup', 'calendar', 'rc-chip', '剧情日历')
+                : actBtn('设定剧情日', 'popup', 'calendar', 'rc-chip rc-dim', '设定剧情日'));
         }
         const info = state?.cycleInfo;
         if (s.cycleEnabled !== false && info) {
             const p = info.pregnancy;
             const text = p ? `孕${p.weeks}周${p.days ? '+' + p.days : ''}` : `${info.phaseName || DEFAULT_PHASES[info.phase] || info.phase || '周期'} D${info.day}`;
-            chips.push(btn(text, () => openPanel('cycle'), 'rc-chip rc-cycle' + (info.phase === 'period' ? ' rc-period' : ''), '周期'));
+            chips.push(actBtn(text, 'popup', 'cycle', 'rc-chip rc-cycle' + (info.phase === 'period' ? ' rc-period' : ''), '周期'));
         }
         const ne = s.remindersEnabled !== false ? nextEvent() : null;
-        if (ne) chips.push(btn(ne.in === 0 ? `今天 ${ne.label}` : `${ne.title || ne.label} ${ne.in}天`, () => openPanel('calendar'), 'rc-chip rc-event', '纪念日'));
-        if (!chips.length) chips.push(btn('如常', () => openPanel(), 'rc-chip', '打开如常'));
+        if (ne) chips.push(actBtn(ne.in === 0 ? `今天 ${ne.label}` : `${ne.title || ne.label} ${ne.in}天`, 'popup', 'calendar', 'rc-chip rc-event', '纪念日'));
+        if (!chips.length) chips.push(actBtn('如常', 'popup', null, 'rc-chip', '打开如常'));
         const node = el('div', { class: 'rc-root rc-bar', role: 'toolbar', 'aria-label': '如常' },
             el('div', { class: 'rc-bar-chips' }, chips),
-            btn('⋯', () => openPanel(), 'rc-icon', '打开如常'),
-            btn('×', () => act(() => api.updateSettings({ barEnabled: false }), '细栏已隐藏，可从魔法棒或扩展设置打开'), 'rc-icon', '隐藏细栏'));
+            actBtn('⋯', 'popup', null, 'rc-icon', '打开如常'),
+            actBtn('×', 'hide-bar', null, 'rc-icon', '隐藏细栏'));
         if (bar) bar.remove();
         host.parentNode.insertBefore(node, host);
         bar = node;
@@ -560,115 +624,194 @@ export function mountUI(api) {
                 el('small', { class: 'rc-hint', text: report('渲染' + ({ cycle: '周期', settings: '设置' }[ui.tab] || '日历') + '页', err) }))];
         }
     }
-    function renderPanel() {
-        if (!ui.open) {
-            if (overlay) { const n = overlay; overlay = null; hideLayer(n); }
-            return;
-        }
+
+    function buildSheet() {
         const tabs = { calendar: '日历', cycle: '周期', settings: '设置' };
-        const notes = [ui.hostError, ...Object.values(ui.errors)].filter(Boolean);
+        const notes = [ui.notice, ui.hostError, ...Object.values(ui.errors)].filter(Boolean);
         const body = el('div', { class: 'rc-body' }, panelBody());
-        const sheet = el('div', { class: 'rc-sheet' },
+        return el('div', { class: 'rc-sheet' },
             el('div', { class: 'rc-head' },
                 el('b', { class: 'rc-title', text: '如常' }),
                 el('div', { class: 'rc-tabs', role: 'tablist' },
                     Object.entries(tabs).map(([k, t]) => el('button', { type: 'button', role: 'tab', 'aria-selected': String(ui.tab === k), class: 'rc-tab' + (ui.tab === k ? ' rc-on' : ''), text: t, onclick: () => { ui.tab = k; ui.msg = ''; ui.editing = null; refresh(); } }))),
-                btn('×', closePanel, 'rc-icon', '关闭')),
+                btn('×', closePanel, 'rc-icon rc-close', '关闭')),
             notes.length ? el('div', { class: 'rc-msg rc-error', role: 'alert', text: notes.join('；') + '（详情见控制台 [如常]）' }) : null,
             ui.msg ? el('div', { class: 'rc-msg', role: 'status', text: ui.msg }) : null,
             body);
-        if (overlay && overlay.parentNode) {
-            // 复用同一个弹层，只换内容：保留顶层状态、滚动位置和焦点
-            const old = overlay.querySelector?.('.rc-sheet');
-            const prevScroll = overlay.querySelector?.('.rc-body')?.scrollTop || 0;
-            const fk = focusKey(old);
-            if (old) overlay.replaceChild ? overlay.replaceChild(sheet, old) : (old.remove(), overlay.appendChild(sheet));
-            else overlay.appendChild(sheet);
-            body.scrollTop = prevScroll;
-            restoreFocus(sheet, fk);
-            return;
+    }
+    function closeFloating() {
+        if (popup) { const r = popup; popup = null; closeNative(r); }
+        if (overlay) { const n = overlay; overlay = null; hideLayer(n); }
+    }
+    function onPanelPopupClosed(r) {
+        if (popup !== r) return;
+        popup = null;
+        // 用户用原生关闭/Esc 关掉：同步面板状态，下次点击可重新打开
+        if (!r.byUs && ui.open && ui.where === 'popup') closePanel();
+    }
+    function placeInline(sheet) {
+        const slot = q(drawer, 'rc-inline');
+        if (!slot || !connected(slot)) return false;
+        placeSheet(slot, sheet);
+        if (ui.scrollTo) {
+            ui.scrollTo = false;
+            // 明确把面板顶端滚到可见处；按钮节点不重建，焦点与页面位置不会被重置
+            try { slot.scrollIntoView?.({ block: 'start', inline: 'nearest' }); } catch { /* 旧 WebView 忽略 */ }
         }
-        const node = el('dialog', { class: 'rc-root rc-overlay rc-dialog', 'aria-modal': 'true', 'aria-label': '如常', onclick: e => { if (e.target === node) closePanel(); } }, sheet);
+        return true;
+    }
+    function renderPanel() {
+        const want = ui.open ? ui.where : null;
+        if (want !== 'inline') clear(q(drawer, 'rc-inline'));
+        if (want !== 'popup') closeFloating();
+        if (!want) return;
+        const sheet = buildSheet();
+        if (want === 'inline') {
+            if (placeInline(sheet)) return;
+            ui.where = 'popup'; // 扩展设置不在页面上时改用弹窗
+        }
+        if (popup && !popup.closing) { placeSheet(popup.host, sheet); return; }
+        if (overlay && overlay.parentNode) { placeSheet(overlay, sheet); return; }
+        let fallbackSheet = sheet;
+        try {
+            const rec = openNative(sheet, onPanelPopupClosed);
+            if (rec) { popup = rec; return; }
+        } catch (err) {
+            ui.notice = report('打开酒馆弹窗', err) + '，已改用备用弹层';
+            fallbackSheet = buildSheet(); // 带上失败原因
+        }
+        // 备用：酒馆原生 Popup 不可用时才用自建 dialog
+        const node = el('dialog', { class: 'rc-root rc-overlay rc-dialog', 'aria-modal': 'true', 'aria-label': '如常', onclick: e => { if (e.target === node) closePanel(); } }, fallbackSheet);
         overlay = node;
         showLayer(node, closePanel, () => { if (overlay === node && ui.open) closePanel(); });
-        // 首次打开时把焦点放进面板，方便键盘与读屏
-        try { sheet.querySelector?.('.rc-tab.rc-on')?.focus?.({ preventScroll: true }); } catch { /* 忽略 */ }
+        try { fallbackSheet.querySelector?.('.rc-tab.rc-on')?.focus?.({ preventScroll: true }); } catch { /* 忽略 */ }
     }
 
-    // ---------- 首次引导 ----------
-    function renderOnboarding() {
+    // ---------- 首次引导：扩展设置内嵌一份；原生 Popup 可用时另弹一份，打开面板时让位 ----------
+    function onboardWanted() {
         const s = S();
-        const show = state && s.enabled !== false && !s.onboardingDone && !ui.onboardHidden && !ui.open;
-        if (!show) {
-            if (onboard) { const n = onboard; onboard = null; hideLayer(n); }
-            return;
-        }
-        if (onboard && onboard.parentNode) return; // 保留用户正在填写的内容
-        const draft = { date: state.storyDate || '', cycle: s.cycleEnabled !== false };
+        return !!state && s.enabled !== false && !s.onboardingDone && !ui.onboardHidden && !ui.open;
+    }
+    function onboardCard(where) {
+        const draft = ui.ob || (ui.ob = { date: state?.storyDate || '', cycle: S().cycleEnabled !== false });
         const finish = tab => act(async () => {
             ui.onboardHidden = true;
-            if (tab) { ui.open = true; ui.tab = tab; }
+            if (tab) { ui.open = true; ui.tab = tab; ui.where = where; ui.scrollTo = where === 'inline'; }
             await api.updateSettings({ onboardingDone: true, cycleEnabled: draft.cycle });
             if (draft.date && toDays(draft.date) != null && draft.date !== state?.storyDate) {
                 // 尚未打开聊天时宿主会拒绝，打开面板显示原因
-                try { await api.setStoryDate(draft.date); } catch (err) { ui.open = true; ui.tab = 'calendar'; throw err; }
+                try { await api.setStoryDate(draft.date); } catch (err) { ui.open = true; ui.tab = 'calendar'; ui.where = where; throw err; }
             }
         });
         const skip = () => act(async () => { ui.onboardHidden = true; await api.updateSettings({ onboardingDone: true }); });
-        const node = el('dialog', { class: 'rc-root rc-overlay rc-dialog', 'aria-label': '如常 引导' },
-            el('div', { class: 'rc-sheet rc-onboard' },
-                el('div', { class: 'rc-big', text: '如常' }),
-                el('p', { class: 'rc-desc', text: '记住剧情里的日子：今天几号、纪念日、周期。默认本地运行，不额外调用模型。' }),
-                field('剧情今天（可空，自动识别）', el('input', { class: 'rc-input', type: 'date', value: draft.date, oninput: e => { draft.date = e.target.value; } })),
-                toggle('启用周期', draft.cycle, v => { draft.cycle = v; }),
-                el('div', { class: 'rc-row rc-end' },
-                    btn('跳过', skip, 'rc-link'),
-                    btn('调整', () => finish('settings'), 'rc-ghost'),
-                    btn('直接开始', () => finish(null), 'rc-primary'))));
-        onboard = node;
-        // Esc 只隐藏本次引导，不改设置；宿主意外关闭时同样只隐藏
-        const hide = () => { if (onboard === node) { ui.onboardHidden = true; refresh(); } };
-        showLayer(node, hide, hide);
+        return el('div', { class: 'rc-sheet rc-onboard', 'aria-label': '如常 引导' },
+            el('div', { class: 'rc-big', text: '如常' }),
+            el('p', { class: 'rc-desc', text: '记住剧情里的日子：今天几号、纪念日、周期。默认本地运行，不额外调用模型。' }),
+            field('剧情今天（可空，自动识别）', el('input', { class: 'rc-input', type: 'date', value: draft.date, oninput: e => { draft.date = e.target.value; } })),
+            toggle('启用周期', draft.cycle, v => { draft.cycle = v; }),
+            el('div', { class: 'rc-row rc-end' },
+                btn('跳过', skip, 'rc-link'),
+                btn('调整', () => finish('settings'), 'rc-ghost'),
+                btn('直接开始', () => finish(null), 'rc-primary')));
+    }
+    function renderOnboarding() {
+        const show = onboardWanted();
+        const slot = q(drawer, 'rc-ob-slot');
+        if (!show) {
+            if (S().onboardingDone) ui.ob = null;
+            clear(slot);
+            if (obPopup) { const r = obPopup; obPopup = null; closeNative(r); }
+            return;
+        }
+        if (slot && !q(slot, 'rc-onboard')) slot.appendChild(onboardCard('inline')); // 已有则保留正在填写的内容
+        if (obPopup || ui.obNativeFailed) return;
+        try {
+            obPopup = openNative(onboardCard('popup'), r => {
+                if (obPopup !== r) return;
+                obPopup = null;
+                // 用户 Esc/关闭只隐藏本次引导，不改设置
+                if (!r.byUs) { ui.onboardHidden = true; refresh(); }
+            });
+        } catch (err) {
+            ui.obNativeFailed = true;
+            ui.errors['引导弹窗'] = report('打开引导弹窗', err) + '，可在扩展设置里完成引导';
+        }
     }
 
     // ---------- 魔法棒与扩展设置 ----------
     function renderWand() {
         const menu = byId('extensionsMenu');
         if (!menu) return;
+        if (!connected(wand)) {
+            // 宿主/主题克隆替换了菜单项：接管页面上已有的那个，避免出现两个“如常”
+            const found = byId('rc_wand');
+            if (found && found !== wand) wand = found;
+        }
         if (!wand) {
-            wand = el('div', { id: 'rc_wand', class: 'list-group-item flex-container flexGap5 interactable', tabindex: '0', role: 'button', title: '如常', onclick: () => openPanel(), onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault?.(); openPanel(); } } },
+            wand = el('div', { id: 'rc_wand', class: 'list-group-item flex-container flexGap5 interactable', tabindex: '0', role: 'button', title: '如常', 'data-rc-act': 'popup' },
                 el('div', { class: 'fa-solid fa-calendar-days extensionsMenuExtension' }),
                 el('span', { text: '如常' }));
         }
         if (wand.parentNode !== menu) menu.appendChild(wand);
     }
+    function drawerToggle(label, key) {
+        return el('label', { class: 'rc-switch' },
+            el('input', { type: 'checkbox', class: 'rc-set-' + key, 'data-rc-set': key }),
+            el('span', { class: 'rc-switch-track', 'aria-hidden': 'true' }),
+            el('span', { class: 'rc-switch-text', text: label }));
+    }
+    function buildDrawer() {
+        return el('div', { id: 'rc_settings', class: 'inline-drawer' },
+            el('div', { class: 'inline-drawer-toggle inline-drawer-header' },
+                el('b', { text: '如常' }),
+                el('div', { class: 'inline-drawer-icon fa-solid fa-circle-chevron-down down' })),
+            el('div', { class: 'inline-drawer-content' },
+                el('div', { class: 'rc-root rc-drawer' },
+                    drawerToggle('启用', 'enabled'),
+                    drawerToggle('聊天下方细栏', 'barEnabled'),
+                    el('div', { class: 'rc-row' },
+                        actBtn('打开如常', 'inline', null, 'rc-primary rc-open-main'),
+                        actBtn('设置', 'inline', 'settings', 'rc-ghost rc-open-settings')),
+                    el('div', { class: 'rc-msg rc-error rc-drawer-msg', role: 'status', hidden: true }),
+                    el('div', { class: 'rc-ob-slot' }),
+                    el('div', { class: 'rc-inline' }))));
+    }
+    // 抽屉只建一次，之后原地更新；宿主替换/克隆后接管页面上现有的 #rc_settings
     function renderDrawer() {
         const host = byId('extensions_settings2');
-        if (!host) return;
-        const s = S();
-        const content = el('div', { class: 'rc-root rc-drawer' },
-            toggle('启用', s.enabled !== false, v => setS({ enabled: v })),
-            toggle('聊天下方细栏', s.barEnabled !== false, v => setS({ barEnabled: v })),
-            el('div', { class: 'rc-row' },
-                btn('打开如常', () => openPanel(), 'rc-primary'),
-                btn('设置', () => openPanel('settings'), 'rc-ghost')));
-        if (!drawer) {
-            drawer = el('div', { id: 'rc_settings', class: 'inline-drawer' },
-                el('div', { class: 'inline-drawer-toggle inline-drawer-header' },
-                    el('b', { text: '如常' }),
-                    el('div', { class: 'inline-drawer-icon fa-solid fa-circle-chevron-down down' })),
-                el('div', { class: 'inline-drawer-content' }, content));
-        } else {
-            const box = drawer.querySelector('.inline-drawer-content');
-            box.replaceChildren ? box.replaceChildren(content) : (box.textContent = '', box.appendChild(content));
+        if (!connected(drawer)) {
+            const found = byId('rc_settings');
+            if (found && found !== drawer && q(found, 'rc-inline')) drawer = found;
         }
-        if (drawer.parentNode !== host) host.appendChild(drawer);
+        if (!drawer && !host) return;
+        if (!drawer) drawer = buildDrawer();
+        if (!connected(drawer)) { if (!host) return; host.appendChild(drawer); }
+        const s = S();
+        for (const [k, v] of [['enabled', s.enabled !== false], ['barEnabled', s.barEnabled !== false]]) {
+            const cb = q(drawer, 'rc-set-' + k);
+            if (cb && cb.checked !== v) cb.checked = v;
+        }
+        const inline = ui.open && ui.where === 'inline';
+        for (const [cls, on, text, openText] of [['rc-open-main', inline, '打开如常', '收起如常'], ['rc-open-settings', inline && ui.tab === 'settings', '设置', '收起设置']]) {
+            const b = q(drawer, cls);
+            if (!b) continue;
+            const t = on ? openText : text;
+            if (b.textContent !== t) b.textContent = t; // 只改文字，不换节点
+            b.setAttribute('aria-expanded', String(on));
+        }
+    }
+    function renderStatus() {
+        const box = q(drawer, 'rc-drawer-msg');
+        if (!box) return;
+        const text = [ui.notice, ui.hostError, ...Object.values(ui.errors)].filter(Boolean).join('；');
+        if (box.textContent !== text) box.textContent = text;
+        box.hidden = !text;
     }
 
     function render() {
         if (ui.destroyed) return;
-        // 各部件独立渲染：一处异常不会连带入口、面板一起失效
-        const parts = { 细栏: renderBar, 面板: renderPanel, 引导: renderOnboarding, 魔法棒入口: renderWand, 扩展设置: renderDrawer };
+        // 各部件独立渲染：一处异常不会连带入口、面板一起失效；抽屉先建好，内嵌面板与引导才有位置
+        const parts = { 扩展设置: renderDrawer, 细栏: renderBar, 面板: renderPanel, 引导: renderOnboarding, 魔法棒入口: renderWand };
         for (const [name, fn] of Object.entries(parts)) {
             try {
                 fn();
@@ -678,18 +821,20 @@ export function mountUI(api) {
                 if (name === '面板' && ui.open) renderPanelFallback();
             }
         }
+        try { renderStatus(); } catch (err) { report('显示状态', err); }
     }
-    // 面板主体都无法构建时的最小可关闭弹层，保证点击入口一定有可见反馈
+    // 面板主体都无法构建时的最小可关闭面板，保证点击入口一定有可见反馈
     function renderPanelFallback() {
         try {
-            if (overlay) { const n = overlay; overlay = null; hideLayer(n); }
-            const node = el('dialog', { class: 'rc-root rc-overlay rc-dialog', 'aria-label': '如常' },
-                el('div', { class: 'rc-sheet' },
-                    el('div', { class: 'rc-head' }, el('b', { class: 'rc-title', text: '如常' }), btn('×', closePanel, 'rc-icon', '关闭')),
-                    el('div', { class: 'rc-body' },
-                        el('div', { class: 'rc-card rc-error', role: 'alert' },
-                            el('b', { text: '面板无法显示' }),
-                            el('small', { class: 'rc-hint', text: [ui.hostError, ui.errors['面板']].filter(Boolean).join('；') + '（详情见控制台 [如常]）' })))));
+            const sheet = el('div', { class: 'rc-sheet' },
+                el('div', { class: 'rc-head' }, el('b', { class: 'rc-title', text: '如常' }), btn('×', closePanel, 'rc-icon rc-close', '关闭')),
+                el('div', { class: 'rc-body' },
+                    el('div', { class: 'rc-card rc-error', role: 'alert' },
+                        el('b', { text: '面板无法显示' }),
+                        el('small', { class: 'rc-hint', text: [ui.hostError, ui.errors['面板']].filter(Boolean).join('；') + '（详情见控制台 [如常]）' }))));
+            if (ui.where === 'inline' && placeInline(sheet)) return;
+            closeFloating();
+            const node = el('dialog', { class: 'rc-root rc-overlay rc-dialog', 'aria-label': '如常' }, sheet);
             overlay = node;
             showLayer(node, closePanel, () => { if (overlay === node && ui.open) closePanel(); });
         } catch (err) {
@@ -716,8 +861,57 @@ export function mountUI(api) {
         readState(s);
         render();
     }
-    const onKey = e => { if (e.key === 'Escape' && ui.open) closePanel(); };
-    doc.addEventListener?.('keydown', onKey);
+
+    // ---------- 入口事件委托（document 捕获阶段，先于主题与宿主的冒泡处理） ----------
+    function actTarget(e) {
+        let t = e?.target;
+        if (t && t.nodeType === 3) t = t.parentNode;
+        return t?.closest?.('[data-rc-act]') || null;
+    }
+    function runAct(node, e) {
+        const name = node.getAttribute('data-rc-act');
+        const tab = node.getAttribute('data-rc-tab') || null;
+        ui.notice = '';
+        if (name === 'inline') {
+            // 抽屉按钮的点击不再交给其他处理器，避免被主题/宿主当作别的操作而滚回顶部
+            e?.preventDefault?.();
+            e?.stopPropagation?.();
+            const d = node.closest?.('#rc_settings');
+            if (d && d !== drawer && q(d, 'rc-inline')) { if (drawer && drawer !== d) drawer.remove(); drawer = d; }
+            const inline = ui.open && ui.where === 'inline';
+            if (inline && (tab === 'settings' ? ui.tab === 'settings' : !tab)) closePanel();
+            else openPanel(tab, 'inline');
+        } else if (name === 'popup') {
+            openPanel(tab, 'popup');
+        } else if (name === 'hide-bar') {
+            act(() => api.updateSettings({ barEnabled: false }), '细栏已隐藏，可从魔法棒或扩展设置打开');
+        }
+    }
+    function guarded(fn) {
+        return e => {
+            if (ui.destroyed) return;
+            try { fn(e); } catch (err) {
+                ui.notice = report('响应点击', err);
+                try { render(); } catch { /* 已上报 */ }
+            }
+        };
+    }
+    const onClick = guarded(e => { const n = actTarget(e); if (n) runAct(n, e); });
+    const onChange = guarded(e => {
+        const t = e?.target;
+        const key = t?.getAttribute?.('data-rc-set');
+        if (key === 'enabled' || key === 'barEnabled') setS({ [key]: !!t.checked });
+    });
+    const onKey = guarded(e => {
+        const n = actTarget(e);
+        // div 形式的魔法棒项需要自己响应 Enter/空格；button 由浏览器转成 click
+        if (n && n.tagName !== 'BUTTON' && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault?.(); runAct(n, e); return; }
+        // 原生 Popup 自己处理 Esc
+        if (e.key === 'Escape' && ui.open && !(ui.where === 'popup' && popup)) closePanel();
+    });
+    doc.addEventListener?.('click', onClick, true);
+    doc.addEventListener?.('change', onChange, true);
+    doc.addEventListener?.('keydown', onKey, true);
 
     refresh();
     return {
@@ -725,10 +919,13 @@ export function mountUI(api) {
         open: openPanel,
         destroy() {
             ui.destroyed = true;
-            doc.removeEventListener?.('keydown', onKey);
-            for (const n of [overlay, onboard]) hideLayer(n);
+            doc.removeEventListener?.('click', onClick, true);
+            doc.removeEventListener?.('change', onChange, true);
+            doc.removeEventListener?.('keydown', onKey, true);
+            for (const r of [popup, obPopup]) closeNative(r);
+            hideLayer(overlay);
             for (const n of [bar, wand, drawer]) n?.remove();
-            bar = overlay = onboard = wand = drawer = null;
+            bar = overlay = wand = drawer = popup = obPopup = null;
         },
     };
 }

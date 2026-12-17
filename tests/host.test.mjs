@@ -2,6 +2,19 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 
+test('manifest 和模块使用同一版本 URL，旧安装目录保持不变',async()=>{
+ const manifest=JSON.parse(await readFile(new URL('../manifest.json',import.meta.url),'utf8'));
+ const source=await readFile(new URL('../index.js',import.meta.url),'utf8');
+ assert.equal(manifest.version,'0.1.2');
+ for(const [asset,expected] of [[manifest.js,'index.js'],[manifest.css,'style.css']]) {
+  const base=new URL('https://example.test/scripts/extensions/third-party/ST-Ruchang/');
+  const url=new URL(asset,base);
+  assert.equal(url.pathname,base.pathname+expected); assert.equal(url.search,'?v=0.1.2');
+  assert.ok((await readFile(new URL('../'+expected,import.meta.url))).length>0);
+ }
+ for(const name of ['ui','cycle','timeline','storage','smart']) assert.ok(source.includes(`'./${name}.js?v=0.1.2'`));
+});
+
 test('酒馆适配：隔离聊天、剧情校准、智能接续及关闭清理',async()=>{
  const handlers={}, prompts=[], notices=[];
  const shared={};
@@ -17,8 +30,8 @@ test('酒馆适配：隔离聊天、剧情校准、智能接续及关闭清理',
  globalThis.toastr={info:(...x)=>notices.push(x)};
  let source=await readFile(new URL('../index.js',import.meta.url),'utf8');
  source=source.replace("'/scripts/personas.js'",`'data:text/javascript,export%20let%20user_avatar%3D%22alice%22'`)
-  .replace("'./ui.js'",`'data:text/javascript,export%20function%20mountUI(api)%7BglobalThis.__ruchangApi%3Dapi%3Breturn%20%7Brefresh()%7B%7D%7D%7D'`);
- for(const name of ['cycle.js','timeline.js','storage.js','smart.js']) source=source.replace(`'./${name}'`,`'${new URL('../'+name,import.meta.url).href}'`);
+  .replace("'./ui.js?v=0.1.2'",`'data:text/javascript,export%20function%20mountUI(api)%7BglobalThis.__ruchangApi%3Dapi%3Breturn%20%7Brefresh()%7B%7D%7D%7D'`);
+ for(const name of ['cycle.js','timeline.js','storage.js','smart.js']) source=source.replace(`'./${name}?v=0.1.2'`,`'${new URL('../'+name+'?v=0.1.2',import.meta.url).href}'`);
  await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
  const api=globalThis.__ruchangApi;
  assert.equal(api.getState().storyDate,'2026-01-01');

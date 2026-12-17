@@ -80,7 +80,7 @@
 .rc-root .rc-link { color: var(--rc-muted); text-decoration: underline; padding: 4px 6px; }
 .rc-root .rc-on { background: var(--rc-soft); border-color: var(--rc-accent); color: var(--rc-accent); }
 
-/* 面板：底部弹出，手机上占满宽度。以原生 dialog 顶层显示，先清掉浏览器/宿主对 dialog 的默认样式。 */
+/* 面板：底部弹出，手机上占满宽度。仅在酒馆原生 Popup 不可用时作为备用 dialog 使用，先清掉浏览器/宿主对 dialog 的默认样式。 */
 .rc-overlay {
     position: fixed;
     inset: 0;
@@ -334,3 +334,33 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 
 .rc-onboard { padding: 18px 16px 16px; gap: 12px; }
 .rc-drawer { display: flex; flex-direction: column; gap: 4px; padding: 4px 0; }
+
+/* 扩展设置内嵌面板与引导：普通文档流，不依赖任何浮层或 z-index，由抽屉所在页面滚动。 */
+.rc-drawer .rc-msg { margin: 2px 0; }
+.rc-drawer [hidden], .rc-drawer-msg[hidden] { display: none !important; }
+.rc-inline:empty, .rc-ob-slot:empty { display: none; }
+.rc-inline, .rc-ob-slot { margin-top: 6px; scroll-margin-top: 8px; }
+.rc-inline .rc-sheet, .rc-ob-slot .rc-sheet {
+    position: static;
+    max-width: none;
+    max-height: none;
+    border: 1px solid var(--rc-line);
+    border-radius: 12px;
+    box-shadow: none;
+    padding-bottom: 0;
+}
+.rc-inline .rc-body { overflow: visible; }
+
+/* 酒馆原生 Popup 承载：外框、滚动与层级交给酒馆，这里只去掉底部弹出样式。 */
+.rc-popup { text-align: left; width: 100%; }
+.rc-popup .rc-sheet {
+    max-width: none;
+    max-height: none;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    backdrop-filter: none;
+    padding-bottom: 0;
+}
+.rc-popup .rc-body { overflow: visible; }
