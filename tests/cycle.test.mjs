@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getCycleInfo, buildInjection, evaluatePregnancy } from '../cycle.js';
+import { getCycleInfo, buildInjection, evaluatePregnancy, previewPregnancy, isPregnancyOpportunity, getPromptView } from '../cycle.js';
 
 const cycle = () => ({
     seed: 'story-a', enabled: true, mode: 'notice', anchorDate: '2024-01-01',
@@ -114,4 +114,102 @@ test('anniversaries handle milestones, leap dates, deletion and future events', 
     assert.equal(buildInjection(state), '相遇：第520天里程碑');
     state.settings.anniversaries.mode = 'player';
     assert.equal(buildInjection(state), '');
+});
+
+test('local opportunity recognition requires a completed first-person event', () => {
+    for (const text of ['我们刚刚发生了性关系。', '刚才，我们发生了关系。', '我和你进行了性行为。', '你和我做了爱。']) {
+        assert.equal(isPregnancyOpportunity(text), true, text);
+    }
+    for (const text of [
+        '我们没有发生关系。', '我们还没发生性关系。', '如果我们发生了关系，会怎样？',
+        '我想起我们发生了关系的那晚。', '我们准备发生性关系。', '我们发生了关系吗？',
+        '我们发生了关系，但用了安全套。', '我们发生了关系。后来采取了避孕措施。',
+        '我们拥抱、接吻。', '他和她发生了关系。', '她看着我们发生了关系。',
+        '我们谈起怀孕。', '“我们发生了关系。”', '系统提示：我们发生了关系。',
+        'assistant: 我们发生了关系。', '{{user}}和{{char}}发生了关系。',
+        '示例：我们发生了关系。', '我们，发生了关系。', '我们发生了关系的说法是假的。',
+        '````\n我们发生了关系。\n````', null,
+    ]) assert.equal(isPregnancyOpportunity(text), false, String(text));
+});
+
+test('preview is independent of the story seed, date, and persisted record', () => {
+    const c = { ...cycle(), pregnancy: { enabled: true, probability: 0.5, conceivedDate: null } };
+    const original = structuredClone(c);
+    const actual = evaluatePregnancy(c, { date: '2024-01-14', id: 'message-1' });
+    assert.deepEqual(previewPregnancy(c, () => 0.2), { eligible: true, conceived: true, reason: 'evaluated' });
+    assert.equal(previewPregnancy(c, () => 0.8).conceived, false);
+    assert.equal(previewPregnancy(c, () => NaN).conceived, false);
+    assert.deepEqual(c, original);
+    assert.deepEqual(evaluatePregnancy(c, { date: '2024-01-14', id: 'message-1' }), actual);
+    assert.deepEqual(previewPregnancy(cycle(), () => { throw Error('must not roll'); }),
+        { eligible: false, conceived: false, reason: 'disabled' });
+    c.pregnancy.conceivedDate = '2024-01-14';
+    assert.equal(previewPregnancy(c, () => { throw Error('must not roll'); }).reason, 'already-conceived');
+});
+
+test('pregnancy replaces cycle phases and shares only permitted pregnancy information', () => {
+    const c = { ...cycle(), reactions: [{ name: '疲倦', probability: 1 }],
+        phaseDescriptions: { period: '私密描述' },
+        pregnancy: { enabled: true, probability: 1, conceivedDate: '2024-01-14' } };
+    const info = getCycleInfo(c, '2024-01-21');
+    assert.equal(info.phase, null);
+    assert.equal(info.day, null);
+    assert.equal(info.ovulationDate, null);
+    assert.equal(info.periodStart, null);
+    assert.deepEqual(info.reactions, []);
+    assert.equal(info.pregnancy.weeks, 3);
+    assert.equal(getCycleInfo(c, '2024-01-13').phase, 'ovulation');
+    const state = { storyDate: '2024-01-21', cycle: c, settings: {} };
+    assert.equal(buildInjection(state), '虚构孕期：3周0天');
+    c.mode = 'player';
+    assert.equal(buildInjection(state), '');
+    c.mode = 'care';
+    assert.match(buildInjection(state), /3周0天.*关心/);
+    c.mode = 'custom';
+    c.customInstruction = '轻轻带过';
+    assert.equal(buildInjection(state), '虚构孕期：3周0天。轻轻带过');
+    c.pregnancy.conceivedDate = null;
+    assert.equal(getCycleInfo(c, '2024-01-21').phase, 'luteal');
+});
+
+test('prompt views share the exact injection and keep templates independent', () => {
+    const state = {
+        storyDate: '2024-04-09', cycle: { ...cycle(), mode: 'care', templates: { care: '先看{内容}，再回应{内容}' } },
+        settings: { anniversaries: { enabled: true, mode: 'custom', customInstruction: '轻轻带过',
+            templates: { custom: '请记住这一天' } } },
+        events: [{ title: '相遇', date: '2024-01-01', type: 'first_meet' }],
+    };
+    const cycleView = getPromptView(state, 'cycle', 'care');
+    const anniversaryView = getPromptView(state, 'anniversaries', 'custom');
+    assert.equal(cycleView.template, '先看{内容}，再回应{内容}');
+    assert.equal(cycleView.defaultTemplate, '{内容}。可自然表达关心，避免生硬重复。');
+    assert.equal((cycleView.actual.match(/剧情生理阶段/g) ?? []).length, 1);
+    assert.equal(anniversaryView.actual, '相遇：第100天里程碑。请记住这一天');
+    assert.equal(buildInjection(state), `${cycleView.actual}\n${anniversaryView.actual}`);
+    assert.equal(getPromptView(state, 'cycle', 'notice').actual, '');
+    assert.equal(getPromptView(state, 'cycle', 'player').actual, '');
+    assert.doesNotMatch(buildInjection(state), /第100天里程碑.*第100天里程碑/);
+    assert.match(cycleView.example, /经期/);
+    assert.doesNotMatch(buildInjection(state), /经期/);
+    state.cycle.templates.care = '';
+    assert.equal(getPromptView(state, 'cycle', 'care').template, cycleView.defaultTemplate);
+    state.settings.anniversaries.templates.custom = '  ';
+    assert.equal(getPromptView(state, 'anniversaries', 'custom').actual, '相遇：第100天里程碑。轻轻带过');
+    assert.equal(state.settings.anniversaries.customInstruction, '轻轻带过');
+});
+
+test('prompt views never send samples or facts when disabled or unavailable', () => {
+    const state = { storyDate: null, cycle: cycle(), settings: { anniversaries: { enabled: true, mode: 'notice' } }, events: [] };
+    assert.equal(getPromptView(state, 'cycle', 'notice').actual, '');
+    assert.equal(getPromptView(state, 'anniversaries', 'notice').actual, '');
+    assert.equal(buildInjection(state), '');
+    state.storyDate = '2024-01-01';
+    state.settings.injectEnabled = false;
+    assert.equal(getPromptView(state, 'cycle', 'notice').actual, '');
+    assert.equal(buildInjection(state), '');
+    state.settings.injectEnabled = true;
+    state.settings.cycleEnabled = false;
+    assert.equal(getPromptView(state, 'cycle', 'notice').actual, '');
+    assert.equal(getPromptView(state, 'anniversaries', 'notice').actual, '');
+    assert.deepEqual(getPromptView(state, 'unknown', 'notice'), { template: '', defaultTemplate: '', actual: '', example: '' });
 });

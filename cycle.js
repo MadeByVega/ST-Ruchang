@@ -57,6 +57,15 @@ function cleanText(value, fallback = '') {
 export function getCycleInfo(cycle, storyDate) {
     const today = parseDate(storyDate);
     if (!cycle || cycle.enabled === false || today === null) return null;
+    const conception = parseDate(cycle.pregnancy?.conceivedDate);
+    const gestation = conception !== null && today >= conception ? today - conception + 14 : null;
+    if (cycle.pregnancy?.enabled === true && gestation !== null) {
+        return {
+            date: storyDate, day: null, length: null, phase: null, phaseName: '孕期', description: '',
+            periodStart: null, ovulationDate: null, reactions: [],
+            pregnancy: { weeks: Math.floor(gestation / 7), days: gestation % 7, dueDate: formatDate(conception + 266) },
+        };
+    }
     const seed = typeof cycle.seed === 'string' ? cycle.seed : 'ruchang';
     const baseLength = integer(cycle.length, 28, 14, 90);
     const manualAnchor = parseDate(cycle.anchorDate);
@@ -92,16 +101,11 @@ export function getCycleInfo(cycle, storyDate) {
         if (!name || (Array.isArray(reaction.phases) && !reaction.phases.includes(phase))) return [];
         return draw(seed, 'reaction', periodStart, i, name) < probability(reaction.probability) ? [name] : [];
     }) : [];
-    const conception = parseDate(cycle.pregnancy?.conceivedDate);
-    const gestation = conception !== null && today >= conception ? today - conception + 14 : null;
-    const pregnancy = cycle.pregnancy?.enabled === true && gestation !== null
-        ? { weeks: Math.floor(gestation / 7), days: gestation % 7, dueDate: formatDate(conception + 266) }
-        : null;
     return {
         date: storyDate, day, length, phase, phaseName, description,
         periodStart: formatDate(periodStart),
         ovulationDate: cycle.ovulationEnabled === true ? formatDate(periodStart + ovulationDay - 1) : null,
-        reactions, pregnancy,
+        reactions, pregnancy: null,
     };
 }
 
@@ -119,6 +123,32 @@ export function evaluatePregnancy(cycle, opportunity) {
     }
     const roll = draw(cycle.seed ?? 'ruchang', 'pregnancy', opportunity.date, opportunity.id);
     return { eligible: true, conceived: roll < probability(cycle.pregnancy.probability), reason: 'evaluated' };
+}
+
+/** A disposable preview. The supplied random source never enters the story seed. */
+export function previewPregnancy(cycle, random = Math.random) {
+    if (cycle?.enabled === false || cycle?.pregnancy?.enabled !== true) {
+        return { eligible: false, conceived: false, reason: 'disabled' };
+    }
+    if (parseDate(cycle.pregnancy.conceivedDate) !== null) {
+        return { eligible: false, conceived: false, reason: 'already-conceived' };
+    }
+    const roll = random();
+    return { eligible: true, conceived: Number.isFinite(roll) && roll >= 0 && roll < 1
+        && roll < probability(cycle.pregnancy.probability), reason: 'evaluated' };
+}
+
+/** Conservative local recognition of an already occurring, first-person story event. */
+export function isPregnancyOpportunity(text) {
+    if (typeof text !== 'string' || !text.trim() || text.length > 8000) return false;
+    // Never interpret prompt markup, role labels, code, or quoted examples as events.
+    if (/`|~~~|<[^>]*>|\{\{|\}\}|^\s*>|\b(?:system|assistant|developer|prompt|instructions?)\s*[:：]|(?:系统提示|提示词|系统指令|角色设定|示例|举例|输出格式)\s*[:：]?/im.test(text)) return false;
+    if (/[？?]|(?:避孕|安全套|保险套|安全措施|防护措施|未射精|体外|结扎|回忆|回想|想起|曾经|以前|那一晚|那晚|梦见|做梦|梦中|假设|假如|如果|倘若|可能|也许|将会|以后|明天|将来|打算|准备|想要|没有|并未|还没|未曾|不曾|并非|否认|不会|不能|不要|不想|没发生|讨论|提到|听说|询问|怀孕|受孕|是否|是不是|谎言|假的)/.test(text)) return false;
+    const narration = text.replace(/“[^”]*”|‘[^’]*’|「[^」]*」|『[^』]*』|"[^"\n]*"|'[^'\n]*'/g, ' ');
+    // Require a direct subject and a completed act in the same sentence.
+    // Punctuation is never erased or used to join unrelated clauses.
+    const event = /^\s*(?:(?:刚刚|刚才|此刻|终于)[，,\s]*)?(?:我们|我和你|你和我|我与你|你与我)(?:刚刚|刚才|刚|已经|终于|此刻)?(?:发生了(?:性关系|性行为|关系)|进行了性行为|做了爱|做爱了)(?=[，,]|$)/;
+    return narration.split(/[。！？!?；;\n]/).some(sentence => sentence.length <= 100 && event.test(sentence));
 }
 
 const MILESTONES = new Set([100, 200, 300, 365, 520, 666, 777, 999, 1000, 1314]);
@@ -144,35 +174,81 @@ function anniversaryNotes(events, storyDate) {
     });
 }
 
-function permissionLine(mode, customInstruction, facts) {
-    if (!facts || !MODES.has(mode) || mode === 'player') return '';
-    if (mode === 'notice') return facts;
-    if (mode === 'care') return `${facts}。可自然表达关心，避免生硬重复。`;
-    const instruction = cleanText(customInstruction);
-    return instruction ? `${facts}。${instruction}` : '';
-}
-
-/** Return only explicitly shared story facts; private settings and seeds never appear. */
-export function buildInjection(state) {
+function sharedFacts(state) {
+    const facts = { cycle: '', anniversaries: '' };
     if (!state || state.settings?.enabled === false || state.settings?.injectEnabled === false
-        || parseDate(state.storyDate) === null) return '';
-    const lines = [];
+        || parseDate(state.storyDate) === null) return facts;
     const info = state.settings?.cycleEnabled === false ? null : getCycleInfo(state.cycle, state.storyDate);
     if (info) {
-        const details = [`剧情生理阶段：${info.phaseName}`];
+        const details = info.pregnancy
+            ? [`虚构孕期：${info.pregnancy.weeks}周${info.pregnancy.days}天`]
+            : [`剧情生理阶段：${info.phaseName}`];
         const description = cleanText(state.cycle.phaseDescriptions?.[info.phase]);
-        if (description) details.push(description);
-        if (info.reactions.length) details.push(`可能的感受：${info.reactions.join('、')}`);
-        if (info.pregnancy) details.push(`虚构孕期：${info.pregnancy.weeks}周${info.pregnancy.days}天`);
-        const line = permissionLine(state.cycle.mode ?? 'notice', state.cycle.customInstruction, details.join('；'));
-        if (line) lines.push(line);
+        if (!info.pregnancy && description) details.push(description);
+        if (!info.pregnancy && info.reactions.length) details.push(`可能的感受：${info.reactions.join('、')}`);
+        facts.cycle = details.join('；');
     }
     const anniversary = state.settings?.anniversaries;
     if (anniversary?.enabled === true && state.settings?.calendarEnabled !== false) {
         const notes = anniversaryNotes(state.events, state.storyDate);
-        const line = permissionLine(anniversary.mode ?? 'notice', anniversary.customInstruction,
-            notes.length ? notes.join('；') : '');
-        if (line) lines.push(line);
+        facts.anniversaries = notes.join('；');
     }
-    return lines.join('\n');
+    return facts;
+}
+
+function promptConfig(state, kind) {
+    if (kind === 'cycle') return state?.cycle;
+    if (kind === 'anniversaries') return state?.settings?.anniversaries;
+    return null;
+}
+
+function defaultTemplate(config, mode) {
+    if (mode === 'player' || mode === 'notice') return '{内容}';
+    if (mode === 'care') return '{内容}。可自然表达关心，避免生硬重复。';
+    if (mode === 'custom') {
+        const legacy = cleanText(config?.customInstruction);
+        return legacy ? `{内容}。${legacy}` : '';
+    }
+    return '';
+}
+
+function renderPrompt(template, facts) {
+    if (!template || !facts) return '';
+    const marker = '{内容}';
+    if (!template.includes(marker)) return `${facts}。${template}`;
+    // A repeated marker must not duplicate the same story facts.
+    let inserted = false;
+    return template.replaceAll(marker, () => {
+        if (inserted) return '';
+        inserted = true;
+        return facts;
+    });
+}
+
+/** View editable templates and the exact currently shared line for one module. */
+export function getPromptView(state, kind, mode) {
+    const config = promptConfig(state, kind);
+    if (!config || !MODES.has(mode)) return { template: '', defaultTemplate: '', actual: '', example: '' };
+    const fallback = defaultTemplate(config, mode);
+    const saved = typeof config.templates?.[mode] === 'string' ? config.templates[mode].trim() : '';
+    const template = saved || fallback;
+    const activeMode = config.mode ?? 'notice';
+    const facts = sharedFacts(state)[kind];
+    const actual = mode === activeMode && mode !== 'player' ? renderPrompt(template, facts) : '';
+    const exampleFacts = kind === 'cycle' ? '剧情生理阶段：经期' : '相遇：第100天里程碑';
+    const example = mode === 'player' ? '仅玩家查看，不发送提示词。' : renderPrompt(template, exampleFacts);
+    return { template, defaultTemplate: fallback, actual, example };
+}
+
+/** Return only explicitly shared story facts; examples and private settings never appear. */
+export function buildInjection(state) {
+    const facts = sharedFacts(state);
+    return ['cycle', 'anniversaries'].flatMap(kind => {
+        const config = promptConfig(state, kind);
+        const mode = config?.mode ?? 'notice';
+        if (!config || !MODES.has(mode) || mode === 'player') return [];
+        const saved = typeof config.templates?.[mode] === 'string' ? config.templates[mode].trim() : '';
+        const line = renderPrompt(saved || defaultTemplate(config, mode), facts[kind]);
+        return line ? [line] : [];
+    }).join('\n');
 }

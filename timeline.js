@@ -9,6 +9,15 @@ function dateOf(y,m,d) { const s = `${y}-${String(m).padStart(2,'0')}-${String(d
 const months = 'january february march april may june july august september october november december'.split(' ');
 const numbers = {'一':1,'二':2,'两':2,'三':3,'四':4,'五':5,'六':6,'七':7,'八':8,'九':9,'十':10};
 function num(s) { if (/^\d+$/.test(s)) return +s; if (s === '半') return .5; if (s === '十') return 10; if (s.includes('十')) { const [a,b]=s.split('十'); return (numbers[a]||1)*10+(numbers[b]||0); } return numbers[s]||0; }
+export function parseStoryYear(text, base = null) {
+    let year=base;
+    for (const clause of String(text || '').split(/[。！？!?\n；;，,]/)) {
+        if (/(回忆|回想|想起|曾经|当年|过去|那一年|往事|明年|未来|计划|打算|将来|预计|remembered|recalled|flashback|years? ago|next year|future|plan(?:ned)?)/i.test(clause)) continue;
+        const m=clause.match(/(?:现在|目前|当前|今年|当下|剧情背景|故事背景|故事发生在|剧情发生在|剧情设定在|背景年份|年份|时间|公元)\s*(?:是|为|在|：|:)?\s*(\d{4})\s*年?|(?:current year|this year|story (?:is set|takes place) in|year)\s*(?:is|:)?\s*(\d{4})\b/i);
+        if (m && +(m[1]||m[2])>0) year=m[1]||m[2];
+    }
+    return year;
+}
 export function parseDate(text, base = null) {
     // Ignore clearly retrospective spans rather than advancing the plot from them.
     const parts = String(text || '').split(/[。！？!?\n]|\.(?=\s|$)/).filter(x => !/(回忆|回想|想起|曾经|当年|那一年|往事|remembered|recalled|flashback|years? ago)/i.test(x));
@@ -33,15 +42,15 @@ export function fingerprint(text) { let h=2166136261; for(const c of String(text
 export function messagesHash(messages) { return fingerprint(JSON.stringify(messages.map(m=>[m.mes,m.is_system,m.send_date]))); }
 const eventPatterns = [ ['first_meet','初见',/初次见面|第一次见面|初遇|first met|met for the first time/i], ['first_date','第一次约会',/第一次约会|首次约会|first date/i], ['relationship','开始交往',/开始交往|正式交往|确定关系|成为恋人|became a couple|started dating/i], ['birthday','生日',/今天(?:是|为).{0,12}生日|(?:my|your|his|her) birthday is today|today is .{0,20}birthday/i] ];
 export function deriveTimeline(messages, calibration = null) {
-    let date = null; const events=[];
+    let date = null, year=null; const events=[];
     const anchored = calibration && validDate(calibration.date) && calibration.prefix === messagesHash(messages.slice(0, calibration.index));
     for (let i=0;i<messages.length;i++) {
         const m=messages[i]; if (m.is_system || typeof m.mes !== 'string') continue;
         if (anchored && i===calibration.index) date=calibration.date;
-        date=parseDate(m.mes,date);
+        date=parseDate(m.mes,date); year=parseStoryYear(m.mes,year);
         if (!date || /回忆|回想|想起|曾经|当年|往事|remembered|recalled|flashback/i.test(m.mes)) continue;
         for (const [type,title,pattern] of eventPatterns) if(pattern.test(m.mes)) events.push({id:`auto-${type}-${fingerprint(m.send_date || `index:${i}`)}`,title,date,type,source:'auto'});
     }
     if (anchored && calibration.index===messages.length) date=calibration.date;
-    return {storyDate:date, events:[...new Map(events.map(e=>[e.id,e])).values()]};
+    return {storyDate:date, storyYear:date?.slice(0,4) || year, events:[...new Map(events.map(e=>[e.id,e])).values()]};
 }

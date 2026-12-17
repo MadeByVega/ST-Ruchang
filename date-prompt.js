@@ -1,0 +1,16 @@
+export const DEFAULT_DATE_TEMPLATE='当前剧情日期：{内容}。';
+const MODES=new Set(['player','notice','care','custom']);
+function render(template,date) {
+    if (!date) return '';
+    return template.includes('{内容}') ? template.replace('{内容}',date) : `${date} ${template}`;
+}
+export function getDatePromptView(state,mode) {
+    if (!MODES.has(mode)) return {template:'',defaultTemplate:'',actual:'',example:''};
+    const s=state?.settings || {}, configured=typeof s.dateTemplate==='string' ? s.dateTemplate.trim() : '';
+    const template=configured || DEFAULT_DATE_TEMPLATE;
+    const enabled=s.enabled!==false && s.injectEnabled!==false && s.timeEnabled!==false;
+    const selected=s.dateMode || 'notice';
+    return {template,defaultTemplate:DEFAULT_DATE_TEMPLATE,
+        actual:enabled && selected===mode && mode!=='player' ? render(template,state?.storyDate) : '',
+        example:mode==='player' ? '仅玩家查看，不发送提示词。' : render(template,'2025-03-10')};
+}

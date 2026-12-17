@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {parseDate, deriveTimeline, messagesHash} from '../timeline.js';
+import {parseDate, parseStoryYear, deriveTimeline, messagesHash} from '../timeline.js';
 import {parseSmartResult} from '../smart.js';
 test('明确日期、次日和半个月后按剧情而非现实时间推进',()=>{
   assert.equal(parseDate('2026年2月27日。次日。半个月后'), '2026-03-15');
@@ -23,4 +23,12 @@ test('重抽、编辑、删除和校准通过当前内容重算',()=>{
 test('智能结果只接受有效日期并限长',()=>{
   assert.deepEqual(parseSmartResult('{"storyDate":"2026-02-30","events":[{"title":"初见","date":"2026-01-01","type":"first_meet"}]}').storyDate,null);
   assert.equal(parseSmartResult('{"storyDate":null,"events":[{"title":"初见","date":"2026-01-01"}]}').events.length,1);
+});
+test('只明确当前背景年份，不虚构月日，也忽略回忆或计划',()=>{
+  assert.equal(parseStoryYear('故事背景：2028年'), '2028');
+  assert.equal(parseStoryYear('Current year: 2032'), '2032');
+  assert.equal(parseStoryYear('回忆起当年2021年。计划明年2034年去旅行'),null);
+  assert.equal(parseStoryYear('曾经是2019年，现在是2026年'), '2026');
+  const a=deriveTimeline([{mes:'现在是2028年'}]); assert.equal(a.storyYear,'2028'); assert.equal(a.storyDate,null);
+  const b=deriveTimeline([{mes:'2027-01-01'},{mes:'背景年份：2028'}]); assert.equal(b.storyYear,'2027');
 });

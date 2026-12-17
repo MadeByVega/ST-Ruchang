@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mountUI, describeEvent, monthGrid, addDays, diffDays, toDays } from '../ui.js';
+import { mountUI, describeEvent, monthGrid, addDays, diffDays, toDays, resolveAnchor, defaultStoryYear } from '../ui.js';
+import { getPromptView } from '../cycle.js';
+import { getDatePromptView } from '../date-prompt.js';
 
 // ---------- 最小假 DOM ----------
 class Node {
@@ -114,7 +116,7 @@ function makeApi(initial = defaultState()) {
         raw: st,
         getState: () => ({
             ...structuredClone(st),
-            cycleInfo: st.settings.cycleEnabled ? { date: st.storyDate, day: 3, length: 28, phase: 'period', phaseName: '经期', description: '<b>x</b>', periodStart: '2025-03-08', ovulationDate: '2025-03-22', reactions: ['腹痛'], pregnancy: st.cycle.pregnancy.enabled && st.cycle.pregnancy.conceivedDate ? { weeks: 3, days: 2, dueDate: '2025-11-22' } : null } : null,
+            cycleInfo: st.settings.cycleEnabled ? { date: st.storyDate, day: 3, length: 28, phase: 'period', phaseName: '经期', description: '<b>x</b>', periodStart: '2025-03-08', ovulationDate: '2025-03-22', reactions: ['腹痛'], pregnancy: st.cycle.pregnancy?.enabled && st.cycle.pregnancy.conceivedDate ? { weeks: 3, days: 2, dueDate: '2025-11-22' } : null } : null,
             preview: '[如常] 剧情日 2025-03-10',
         }),
         updateSettings: async p => { calls.push(['updateSettings', p]); Object.assign(st.settings, p); after(); },
@@ -124,6 +126,8 @@ function makeApi(initial = defaultState()) {
         updateCycle: async p => { calls.push(['updateCycle', p]); Object.assign(st.cycle, p); after(); },
         recognizeOnce: async () => { calls.push(['recognizeOnce']); },
         getConnections: () => [{ id: 'p1', name: '便宜连接' }],
+        // 与宿主 index.js 相同的接线：date 走 date-prompt.js，其余走 cycle.js
+        getPromptView: (kind, mode) => { const s = structuredClone(st); return kind === 'date' ? getDatePromptView(s, mode) : getPromptView(s, kind, mode); },
         tryPregnancy: async () => { calls.push(['tryPregnancy']); return { eligible: true, conceived: false, reason: 'evaluated' }; },
         bind(u) { ui = u; },
     };
@@ -334,7 +338,7 @@ test('cycle tab: basics, reactions, modes, description as text', async () => {
     await tick();
     assert.deepEqual(api.calls.at(-1), ['updateCycle', { phaseNames: { period: '小日子' } }]);
     ov = overlays(doc)[0];
-    byText(ov, '关怀').dispatch('click');
+    byText(ov, '主动关心').dispatch('click');
     await tick();
     assert.deepEqual(api.calls.at(-1), ['updateCycle', { mode: 'care' }]);
     ov = overlays(doc)[0];
@@ -344,37 +348,81 @@ test('cycle tab: basics, reactions, modes, description as text', async () => {
     assert.equal(overlays(doc)[0].findAll(n => n.tagName === 'TEXTAREA').length, 1);
 });
 
-test('pregnancy only via explicit enable and manual try; reset', async () => {
-    const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; });
+test('pregnancy: auto judged by host after enabling; try is preview only; reset', async () => {
+    const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; s.cycle.pregnancy = { enabled: false, probability: 0.2, conceivedDate: null }; });
     ui.open('cycle');
     let ov = overlays(doc)[0];
-    assert.equal(byText(ov, '尝试一次'), undefined, 'hidden until enabled');
+    assert.equal(byText(ov, '试算一下'), undefined, 'hidden until enabled');
+    assert.match(ov.textContent, /自动判定一次，无需再点/);
+    assert.match(ov.textContent, /隐晦时可能识别不到/);
+    assert.doesNotMatch(ov.textContent, /判定本次是否怀孕|只在你点击判定时|重复判定/);
     const sw = ov.findAll(n => n.tagName === 'LABEL' && n.textContent === '允许怀孕情节')[0];
     const cb = sw.findAll(n => n.tagName === 'INPUT')[0];
     cb.checked = true;
     cb.dispatch('change');
     await tick();
-    assert.equal(api.calls.at(-1)[1].pregnancy.enabled, true);
-    assert.ok(!api.calls.some(c => c[0] === 'tryPregnancy'));
+    assert.deepEqual(api.calls.at(-1)[1].pregnancy, { enabled: true, probability: 0.2, conceivedDate: null });
+    assert.ok(!api.calls.some(c => c[0] === 'tryPregnancy'), 'enabling does not roll');
     ov = overlays(doc)[0];
-    const prob = ov.findAll(n => n.tagName === 'LABEL' && n.textContent.startsWith('成功概率%'))[0].findAll(n => n.tagName === 'INPUT')[0];
-    prob.value = '20'; prob.dispatch('change');
-    await tick();
-    assert.equal(api.calls.at(-1)[1].pregnancy.probability, 0.2);
-    ov = overlays(doc)[0];
-    byText(ov, '尝试一次').dispatch('click');
+    const prob = () => overlays(doc)[0].findAll(n => n.tagName === 'LABEL' && n.textContent.startsWith('怀孕概率%'))[0].findAll(n => n.tagName === 'INPUT')[0];
+    assert.equal(prob().value, '20');
+    assert.match(ov.textContent, /仅试算，不会改变剧情/);
+    assert.match(ov.textContent, /等待剧情中的相关情节自动判定/);
+    byText(ov, '试算一下').dispatch('click');
     await tick();
     assert.deepEqual(api.calls.at(-1), ['tryPregnancy']);
-    assert.match(overlays(doc)[0].textContent, /这次没有怀上/);
+    assert.ok(!api.calls.some(c => c[0] === 'updateCycle' && c[1].pregnancy?.conceivedDate), 'preview never writes');
+    assert.match(overlays(doc)[0].textContent, /试算结果：这次不会怀上（仅试算，剧情没有变化）/);
+    // 更改概率清除试算
+    const p = prob(); p.value = '35'; p.dispatch('change');
+    await tick();
+    assert.equal(api.calls.at(-1)[1].pregnancy.probability, 0.35);
+    assert.doesNotMatch(overlays(doc)[0].textContent, /试算结果/);
+    // 试算为“会怀上”时也不显示为已受孕；关闭清除试算
+    api.tryPregnancy = async () => { api.calls.push(['tryPregnancy']); return { eligible: true, conceived: true, reason: 'evaluated' }; };
+    byText(overlays(doc)[0], '试算一下').dispatch('click');
+    await tick();
+    ov = overlays(doc)[0];
+    assert.match(ov.textContent, /试算结果：这次会怀上（仅试算，剧情没有变化）/);
+    assert.doesNotMatch(ov.textContent, /受孕 |孕 \d/);
+    const cb2 = labelInput(ov, '允许怀孕情节');
+    cb2.checked = false; cb2.dispatch('change');
+    await tick();
+    assert.equal(api.calls.at(-1)[1].pregnancy.enabled, false);
+    const cb3 = labelInput(overlays(doc)[0], '允许怀孕情节');
+    cb3.checked = true; cb3.dispatch('change');
+    await tick();
+    assert.doesNotMatch(overlays(doc)[0].textContent, /试算结果/, 'toggle clears preview');
+    // 宿主自动判定受孕后显示孕期，可重置
     api.raw.cycle.pregnancy.conceivedDate = '2025-03-01';
     ui.refresh();
     ov = overlays(doc)[0];
     assert.match(ov.textContent, /孕 3 周 2 天/);
     assert.match(ov.textContent, /预产期 2025-11-22/);
+    assert.equal(byText(ov, '试算一下'), undefined);
     byText(ov, '重置').dispatch('click');
     await tick();
     assert.equal(api.calls.at(-1)[1].pregnancy.conceivedDate, null);
     assert.equal(api.calls.at(-1)[1].pregnancy.enabled, true);
+});
+
+test('pregnancy probability: missing defaults to 20%, stored 0 kept', async () => {
+    const t1 = setup(s => { s.settings.onboardingDone = true; s.cycle.pregnancy = { enabled: true, conceivedDate: null }; });
+    t1.ui.open('cycle');
+    assert.equal(labelInput(overlays(t1.doc)[0], '怀孕概率%').value, '20');
+    const t2 = setup(s => { s.settings.onboardingDone = true; s.cycle.pregnancy = { enabled: true, probability: 0, conceivedDate: null }; });
+    t2.ui.open('cycle');
+    assert.equal(labelInput(overlays(t2.doc)[0], '怀孕概率%').value, '0', 'old 0 preserved');
+    const cb = labelInput(overlays(t2.doc)[0], '允许怀孕情节');
+    cb.checked = false; cb.dispatch('change');
+    await tick();
+    assert.equal(t2.api.calls.at(-1)[1].pregnancy.probability, 0, 'toggling does not reset 0 to default');
+    const t3 = setup(s => { s.settings.onboardingDone = true; delete s.cycle.pregnancy; });
+    t3.ui.open('cycle');
+    const cb3 = labelInput(overlays(t3.doc)[0], '允许怀孕情节');
+    cb3.checked = true; cb3.dispatch('change');
+    await tick();
+    assert.equal(t3.api.calls.at(-1)[1].pregnancy.probability, 0.2);
 });
 
 test('settings: module toggles, preview, smart needs confirm with cost/scope', async () => {
@@ -382,7 +430,7 @@ test('settings: module toggles, preview, smart needs confirm with cost/scope', a
     ui.open('settings');
     let ov = overlays(doc)[0];
     assert.match(ov.textContent, /\[如常\] 剧情日 2025-03-10/);
-    for (const t of ['剧情日', '纪念日', '周期', '提醒', '写入提示词', '细栏', '同一 Persona 共享周期设置']) {
+    for (const t of ['剧情日', '纪念日', '周期', '提醒', '写入提示词', '细栏', '同一玩家人设共享周期']) {
         assert.ok(ov.findAll(n => n.tagName === 'LABEL' && n.textContent.startsWith(t)).length, t);
     }
     const inj = ov.findAll(n => n.tagName === 'LABEL' && n.textContent === '写入提示词')[0].findAll(n => n.tagName === 'INPUT')[0];
@@ -440,7 +488,7 @@ test('late host mount points are picked up on refresh; Escape closes', () => {
 
 
 test('works with real cycle.js shapes (phase keys, 0..1 probabilities, pregnancy)', async () => {
-    const { getCycleInfo, buildInjection, evaluatePregnancy } = await import('../cycle.js');
+    const { getCycleInfo, buildInjection, evaluatePregnancy, previewPregnancy } = await import('../cycle.js');
     const env = makeDocument();
     globalThis.document = env.doc;
     const st = defaultState();
@@ -454,11 +502,8 @@ test('works with real cycle.js shapes (phase keys, 0..1 probabilities, pregnancy
         m.preview = buildInjection(m);
         return m;
     };
-    api.tryPregnancy = async () => {
-        const r = evaluatePregnancy(api.raw.cycle, { date: api.raw.storyDate, id: 'chat:1' });
-        if (r.conceived) api.raw.cycle.pregnancy.conceivedDate = api.raw.storyDate;
-        return r;
-    };
+    // 与 index.js 一致：tryPregnancy 只试算；正式判定由宿主在新剧情消息上完成
+    api.tryPregnancy = async () => previewPregnancy(api.raw.cycle, () => 0);
     const ui = mountUI(api);
     api.bind(ui);
     const bar = env.form.children[0];
@@ -468,14 +513,22 @@ test('works with real cycle.js shapes (phase keys, 0..1 probabilities, pregnancy
     let ov = overlays(env.doc)[0];
     assert.match(ov.textContent, /困倦/);
     assert.equal(ov.findAll(n => n.attributes['aria-label'] === '概率')[0].value, '100');
-    byText(ov, '尝试一次').dispatch('click');
+    byText(ov, '试算一下').dispatch('click');
     await tick();
+    ov = overlays(env.doc)[0];
+    assert.match(ov.textContent, /试算结果：这次会怀上（仅试算，剧情没有变化）/);
+    assert.equal(api.raw.cycle.pregnancy.conceivedDate, null, 'preview leaves the story untouched');
+    assert.doesNotMatch(ov.textContent, /孕 \d+ 周/);
+    // 宿主自动判定写入后
+    const r = evaluatePregnancy(api.raw.cycle, { date: api.raw.storyDate, id: 'chat:1' });
+    assert.equal(r.conceived, true);
+    api.raw.cycle.pregnancy.conceivedDate = api.raw.storyDate;
     ui.refresh();
     ov = overlays(env.doc)[0];
     assert.match(ov.textContent, /孕 2 周 0 天/);
     assert.match(ov.textContent, /预产期 2025-12-01/);
     ui.open('settings');
-    assert.match(overlays(env.doc)[0].textContent, /剧情生理阶段/);
+    assert.match(overlays(env.doc)[0].textContent, /虚构孕期：2周0天/, 'preview follows the conceived state');
     ui.destroy();
 });
 
@@ -897,4 +950,428 @@ test('native Popup failure falls back visibly; action errors are shown in extens
         byText(drawerOf(doc), '打开如常').dispatch('click');
         assert.equal(msg.hidden, true);
     } finally { delete globalThis.toastr; }
+});
+
+// ---------- 0.1.3：文案、经期月日选择、独立 API ----------
+const labelInput = (root, text) => root.findAll(n => n.tagName === 'LABEL' && n.textContent.startsWith(text))[0].findAll(n => n.tagName === 'INPUT')[0];
+const byAria = (root, label) => root.findAll(n => n.attributes['aria-label'] === label)[0];
+const pick = (node, value, type = 'change') => { node.value = value; node.dispatch(type); };
+
+test('anchor year helpers: story year only, nearest past date across year end', () => {
+    assert.equal(defaultStoryYear({ storyDate: '2025-03-10', storyYear: '1999' }), '2025');
+    assert.equal(defaultStoryYear({ storyDate: null, storyYear: '2031' }), '2031');
+    assert.equal(defaultStoryYear({ storyDate: null, storyYear: 2031 }), '', 'only four-digit strings');
+    assert.equal(defaultStoryYear({ storyDate: null, storyYear: '31' }), '');
+    assert.equal(defaultStoryYear({}), '', 'never falls back to the real year');
+    assert.deepEqual(resolveAnchor({ month: '12', day: '20', year: '2025' }, '2025-03-10'), { date: '2024-12-20', crossed: true });
+    assert.deepEqual(resolveAnchor({ month: '3', day: '10', year: '2025' }, '2025-03-10'), { date: '2025-03-10', crossed: false });
+    assert.deepEqual(resolveAnchor({ month: '12', day: '20', year: '2025', yearTouched: true }, '2025-03-10'), { date: '2025-12-20', crossed: false }, 'manual year wins');
+    assert.equal(resolveAnchor({ month: '2', day: '30', year: '2025' }, null), null);
+    assert.equal(resolveAnchor({ month: '', day: '', year: '2025' }, null), null);
+    assert.equal(resolveAnchor({ month: '1', day: '2', year: '' }, null), null);
+});
+
+const anchorHead = root => byAria(root, '上次经期开始');
+const dayCell = (root, d) => root.findAll(n => n.tagName === 'BUTTON' && hasCls(n, 'rc-cell') && n.attributes['aria-label'] === d)[0];
+const selCells = root => root.findAll(n => n.tagName === 'BUTTON' && hasCls(n, 'rc-cell') && n.attributes['aria-pressed'] === 'true').map(n => n.attributes['aria-label']);
+
+test('last period: inline mini calendar, story today preselected, no system date input, open is not a write', async () => {
+    const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; s.cycle.anchorDate = null; });
+    ui.open('cycle');
+    let ov = overlays(doc)[0];
+    assert.match(ov.textContent, /上次经期开始（未填，自动推算）/);
+    assert.equal(anchorHead(ov).attributes['aria-expanded'], 'false');
+    assert.equal(byAria(ov, '年份'), undefined, 'collapsed until tapped');
+    anchorHead(ov).dispatch('click');
+    ov = overlays(doc)[0];
+    assert.equal(api.calls.length, 0, 'opening never writes');
+    assert.equal(anchorHead(ov).attributes['aria-expanded'], 'true');
+    const anchor = ov.findAll(n => hasCls(n, 'rc-anchor'))[0];
+    assert.equal(anchor.findAll(n => n.tagName === 'INPUT' && n.attributes.type === 'date').length, 0, 'no system date picker');
+    assert.equal(byAria(ov, '年份').value, '2025');
+    assert.equal(byAria(ov, '月').children.find(o => o.selected).value, '3');
+    assert.deepEqual(selCells(ov), ['2025-03-10'], 'story today preselected');
+    assert.ok(hasCls(dayCell(ov, '2025-03-10'), 'rc-today'));
+    assert.match(ov.textContent, /已预选剧情今天 3月10日，尚未保存/);
+    // 上月跨年
+    byText(ov, '‹').dispatch('click'); byText(overlays(doc)[0], '‹').dispatch('click'); byText(overlays(doc)[0], '‹').dispatch('click');
+    ov = overlays(doc)[0];
+    assert.equal(byAria(ov, '年份').value, '2024');
+    assert.equal(byAria(ov, '月').children.find(o => o.selected).value, '12');
+    assert.ok(dayCell(ov, '2024-12-31'));
+    assert.equal(api.calls.length, 0, 'navigation never writes');
+    dayCell(ov, '2024-12-20').dispatch('click');
+    await tick();
+    assert.deepEqual(api.calls.at(-1), ['updateCycle', { anchorDate: '2024-12-20' }]);
+    ov = overlays(doc)[0];
+    assert.match(ov.textContent, /上次经期开始：2024-12-20/);
+    assert.equal(byAria(ov, '年份'), undefined, 'closes after saving');
+    // 再次打开：已存日期优先，不被剧情今天覆盖
+    anchorHead(ov).dispatch('click');
+    ov = overlays(doc)[0];
+    assert.equal(byAria(ov, '年份').value, '2024');
+    assert.deepEqual(selCells(ov), ['2024-12-20']);
+    // 一键使用剧情今天
+    byText(ov, '使用剧情今天').dispatch('click');
+    await tick();
+    assert.deepEqual(api.calls.at(-1), ['updateCycle', { anchorDate: '2025-03-10' }]);
+    // 清除回自动
+    anchorHead(overlays(doc)[0]).dispatch('click');
+    byText(overlays(doc)[0], '清除，改回自动').dispatch('click');
+    await tick();
+    assert.deepEqual(api.calls.at(-1), ['updateCycle', { anchorDate: null }]);
+    assert.match(overlays(doc)[0].textContent, /上次经期开始（未填，自动推算）/);
+});
+
+test('last period: saved record not overwritten by story; manual year and month; storyYear only; no date at all', async () => {
+    const t1 = setup(s => { s.settings.onboardingDone = true; });
+    t1.ui.open('cycle');
+    anchorHead(overlays(t1.doc)[0]).dispatch('click');
+    t1.api.raw.storyDate = '2025-04-02'; // 剧情推进
+    t1.ui.refresh();
+    let ov = overlays(t1.doc)[0];
+    assert.match(ov.textContent, /上次经期开始：2025-03-08/);
+    assert.deepEqual(selCells(ov), ['2025-03-08'], 'saved anchor stays preselected');
+    assert.equal(t1.api.calls.length, 0, 'story change never rewrites the saved anchor');
+    // 手动改年、调月
+    const y = byAria(ov, '年份');
+    pick(y, '2019', 'input'); y.dispatch('change');
+    pick(byAria(overlays(t1.doc)[0], '月'), '7');
+    ov = overlays(t1.doc)[0];
+    assert.equal(byAria(ov, '年份').value, '2019');
+    byText(ov, '›').dispatch('click');
+    ov = overlays(t1.doc)[0];
+    assert.equal(byAria(ov, '月').children.find(o => o.selected).value, '8');
+    dayCell(ov, '2019-08-15').dispatch('click');
+    await tick();
+    assert.deepEqual(t1.api.calls.at(-1), ['updateCycle', { anchorDate: '2019-08-15' }]);
+    // 收起不写入
+    anchorHead(overlays(t1.doc)[0]).dispatch('click');
+    const n = t1.api.calls.length;
+    byText(overlays(t1.doc)[0], '收起').dispatch('click');
+    assert.equal(t1.api.calls.length, n);
+    assert.equal(byAria(overlays(t1.doc)[0], '年份'), undefined);
+
+    const t2 = setup(s => { s.settings.onboardingDone = true; s.storyDate = null; s.storyYear = '2031'; s.cycle.anchorDate = null; });
+    t2.ui.open('cycle');
+    anchorHead(overlays(t2.doc)[0]).dispatch('click');
+    ov = overlays(t2.doc)[0];
+    assert.equal(byAria(ov, '年份').value, '2031', 'storyYear locates the year');
+    assert.deepEqual(selCells(ov), [], 'no day preselected without a story date');
+    assert.equal(byText(ov, '使用剧情今天'), undefined);
+    dayCell(ov, '2031-01-02').dispatch('click');
+    await tick();
+    assert.deepEqual(t2.api.calls.at(-1), ['updateCycle', { anchorDate: '2031-01-02' }]);
+
+    const t3 = setup(s => { s.settings.onboardingDone = true; s.storyDate = null; s.cycle.anchorDate = null; });
+    t3.ui.open('cycle');
+    anchorHead(overlays(t3.doc)[0]).dispatch('click');
+    ov = overlays(t3.doc)[0];
+    assert.equal(byAria(ov, '年份').value, '', 'no real-world year default');
+    assert.equal(ov.findAll(n => hasCls(n, 'rc-cell')).length, 0, 'no grid until a year is typed');
+    assert.match(ov.textContent, /请先填写四位年份/);
+    byText(ov, '›').dispatch('click');
+    assert.equal(byAria(overlays(t3.doc)[0], '年份').value, '', 'navigation without a year does nothing');
+    const y3 = byAria(overlays(t3.doc)[0], '年份');
+    pick(y3, '1998', 'input'); y3.dispatch('change');
+    pick(byAria(overlays(t3.doc)[0], '月'), '5');
+    dayCell(overlays(t3.doc)[0], '1998-05-06').dispatch('click');
+    await tick();
+    assert.deepEqual(t3.api.calls.at(-1), ['updateCycle', { anchorDate: '1998-05-06' }]);
+});
+
+test('plain Chinese copy: tell-character modes, sharing, pregnancy wording', async () => {
+    const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; s.cycle.pregnancy = { enabled: true, probability: 0.15, conceivedDate: null }; });
+    ui.open('cycle');
+    let ov = overlays(doc)[0];
+    assert.match(ov.textContent, /怎么告诉角色/);
+    assert.doesNotMatch(ov.textContent, /写入方式|剧情模拟|健康/);
+    for (const t of ['仅用户', '仅告知', '主动关心', '自定义']) assert.ok(byText(ov, t), t);
+    assert.ok(ov.findAll(n => n.tagName === 'SUMMARY' && n.textContent === '怀孕').length, 'pregnancy fold title without brackets');
+    assert.equal(labelInput(ov, '允许怀孕情节').checked, true, 'existing data kept');
+    assert.equal(labelInput(ov, '怀孕概率%').value, '15', 'probability from host');
+    assert.match(ov.textContent, /同一剧情日结果固定/);
+    assert.doesNotMatch(ov.textContent, /同一剧情日重复判定/);
+    byText(ov, '仅用户').dispatch('click');
+    await tick();
+    assert.deepEqual(api.calls.at(-1), ['updateCycle', { mode: 'player' }]);
+    assert.match(overlays(doc)[0].textContent, /只在你的细栏与日历显示，不向角色发送该项/);
+    ui.open('settings');
+    ov = overlays(doc)[0];
+    assert.doesNotMatch(ov.textContent, /Persona/i);
+    assert.match(ov.textContent, /同一玩家人设共享周期/);
+
+    const t2 = setup(s => { s.settings.onboardingDone = true; });
+    t2.ui.open('cycle');
+    const sw = labelInput(overlays(t2.doc)[0], '允许怀孕情节');
+    assert.equal(sw.checked, false, 'never enabled on the user\'s behalf');
+    assert.equal(byText(overlays(t2.doc)[0], '试算一下'), undefined);
+    assert.equal(t2.api.calls.length, 0);
+});
+
+// 与 custom-connections.js 行为一致的假实现：不返回 key；空密钥同地址沿用；换地址必须重填
+function withCustomApi(api, rows = []) {
+    const keys = new Map();
+    api.custom = rows.map(r => ({ rememberKey: true, ...r }));
+    for (const r of rows) if (r.key) keys.set(r.id, { url: r.url, key: r.key });
+    api.custom.forEach(r => delete r.key);
+    let n = 0;
+    api.getConnections = () => [{ id: 'p1', name: '便宜连接' }, ...api.custom.map(r => ({ id: r.id, name: r.name }))];
+    api.listCustomConnections = () => api.custom.map(r => ({ id: r.id, name: r.name, url: r.url, model: r.model, rememberKey: r.rememberKey, hasKey: keys.get(r.id)?.url === r.url }));
+    api.saveCustomConnection = input => {
+        api.calls.push(['saveCustomConnection', structuredClone(input)]);
+        const old = input.id ? api.custom.find(r => r.id === input.id) : null;
+        if (input.id && !old) throw new Error('独立接口不存在');
+        const prev = old ? keys.get(old.id) : null;
+        if (old && old.url !== input.url && !input.key) throw new Error('地址已更改，请重新填写密钥');
+        const id = old?.id || `ruchang-custom:${++n}`;
+        const row = { id, name: input.name, url: input.url, model: input.model, rememberKey: input.rememberKey };
+        api.custom = old ? api.custom.map(r => r.id === id ? row : r) : [...api.custom, row];
+        const key = input.key || (prev && prev.url === input.url ? prev.key : '');
+        if (key) keys.set(id, { url: input.url, key }); else keys.delete(id);
+        return id;
+    };
+    api.deleteCustomConnection = id => { api.calls.push(['deleteCustomConnection', id]); api.custom = api.custom.filter(r => r.id !== id); keys.delete(id); };
+    return api;
+}
+function setupCustom(stateMut, rows) {
+    const env = makeDocument();
+    globalThis.document = env.doc;
+    const s = defaultState();
+    s.settings.onboardingDone = true; s.settings.smartEnabled = true;
+    stateMut?.(s);
+    const api = withCustomApi(makeApi(s), rows);
+    const ui = mountUI(api);
+    api.bind(ui);
+    ui.open('settings');
+    return { ...env, api, ui, ov: () => overlays(env.doc)[0] };
+}
+const leaks = (root, secret) => root.findAll(n => n.textContent.includes(secret) || Object.values(n.attributes).some(v => v.includes(secret)) || String(n.value).includes(secret));
+
+test('custom API: add with hidden key and remember on by default, select, exact target before sending', async () => {
+    const { api, ov } = setupCustom();
+    byText(ov(), '＋ 添加').dispatch('click');
+    const ed = ov();
+    pick(labelInput(ed, '名称'), '识别专用', 'input');
+    pick(labelInput(ov(), '地址'), 'https://api.example.com/v1', 'input');
+    pick(labelInput(ov(), '模型'), 'mini-1', 'input');
+    const key = byAria(ov(), '密钥');
+    assert.equal(key.attributes.type, 'password', 'key hidden by default');
+    pick(key, 'sk-SECRET-123', 'input');
+    assert.equal(labelInput(ov(), '记住密钥').checked, true, 'remember key on by default');
+    assert.match(ov().textContent, /同一网站的其他脚本可以读取/);
+    byText(ov(), '显示').dispatch('click');
+    assert.equal(byAria(ov(), '密钥').attributes.type, 'text');
+    assert.equal(byAria(ov(), '密钥').value, 'sk-SECRET-123', 'draft survives refresh');
+    byText(ov(), '隐藏').dispatch('click');
+    assert.equal(byAria(ov(), '密钥').attributes.type, 'password');
+    byText(ov(), '保存').dispatch('click');
+    await tick();
+    assert.deepEqual(api.calls.at(-1), ['saveCustomConnection', { name: '识别专用', url: 'https://api.example.com/v1', model: 'mini-1', rememberKey: true, key: 'sk-SECRET-123' }]);
+    assert.equal(leaks(ov(), 'SECRET').length, 0, 'key never echoed after save');
+    assert.match(ov().textContent, /mini-1 · api\.example\.com · 已存密钥/);
+    const sel = ov().findAll(n => n.tagName === 'SELECT').at(-1);
+    assert.deepEqual(sel.children.map(o => o.value), ['', 'p1', 'ruchang-custom:1'], 'custom listed once');
+    byText(ov(), '选用').dispatch('click');
+    await tick();
+    assert.deepEqual(api.calls.at(-1), ['updateSettings', { smartProfileId: 'ruchang-custom:1' }]);
+    assert.match(ov().textContent, /使用中/);
+    byText(ov(), '识别一次').dispatch('click');
+    assert.match(ov().textContent, /发给 独立 API「识别专用」（模型 mini-1，地址 api\.example\.com） 一次/);
+    byText(ov(), '确认发送').dispatch('click');
+    await tick();
+    assert.deepEqual(api.calls.at(-1), ['recognizeOnce']);
+});
+
+test('custom API: edit keeps key on empty, changed address needs key, remember off explained, delete needs confirm', async () => {
+    const { api, ov } = setupCustom(s => { s.settings.smartProfileId = 'c1'; }, [{ id: 'c1', name: '甲', url: 'https://a.example/v1', model: 'm1', key: 'sk-OLD' }]);
+    byText(ov(), '改').dispatch('click');
+    assert.equal(byAria(ov(), '密钥').value, '', 'stored key not loaded into the form');
+    assert.match(byAria(ov(), '密钥').attributes.placeholder, /留空沿用已存密钥/);
+    pick(labelInput(ov(), '模型'), 'm2', 'input');
+    byText(ov(), '保存').dispatch('click');
+    await tick();
+    assert.deepEqual(api.calls.at(-1), ['saveCustomConnection', { name: '甲', url: 'https://a.example/v1', model: 'm2', rememberKey: true, id: 'c1' }], 'empty key not sent');
+    assert.match(ov().textContent, /m2 · a\.example · 已存密钥/);
+    // 换地址不填密钥：宿主拒绝，草稿保留
+    byText(ov(), '改').dispatch('click');
+    pick(labelInput(ov(), '地址'), 'https://b.example/v1', 'input');
+    byText(ov(), '保存').dispatch('click');
+    await tick();
+    assert.match(ov().textContent, /地址已更改，请重新填写密钥/);
+    assert.equal(labelInput(ov(), '地址').value, 'https://b.example/v1');
+    const rk = labelInput(ov(), '记住密钥');
+    rk.checked = false; rk.dispatch('change');
+    assert.match(ov().textContent, /刷新后需重填/);
+    pick(byAria(ov(), '密钥'), 'sk-NEW', 'input');
+    byText(ov(), '保存').dispatch('click');
+    await tick();
+    assert.deepEqual(api.calls.at(-1)[1], { name: '甲', url: 'https://b.example/v1', model: 'm2', rememberKey: false, id: 'c1', key: 'sk-NEW' });
+    assert.equal(leaks(ov(), 'sk-').length, 0);
+    // 删除使用中的连接：需二次确认；之后只提示，不悄悄改回主连接
+    byText(ov(), '删').dispatch('click');
+    assert.ok(!api.calls.some(c => c[0] === 'deleteCustomConnection'));
+    byText(ov(), '确认删').dispatch('click');
+    await tick();
+    assert.deepEqual(api.calls.at(-1), ['deleteCustomConnection', 'c1']);
+    assert.ok(!api.calls.some(c => c[0] === 'updateSettings'), 'selection not silently changed');
+    const sel = ov().findAll(n => n.tagName === 'SELECT').at(-1);
+    assert.equal(sel.children.find(o => o.selected).value, 'c1');
+    assert.match(ov().textContent, /原选连接已不存在.*不会自动改用酒馆主连接/);
+    assert.equal(byText(ov(), '识别一次').getAttribute('disabled'), '');
+    byText(ov(), '识别一次').dispatch('click');
+    assert.equal(byText(ov(), '确认发送'), undefined);
+    assert.ok(!api.calls.some(c => c[0] === 'recognizeOnce'));
+});
+
+test('missing old profile and keyless custom API block sending; hosts without custom API still work', async () => {
+    const t1 = setupCustom(s => { s.settings.smartProfileId = 'gone'; });
+    assert.equal(t1.ov().findAll(n => n.tagName === 'SELECT').at(-1).children.find(o => o.selected).textContent, '原连接已不存在');
+    byText(t1.ov(), '识别一次').dispatch('click');
+    assert.equal(byText(t1.ov(), '确认发送'), undefined);
+    pick(t1.ov().findAll(n => n.tagName === 'SELECT').at(-1), '');
+    await tick();
+    assert.deepEqual(t1.api.calls.at(-1), ['updateSettings', { smartProfileId: '' }], 'user chooses main model explicitly');
+    byText(t1.ov(), '识别一次').dispatch('click');
+    assert.match(t1.ov().textContent, /发给 酒馆当前模型 一次/);
+
+    const t2 = setupCustom(s => { s.settings.smartProfileId = 'c2'; }, [{ id: 'c2', name: '乙', url: 'https://c.example', model: 'm', rememberKey: false }]);
+    assert.match(t2.ov().textContent, /未填密钥（不记住，刷新后需重填）/);
+    assert.match(t2.ov().textContent, /还没有密钥/);
+    byText(t2.ov(), '识别一次').dispatch('click');
+    assert.equal(byText(t2.ov(), '确认发送'), undefined);
+
+    const t3 = setup(s => { s.settings.onboardingDone = true; s.settings.smartEnabled = true; s.settings.smartProfileId = 'p1'; });
+    t3.ui.open('settings');
+    const ov = overlays(t3.doc)[0];
+    assert.match(ov.textContent, /未提供独立 API 管理/);
+    byText(ov, '识别一次').dispatch('click');
+    assert.match(overlays(t3.doc)[0].textContent, /发给 已保存的连接「便宜连接」 一次/);
+});
+
+// ---------- 查看和编辑提示词（宿主 getPromptView 真实实现） ----------
+const promptBox = doc => overlays(doc)[0].findAll(n => hasCls(n, 'rc-prompt'))[0];
+function openPrompt(doc) {
+    const d = promptBox(doc);
+    d.open = true; d.dispatch('toggle');
+    return promptBox(doc);
+}
+const actualOf = d => d.findAll(n => hasCls(n, 'rc-actual'))[0].textContent;
+const sampleOf = d => d.findAll(n => hasCls(n, 'rc-sample'))[0]?.textContent;
+const tplArea = d => d.findAll(n => n.tagName === 'TEXTAREA');
+
+test('cycle prompt: view actual vs sample, save/restore per mode keeps other keys, player sends nothing', async () => {
+    const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; s.cycle.templates = { care: '关心{内容}' }; s.cycle.phaseDescriptions = { period: '容易累' }; });
+    ui.open('cycle');
+    assert.equal(tplArea(promptBox(doc)).length, 0, 'collapsed by default');
+    let d = openPrompt(doc);
+    assert.match(actualOf(d), /^剧情生理阶段：经期；容易累$/);
+    assert.match(d.textContent, /示例（虚构内容，不会发送）/);
+    assert.equal(sampleOf(d), '剧情生理阶段：经期');
+    assert.equal(tplArea(d).length, 1);
+    assert.equal(tplArea(d)[0].value, '{内容}');
+    pick(tplArea(d)[0], '轻轻提一句', 'input');
+    byText(d, '保存').dispatch('click');
+    await tick();
+    assert.deepEqual(api.calls.at(-1), ['updateCycle', { templates: { care: '关心{内容}', notice: '轻轻提一句' } }]);
+    d = promptBox(doc);
+    assert.equal(actualOf(d), '剧情生理阶段：经期；容易累。轻轻提一句', 'missing placeholder: facts first');
+    assert.equal(tplArea(d)[0].value, '轻轻提一句');
+    byText(d, '恢复默认').dispatch('click');
+    await tick();
+    assert.deepEqual(api.calls.at(-1), ['updateCycle', { templates: { care: '关心{内容}' } }]);
+    d = promptBox(doc);
+    assert.equal(tplArea(d)[0].value, '{内容}');
+    // 清空后保存同样恢复默认
+    pick(tplArea(d)[0], '   ', 'input');
+    byText(d, '保存').dispatch('click');
+    await tick();
+    assert.deepEqual(api.calls.at(-1), ['updateCycle', { templates: { care: '关心{内容}' } }]);
+    byText(overlays(doc)[0], '主动关心').dispatch('click');
+    await tick();
+    d = promptBox(doc);
+    assert.equal(tplArea(d)[0].value, '关心{内容}', 'each mode edits its own template');
+    assert.equal(actualOf(d), '关心剧情生理阶段：经期；容易累');
+    byText(overlays(doc)[0], '仅用户').dispatch('click');
+    await tick();
+    d = promptBox(doc);
+    assert.equal(actualOf(d), '仅用户：本项不发送给角色。');
+    assert.equal(tplArea(d).length, 0);
+    assert.equal(sampleOf(d), undefined);
+});
+
+test('custom mode: legacy customInstruction shown in the single editor, saved to templates.custom', async () => {
+    const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; s.cycle.mode = 'custom'; s.cycle.customInstruction = '旧说法'; s.cycle.phaseDescriptions = { period: '容易累' }; });
+    ui.open('cycle');
+    const d = promptBox(doc);
+    assert.equal(overlays(doc)[0].findAll(n => n.tagName === 'TEXTAREA').length, 1, 'only one editor');
+    assert.equal(tplArea(d)[0].value, '{内容}。旧说法');
+    pick(tplArea(d)[0], '{内容}，新说法', 'input');
+    byText(d, '保存').dispatch('click');
+    await tick();
+    assert.deepEqual(api.calls.at(-1), ['updateCycle', { templates: { custom: '{内容}，新说法' } }]);
+    assert.equal(api.raw.cycle.customInstruction, '旧说法', 'legacy field untouched');
+    assert.equal(actualOf(promptBox(doc)), '剧情生理阶段：经期；容易累，新说法');
+});
+
+test('anniversary prompt: empty facts say not sent, save keeps settings and other templates', async () => {
+    const t1 = setup(s => { s.settings.onboardingDone = true; });
+    t1.ui.open('calendar');
+    assert.equal(actualOf(openPrompt(t1.doc)), '现在没有可发送的剧情内容，本项暂不发送。');
+    assert.equal(sampleOf(promptBox(t1.doc)), '相遇：第100天里程碑', 'sample kept separate');
+
+    const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; s.storyDate = '2025-04-10'; s.settings.anniversaries.templates = { care: 'C' }; });
+    ui.open('calendar');
+    let d = openPrompt(doc);
+    assert.equal(actualOf(d), '初遇：第100天里程碑');
+    pick(tplArea(d)[0], '记得{内容}', 'input');
+    byText(d, '保存').dispatch('click');
+    await tick();
+    assert.deepEqual(api.calls.at(-1), ['updateSettings', { anniversaries: { enabled: true, mode: 'notice', customInstruction: '', templates: { care: 'C', notice: '记得{内容}' } } }]);
+    d = promptBox(doc);
+    assert.equal(actualOf(d), '记得初遇：第100天里程碑');
+    byText(d, '恢复默认').dispatch('click');
+    await tick();
+    assert.deepEqual(api.calls.at(-1)[1].anniversaries.templates, { care: 'C' });
+    assert.equal(actualOf(promptBox(doc)), '初遇：第100天里程碑');
+});
+
+test('date prompt in settings: player/notice only, default notice, save/clear dateTemplate, full preview kept', async () => {
+    const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; });
+    ui.open('settings');
+    let ov = overlays(doc)[0];
+    assert.match(ov.textContent, /\[如常\] 剧情日 2025-03-10/, 'full injection preview kept');
+    const seg = promptBox(doc).parentNode.findAll(n => hasCls(n, 'rc-seg'))[0];
+    assert.deepEqual(seg.children.map(b => b.textContent), ['仅用户', '仅告知']);
+    assert.ok(hasCls(byText(seg, '仅告知'), 'rc-on'), 'default notice');
+    let d = openPrompt(doc);
+    assert.equal(actualOf(d), '当前剧情日期：2025-03-10。');
+    assert.equal(sampleOf(d), '当前剧情日期：2025-03-10。');
+    pick(tplArea(d)[0], '今天是{内容}', 'input');
+    byText(d, '保存').dispatch('click');
+    await tick();
+    assert.deepEqual(api.calls.at(-1), ['updateSettings', { dateTemplate: '今天是{内容}' }]);
+    d = promptBox(doc);
+    assert.equal(actualOf(d), '今天是2025-03-10');
+    pick(tplArea(d)[0], '', 'input');
+    byText(d, '保存').dispatch('click');
+    await tick();
+    assert.deepEqual(api.calls.at(-1), ['updateSettings', { dateTemplate: '' }]);
+    assert.equal(actualOf(promptBox(doc)), '当前剧情日期：2025-03-10。');
+    byText(promptBox(doc), '恢复默认').dispatch('click');
+    await tick();
+    assert.deepEqual(api.calls.at(-1), ['updateSettings', { dateTemplate: '' }]);
+    byText(promptBox(doc).parentNode, '仅用户').dispatch('click');
+    await tick();
+    assert.deepEqual(api.calls.at(-1), ['updateSettings', { dateMode: 'player' }]);
+    d = promptBox(doc);
+    assert.equal(actualOf(d), '仅用户：本项不发送给角色。');
+    assert.equal(tplArea(d).length, 0);
+});
+
+test('prompt editor degrades when host lacks getPromptView', () => {
+    const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; });
+    delete api.getPromptView;
+    ui.open('cycle');
+    assert.match(openPrompt(doc).textContent, /未提供提示词查看/);
 });

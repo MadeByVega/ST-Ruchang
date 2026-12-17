@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {globalData,chatData,cycleData,settings} from '../storage.js';
-import {recognize} from '../smart.js';
+import {recognize,customEndpoint,requestCustom} from '../smart.js';
+import {createCustomConnections} from '../custom-connections.js';
 function makeContext() {return {extensionSettings:{},chatMetadata:{},saveSettingsDebounced(){},saveMetadataDebounced(){}};}
 test('聊天周期独立，选择共享后按 Persona 保存',()=>{
  const a=makeContext(), b=makeContext(); b.extensionSettings=a.extensionSettings;
@@ -22,4 +23,41 @@ test('连接配置直接调用并限制输入范围',async()=>{
  let args; const c={ConnectionManagerRequestService:{sendRequest:async (...a)=>{args=a;return {content:'{"storyDate":null,"events":[]}'};}}};
  await recognize(c,{enabled:true,smartEnabled:true,smartProfileId:'profile'},Array.from({length:8},(_,i)=>({mes:String(i).repeat(3000)})));
  assert.equal(args[0],'profile'); assert.equal(args[2],400); assert.ok(args[1].length<6500); assert.equal(args[1].includes('00000'),false);
+});
+test('独立接口只发送到明确地址，禁止重定向与附带浏览器凭据',async()=>{
+ let sent; const mock=async (url,opts)=>{sent={url,opts};return {ok:true,json:async()=>({choices:[{message:{content:'{}'}}]})};};
+ const result=await requestCustom({url:'https://api.example.test/v1/',model:'m',key:'test-key'},'剧情片段',mock);
+ assert.equal(result,'{}'); assert.equal(sent.url,'https://api.example.test/v1/chat/completions');
+ assert.equal(sent.opts.redirect,'error'); assert.equal(sent.opts.credentials,'omit'); assert.equal(sent.opts.mode,'cors');
+ assert.equal(sent.opts.headers.Authorization,'Bearer test-key');
+ assert.equal(JSON.stringify(JSON.parse(sent.opts.body)).includes('test-key'),false);
+ assert.equal(customEndpoint('https://api.example.test/custom/chat/completions'),'https://api.example.test/custom/chat/completions');
+ assert.throws(()=>customEndpoint('https://user:pass@api.example.test/v1'));
+ assert.throws(()=>customEndpoint('https://api.example.test/v1?key=secret'));
+ assert.throws(()=>customEndpoint('file:///tmp/a'));
+ await assert.rejects(requestCustom({url:'https://api.example.test',model:'m',key:'test-key'},'x',async()=>{throw new Error('test-key');}),err=>!err.message.includes('test-key')&&/跨域/.test(err.message));
+ await assert.rejects(requestCustom({url:'https://api.example.test',model:'m',key:'test-key'},'x',async()=>({ok:false,status:401})),/HTTP 401/);
+});
+test('独立连接密钥按账号留在浏览器、允许关闭记住并防止换地址误用',()=>{
+ const c=makeContext(), values=new Map(); let user='alice';
+ const local={getItem:k=>values.get(k)||null,setItem:(k,v)=>values.set(k,v),removeItem:k=>values.delete(k)};
+ const store=createCustomConnections(()=>c,()=>user,local);
+ const id=store.save({name:'一号',url:'https://one.test/v1',model:'m',key:'secret'});
+ assert.equal(store.list()[0].rememberKey,true); assert.equal(store.list()[0].hasKey,true);
+ assert.equal(JSON.stringify(c.extensionSettings).includes('secret'),false);
+ assert.equal(JSON.stringify(store.list()).includes('secret'),false);
+ assert.throws(()=>store.save({id,name:'一号',url:'https://two.test/v1',model:'m'}),/重新填写密钥/);
+ assert.equal(store.resolve(id).key,'secret');
+ user='bob'; assert.equal(store.list()[0].hasKey,false); user='alice';
+ store.save({id,name:'一号',url:'https://one.test/v1',model:'m',rememberKey:false});
+ assert.equal(values.size,0); assert.equal(store.resolve(id).key,'secret');
+ assert.equal(createCustomConnections(()=>c,()=>user,local).list()[0].hasKey,false);
+ store.save({id,name:'一号',url:'https://two.test/v1',model:'m',key:'new-secret'});
+ assert.equal(store.resolve(id).key,'new-secret');
+ store.delete(id); assert.equal(store.list().length,0); assert.equal(values.size,0);
+});
+test('独立连接缺失时不得悄悄调用主模型',async()=>{
+ let called=false; const c={generateRaw:async()=>{called=true;return '{}';}};
+ await assert.rejects(recognize(c,{enabled:true,smartEnabled:true,smartProfileId:'ruchang-custom:missing'},[{mes:'2025年'}]),/不存在/);
+ assert.equal(called,false);
 });

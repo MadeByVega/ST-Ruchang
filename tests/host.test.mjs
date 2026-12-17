@@ -5,36 +5,62 @@ import {readFile} from 'node:fs/promises';
 test('manifest 和模块使用同一版本 URL，旧安装目录保持不变',async()=>{
  const manifest=JSON.parse(await readFile(new URL('../manifest.json',import.meta.url),'utf8'));
  const source=await readFile(new URL('../index.js',import.meta.url),'utf8');
- assert.equal(manifest.version,'0.1.2');
+ assert.equal(manifest.version,'0.1.3');
  for(const [asset,expected] of [[manifest.js,'index.js'],[manifest.css,'style.css']]) {
   const base=new URL('https://example.test/scripts/extensions/third-party/ST-Ruchang/');
   const url=new URL(asset,base);
-  assert.equal(url.pathname,base.pathname+expected); assert.equal(url.search,'?v=0.1.2');
+  assert.equal(url.pathname,base.pathname+expected); assert.equal(url.search,'?v=0.1.3');
   assert.ok((await readFile(new URL('../'+expected,import.meta.url))).length>0);
  }
- for(const name of ['ui','cycle','timeline','storage','smart']) assert.ok(source.includes(`'./${name}.js?v=0.1.2'`));
+ for(const name of ['ui','cycle','timeline','storage','smart','custom-connections','pregnancy','date-prompt']) assert.ok(source.includes(`'./${name}.js?v=0.1.3'`));
+});
+
+test('剧情日模板始终保留事实，未启用或仅自己看不注入',async()=>{
+ const {getDatePromptView}=await import('../date-prompt.js');
+ const state={settings:{enabled:true,timeEnabled:true,injectEnabled:true,dateMode:'notice',dateTemplate:''},storyDate:'2028-05-06'};
+ assert.equal(getDatePromptView(state,'notice').actual,'当前剧情日期：2028-05-06。');
+ assert.equal(getDatePromptView(state,'player').actual,'');
+ assert.equal(getDatePromptView({...state,storyDate:null},'notice').actual,'');
+ for(const key of ['enabled','timeEnabled','injectEnabled']) assert.equal(getDatePromptView({...state,settings:{...state.settings,[key]:false}},'notice').actual,'');
+ assert.equal(getDatePromptView({...state,settings:{...state.settings,dateTemplate:'请留意剧情时间'}},'notice').actual,'2028-05-06 请留意剧情时间');
 });
 
 test('酒馆适配：隔离聊天、剧情校准、智能接续及关闭清理',async()=>{
  const handlers={}, prompts=[], notices=[];
  const shared={};
  const mk=(id,chat)=>({chatId:id,characterId:1,groupId:null,chat,chatMetadata:{},extensionSettings:shared,
-  eventTypes:{CHAT_CHANGED:'chat',MESSAGE_RECEIVED:'received',MESSAGE_EDITED:'edited'},
+  eventTypes:{CHAT_CHANGED:'chat',MESSAGE_SENT:'sent',MESSAGE_RECEIVED:'received',MESSAGE_EDITED:'edited',MESSAGE_DELETED:'deleted',MESSAGE_SWIPED:'swiped'},
   eventSource:{on:(key,fn)=>handlers[key]=fn},saveSettingsDebounced(){},saveMetadataDebounced(){},
   setExtensionPrompt:(...args)=>prompts.push(args),
   generateRaw:async()=>'{"storyDate":"2026-01-10","events":[{"title":"特别的一天","date":"2026-01-10","type":"other"}]}',
   ConnectionManagerRequestService:{getSupportedProfiles:()=>[{id:'p',name:'模型'}]},
  });
  const a=mk('a',[{mes:'2026-01-01'}]),b=mk('b',[{mes:'2027-01-01'}]); let active=a;
+ const localData=new Map(); globalThis.localStorage={getItem:k=>localData.get(k)||null,setItem:(k,v)=>localData.set(k,v),removeItem:k=>localData.delete(k)};
  globalThis.SillyTavern={getContext:()=>active}; globalThis.document={readyState:'complete'};
  globalThis.toastr={info:(...x)=>notices.push(x)};
  let source=await readFile(new URL('../index.js',import.meta.url),'utf8');
  source=source.replace("'/scripts/personas.js'",`'data:text/javascript,export%20let%20user_avatar%3D%22alice%22'`)
-  .replace("'./ui.js?v=0.1.2'",`'data:text/javascript,export%20function%20mountUI(api)%7BglobalThis.__ruchangApi%3Dapi%3Breturn%20%7Brefresh()%7B%7D%7D%7D'`);
- for(const name of ['cycle.js','timeline.js','storage.js','smart.js']) source=source.replace(`'./${name}?v=0.1.2'`,`'${new URL('../'+name+'?v=0.1.2',import.meta.url).href}'`);
+  .replace("'/scripts/user.js'",`'data:text/javascript,export%20function%20getCurrentUserHandle()%7Breturn%20%22account-a%22%7D'`)
+  .replace("'./ui.js?v=0.1.3'",`'data:text/javascript,export%20function%20mountUI(api)%7BglobalThis.__ruchangApi%3Dapi%3Breturn%20%7Brefresh()%7B%7D%7D%7D'`);
+ for(const name of ['cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js']) source=source.replace(`'./${name}?v=0.1.3'`,`'${new URL('../'+name+'?v=0.1.3',import.meta.url).href}'`);
  await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
  const api=globalThis.__ruchangApi;
  assert.equal(api.getState().storyDate,'2026-01-01');
+ const cyclePreview=api.getPromptView('cycle','notice');
+ assert.ok(cyclePreview.actual); assert.ok(api.getState().preview.split('\n').includes(cyclePreview.actual));
+ assert.equal(api.getPromptView('cycle','player').actual,'');
+ api.updateCycle({mode:'player'}); assert.equal(api.getPromptView('cycle','player').actual,'');
+ assert.equal(api.getState().preview.includes('剧情生理阶段'),false);
+ api.updateCycle({mode:'notice'});
+ assert.equal(api.getPromptView('date','notice').actual,'当前剧情日期：2026-01-01。');
+ assert.equal(api.getState().preview.split('\n')[0],api.getPromptView('date','notice').actual);
+ api.updateSettings({dateMode:'player'}); assert.equal(api.getPromptView('date','player').actual,'');
+ assert.equal(api.getState().preview.includes('2026-01-01'),false);
+ api.updateSettings({dateMode:'notice',dateTemplate:'今天：{内容}'});
+ assert.equal(api.getPromptView('date','notice').actual,'今天：2026-01-01');
+ api.updateSettings({dateTemplate:'请记住剧情日期'}); assert.equal(api.getPromptView('date','notice').actual,'2026-01-01 请记住剧情日期');
+ api.updateSettings({dateTemplate:''}); assert.equal(api.getPromptView('date','notice').actual,'当前剧情日期：2026-01-01。');
  api.setStoryDate('2026-01-05'); assert.equal(api.getState().storyDate,'2026-01-05');
  a.chat.push({mes:'次日'}); handlers.received(); assert.equal(api.getState().storyDate,'2026-01-06');
  assert.match(prompts.at(-1)[1],/2026-01-06/); assert.equal(prompts.at(-1)[3],2);
@@ -58,4 +84,49 @@ test('酒馆适配：隔离聊天、剧情校准、智能接续及关闭清理',
  const pending=api.recognizeOnce(); active=b; handlers.chat();
  complete('{"storyDate":"2030-01-01","events":[]}');
  await assert.rejects(pending,/聊天已变化/); assert.equal(api.getState().storyDate,'2027-01-01');
+ // 试算纯预览，新剧情自然判定，撤回及重置不会重新触发旧消息。
+ api.updateCycle({pregnancy:{enabled:true,probability:1,conceivedDate:null}});
+ assert.equal(api.tryPregnancy().conceived,true); assert.equal(api.getState().cycle.pregnancy.conceivedDate,null);
+ b.chat.push({mes:'我们发生了性关系。',is_user:true,send_date:'p1'}); handlers.sent(1);
+ assert.equal(api.getState().cycle.pregnancy.conceivedDate,'2027-01-01');
+ b.chat.push({mes:'次日',is_user:true,send_date:'p2'}); handlers.sent(2);
+ assert.equal(api.getState().cycleInfo.pregnancy.weeks,2);
+ const clone=mk('branch',structuredClone(b.chat)); clone.chatMetadata=structuredClone(b.chatMetadata);
+ active=clone; handlers.chat(); assert.equal(api.getState().cycle.pregnancy.conceivedDate,null);
+ active=b; handlers.chat(); assert.equal(api.getState().cycle.pregnancy.conceivedDate,'2027-01-01');
+ b.chat.splice(1,1); handlers.deleted(); assert.equal(api.getState().cycle.pregnancy.conceivedDate,null);
+ b.chat.push({mes:'我们发生了性关系。',is_user:true,send_date:'p3'}); handlers.sent(2);
+ assert.equal(api.getState().cycle.pregnancy.conceivedDate,'2027-01-02');
+ api.updateCycle({pregnancy:{...api.getState().cycle.pregnancy,conceivedDate:null}});
+ assert.equal(api.getState().cycle.pregnancy.conceivedDate,null);
+ handlers.sent(2); assert.equal(api.getState().cycle.pregnancy.conceivedDate,null);
+ b.chat.push({mes:'我们发生了性关系。',is_system:true,send_date:'sys'}); handlers.received(3,'normal');
+ assert.equal(api.getState().cycle.pregnancy.conceivedDate,null);
+ // 独立接口只在手动识别时请求，配置与列表不暴露密钥。
+ const conn=api.saveCustomConnection({name:'独立',url:'https://model.test/v1',model:'m',key:'test-key'});
+ assert.equal(api.listCustomConnections()[0].hasKey,true); assert.equal(JSON.stringify(api.listCustomConnections()).includes('test-key'),false);
+ assert.ok(api.getConnections().some(x=>x.id===conn)); api.updateSettings({smartProfileId:conn});
+ let requestCount=0; const oldFetch=globalThis.fetch;
+ globalThis.fetch=async (url,opts)=>{ requestCount++; assert.equal(url,'https://model.test/v1/chat/completions'); assert.equal(opts.headers.Authorization,'Bearer test-key'); return {ok:true,json:async()=>({choices:[{message:{content:'{"storyDate":null,"events":[]}'}}]})}; };
+ await api.recognizeOnce(); assert.equal(requestCount,1); globalThis.fetch=oldFetch;
+});
+
+test('自然判定严格依赖开启、剧情日和真实追加；零概率有效',async()=>{
+ const {considerPregnancy,currentConception,resetPregnancy}=await import('../pregnancy.js');
+ const msg={mes:'我们发生了性关系。',is_user:true,send_date:'one'}, chat=[msg], data={};
+ const cycle={seed:'x',enabled:true,pregnancy:{enabled:true,probability:1,conceivedDate:null}};
+ const on={enabled:true,cycleEnabled:true};
+ assert.equal(considerPregnancy(data,chat,'chat','persona',cycle,{...on,enabled:false},'2027-01-01',0,'sent'),false);
+ assert.equal(considerPregnancy(data,chat,'chat','persona',cycle,on,null,0,'sent'),false);
+ assert.equal(considerPregnancy(data,chat,'chat','persona',cycle,on,'2027-01-01',0,'first_message'),false);
+ assert.equal(considerPregnancy(data,chat,'chat','persona',cycle,on,'2027-01-01',0,'swipe'),false);
+ assert.equal(considerPregnancy(data,chat,'chat','persona',cycle,on,'2027-01-01',0,'sent'),true);
+ assert.equal(currentConception(data,chat,'chat','persona'),'2027-01-01');
+ assert.equal(currentConception(data,chat,'chat','other-persona'),null);
+ assert.equal(currentConception(data,[{...msg,mes:'改写'}],'chat','persona'),null);
+ resetPregnancy(data,chat,'chat','persona');
+ assert.equal(considerPregnancy(data,chat,'chat','persona',cycle,on,'2027-01-01',0,'sent'),false);
+ const zero={...cycle,pregnancy:{enabled:true,probability:0,conceivedDate:null}}, fresh={};
+ assert.equal(considerPregnancy(fresh,chat,'chat','persona',zero,on,'2027-01-01',0,'sent'),true);
+ assert.equal(currentConception(fresh,chat,'chat','persona'),null);
 });

@@ -9,21 +9,21 @@ const TYPE_LABELS = {
     other: '其他',
 };
 const MODE_LABELS = {
-    player: '仅我可见',
-    notice: '轻提示',
-    care: '关怀',
+    player: '仅用户',
+    notice: '仅告知',
+    care: '主动关心',
     custom: '自定义',
 };
 const MODE_HINTS = {
-    player: '只在细栏和面板里显示，不写进提示词。',
-    notice: '在提示词里简短告知角色。',
-    care: '提醒角色自然地体贴、照顾。',
-    custom: '按你写的指令注入。',
+    player: '只在你的细栏与日历显示，不向角色发送该项。',
+    notice: '简短告诉角色，不要求角色回应。',
+    care: '告诉角色，并请角色自然地关心你。',
+    custom: '按你写的话告诉角色。',
 };
 const REGULARITY_LABELS = { regular: '规律', occasional: '偶有波动', irregular: '不规律' };
 const DEFAULT_PHASES = { period: '经期', follicular: '卵泡期', ovulation: '排卵期', luteal: '黄体期' };
 const MILESTONES = [100, 200, 300, 365, 520, 666, 777, 999, 1000, 1314];
-const PREG_REASONS = { disabled: '未开启', 'invalid-opportunity': '缺少剧情日', 'already-conceived': '已受孕' };
+const PREG_REASONS = { disabled: '未开启允许怀孕', 'invalid-opportunity': '缺少剧情日', 'already-conceived': '已受孕' };
 const MODULES = [
     ['timeEnabled', '剧情日'],
     ['calendarEnabled', '纪念日'],
@@ -152,8 +152,40 @@ function toPct(p) {
     return Number.isFinite(n) ? Math.round(Math.min(1, Math.max(0, n)) * 100) : 0;
 }
 function fromPct(v) { return clampNum(v, 0, 100, 0) / 100; }
+// 怀孕概率：未设置时初始 20%；已存的 0 等有效值原样保留
+const DEFAULT_PREG_P = 0.2;
+function pregProb(preg) {
+    const n = preg?.probability;
+    return n == null || n === '' || !Number.isFinite(Number(n)) ? DEFAULT_PREG_P : Math.min(1, Math.max(0, Number(n)));
+}
 function newId() {
     return 'm-' + Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 6);
+}
+
+/** 剧情默认年份：剧情日的年份优先，其次宿主识别出的四位年份字符串；都没有则为空，不用现实年份。 */
+export function defaultStoryYear(state) {
+    if (toDays(state?.storyDate) != null) return state.storyDate.slice(0, 4);
+    const y = state?.storyYear;
+    return typeof y === 'string' && /^\d{4}$/.test(y) ? y : '';
+}
+/**
+ * 由月日与年份得出经期开始日。年份未手动改过且日期晚于剧情今天时，改用上一年（剧情今天前最近的一次）。
+ * 返回 { date, crossed } 或 null（缺项或日期无效）。
+ */
+export function resolveAnchor({ month, day, year, yearTouched }, storyDate) {
+    const mo = +month, d = +day;
+    if (!/^\d{4}$/.test(String(year ?? '')) || !(mo >= 1 && mo <= 12) || !(d >= 1 && d <= 31)) return null;
+    const pad = n => String(n).padStart(2, '0');
+    let date = `${year}-${pad(mo)}-${pad(d)}`;
+    let crossed = false;
+    if (!yearTouched && toDays(storyDate) != null && toDays(date) != null && toDays(date) > toDays(storyDate)) {
+        date = `${String(+year - 1).padStart(4, '0')}-${pad(mo)}-${pad(d)}`;
+        crossed = true;
+    }
+    return toDays(date) == null ? null : { date, crossed };
+}
+function hostOf(url) {
+    try { return new URL(String(url)).host || String(url || ''); } catch { return String(url || ''); }
 }
 
 // ---------- 挂载 ----------
@@ -166,6 +198,7 @@ export function mountUI(api) {
         open: false, tab: 'calendar', view: null, selected: null, editing: null, confirmDel: null,
         smartAsk: false, busy: false, msg: '', pregResult: null, onboardHidden: false, destroyed: false,
         hostError: '', errors: {}, folds: new Set(),
+        anchor: null, conn: null, confirmConn: null,
         // where：inline=扩展设置抽屉内嵌；popup=酒馆原生 Popup（不可用时退回自建弹层）
         where: 'popup', scrollTo: false, ob: null, notice: '', obNativeFailed: false,
     };
@@ -326,6 +359,8 @@ export function mountUI(api) {
         ui.open = false;
         ui.msg = '';
         ui.editing = null; ui.confirmDel = null; ui.smartAsk = false;
+        ui.conn = null; ui.confirmConn = null; // 关闭面板即丢弃未保存的密钥草稿
+        ui.anchor = null; ui.pregResult = null; // 收起小月历；试算结果不跨次保留
         refresh();
         // 内嵌面板收起后把焦点交还给抽屉按钮，不滚动页面
         if (inlineFocus) { try { q(drawer, 'rc-open-main')?.focus?.({ preventScroll: true }); } catch { /* 忽略 */ } }
@@ -344,14 +379,15 @@ export function mountUI(api) {
     }
     function select(value, options, onChange) {
         return el('select', { class: 'rc-input', onchange: e => onChange(e.target.value) },
-            Object.entries(options).map(([v, t]) => {
+            (Array.isArray(options) ? options : Object.entries(options)).map(([v, t]) => {
                 const o = el('option', { value: v, text: t });
                 if (v === value) o.selected = true;
                 return o;
             }));
     }
-    function btn(text, onClick, cls = '', title) {
-        return el('button', { type: 'button', class: 'rc-btn ' + cls, text, title, 'aria-label': title, onclick: onClick });
+    const labeled = (n, label) => { n.setAttribute('aria-label', label); return n; };
+    function btn(text, onClick, cls = '', title, disabled = false) {
+        return el('button', { type: 'button', class: 'rc-btn ' + cls, text, title, 'aria-label': title, disabled, onclick: onClick });
     }
     // 入口按钮不挂直接监听，由 document 捕获阶段按 data-rc-act 委托处理：宿主克隆/替换节点或主题拦截冒泡时仍有效
     function actBtn(text, actName, tab, cls = '', title) {
@@ -363,14 +399,61 @@ export function mountUI(api) {
         d.addEventListener('toggle', () => { if (d.open) ui.folds.add(title); else ui.folds.delete(title); });
         return d;
     }
-    function modeBlock(mode, custom, onMode, onCustom) {
+    // 模板按模式独立保存：留空即删除该模式的键（恢复默认），保留其他模式
+    function withTemplate(templates, mode, text) {
+        const next = { ...(templates && typeof templates === 'object' ? templates : {}) };
+        if (text) next[mode] = text; else delete next[mode];
+        return next;
+    }
+    // 查看和编辑当前所选模式的提示词；内容只在展开时渲染，草稿跨刷新保留
+    function promptEditor(kind, mode, onSave) {
+        const key = `prompt:${kind}`;
+        // 自定义没有默认内容，默认展开；用户收起后尊重收起
+        const open = ui.folds.has(key) || (mode === 'custom' && !ui.folds.has(key + ':closed'));
+        const d = el('details', { class: 'rc-fold rc-prompt', open }, el('summary', { text: '查看和编辑提示词' }));
+        d.addEventListener('toggle', () => {
+            if (d.open === open) return;
+            if (d.open) { ui.folds.add(key); ui.folds.delete(key + ':closed'); } else { ui.folds.delete(key); ui.folds.add(key + ':closed'); }
+            refresh();
+        });
+        if (!open) return d;
+        let view = null, err = '';
+        try {
+            if (typeof api.getPromptView !== 'function') err = '当前如常主程序未提供提示词查看。';
+            else view = api.getPromptView(kind, mode) || null;
+        } catch (e) { err = '读取提示词失败：' + errText(e); }
+        const body = el('div', { class: 'rc-fold-body' });
+        d.appendChild(body);
+        if (!view) { body.appendChild(el('small', { class: 'rc-hint rc-warn', role: 'alert', text: err || '读取提示词失败。' })); return d; }
+        const sending = mode !== 'player' && !!view.actual;
+        body.appendChild(el('div', { class: 'rc-sub', text: '实际发送' }));
+        body.appendChild(el('pre', { class: 'rc-pre rc-actual' + (sending ? '' : ' rc-none'),
+            text: mode === 'player' ? '仅用户：本项不发送给角色。' : (view.actual || '现在没有可发送的剧情内容，本项暂不发送。') }));
+        if (mode === 'player') return d;
+        const dk = `${kind}:${mode}`;
+        ui.drafts ??= {};
+        const value = dk in ui.drafts ? ui.drafts[dk] : view.template;
+        body.appendChild(el('div', { class: 'rc-sub', text: `模板（${MODE_LABELS[mode] || mode}）` }));
+        body.appendChild(labeled(el('textarea', { class: 'rc-input', rows: '3', maxlength: '500', placeholder: '例如：{内容}。用一句话自然带过', value,
+            oninput: e => { ui.drafts[dk] = e.target.value; } }), '提示词模板'));
+        body.appendChild(el('small', { class: 'rc-hint', text: '{内容} 会自动换成当前剧情事实；没写时事实自动放在最前。留空保存即恢复默认。' }));
+        body.appendChild(el('div', { class: 'rc-row rc-end' },
+            btn('恢复默认', () => act(async () => { await onSave(''); delete ui.drafts[dk]; }, '已恢复默认'), 'rc-ghost'),
+            btn('保存', () => act(async () => { await onSave(String(ui.drafts[dk] ?? value).trim()); delete ui.drafts[dk]; }, '已保存'), 'rc-primary')));
+        if (view.example) {
+            body.appendChild(el('div', { class: 'rc-example' },
+                el('div', { class: 'rc-sub', text: '示例（虚构内容，不会发送）' }),
+                el('pre', { class: 'rc-pre rc-sample', text: view.example })));
+        }
+        return d;
+    }
+    function modeBlock(kind, mode, onMode, onSave, labels = MODE_LABELS) {
         return el('div', { class: 'rc-mode' },
-            el('div', { class: 'rc-seg', role: 'radiogroup' },
-                Object.entries(MODE_LABELS).map(([k, t]) => btn(t, () => onMode(k), k === mode ? 'rc-on' : ''))),
+            el('div', { class: 'rc-sub', text: '怎么告诉角色' }),
+            el('div', { class: 'rc-seg', role: 'radiogroup', 'aria-label': '怎么告诉角色' },
+                Object.entries(labels).map(([k, t]) => btn(t, () => onMode(k), k === mode ? 'rc-on' : ''))),
             el('small', { class: 'rc-hint', text: MODE_HINTS[mode] || '' }),
-            mode === 'custom'
-                ? el('textarea', { class: 'rc-input', rows: '2', maxlength: '500', placeholder: '例如：用一句话提醒角色今天的特别之处', value: custom || '', onchange: e => onCustom(e.target.value.trim()) })
-                : null);
+            promptEditor(kind, mode, onSave));
     }
 
     // ---------- 常驻细栏 ----------
@@ -510,9 +593,9 @@ export function mountUI(api) {
             const ann = s.anniversaries || {};
             list.appendChild(fold('提醒方式',
                 toggle('纪念日提醒', ann.enabled !== false, v => setS({ anniversaries: { ...ann, enabled: v } })),
-                modeBlock(ann.mode || 'notice', ann.customInstruction,
+                modeBlock('anniversaries', ann.mode || 'notice',
                     m => setS({ anniversaries: { ...ann, mode: m } }),
-                    t => setS({ anniversaries: { ...ann, customInstruction: t } }))));
+                    t => api.updateSettings({ anniversaries: { ...ann, templates: withTemplate(ann.templates, ann.mode || 'notice', t) } }))));
             out.push(list);
         }
         if (!out.length) out.push(el('div', { class: 'rc-card' }, el('small', { class: 'rc-hint', text: '剧情日与纪念日都已关闭，可在“设置”打开。' })));
@@ -520,11 +603,66 @@ export function mountUI(api) {
     }
 
     // ---------- 周期页 ----------
+    // 上次经期开始：点字段原地展开主题内小月历，不调用系统日期框。
+    // 已存日期优先；未存时预选剧情今天；只有剧情年份时定位到该年；都没有则手填年份。展开不写入，点日或“使用剧情今天”才保存。
+    function anchorPicker(c) {
+        const saved = toDays(c.anchorDate) != null ? c.anchorDate : null;
+        const story = toDays(state?.storyDate) != null ? state.storyDate : null;
+        const pre = saved || story; // 预选日（仅显示）
+        const a = ui.anchor;
+        const openPicker = () => {
+            const base = pre || (defaultStoryYear(state) ? `${defaultStoryYear(state)}-01` : '');
+            ui.anchor = { year: base.slice(0, 4), month: base ? +base.slice(5, 7) : 1 };
+            refresh();
+        };
+        const closePicker = () => { ui.anchor = null; refresh(); };
+        const save = d => act(async () => { if (d !== saved) await api.updateCycle({ anchorDate: d }); ui.anchor = null; }, '已保存');
+        const head = el('button', { type: 'button', class: 'rc-datefield' + (a ? ' rc-on' : ''), 'aria-expanded': String(!!a), 'aria-label': '上次经期开始', onclick: () => (a ? closePicker() : openPicker()) },
+            el('span', { class: 'rc-field-label', text: '上次经期开始' + (saved ? `：${saved}` : '（未填，自动推算）') }),
+            el('span', { class: 'rc-datefield-icon', 'aria-hidden': 'true', text: a ? '▴' : '▾' }));
+        if (!a) return el('div', { class: 'rc-anchor' }, head);
+
+        const validYear = /^\d{4}$/.test(a.year);
+        const ym = validYear ? `${a.year}-${String(a.month).padStart(2, '0')}` : null;
+        const go = n => {
+            if (!/^\d{4}$/.test(a.year)) { refresh(); return; } // 年份尚未填完整
+            const v = shiftMonth(`${a.year}-${String(a.month).padStart(2, '0')}`, n);
+            a.year = v.slice(0, 4); a.month = +v.slice(5, 7); refresh(); };
+        const nav = el('div', { class: 'rc-row rc-center rc-mc-nav' },
+            btn('‹', () => go(-1), 'rc-icon', '上个月'),
+            el('input', { class: 'rc-input rc-year', type: 'text', inputmode: 'numeric', maxlength: '4', 'aria-label': '年份', placeholder: '年份', value: a.year,
+                oninput: e => { a.year = e.target.value.replace(/\D/g, '').slice(0, 4); },
+                onchange: () => refresh() }),
+            labeled(select(String(a.month), Array.from({ length: 12 }, (_, i) => [String(i + 1), `${i + 1}月`]), v => { a.month = +v; refresh(); }), '月'),
+            btn('›', () => go(1), 'rc-icon', '下个月'));
+        const grid = ym ? el('div', { class: 'rc-grid rc-mc-grid', role: 'grid', 'aria-label': `${a.year}年${a.month}月` },
+            ['一', '二', '三', '四', '五', '六', '日'].map(w => el('span', { class: 'rc-wd', text: w })),
+            monthGrid(ym).map(d => {
+                if (!d) return el('span', { class: 'rc-cell rc-blank' });
+                const cls = ['rc-cell'];
+                if (d === story) cls.push('rc-today');
+                if (d === pre) cls.push('rc-sel');
+                return el('button', { type: 'button', class: cls.join(' '), 'aria-label': d, 'aria-pressed': String(d === pre), onclick: () => save(d) }, String(+d.slice(8)));
+            })) : null;
+        let hint;
+        if (!ym) hint = '剧情里还没有日期，请先填写四位年份。';
+        else if (saved) hint = `已记 ${saved}，点其他日期即可修改。`;
+        else if (story) hint = `已预选剧情今天 ${shortDate(story)}，尚未保存；点日期或“使用剧情今天”保存。`;
+        else hint = '点日期即可保存。';
+        return el('div', { class: 'rc-anchor rc-open' }, head,
+            el('div', { class: 'rc-minical' },
+                nav, grid,
+                el('small', { class: 'rc-hint rc-anchor-hint', text: hint }),
+                el('div', { class: 'rc-row rc-end' },
+                    saved ? btn('清除，改回自动', () => act(async () => { await api.updateCycle({ anchorDate: null }); ui.anchor = null; }, '已清除，改为自动推算'), 'rc-link') : null,
+                    btn('收起', closePicker, 'rc-ghost'),
+                    story ? btn('使用剧情今天', () => save(story), 'rc-primary') : null)));
+    }
     function renderCycle() {
         const s = S(), c = C(), info = state?.cycleInfo;
         if (s.cycleEnabled === false) {
             return [el('div', { class: 'rc-card' },
-                el('small', { class: 'rc-hint', text: '周期模块未开启。仅作剧情模拟，不是健康建议。' }),
+                el('small', { class: 'rc-hint', text: '周期未开启。' }),
                 toggle('开启周期', false, v => setS({ cycleEnabled: v })))];
         }
         const out = [];
@@ -537,10 +675,10 @@ export function mountUI(api) {
                 info.description ? el('p', { class: 'rc-desc', text: info.description }) : null,
                 names.length ? el('div', { class: 'rc-tags' }, names.map(n => el('span', { class: 'rc-tag', text: n }))) : null));
         } else {
-            out.push(el('div', { class: 'rc-card' }, el('small', { class: 'rc-hint', text: state?.storyDate ? '填上次经期开始日即可推算。' : '需要先有剧情日，并填上次经期开始日。' })));
+            out.push(el('div', { class: 'rc-card' }, el('small', { class: 'rc-hint', text: '有剧情日后即可推算。' })));
         }
         out.push(el('div', { class: 'rc-card' },
-            field('上次经期开始', el('input', { class: 'rc-input', type: 'date', value: c.anchorDate || '', onchange: e => setC({ anchorDate: toDays(e.target.value) != null ? e.target.value : null }) })),
+            anchorPicker(c),
             el('div', { class: 'rc-row' },
                 field('周期(天)', el('input', { class: 'rc-input', type: 'number', min: '14', max: '90', inputmode: 'numeric', value: c.length ?? 28, onchange: e => setC({ length: clampNum(e.target.value, 14, 90, 28) }) })),
                 field('经期(天)', el('input', { class: 'rc-input', type: 'number', min: '1', max: '14', inputmode: 'numeric', value: c.periodLength ?? 5, onchange: e => setC({ periodLength: clampNum(e.target.value, 1, 14, 5) }) })))));
@@ -551,8 +689,8 @@ export function mountUI(api) {
         out.push(fold('高级',
             field('规律性', select(c.regularity || 'regular', REGULARITY_LABELS, v => setC({ regularity: v }))),
             toggle('显示排卵日', !!c.ovulationEnabled, v => setC({ ovulationEnabled: v })),
-            el('div', { class: 'rc-sub', text: '写入方式' }),
-            modeBlock(c.mode || 'notice', c.customInstruction, m => setC({ mode: m }), t => setC({ customInstruction: t })),
+            modeBlock('cycle', c.mode || 'notice', m => setC({ mode: m }),
+                t => api.updateCycle({ templates: withTemplate(c.templates, c.mode || 'notice', t) })),
             el('div', { class: 'rc-sub', text: '阶段名称与描述' }),
             phaseKeys.map(k => el('div', { class: 'rc-phase' },
                 el('input', { class: 'rc-input', type: 'text', maxlength: '12', 'aria-label': '阶段名称', placeholder: DEFAULT_PHASES[k] || k, value: c.phaseNames?.[k] || '', onchange: e => setC({ phaseNames: { ...(c.phaseNames || {}), [k]: e.target.value.trim() } }) }),
@@ -564,50 +702,144 @@ export function mountUI(api) {
                 btn('×', () => saveReactions(reactions.filter((_, j) => j !== i)), 'rc-icon', '删除反应'))),
             btn('＋ 反应', () => saveReactions([...reactions, { name: '新反应', probability: 0.3 }]), 'rc-ghost')));
 
-        const preg = c.pregnancy || { enabled: false, probability: 0, conceivedDate: null };
+        const preg = c.pregnancy || { enabled: false, probability: DEFAULT_PREG_P, conceivedDate: null };
+        const pProb = pregProb(preg);
         const pr = ui.pregResult;
-        out.push(fold('怀孕（剧情模拟）',
-            el('small', { class: 'rc-hint', text: '默认关闭。只在你点“尝试一次”时判定，不会自动发生。' }),
-            toggle('允许怀孕情节', !!preg.enabled, v => setC({ pregnancy: { ...preg, enabled: v } })),
+        const setPreg = patch => { ui.pregResult = null; setC({ pregnancy: { ...preg, probability: pProb, ...patch } }); };
+        let prText = '';
+        if (pr) {
+            prText = pr.eligible
+                ? `试算结果：${pr.conceived ? '这次会怀上' : '这次不会怀上'}（仅试算，剧情没有变化）`
+                : `无法试算（${PREG_REASONS[pr.reason] || pr.reason || '条件不足'}）`;
+        }
+        out.push(fold('怀孕',
+            el('small', { class: 'rc-hint', text: '开启后，新发的剧情里出现明确已发生的相关情节时，会按概率自动判定一次，无需再点；写得隐晦时可能识别不到。同一剧情日结果固定。' }),
+            toggle('允许怀孕情节', !!preg.enabled, v => setPreg({ enabled: v })),
             preg.enabled ? [
-                field('成功概率%', el('input', { class: 'rc-input rc-num', type: 'number', min: '0', max: '100', inputmode: 'numeric', value: toPct(preg.probability), onchange: e => setC({ pregnancy: { ...preg, probability: fromPct(e.target.value) } }) })),
+                field('怀孕概率%', el('input', { class: 'rc-input rc-num', type: 'number', min: '0', max: '100', inputmode: 'numeric', value: toPct(pProb), onchange: e => setPreg({ probability: fromPct(e.target.value) }) })),
                 preg.conceivedDate
                     ? el('div', { class: 'rc-row rc-center' },
                         el('span', { class: 'rc-grow', text: `受孕 ${preg.conceivedDate}${info?.pregnancy ? ` · 预产期 ${info.pregnancy.dueDate}` : ''}` }),
                         btn('重置', () => act(async () => { await api.updateCycle({ pregnancy: { ...preg, conceivedDate: null } }); ui.pregResult = null; }, '已重置'), 'rc-danger'))
-                    : btn('尝试一次', () => act(async () => { ui.pregResult = await api.tryPregnancy(); }), 'rc-primary'),
-                pr ? el('small', { class: 'rc-hint', text: pr.conceived ? '结果：受孕' : `结果：${pr.eligible ? '这次没有怀上' : '未判定（' + (PREG_REASONS[pr.reason] || pr.reason || '条件不足') + '）'}` }) : null,
+                    : [
+                        el('small', { class: 'rc-hint', text: '已开启：等待剧情中的相关情节自动判定。' }),
+                        el('div', { class: 'rc-row rc-center' },
+                            btn('试算一下', () => act(async () => { ui.pregResult = await api.tryPregnancy(); }), 'rc-ghost'),
+                            el('small', { class: 'rc-hint', text: '仅试算，不会改变剧情' })),
+                        prText ? el('small', { class: 'rc-hint rc-preg-result', role: 'status', text: prText }) : null,
+                    ],
             ] : null));
         return out;
     }
 
     // ---------- 设置页 ----------
+    // 智能识别目标：酒馆当前模型、已保存连接、独立 API。选中项不存在时只提示，不悄悄改用主连接。
+    function smartParts(s) {
+        let listErr = '';
+        const list = (fn, where) => {
+            try { const v = fn(); return Array.isArray(v) ? v.filter(x => x && x.id) : []; } catch (err) { listErr = report(where, err); return []; }
+        };
+        const manage = ['listCustomConnections', 'saveCustomConnection', 'deleteCustomConnection'].every(k => typeof api[k] === 'function');
+        const conns = typeof api.getConnections === 'function' ? list(() => api.getConnections(), '读取连接') : [];
+        const customs = manage ? list(() => api.listCustomConnections(), '读取独立 API') : [];
+        const customById = new Map(customs.map(x => [x.id, x]));
+        const opts = [['', '酒馆当前模型']];
+        const seen = new Set(['']);
+        const add = (id, name) => { if (!seen.has(id)) { seen.add(id); opts.push([id, name]); } };
+        for (const c of conns) add(c.id, customById.has(c.id) ? `${customById.get(c.id).name || c.name || c.id}（独立 API）` : String(c.name || c.id));
+        for (const c of customs) add(c.id, `${c.name || c.id}（独立 API）`);
+        const sel = String(s.smartProfileId || '');
+        const missing = !seen.has(sel);
+        if (missing) opts.push([sel, '原连接已不存在']);
+        const cur = customById.get(sel);
+        let blocked = '';
+        if (missing) blocked = '原选连接已不存在，请重新选择。不会自动改用酒馆主连接。';
+        else if (cur && !cur.hasKey) blocked = `独立 API「${cur.name}」还没有密钥，请先编辑填写。`;
+        const target = sel === '' ? '酒馆当前模型'
+            : cur ? `独立 API「${cur.name}」（模型 ${cur.model}，地址 ${hostOf(cur.url)}）`
+                : `已保存的连接「${new Map(opts).get(sel)}」`;
+        return { opts, sel, blocked, target, customs, manage, listErr };
+    }
+    function connEditor(d, old) {
+        const input = (label, key, attrs) => field(label, el('input', { class: 'rc-input', type: 'text', autocomplete: 'off', spellcheck: 'false', value: d[key] || '', oninput: e => { d[key] = e.target.value; }, ...attrs }));
+        return el('div', { class: 'rc-card rc-edit' },
+            input('名称', 'name', { maxlength: '40', placeholder: '例如：识别专用' }),
+            input('地址', 'url', { inputmode: 'url', placeholder: 'https://api.example.com/v1' }),
+            input('模型', 'model', { maxlength: '120', placeholder: '例如：gpt-4o-mini' }),
+            el('div', { class: 'rc-field' },
+                el('span', { class: 'rc-field-label', text: '密钥' }),
+                el('div', { class: 'rc-row rc-center' },
+                    el('input', { class: 'rc-input rc-grow', type: d.show ? 'text' : 'password', autocomplete: 'new-password', spellcheck: 'false', 'aria-label': '密钥', value: d.key || '',
+                        placeholder: old?.hasKey ? '留空沿用已存密钥；换地址须重填' : '填写密钥',
+                        oninput: e => { d.key = e.target.value; } }),
+                    btn(d.show ? '隐藏' : '显示', () => { d.show = !d.show; refresh(); }, 'rc-ghost', d.show ? '隐藏密钥' : '显示密钥'))),
+            toggle('记住密钥', d.rememberKey !== false, v => { d.rememberKey = v; refresh(); },
+                d.rememberKey !== false ? '密钥存在本浏览器，同一网站的其他脚本可以读取。' : '密钥只留在本页，刷新后需重填。'),
+            el('div', { class: 'rc-row rc-end' },
+                btn('取消', () => { ui.conn = null; refresh(); }, 'rc-ghost'),
+                btn('保存', () => {
+                    const name = String(d.name || '').trim(), url = String(d.url || '').trim(), model = String(d.model || '').trim();
+                    if (!name || !url || !model) { ui.msg = '请填写名称、地址和模型'; refresh(); return; }
+                    const payload = { name, url, model, rememberKey: d.rememberKey !== false };
+                    if (d.id) payload.id = d.id;
+                    const key = String(d.key || '').trim();
+                    if (key) payload.key = key; // 空密钥不传：同地址由主程序沿用，换地址由主程序拒绝
+                    act(async () => { await api.saveCustomConnection(payload); ui.conn = null; }, '已保存');
+                }, 'rc-primary')));
+    }
+    function customManager(smart) {
+        const items = smart.customs.map(c => {
+            if (ui.conn?.id === c.id) return connEditor(ui.conn, c);
+            const keyText = c.hasKey ? '已存密钥' : (c.rememberKey === false ? '未填密钥（不记住，刷新后需重填）' : '未填密钥');
+            return el('div', { class: 'rc-item' },
+                el('div', { class: 'rc-grow' },
+                    el('div', { class: 'rc-item-title' }, el('span', { text: c.name || c.id }),
+                        smart.sel === c.id ? el('span', { class: 'rc-tag', text: '使用中' }) : null),
+                    el('small', { class: 'rc-hint', text: [c.model, hostOf(c.url), keyText].filter(Boolean).join(' · ') })),
+                smart.sel !== c.id ? btn('选用', () => { ui.smartAsk = false; setS({ smartProfileId: c.id }); }, 'rc-ghost') : null,
+                btn('改', () => { ui.conn = { id: c.id, name: c.name || '', url: c.url || '', model: c.model || '', key: '', rememberKey: c.rememberKey !== false, show: false }; ui.confirmConn = null; refresh(); }, 'rc-ghost', '编辑'),
+                ui.confirmConn === c.id
+                    ? btn('确认删', () => act(async () => { await api.deleteCustomConnection(c.id); ui.confirmConn = null; ui.smartAsk = false; }, '已删除'), 'rc-danger')
+                    : btn('删', () => { ui.confirmConn = c.id; refresh(); }, 'rc-ghost', '删除'));
+        });
+        return fold('独立 API（OpenAI 兼容）',
+            el('small', { class: 'rc-hint', text: '直接从浏览器请求，不经过酒馆主连接。' }),
+            items,
+            ui.conn && !ui.conn.id ? connEditor(ui.conn, null) : null,
+            !ui.conn ? btn('＋ 添加', () => { ui.conn = { name: '', url: '', model: '', key: '', rememberKey: true, show: false }; refresh(); }, 'rc-ghost') : null);
+    }
     function renderSettings() {
         const s = S();
         const out = [];
         out.push(el('div', { class: 'rc-card' },
             toggle('启用如常', s.enabled !== false, v => setS({ enabled: v })),
             el('div', { class: 'rc-toggles' }, MODULES.map(([k, t]) => toggle(t, s[k] !== false, v => setS({ [k]: v })))),
-            toggle('同一 Persona 共享周期设置', !!s.personaSharing, v => setS({ personaSharing: v }), '换角色/聊天时沿用当前 Persona 的周期。')));
+            toggle('同一玩家人设共享周期', !!s.personaSharing, v => setS({ personaSharing: v }), '换角色或聊天时沿用同一玩家人设的周期。')));
+        if (s.timeEnabled !== false) {
+            const dm = s.dateMode === 'player' ? 'player' : 'notice';
+            out.push(fold('剧情日提示',
+                modeBlock('date', dm, m => setS({ dateMode: m }), t => api.updateSettings({ dateTemplate: t }),
+                    { player: MODE_LABELS.player, notice: MODE_LABELS.notice })));
+        }
         out.push(fold('注入预览',
             el('pre', { class: 'rc-pre', text: s.injectEnabled === false ? '（写入提示词已关闭）' : (state?.preview || '（当前没有要写入的内容）') })));
 
-        const conns = (() => { try { return api.getConnections?.() || []; } catch { return []; } })();
-        const opts = { '': '酒馆当前模型' };
-        for (const c of Array.isArray(conns) ? conns : []) if (c && c.id) opts[c.id] = c.name || c.id;
-        const prof = Object.prototype.hasOwnProperty.call(opts, s.smartProfileId || '') ? (s.smartProfileId || '') : '';
+        const smart = smartParts(s);
         out.push(fold('智能识别（可选）',
             el('small', { class: 'rc-hint', text: '默认只在本地识别，不花费额度。开启后仅在你点击时调用一次模型。' }),
             toggle('允许智能识别', !!s.smartEnabled, v => { ui.smartAsk = false; setS({ smartEnabled: v }); }),
+            smart.listErr ? el('small', { class: 'rc-hint rc-warn', role: 'alert', text: smart.listErr }) : null,
             s.smartEnabled ? [
-                field('使用连接', select(prof, opts, v => setS({ smartProfileId: v }))),
-                ui.smartAsk
+                field('使用连接', select(smart.sel, smart.opts, v => { ui.smartAsk = false; setS({ smartProfileId: v }); })),
+                smart.blocked ? el('small', { class: 'rc-hint rc-warn', role: 'alert', text: smart.blocked }) : null,
+                ui.smartAsk && !smart.blocked
                     ? el('div', { class: 'rc-confirm' },
-                        el('small', { text: `仅在你确认后，把最近 4 条聊天（合计最多 6000 字）发给「${opts[prof]}」一次，识别剧情日期与纪念日。会按该连接计费；失败时保留本地结果。` }),
+                        el('small', { text: `仅在你确认后，把最近 4 条聊天（合计最多 6000 字）发给 ${smart.target} 一次，识别剧情日期与纪念日。可能按该连接计费；失败时保留本地结果。` }),
                         el('div', { class: 'rc-row rc-end' },
                             btn('取消', () => { ui.smartAsk = false; refresh(); }, 'rc-ghost'),
                             btn('确认发送', () => act(async () => { ui.smartAsk = false; await api.recognizeOnce(); }, '识别完成'), 'rc-primary')))
-                    : btn('识别一次', () => { ui.smartAsk = true; refresh(); }, 'rc-ghost'),
+                    : btn('识别一次', () => { if (smart.blocked) return; ui.smartAsk = true; refresh(); }, 'rc-ghost', null, !!smart.blocked),
+                smart.manage ? customManager(smart) : el('small', { class: 'rc-hint', text: '当前酒馆版本的如常主程序未提供独立 API 管理。' }),
             ] : null));
         out.push(el('div', { class: 'rc-row rc-end' },
             btn('重新看引导', () => { ui.onboardHidden = false; ui.open = false; setS({ onboardingDone: false }); }, 'rc-link')));
@@ -633,7 +865,7 @@ export function mountUI(api) {
             el('div', { class: 'rc-head' },
                 el('b', { class: 'rc-title', text: '如常' }),
                 el('div', { class: 'rc-tabs', role: 'tablist' },
-                    Object.entries(tabs).map(([k, t]) => el('button', { type: 'button', role: 'tab', 'aria-selected': String(ui.tab === k), class: 'rc-tab' + (ui.tab === k ? ' rc-on' : ''), text: t, onclick: () => { ui.tab = k; ui.msg = ''; ui.editing = null; refresh(); } }))),
+                    Object.entries(tabs).map(([k, t]) => el('button', { type: 'button', role: 'tab', 'aria-selected': String(ui.tab === k), class: 'rc-tab' + (ui.tab === k ? ' rc-on' : ''), text: t, onclick: () => { ui.tab = k; ui.msg = ''; ui.editing = null; ui.anchor = null; ui.pregResult = null; refresh(); } }))),
                 btn('×', closePanel, 'rc-icon rc-close', '关闭')),
             notes.length ? el('div', { class: 'rc-msg rc-error', role: 'alert', text: notes.join('；') + '（详情见控制台 [如常]）' }) : null,
             ui.msg ? el('div', { class: 'rc-msg', role: 'status', text: ui.msg }) : null,
