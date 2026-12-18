@@ -420,6 +420,12 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 /* 扩展设置内嵌面板与引导：普通文档流，不依赖任何浮层或 z-index，由抽屉所在页面滚动。 */
 .rc-drawer .rc-msg { margin: 2px 0; }
 .rc-drawer [hidden], .rc-drawer-msg[hidden] { display: none !important; }
+/* 更新提示：一行短句，pending 时右侧带刷新按钮 */
+.rc-update { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.rc-update > span, .rc-card.rc-update { font-size: 0.9em; }
+.rc-card.rc-update { flex-direction: row; justify-content: space-between; }
+.rc-update .rc-update-btn { margin-left: auto; }
+.rc-update-ask p { margin: 8px 0 0; }
 .rc-inline:empty, .rc-ob-slot:empty { display: none; }
 .rc-inline, .rc-ob-slot { margin-top: 6px; scroll-margin-top: 8px; }
 .rc-inline .rc-sheet, .rc-ob-slot .rc-sheet {

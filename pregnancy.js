@@ -1,5 +1,5 @@
-import { evaluatePregnancy, isPregnancyOpportunity } from './cycle.js?v=0.1.5';
-import { fingerprint } from './timeline.js?v=0.1.5';
+import { evaluatePregnancy, isPregnancyOpportunity } from './cycle.js?v=0.1.6';
+import { fingerprint } from './timeline.js?v=0.1.6';
 
 // A result belongs to the exact visible character message in this chat/persona.
 function token(message,index) { return `${message.is_user?'user':'character'}:${fingerprint(message.send_date || `index:${index}`)}:${fingerprint(message.mes || '')}`; }

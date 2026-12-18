@@ -2,26 +2,28 @@ import { user_avatar } from '/scripts/personas.js';
 import * as stUser from '/scripts/user.js';
 import * as stScript from '/script.js';
 import * as stGroup from '/scripts/group-chats.js';
-import { mountUI } from './ui.js?v=0.1.5';
-import { getCycleInfo, buildInjection, previewPregnancy, getPromptView } from './cycle.js?v=0.1.5';
-import { deriveTimeline, messagesHash, validDate } from './timeline.js?v=0.1.5';
-import { settings, globalData, chatData, cycleData } from './storage.js?v=0.1.5';
-import { recognize, CUSTOM_PREFIX } from './smart.js?v=0.1.5';
-import { createCustomConnections } from './custom-connections.js?v=0.1.5';
-import { currentConception, resetPregnancy, considerPregnancy } from './pregnancy.js?v=0.1.5';
-import { getDatePromptView } from './date-prompt.js?v=0.1.5';
-import { createUpdateReloadGuard } from './update-reload.js?v=0.1.5';
-import { expectedLines, checkAssembled } from './request-check.js?v=0.1.5';
+import * as stExtensions from '/scripts/extensions.js';
+import * as uiModule from './ui.js?v=0.1.6';
+import { getCycleInfo, buildInjection, previewPregnancy, getPromptView } from './cycle.js?v=0.1.6';
+import { deriveTimeline, messagesHash, validDate } from './timeline.js?v=0.1.6';
+import { settings, globalData, chatData, cycleData } from './storage.js?v=0.1.6';
+import { recognize, CUSTOM_PREFIX } from './smart.js?v=0.1.6';
+import { createCustomConnections } from './custom-connections.js?v=0.1.6';
+import { currentConception, resetPregnancy, considerPregnancy } from './pregnancy.js?v=0.1.6';
+import { getDatePromptView } from './date-prompt.js?v=0.1.6';
+import { createUpdateReloadGuard } from './update-reload.js?v=0.1.6';
+import { expectedLines, checkAssembled } from './request-check.js?v=0.1.6';
+import { createUpdateChecker } from './update-check.js?v=0.1.6';
 
 const context = () => SillyTavern.getContext();
 const customConnections=createCustomConnections(context,()=>stUser.accountsEnabled && !stUser.currentUser ? null : (stUser.getCurrentUserHandle?.() || stUser.currentUser?.handle || 'default-user'));
 const hashMessages = c => messagesHash(c.chat);
 const chatKey = c => JSON.stringify([c.groupId ?? null,c.characterId ?? null,c.chatId ?? null]);
-let view, cachedKey='', cachedTimeline, seenChat=null, seenEvents=new Set(), observedChat=null, observedCount=0, recognizing=0, reloadGuard, requestCheck=null, requestCheckChat=null, activeRequest=null;
-export function onExtensionUpdate() { reloadGuard?.onUpdate(); }
+let view, cachedKey='', cachedTimeline, seenChat=null, seenEvents=new Set(), observedChat=null, observedCount=0, recognizing=0, reloadGuard, updateChecker, requestCheck=null, requestCheckChat=null, activeRequest=null;
+export function onExtensionUpdate() { updateChecker?.invalidate(); reloadGuard?.onUpdate(); }
 function state() {
     const c=context(), opts=settings(c);
-    if (!c.chatId) return {settings:opts,storyDate:null,storyYear:null,events:[],cycle:{},cycleInfo:null,preview:'',requestCheck:null};
+    if (!c.chatId) return {settings:opts,storyDate:null,storyYear:null,events:[],cycle:{},cycleInfo:null,preview:'',requestCheck:null,updateStatus:reloadGuard?.getStatus() ?? null};
     const data=chatData(c), baseCycle=cycleData(c,user_avatar), hash=hashMessages(c);
     const cycle={...baseCycle,pregnancy:{...baseCycle.pregnancy,conceivedDate:currentConception(data,c.chat,chatKey(c),user_avatar,baseCycle.pregnancy?.conceivedDate)}};
     const smart=(data.smart || []).filter(x=>x.index<=c.chat.length && x.prefix===messagesHash(c.chat.slice(0,x.index)));
@@ -37,6 +39,7 @@ function state() {
     const dateLine=getDatePromptView(model,opts.dateMode || 'notice').actual;
     model.preview=[dateLine,buildInjection(model)].filter(Boolean).join('\n');
     model.requestCheck=requestCheckChat===chatKey(c) ? requestCheck : null;
+    model.updateStatus=reloadGuard?.getStatus() ?? null;
     return model;
 }
 function refresh() {
@@ -53,6 +56,7 @@ function refresh() {
 function requireChat() { const c=context(); if (!c.chatId) throw new Error('请先打开聊天'); return c; }
 const api={
     getState:state,
+    reloadUpdated() { reloadGuard?.reloadUpdated(); },
     getPromptView(kind,mode) { const s=state(); return kind==='date' ? getDatePromptView(s,mode) : getPromptView(s,kind,mode); },
     updateSettings(patch) { const c=context(), g=globalData(c); g.settings={...g.settings,...patch}; c.saveSettingsDebounced(); refresh(); },
     setStoryDate(date) { const c=requireChat(), data=chatData(c); if (date && !validDate(date)) throw new Error('日期无效'); data.calibration=date ? {date,index:c.chat.length,prefix:hashMessages(c)} : null; c.saveMetadataDebounced(); refresh(); },
@@ -105,12 +109,22 @@ function onNewMessage(index,type,fromUser) {
     observedCount=c.chat.length; refresh();
 }
 function init() {
-    const c=context(); globalData(c); observedChat=chatKey(c); observedCount=c.chat.length; view=mountUI(api);
+    const c=context(); globalData(c); observedChat=chatKey(c); observedCount=c.chat.length; view=uiModule.mountUI(api);
     let extensionName=''; try { extensionName=decodeURIComponent(new URL(import.meta.url).pathname.split('/').at(-2) || ''); } catch { /* 不确定扩展目录时不会自动刷新 */ }
+    const notifyUpdate=(status,onReload,onLater)=>{
+        if(typeof uiModule.notifyUpdate==='function') {try{const pending=uiModule.notifyUpdate(status,onReload,onLater);pending?.catch?.(()=>{if(status==='confirm')onLater?.();});return;}catch{/* 旧版界面退回酒馆提示 */}}
+        if(status==='confirm'){if(globalThis.confirm?.('如常已更新，现在刷新可能丢失未保存内容。立即刷新吗？'))onReload?.();else onLater?.();}
+        else if(globalThis.toastr?.info) globalThis.toastr.info(status==='available'?'如常有可用更新，可在酒馆扩展管理中更新。':'如常已更新，正在等待当前工作完成。','如常',{timeOut:5000});
+    };
     reloadGuard=createUpdateReloadGuard({doc:document,location:globalThis.location,getContext:context,extensionName,
         isGenerating:()=>typeof stScript.isGenerating==='function' ? stScript.isGenerating() : (typeof stScript.is_send_press==='boolean' && typeof stGroup.is_group_generating==='boolean' ? stScript.is_send_press || stGroup.is_group_generating : true),
-        isBusy:()=>recognizing || !!stScript.isChatSaving,
-        notify:message=>{ if (globalThis.toastr?.warning) globalThis.toastr.warning(message,'如常',{timeOut:0,extendedTimeOut:0}); else globalThis.alert?.(message); }});
+        isBusy:()=>recognizing>0 ? true : (typeof stScript.isChatSaving==='boolean' ? stScript.isChatSaving : null),
+        hasUnsavedWork:()=>typeof view?.hasUnsavedWork==='function' ? view.hasUnsavedWork() : null,
+        notify:notifyUpdate,onStatus:status=>{try{view?.updateStatus?.(status);}catch{/* 状态提醒不打断工作 */}}});
+    updateChecker=createUpdateChecker({extensionName,getContext:context,isGlobal:()=>{const type=stExtensions.extensionTypes?.[`third-party/${extensionName}`];return type==='global'?true:type==='local'?false:null;},
+        getUser:()=>stUser.getCurrentUserHandle?.() || stUser.currentUser?.handle || 'default-user',guard:reloadGuard,notify:notifyUpdate});
+    const firstCheck=setTimeout(()=>updateChecker.check(),15000); firstCheck?.unref?.();
+    const periodicCheck=setInterval(()=>updateChecker.check(),6*60*60*1000); periodicCheck?.unref?.();
     if (c.eventTypes.CHAT_CHANGED) c.eventSource.on(c.eventTypes.CHAT_CHANGED,onChatChanged);
     if (c.eventTypes.MESSAGE_SENT) c.eventSource.on(c.eventTypes.MESSAGE_SENT,(index)=>onNewMessage(index,'sent',true));
     if (c.eventTypes.MESSAGE_RECEIVED) c.eventSource.on(c.eventTypes.MESSAGE_RECEIVED,(index,type)=>onNewMessage(index,type,false));

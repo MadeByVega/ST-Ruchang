@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mountUI, describeEvent, monthGrid, addDays, diffDays, toDays, resolveAnchor, defaultStoryYear } from '../ui.js';
+import { mountUI, describeEvent, monthGrid, addDays, diffDays, toDays, resolveAnchor, defaultStoryYear, notifyUpdate, UPDATE_HINTS } from '../ui.js';
 import { getPromptView, buildInjection, getCycleInfo } from '../cycle.js';
 import { getDatePromptView } from '../date-prompt.js';
 
@@ -1485,10 +1485,10 @@ test('injection preview separates prepared content from last assembly check', ()
     t3.ui.destroy();
 });
 
-test('ui.js imports cycle.js with the 0.1.5 cache key', async () => {
+test('ui.js imports cycle.js with the 0.1.6 cache key', async () => {
     const { readFile } = await import('node:fs/promises');
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
-    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.5'/);
+    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.6'/);
 });
 
 test('prompt editor degrades when host lacks getPromptView', () => {
@@ -1765,4 +1765,346 @@ test('injection preview reasons: player only, no story date, module off, inject 
     assert.match(ov.textContent, /写入提示词已关闭，不写入。/);
     assert.equal(injRow(ov, 'cycle'), undefined);
     env.ui.destroy();
+});
+
+// ---------- 0.1.6 更新提示 ----------
+// 模拟酒馆 Popup 的 CONFIRM：show() 在用户点按钮或关闭时兑现 POPUP_RESULT
+const POPUP_RESULT = { AFFIRMATIVE: 1, NEGATIVE: 0, CANCELLED: null };
+function installConfirmPopup({ failShow = false, failCtor = false } = {}) {
+    const created = [];
+    class ConfirmPopup {
+        constructor(content, type, input, opts) {
+            if (failCtor) throw new Error('Popup 构造失败');
+            Object.assign(this, { content, type, input, opts });
+            created.push(this);
+        }
+        show() {
+            if (failShow) return Promise.reject(new Error('popup_template 缺失'));
+            return new Promise(r => { this.answer = r; });
+        }
+    }
+    globalThis.SillyTavern = { getContext: () => ({ Popup: ConfirmPopup, POPUP_TYPE: { TEXT: 1, CONFIRM: 2, DISPLAY: 4 }, POPUP_RESULT }) };
+    return created;
+}
+function spyToastr() {
+    const toasts = [];
+    globalThis.toastr = { info: m => toasts.push(['info', m]), warning: m => toasts.push(['warning', m]), error: m => toasts.push(['error', m]) };
+    return toasts;
+}
+function counters() {
+    const c = { reload: 0, later: 0 };
+    return { c, onReload: () => { c.reload++; }, onLater: () => { c.later++; } };
+}
+
+test('notifyUpdate available/waiting only toast, never open a dialog or run callbacks', async () => {
+    makeDocument();
+    const created = installConfirmPopup();
+    const toasts = spyToastr();
+    try {
+        const k = counters();
+        await notifyUpdate('available', k.onReload, k.onLater);
+        await notifyUpdate('waiting', k.onReload, k.onLater);
+        assert.equal(created.length, 0, 'no popup');
+        assert.deepEqual(k.c, { reload: 0, later: 0 });
+        assert.equal(toasts.length, 2);
+        assert.match(toasts[0][1], /新版本.*管理扩展.*不会自动安装/);
+        assert.match(toasts[1][1], /已更新，生成结束后自动刷新/);
+        await notifyUpdate('bogus', k.onReload, k.onLater);
+        assert.equal(toasts.length, 2, 'unknown status ignored');
+    } finally { delete globalThis.toastr; delete globalThis.SillyTavern; }
+});
+
+test('notifyUpdate confirm uses native confirm popup; only "立即刷新" reloads, each callback once', async () => {
+    const { doc } = makeDocument();
+    globalThis.document = doc;
+    const created = installConfirmPopup();
+    try {
+        const k = counters();
+        const r = notifyUpdate('confirm', k.onReload, k.onLater);
+        assert.equal(created.length, 1);
+        const p = created[0];
+        assert.equal(p.type, 2, 'CONFIRM type');
+        assert.equal(p.opts.okButton, '立即刷新');
+        assert.equal(p.opts.cancelButton, '稍后刷新');
+        assert.match(p.content.textContent, /更新完成，刷新后生效/);
+        assert.match(p.content.textContent, /立即刷新可能丢失未保存的内容/);
+        p.answer(POPUP_RESULT.AFFIRMATIVE);
+        assert.equal(await r, 'reload');
+        p.answer(POPUP_RESULT.AFFIRMATIVE);
+        await tick();
+        assert.deepEqual(k.c, { reload: 1, later: 0 }, 'reload exactly once');
+
+        for (const result of [POPUP_RESULT.NEGATIVE, POPUP_RESULT.CANCELLED, undefined, 'x']) {
+            const k2 = counters();
+            const r2 = notifyUpdate('confirm', k2.onReload, k2.onLater);
+            created.at(-1).answer(result);
+            assert.equal(await r2, 'later', `result ${String(result)} means later`);
+            assert.deepEqual(k2.c, { reload: 0, later: 1 });
+        }
+    } finally { delete globalThis.SillyTavern; }
+});
+
+test('notifyUpdate confirm defaults to later when popup is missing or fails; concurrent asks share one dialog', async () => {
+    const { doc } = makeDocument();
+    globalThis.document = doc;
+    const toasts = spyToastr();
+    try {
+        for (const opts of [null, { failShow: true }, { failCtor: true }]) {
+            if (opts) installConfirmPopup(opts); else delete globalThis.SillyTavern;
+            const k = counters();
+            assert.equal(await notifyUpdate('confirm', k.onReload, k.onLater), 'later');
+            assert.deepEqual(k.c, { reload: 0, later: 1 }, JSON.stringify(opts));
+        }
+        assert.ok(toasts.every(([t, m]) => t === 'warning' && /刷新后生效/.test(m)), 'tells user to refresh manually');
+        // 回调抛错不影响结果，也不会再调另一个
+        installConfirmPopup({ failShow: true });
+        let n = 0;
+        assert.equal(await notifyUpdate('confirm', () => { n += 10; }, () => { n++; throw new Error('x'); }), 'later');
+        assert.equal(n, 1);
+
+        const created = installConfirmPopup();
+        const a = counters(), b = counters();
+        const ra = notifyUpdate('confirm', a.onReload, a.onLater);
+        const rb = notifyUpdate('confirm', b.onReload, b.onLater);
+        assert.equal(created.length, 1, 'second ask reuses the open dialog');
+        created[0].answer(POPUP_RESULT.NEGATIVE);
+        assert.deepEqual([await ra, await rb], ['later', 'later']);
+        assert.deepEqual([a.c, b.c], [{ reload: 0, later: 1 }, { reload: 0, later: 1 }]);
+        const rc = notifyUpdate('confirm', a.onReload, a.onLater);
+        assert.equal(created.length, 2, 'a new ask after close opens a new dialog');
+        created[1].answer(POPUP_RESULT.AFFIRMATIVE);
+        assert.equal(await rc, 'reload');
+    } finally { delete globalThis.toastr; delete globalThis.SillyTavern; }
+});
+
+test('update hint shows in drawer and settings page, pending button calls reloadUpdated, edits survive', async () => {
+    const reloads = [];
+    const { doc, api, ui } = setupReal(s => { s.settings.onboardingDone = true; s.updateStatus = null; },
+        a => { a.reloadUpdated = async () => { reloads.push(1); }; });
+    const drawer = drawerOf(doc);
+    const box = drawer.querySelector('rc-drawer-update');
+    const text = () => box.querySelector('rc-update-text').textContent;
+    const rbtn = box.querySelector('rc-update-btn');
+    assert.equal(box.hidden, true, 'no status, no hint');
+
+    // 打开内嵌纪念日编辑并输入草稿
+    byText(drawer, '打开如常').dispatch('click');
+    byText(slotOf(doc), '＋').dispatch('click');
+    const title = () => slotOf(doc).findAll(n => n.tagName === 'INPUT' && n.attributes.placeholder === '例如：第一次见面')[0];
+    title().value = '草稿'; title().dispatch('input');
+
+    api.raw.updateStatus = 'available';
+    ui.refresh();
+    assert.equal(drawerOf(doc), drawer, 'drawer not rebuilt');
+    assert.equal(box.hidden, false);
+    assert.equal(text(), UPDATE_HINTS.available);
+    assert.equal(rbtn.hidden, true, 'no reload button before update');
+    assert.equal(title().value, '草稿', 'inline draft kept across status change');
+
+    api.raw.updateStatus = 'waiting';
+    ui.refresh();
+    assert.equal(text(), UPDATE_HINTS.waiting);
+    assert.equal(rbtn.hidden, true);
+
+    api.raw.updateStatus = 'pending';
+    ui.refresh();
+    assert.equal(text(), UPDATE_HINTS.pending);
+    assert.equal(rbtn.hidden, false);
+    assert.doesNotMatch(drawer.textContent, /pending|waiting|available/, 'no technical labels');
+    assert.equal(title().value, '草稿');
+    rbtn.dispatch('click');
+    await tick(); await tick();
+    assert.equal(reloads.length, 1, 'reloadUpdated called once');
+
+    // 设置页显示同一句提示与按钮
+    byText(drawer, '设置').dispatch('click');
+    const card = slotOf(doc).querySelector('rc-update');
+    assert.ok(card, 'settings page hint');
+    assert.match(card.textContent, new RegExp(UPDATE_HINTS.pending));
+    byText(card, '刷新').dispatch('click');
+    await tick(); await tick();
+    assert.equal(reloads.length, 2);
+
+    api.raw.updateStatus = null;
+    ui.refresh();
+    assert.equal(box.hidden, true, 'hint cleared');
+    assert.equal(slotOf(doc).querySelector('rc-update'), null);
+    assert.equal(doc.getElementById('send_form').parentNode.children[0].textContent.includes('刷新后生效'), false, 'chat bar untouched');
+    ui.destroy();
+});
+
+test('pending without host reloadUpdated shows hint but no button', () => {
+    const { doc, ui } = setupReal(s => { s.settings.onboardingDone = true; s.updateStatus = 'pending'; });
+    const box = drawerOf(doc).querySelector('rc-drawer-update');
+    assert.equal(box.hidden, false);
+    assert.equal(box.querySelector('rc-update-btn').hidden, true);
+    ui.destroy();
+});
+
+// ---------- 0.1.6 供主线调用：hasUnsavedWork / updateStatus ----------
+test('hasUnsavedWork: opening panels or saved state is clean; real drafts and busy count', async () => {
+    const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; });
+    assert.equal(ui.hasUnsavedWork(), false, 'fresh mount');
+    ui.open('settings');
+    assert.equal(ui.hasUnsavedWork(), false, 'just opening settings');
+    ui.open('calendar');
+    let ov = overlays(doc)[0];
+    byText(ov, '＋').dispatch('click');
+    assert.equal(ui.hasUnsavedWork(), false, 'empty new event editor');
+    ov = overlays(doc)[0];
+    const title = ov.findAll(n => n.tagName === 'INPUT' && n.attributes.placeholder === '例如：第一次见面')[0];
+    title.value = '第一次牵手'; title.dispatch('input');
+    assert.equal(ui.hasUnsavedWork(), true, 'typed event title');
+    title.dispatch('change');
+    assert.equal(ui.hasUnsavedWork(), true, 'still in editor after blur');
+    byText(overlays(doc)[0], '保存').dispatch('click');
+    await tick(); await tick();
+    assert.equal(api.calls.at(-1)[0], 'saveEvent');
+    assert.equal(ui.hasUnsavedWork(), false, 'saved event');
+
+    // 编辑已有事件：未改动不算，改了才算
+    byText(overlays(doc)[0], '改').dispatch('click');
+    assert.equal(ui.hasUnsavedWork(), false, 'opened existing event unchanged');
+    const t2 = overlays(doc)[0].findAll(n => n.tagName === 'INPUT' && n.attributes.placeholder === '例如：第一次见面')[0];
+    t2.value = '改名'; t2.dispatch('input'); t2.dispatch('change');
+    assert.equal(ui.hasUnsavedWork(), true);
+    byText(overlays(doc)[0], '取消').dispatch('click');
+    assert.equal(ui.hasUnsavedWork(), false, 'cancel discards');
+
+    // onchange 才保存的输入：输入后未 change 为未保存；change 后写入完成即干净
+    ui.open('cycle');
+    const len = overlays(doc)[0].findAll(n => n.tagName === 'INPUT' && n.attributes.min === '14')[0];
+    len.value = '30'; len.dispatch('input');
+    assert.equal(ui.hasUnsavedWork(), true, 'typed but not committed');
+    len.dispatch('change');
+    await tick(); await tick();
+    assert.equal(api.raw.cycle.length, 30);
+    assert.equal(ui.hasUnsavedWork(), false, 'committed');
+
+    // 年份框只是翻月，不算草稿
+    const anchorHead = overlays(doc)[0].findAll(n => n.attributes['aria-label'] === '上次经期开始')[0];
+    if (!overlays(doc)[0].findAll(n => hasCls(n, 'rc-year')).length) anchorHead.dispatch('click');
+    const year = overlays(doc)[0].findAll(n => hasCls(n, 'rc-year'))[0];
+    year.value = '202'; year.dispatch('input');
+    assert.equal(ui.hasUnsavedWork(), false, 'year navigation is not a draft');
+
+    // 写入进行中
+    let release;
+    api.updateSettings = p => new Promise(r => { release = () => { Object.assign(api.raw.settings, p); r(); }; });
+    ui.open('settings');
+    const firstToggle = overlays(doc)[0].findAll(n => n.tagName === 'INPUT' && n.attributes.type === 'checkbox')[0];
+    firstToggle.checked = false; firstToggle.dispatch('change');
+    assert.equal(ui.hasUnsavedWork(), true, 'busy write');
+    release(); await tick(); await tick();
+    assert.equal(ui.hasUnsavedWork(), false);
+    ui.destroy();
+    assert.equal(ui.hasUnsavedWork(), false);
+});
+
+test('hasUnsavedWork: prompt template draft, custom connection draft, onboarding draft', async () => {
+    let env = setup(s => { s.settings.onboardingDone = true; });
+    env.ui.open('cycle');
+    let d = openPrompt(env.doc);
+    assert.equal(env.ui.hasUnsavedWork(), false, 'opened prompt editor');
+    pick(tplArea(d)[0], '轻轻提一句', 'input');
+    assert.equal(env.ui.hasUnsavedWork(), true, 'prompt draft');
+    byText(promptBox(env.doc), '保存').dispatch('click');
+    await tick(); await tick();
+    assert.equal(env.ui.hasUnsavedWork(), false, 'prompt saved');
+    pick(tplArea(promptBox(env.doc))[0], '轻轻提一句', 'input');
+    assert.equal(env.ui.hasUnsavedWork(), false, 'draft equal to saved template');
+    env.ui.destroy();
+
+    // 独立连接
+    const { doc, ui, api } = setup(s => { s.settings.onboardingDone = true; s.settings.smartEnabled = true; });
+    const store = [{ id: 'c1', name: '识别', url: 'https://a.example/v1', model: 'm', hasKey: true, rememberKey: true }];
+    Object.assign(api, {
+        listCustomConnections: () => structuredClone(store),
+        saveCustomConnection: async p => { store.push({ ...p, id: 'c2', hasKey: !!p.key }); ui.refresh(); },
+        deleteCustomConnection: async () => {},
+    });
+    ui.open('settings');
+    const fold = overlays(doc)[0].findAll(n => n.tagName === 'DETAILS' && n.textContent.startsWith('智能识别'))[0];
+    fold.open = true; fold.dispatch('toggle');
+    const inner = () => overlays(doc)[0].findAll(n => n.tagName === 'DETAILS' && n.textContent.startsWith('独立 API'))[0];
+    inner().open = true; inner().dispatch('toggle');
+    byText(inner(), '改').dispatch('click');
+    assert.equal(ui.hasUnsavedWork(), false, 'opened existing connection unchanged');
+    const keyBox = inner().findAll(n => n.attributes['aria-label'] === '密钥')[0];
+    pick(keyBox, 'sk-new', 'input');
+    assert.equal(ui.hasUnsavedWork(), true, 'typed key');
+    byText(inner(), '取消').dispatch('click');
+    assert.equal(ui.hasUnsavedWork(), false);
+    byText(inner(), '＋ 添加').dispatch('click');
+    assert.equal(ui.hasUnsavedWork(), false, 'empty add form');
+    const nameBox = inner().findAll(n => n.tagName === 'INPUT' && n.attributes.placeholder === '例如：识别专用')[0];
+    pick(nameBox, '备用', 'input');
+    assert.equal(ui.hasUnsavedWork(), true, 'typed new connection');
+    ui.destroy();
+
+    // 引导草稿
+    env = setup(s => { s.settings.onboardingDone = false; });
+    assert.equal(env.ui.hasUnsavedWork(), false, 'onboarding shown, untouched');
+    const ob = obCard(env.doc);
+    ob.findAll(n => n.attributes['aria-label'] === '剧情今天')[0].dispatch('click');
+    obCard(env.doc).findAll(n => n.tagName === 'BUTTON' && n.attributes['aria-label'] === '2025-03-12')[0].dispatch('click');
+    assert.equal(env.ui.hasUnsavedWork(), true, 'picked onboarding date');
+    byText(obCard(env.doc), '直接开始').dispatch('click');
+    await tick(); await tick();
+    assert.equal(env.api.raw.settings.onboardingDone, true);
+    assert.equal(env.ui.hasUnsavedWork(), false, 'onboarding saved');
+    env.ui.destroy();
+});
+
+test('updateStatus patches drawer and open settings hint in place, keeps panel, focus and typed text', async () => {
+    const reloads = [];
+    const { doc, ui } = setupReal(s => { s.settings.onboardingDone = true; }, a => { a.reloadUpdated = async () => { reloads.push(1); }; });
+    const drawer = drawerOf(doc);
+    const box = drawer.querySelector('rc-drawer-update');
+    byText(drawer, '设置').dispatch('click');
+    const slot = slotOf(doc);
+    const sheet = slot.querySelector('rc-sheet');
+    const body = sheet.querySelector('rc-body');
+    const area = () => slot.findAll(n => n.tagName === 'INPUT' && n.attributes.type === 'checkbox')[0];
+    const input = area();
+    input.focus();
+    assert.equal(slot.querySelector('rc-settings-update'), null);
+
+    ui.updateStatus('available');
+    assert.equal(drawerOf(doc), drawer);
+    assert.equal(box.hidden, false);
+    assert.equal(box.querySelector('rc-update-text').textContent, UPDATE_HINTS.available);
+    assert.equal(slot.querySelector('rc-sheet'), sheet, 'panel not rebuilt');
+    assert.equal(area(), input, 'controls not rebuilt');
+    assert.equal(doc.activeElement, input, 'focus kept');
+    let card = slot.querySelector('rc-settings-update');
+    assert.ok(card, 'settings hint inserted');
+    assert.equal(body.children[0], card, 'at top of settings page');
+    assert.equal(card.querySelector('rc-update-btn').hidden, true);
+
+    ui.updateStatus('pending');
+    assert.equal(slot.querySelector('rc-settings-update'), card, 'same card updated');
+    assert.equal(card.querySelector('rc-update-text').textContent, UPDATE_HINTS.pending);
+    assert.equal(card.querySelector('rc-update-btn').hidden, false);
+    assert.equal(box.querySelector('rc-update-btn').hidden, false);
+    assert.equal(slot.querySelector('rc-sheet'), sheet);
+    card.querySelector('rc-update-btn').dispatch('click');
+    await tick(); await tick();
+    assert.equal(reloads.length, 1);
+
+    // 推送值优先于 getState；未知值视为无
+    ui.refresh();
+    assert.equal(slot.querySelector('rc-settings-update').querySelector('rc-update-text').textContent, UPDATE_HINTS.pending, 'refresh keeps pushed status');
+    ui.updateStatus('bogus');
+    assert.equal(box.hidden, true);
+    assert.equal(slot.querySelector('rc-settings-update'), null, 'hint removed');
+    assert.equal(slot.querySelector('rc-sheet').querySelector('rc-tabs') != null, true);
+
+    // 设置页未打开时只改抽屉
+    byText(drawer, '收起设置').dispatch('click');
+    ui.updateStatus('waiting');
+    assert.equal(box.querySelector('rc-update-text').textContent, UPDATE_HINTS.waiting);
+    assert.equal(slotOf(doc).children.length, 0, 'closed panel not opened');
+    ui.destroy();
+    ui.updateStatus('pending'); // 销毁后调用不报错
 });

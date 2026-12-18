@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {createUpdateReloadGuard} from '../update-reload.js';
+import {createUpdateChecker} from '../update-check.js';
 import {checkAssembled} from '../request-check.js';
 
 test('只读核对完整提示：支持聊天与文本，未知格式不误判',()=>{
@@ -17,43 +18,61 @@ test('只读核对完整提示：支持聊天与文本，未知格式不误判',
 });
 
 function reloadFixture() {
- const listeners={}, notices=[], timers=[]; let reloads=0, generation=false, busy=false, draft='', editor=false, attachment=false, current=100;
+ const listeners={}, notices=[], timers=[]; let reloads=0, generation=false, busy=false, draft='', editor=false, attachment=false, ownDraft=false, streaming=null;
  const doc={addEventListener:(k,fn)=>listeners[k]=fn,removeEventListener(){},
   querySelector:s=>s==='#send_textarea'?{value:draft}:s==='#file_form_input'?{files:attachment?[1]:[]}:editor?{}:null,querySelectorAll:()=>[]};
- const guard=createUpdateReloadGuard({doc,location:{reload:()=>reloads++},getContext:()=>({}),isGenerating:()=>generation,isBusy:()=>busy,extensionName:'ST-Ruchang',notify:m=>notices.push(m),schedule:f=>timers.push(f),now:()=>current});
- const click=name=>{const button={dataset:{name},closest:s=>s==='.extensions_info'?{}:null};listeners.click({isTrusted:true,target:{closest:s=>s==='.btn_update'?button:null}});};
- return {guard,listeners,notices,timers,click,get reloads(){return reloads;},setDraft:v=>draft=v,setGeneration:v=>generation=v,setBusy:v=>busy=v,setEditor:v=>editor=v,setAttachment:v=>attachment=v,advance:n=>current+=n};
+ const guard=createUpdateReloadGuard({doc,location:{reload:()=>reloads++},getContext:()=>({streamingProcessor:streaming}),isGenerating:()=>generation,isBusy:()=>busy,hasUnsavedWork:()=>ownDraft,extensionName:'ST-Ruchang',notify:(...m)=>notices.push(m),schedule:f=>timers.push(f)});
+ const click=name=>{const button={dataset:{name},querySelector:()=>({}),closest:s=>s==='.extensions_info'?{}:null};listeners.click({isTrusted:true,target:{closest:s=>s==='.btn_update'?button:null}});};
+ return {guard,listeners,notices,timers,click,get reloads(){return reloads;},setDraft:v=>draft=v,setGeneration:v=>generation=v,setBusy:v=>busy=v,setEditor:v=>editor=v,setAttachment:v=>attachment=v,setOwnDraft:v=>ownDraft=v,setStreaming:v=>streaming=v};
 }
 test('仅本人点击本插件单次更新成功时刷新一次',()=>{
  const f=reloadFixture(); f.click('/ST-Ruchang'); f.guard.onUpdate(); f.guard.onUpdate(); assert.equal(f.timers.length,1); f.timers[0](); f.guard.onUpdate(); assert.equal(f.reloads,1);
 });
-test('批量、其他插件、未知或过期操作不会触发刷新',()=>{
- for(const scenario of ['bulk','other','expired']) {const f=reloadFixture(); if(scenario==='other')f.click('/Other');if(scenario==='expired'){f.click('/ST-Ruchang');f.advance(120001);} f.guard.onUpdate(); assert.equal(f.timers.length,0);assert.equal(f.reloads,0);assert.ok(f.notices.length);}
+test('批量、其他插件或未知操作不会触发刷新',()=>{
+ for(const scenario of ['bulk','other']) {const f=reloadFixture(); if(scenario==='other')f.click('/Other'); f.guard.onUpdate(); assert.equal(f.timers.length,0);assert.equal(f.reloads,0);assert.equal(f.guard.getStatus(),'pending');}
  const f=reloadFixture(); f.listeners.click({isTrusted:true,target:{closest:s=>s==='.extensions_toolbar'?{}:null}}); f.click('/ST-Ruchang'); f.guard.onUpdate(); assert.equal(f.timers.length,0);
 });
-test('草稿、生成、编辑、未完成工作或随后用户操作会延后刷新',()=>{
- for(const scenario of ['draft','attachment','generation','busy','editor','edited','later']) {
+test('草稿、附件和未保存编辑交给用户确认，稍后不会自动刷新',()=>{
+ for(const scenario of ['draft','attachment','editor','ownDraft']) {
   const f=reloadFixture(); f.click('/ST-Ruchang');
-  if(scenario==='draft')f.setDraft('未发送'); if(scenario==='generation')f.setGeneration(true); if(scenario==='busy')f.setBusy(true); if(scenario==='editor')f.setEditor(true);
-  if(scenario==='attachment')f.setAttachment(true);
-  if(scenario==='edited')f.listeners.input({isTrusted:true,target:{id:'setting',tagName:'INPUT',type:'text',isConnected:true,closest:()=>null}});
+  if(scenario==='draft')f.setDraft('未发送'); if(scenario==='editor')f.setEditor(true); if(scenario==='attachment')f.setAttachment(true);if(scenario==='ownDraft')f.setOwnDraft(true);
   f.guard.onUpdate();
-  if(scenario==='later'){f.listeners.input({isTrusted:true,target:{id:'send_textarea',tagName:'TEXTAREA',closest:()=>null}});f.timers[0]();}
-  assert.equal(f.reloads,0,scenario);assert.ok(f.notices.length,scenario);
+  assert.equal(f.notices.at(-1)[0],'confirm'); f.notices.at(-1)[2](); assert.equal(f.guard.getStatus(),'pending');
+  f.guard.reloadUpdated(); assert.equal(f.notices.at(-1)[0],'confirm'); assert.equal(f.reloads,0);
+  f.notices.at(-1)[1]();assert.equal(f.reloads,1);
  }
+});
+test('生成和保存结束后才自动刷新，稍后取消所有等待',()=>{
+ const f=reloadFixture();f.click('/ST-Ruchang');f.setGeneration(true);f.guard.onUpdate();assert.equal(f.guard.getStatus(),'waiting');assert.equal(f.notices.length,1);
+ f.setGeneration(false);f.setStreaming({isFinished:true});f.timers.shift()();assert.equal(f.reloads,0);assert.equal(f.notices.length,1);
+ f.setStreaming(null);f.setBusy(true);f.timers.shift()();assert.equal(f.reloads,0);
+ f.setBusy(false);f.timers.shift()();assert.equal(f.reloads,0);f.timers.shift()();assert.equal(f.reloads,1);
+ const g=reloadFixture();g.click('/ST-Ruchang');g.setGeneration(true);g.guard.onUpdate();g.notices[0][2]();g.setGeneration(false);g.timers.shift()();assert.equal(g.reloads,0);assert.equal(g.guard.getStatus(),'pending');
+});
+test('只查本插件，重复版本不再提醒，失败静默且旧请求不能恢复提示',async()=>{
+ const stored=new Map(), calls=[], notices=[];let status=null, answer={isUpToDate:false,currentBranchName:'main',currentCommitHash:'a'.repeat(40)};
+ const storage={getItem:k=>stored.get(k)||null,setItem:(k,v)=>stored.set(k,v)};
+ const guard={setAvailable(){if(status==='pending')return false;status='available';return true;},clearAvailable(){if(status==='available')status=null;}};
+ const opts={extensionName:'ST-Ruchang',getContext:()=>({getRequestHeaders:()=>({'X-CSRF-Token':'test'})}),isGlobal:()=>false,getUser:()=>'user',storage,guard,notify:x=>notices.push(x),fetcher:async(url,req)=>{calls.push([url,JSON.parse(req.body)]);return {ok:true,json:async()=>answer};}};
+ const checker=createUpdateChecker(opts);await checker.check();await checker.check();
+ assert.deepEqual(calls[0],['/api/extensions/version',{extensionName:'/ST-Ruchang',global:false}]);assert.deepEqual(notices,['available']);assert.equal(status,'available');
+ await createUpdateChecker(opts).check();assert.deepEqual(notices,['available']);
+ answer={...answer,currentCommitHash:'b'.repeat(40)};await checker.check();assert.deepEqual(notices,['available','available']);
+ let done;const slow=createUpdateChecker({...opts,fetcher:()=>new Promise(r=>done=r)});const pending=slow.check();slow.invalidate();done({ok:true,json:async()=>answer});await pending;assert.equal(status,null);
+ const broken=createUpdateChecker({...opts,fetcher:async()=>{throw new Error('offline');}});await broken.check();assert.equal(notices.length,2);
 });
 
 test('manifest 和模块使用同一版本 URL，旧安装目录保持不变',async()=>{
  const manifest=JSON.parse(await readFile(new URL('../manifest.json',import.meta.url),'utf8'));
  const source=await readFile(new URL('../index.js',import.meta.url),'utf8');
- assert.equal(manifest.version,'0.1.5'); assert.equal(manifest.hooks.update,'onExtensionUpdate');
+ assert.equal(manifest.version,'0.1.6'); assert.equal(manifest.hooks.update,'onExtensionUpdate');
  for(const [asset,expected] of [[manifest.js,'index.js'],[manifest.css,'style.css']]) {
   const base=new URL('https://example.test/scripts/extensions/third-party/ST-Ruchang/');
   const url=new URL(asset,base);
-  assert.equal(url.pathname,base.pathname+expected); assert.equal(url.search,'?v=0.1.5');
+  assert.equal(url.pathname,base.pathname+expected); assert.equal(url.search,'?v=0.1.6');
   assert.ok((await readFile(new URL('../'+expected,import.meta.url))).length>0);
  }
- for(const name of ['ui','cycle','timeline','storage','smart','custom-connections','pregnancy','date-prompt','update-reload','request-check']) assert.ok(source.includes(`'./${name}.js?v=0.1.5'`));
+ for(const name of ['ui','cycle','timeline','storage','smart','custom-connections','pregnancy','date-prompt','update-reload','request-check','update-check']) assert.ok(source.includes(`'./${name}.js?v=0.1.6'`));
 });
 
 test('剧情日模板始终保留事实，未启用或仅自己看不注入',async()=>{
@@ -112,10 +131,11 @@ test('酒馆适配：隔离聊天、剧情校准、智能接续及关闭清理',
  let source=await readFile(new URL('../index.js',import.meta.url),'utf8');
  source=source.replace("'/scripts/personas.js'",`'data:text/javascript,export%20let%20user_avatar%3D%22alice%22'`)
   .replace("'/scripts/user.js'",`'data:text/javascript,export%20function%20getCurrentUserHandle()%7Breturn%20%22account-a%22%7D'`)
+  .replace("'/scripts/extensions.js'",`'data:text/javascript,export%20const%20extensionTypes%3D%7B%7D'`)
   .replace("'/script.js'",`'data:text/javascript,export%20function%20isGenerating()%7Breturn%20false%7D'`)
   .replace("'/scripts/group-chats.js'",`'data:text/javascript,export%20const%20is_group_generating%3Dfalse'`)
   .replace(/'\.\/ui\.js\?v=[^']+'/,`'data:text/javascript,export%20function%20mountUI(api)%7BglobalThis.__ruchangApi%3Dapi%3Breturn%20%7Brefresh()%7B%7D%7D%7D'`);
- for(const name of ['cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js']) source=source.replace(`'./${name}?v=0.1.5'`,`'${new URL('../'+name+'?v=0.1.5',import.meta.url).href}'`);
+ for(const name of ['cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js']) source=source.replace(`'./${name}?v=0.1.6'`,`'${new URL('../'+name+'?v=0.1.6',import.meta.url).href}'`);
  await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
  const api=globalThis.__ruchangApi;
  assert.equal(api.getState().storyDate,'2026-01-01');

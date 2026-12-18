@@ -1,5 +1,5 @@
 // 如常 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS } from './cycle.js?v=0.1.5';
+import { DEFAULT_DESCRIPTIONS } from './cycle.js?v=0.1.6';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -194,6 +194,71 @@ function hostOf(url) {
     try { return new URL(String(url)).host || String(url || ''); } catch { return String(url || ''); }
 }
 
+// ---------- 更新提示（检查与刷新逻辑由主线负责；这里只负责告诉用户） ----------
+// 扩展抽屉与设置页共用的简短提示；未知状态不显示
+export const UPDATE_HINTS = {
+    available: '如常有新版本，可到酒馆“管理扩展”里更新。',
+    waiting: '如常已更新，生成结束后自动刷新。',
+    pending: '如常已更新，刷新后生效。',
+};
+function toast(kind, text, timeOut) {
+    try {
+        const t = globalThis.toastr;
+        if (typeof t?.[kind] === 'function') { t[kind](text, '如常', { timeOut, preventDuplicates: true }); return; }
+    } catch { /* 提示失败不影响流程 */ }
+    globalThis.console?.info?.('[如常]', text);
+}
+// 同一时间只开一个确认弹窗；期间再次请求的回调挂到同一结果上，各自只执行一次
+let updateAsk = null;
+/**
+ * status：available=发现新版（只提醒，不安装）；waiting=已更新，等生成结束后刷新；
+ * confirm=有草稿或编辑，用酒馆原生弹窗确认。只有点“立即刷新”才调用 onReload，关闭/取消/异常都调用 onLater。
+ * 返回 Promise<'reload'|'later'|undefined>。
+ */
+export function notifyUpdate(status, onReload, onLater) {
+    if (status === 'available') { toast('info', UPDATE_HINTS.available + '不会自动安装。', 6000); return Promise.resolve(); }
+    if (status === 'waiting') { toast('info', UPDATE_HINTS.waiting, 4000); return Promise.resolve(); }
+    if (status !== 'confirm') return Promise.resolve();
+    let done = false;
+    const once = choice => {
+        if (done) return choice;
+        done = true;
+        const fn = choice === 'reload' ? onReload : onLater;
+        try { if (typeof fn === 'function') fn(); } catch (err) { globalThis.console?.error?.('[如常] 更新回调失败', err); }
+        return choice;
+    };
+    if (!updateAsk) updateAsk = askReload().finally(() => { updateAsk = null; });
+    return updateAsk.then(once, () => once('later'));
+}
+async function askReload() {
+    let ctx = null;
+    try { ctx = globalThis.SillyTavern?.getContext?.() || null; } catch { ctx = null; }
+    const doc = globalThis.document;
+    if (!ctx || typeof ctx.Popup !== 'function' || !ctx.POPUP_TYPE || !doc?.createElement) {
+        toast('warning', '如常更新完成，刷新后生效。请保存好内容后手动刷新页面。', 8000);
+        return 'later';
+    }
+    try {
+        const box = doc.createElement('div');
+        box.className = 'rc-root rc-update-ask';
+        const title = doc.createElement('b');
+        title.textContent = '如常更新完成，刷新后生效';
+        const p = doc.createElement('p');
+        p.textContent = '现在有草稿或未完成的编辑，立即刷新可能丢失未保存的内容。';
+        box.appendChild(title);
+        box.appendChild(p);
+        const type = ctx.POPUP_TYPE.CONFIRM ?? ctx.POPUP_TYPE.TEXT;
+        const popup = new ctx.Popup(box, type, '', { okButton: '立即刷新', cancelButton: '稍后刷新' });
+        const result = await popup.show();
+        const yes = ctx.POPUP_RESULT?.AFFIRMATIVE ?? 1;
+        return result === yes ? 'reload' : 'later';
+    } catch (err) {
+        globalThis.console?.warn?.('[如常] 刷新确认弹窗不可用，视作稍后刷新', err);
+        toast('warning', '如常更新完成，刷新后生效。请在方便时手动刷新页面。', 8000);
+        return 'later';
+    }
+}
+
 // ---------- 挂载 ----------
 
 export function mountUI(api) {
@@ -209,10 +274,13 @@ export function mountUI(api) {
         where: 'popup', scrollTo: false, ob: null, notice: '', obNativeFailed: false,
     };
     let state = null;
+    // 只在 change 时保存的输入框（oninput 草稿另有状态检查）；用于 hasUnsavedWork
+    const commitOnChange = new WeakSet();
     let bar = null, overlay = null, wand = null, drawer = null, popup = null, obPopup = null;
 
     function el(tag, attrs, ...kids) {
         const n = doc.createElement(tag);
+        if (typeof attrs?.onchange === 'function' && typeof attrs.oninput !== 'function') commitOnChange.add(n);
         for (const [k, v] of Object.entries(attrs || {})) {
             if (v == null || v === false) continue;
             if (k === 'class') n.className = v;
@@ -957,6 +1025,8 @@ export function mountUI(api) {
     function renderSettings() {
         const s = S();
         const out = [];
+        const up = updateHint();
+        if (up) out.push(fillUpdate(settingsUpdateCard(), up));
         out.push(el('div', { class: 'rc-card' },
             toggle('启用如常', s.enabled !== false, v => setS({ enabled: v })),
             el('div', { class: 'rc-toggles' }, MODULES.map(([k, t]) => toggle(t, s[k] !== false, v => setS({ [k]: v })))),
@@ -1172,6 +1242,9 @@ export function mountUI(api) {
                         actBtn('打开如常', 'inline', null, 'rc-primary rc-open-main'),
                         actBtn('设置', 'inline', 'settings', 'rc-ghost rc-open-settings')),
                     el('div', { class: 'rc-msg rc-error rc-drawer-msg', role: 'status', hidden: true }),
+                    el('div', { class: 'rc-msg rc-update rc-drawer-update', role: 'status', hidden: true },
+                        el('span', { class: 'rc-update-text' }),
+                        el('button', { type: 'button', class: 'rc-btn rc-ghost rc-update-btn', text: '刷新', title: '刷新页面使更新生效', 'aria-label': '刷新页面使更新生效', 'data-rc-act': 'reload-update', hidden: true })),
                     el('div', { class: 'rc-ob-slot' }),
                     el('div', { class: 'rc-inline' }))));
     }
@@ -1199,7 +1272,114 @@ export function mountUI(api) {
             b.setAttribute('aria-expanded', String(on));
         }
     }
+    // 更新提示：只认宿主给出的已知状态；pending 时才给刷新按钮
+    // 宿主经 updateStatus() 推送的状态优先于 getState().updateStatus
+    let pushedStatus, statusPushed = false;
+    function updateHint() {
+        const st = statusPushed ? pushedStatus : state?.updateStatus;
+        if (!Object.hasOwn(UPDATE_HINTS, st)) return null;
+        return { text: UPDATE_HINTS[st], reload: st === 'pending' && typeof api.reloadUpdated === 'function' };
+    }
+    // 交给主线重新确认刷新（主线决定是否弹出确认）；不经 act 排队，避免被其他操作挡住
+    let reloading = false;
+    function reloadUpdated() {
+        if (reloading || typeof api.reloadUpdated !== 'function') return;
+        reloading = true;
+        Promise.resolve().then(() => api.reloadUpdated())
+            .catch(err => { ui.notice = report('刷新', err); })
+            .finally(() => { reloading = false; if (!ui.destroyed) refresh(); });
+    }
+    // 抽屉里的更新提示原地改文字与显隐，不重建抽屉，内嵌面板里的编辑不受影响
+    function renderUpdateBox() {
+        if (!drawer) return;
+        let box = q(drawer, 'rc-drawer-update');
+        const up = updateHint();
+        if (!box) {
+            if (!up) return;
+            const root = q(drawer, 'rc-drawer');
+            if (!root) return;
+            box = el('div', { class: 'rc-msg rc-update rc-drawer-update', role: 'status' }, el('span', { class: 'rc-update-text' }),
+                el('button', { type: 'button', class: 'rc-btn rc-ghost rc-update-btn', text: '刷新', title: '刷新页面使更新生效', 'aria-label': '刷新页面使更新生效', 'data-rc-act': 'reload-update' }));
+            root.insertBefore(box, q(root, 'rc-ob-slot'));
+        }
+        const text = q(box, 'rc-update-text'), b = q(box, 'rc-update-btn');
+        const t = up ? up.text : '';
+        if (text && text.textContent !== t) text.textContent = t;
+        setHidden(box, !up);
+        if (b) setHidden(b, !up?.reload);
+    }
+    function setHidden(n, h) { if (n.hidden !== h) n.hidden = h; }
+    function settingsUpdateCard() {
+        return el('div', { class: 'rc-card rc-update rc-settings-update', role: 'status' },
+            el('span', { class: 'rc-update-text' }),
+            actBtn('刷新', 'reload-update', null, 'rc-ghost rc-update-btn', '刷新页面使更新生效'));
+    }
+    function fillUpdate(card, up) {
+        const text = q(card, 'rc-update-text'), b = q(card, 'rc-update-btn');
+        if (text && text.textContent !== up.text) text.textContent = up.text;
+        if (b) setHidden(b, !up.reload);
+        return card;
+    }
+    // 打开中的设置页：只增删改顶部提示卡，不重建面板
+    function patchSettingsUpdate() {
+        if (!ui.open || ui.tab !== 'settings') return;
+        const root = ui.where === 'inline' ? q(drawer, 'rc-inline') : (popup && !popup.closing ? popup.host : overlay);
+        const body = q(root, 'rc-body');
+        if (!body) return;
+        const card = q(body, 'rc-settings-update');
+        const up = updateHint();
+        if (!up) { card?.remove(); return; }
+        if (card) fillUpdate(card, up);
+        else body.insertBefore(fillUpdate(settingsUpdateCard(), up), body.childNodes?.[0] ?? null);
+    }
+    function pushUpdateStatus(status) {
+        if (ui.destroyed) return;
+        statusPushed = true;
+        pushedStatus = Object.hasOwn(UPDATE_HINTS, status) ? status : null;
+        try { renderUpdateBox(); patchSettingsUpdate(); } catch (err) { report('显示更新提示', err); }
+    }
+
+    // ---------- 未保存内容检测（供主线决定能否自动刷新） ----------
+    // 输入了但还没触发 change 的字段（周期天数、阶段名等 onchange 才保存的输入框）
+    const dirtyFields = new Set();
+    const isField = t => !!t && ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName) && !['checkbox', 'radio', 'button'].includes(t.type ?? t.getAttribute?.('type'));
+    function eventDirty(d) {
+        if (!d) return false;
+        if (!d.id) return !!String(d.title || '').trim();
+        const ev = (state?.events || []).find(x => x.id === d.id);
+        return !ev || ['title', 'date', 'type'].some(k => String(d[k] ?? '') !== String(ev[k] ?? ''));
+    }
+    function connDirty(d) {
+        if (!d) return false;
+        if (String(d.key || '').trim()) return true;
+        if (!d.id) return ['name', 'url', 'model'].some(k => String(d[k] || '').trim());
+        let old = null;
+        try { old = (api.listCustomConnections?.() || []).find(x => x?.id === d.id); } catch { return true; }
+        if (!old) return true;
+        return ['name', 'url', 'model'].some(k => String(d[k] || '') !== String(old[k] || '')) || (d.rememberKey !== false) !== (old.rememberKey !== false);
+    }
+    function draftsDirty() {
+        for (const [dk, v] of Object.entries(ui.drafts || {})) {
+            const i = dk.indexOf(':');
+            let view;
+            try { view = api.getPromptView?.(dk.slice(0, i), dk.slice(i + 1)); } catch { return true; }
+            if (String(v ?? '').trim() !== String(view?.template ?? '').trim()) return true;
+        }
+        return false;
+    }
+    function onboardDirty() {
+        const d = ui.ob;
+        if (!d || S().onboardingDone) return false;
+        return (!!d.date && d.date !== (state?.storyDate || '')) || d.cycle !== (S().cycleEnabled !== false);
+    }
+    function hasUnsavedWork() {
+        if (ui.destroyed) return false;
+        if (pending > 0 || reloading) return true;
+        for (const n of dirtyFields) { if (connected(n)) return true; dirtyFields.delete(n); }
+        return eventDirty(ui.editing) || connDirty(ui.conn) || draftsDirty() || onboardDirty();
+    }
     function renderStatus() {
+        renderUpdateBox();
         const box = q(drawer, 'rc-drawer-msg');
         if (!box) return;
         const text = [ui.notice, ui.hostError, ...Object.values(ui.errors)].filter(Boolean).join('；');
@@ -1301,6 +1481,10 @@ export function mountUI(api) {
             openPanel(tab, 'popup');
         } else if (name === 'hide-bar') {
             act(() => api.updateSettings({ barEnabled: false }), '细栏已隐藏，可从魔法棒或扩展设置打开');
+        } else if (name === 'reload-update') {
+            e?.preventDefault?.();
+            e?.stopPropagation?.();
+            reloadUpdated();
         }
     }
     function guarded(fn) {
@@ -1328,6 +1512,14 @@ export function mountUI(api) {
     doc.addEventListener?.('click', onClick, true);
     doc.addEventListener?.('change', onChange, true);
     doc.addEventListener?.('keydown', onKey, true);
+    // 记录面板内已输入但尚未 change 的字段（仅 change 时保存的那类）；change 后移除
+    const onFieldInput = e => {
+        const t = e?.target;
+        if (!ui.destroyed && commitOnChange.has(t) && isField(t)) dirtyFields.add(t);
+    };
+    const onFieldChange = e => { dirtyFields.delete(e?.target); };
+    doc.addEventListener?.('input', onFieldInput, true);
+    doc.addEventListener?.('change', onFieldChange, true);
     const onDown = e => { if (!ui.destroyed) hold(e); };
     const onUp = () => { if (ui.hold) release(400); }; // 没有后续 click（如拖动）时稍后放开
     const onCancel = () => { if (ui.hold) release(0); };
@@ -1338,8 +1530,13 @@ export function mountUI(api) {
     return {
         refresh,
         open: openPanel,
+        hasUnsavedWork,
+        updateStatus: pushUpdateStatus,
         destroy() {
             ui.destroyed = true;
+            doc.removeEventListener?.('input', onFieldInput, true);
+            doc.removeEventListener?.('change', onFieldChange, true);
+            dirtyFields.clear();
             doc.removeEventListener?.('click', onClick, true);
             doc.removeEventListener?.('change', onChange, true);
             doc.removeEventListener?.('keydown', onKey, true);
