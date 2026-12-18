@@ -1485,10 +1485,11 @@ test('injection preview separates prepared content from last assembly check', ()
     t3.ui.destroy();
 });
 
-test('ui.js imports cycle.js with the 0.1.6 cache key', async () => {
+test('ui.js imports cycle.js with the 0.1.7 cache key', async () => {
     const { readFile } = await import('node:fs/promises');
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
-    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.6'/);
+    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.7'/);
+    assert.doesNotMatch(src, /\?v=0\.1\.6/);
 });
 
 test('prompt editor degrades when host lacks getPromptView', () => {
@@ -2107,4 +2108,221 @@ test('updateStatus patches drawer and open settings hint in place, keeps panel, 
     assert.equal(slotOf(doc).children.length, 0, 'closed panel not opened');
     ui.destroy();
     ui.updateStatus('pending'); // 销毁后调用不报错
+});
+
+// ---------- 0.1.7：剧情日来源、月历对齐、识别模型、浴血奋战、按阶段怀孕概率 ----------
+const labelSelect = (root, text) => root.findAll(n => n.tagName === 'LABEL' && n.textContent.startsWith(text))[0]?.findAll(n => n.tagName === 'SELECT')[0];
+const deferred = () => { let resolve, reject; const p = new Promise((a, b) => { resolve = a; reject = b; }); return { p, resolve, reject }; };
+
+test('calendar story today shows date source; return-to-auto only after manual calibration', async () => {
+    const cases = [
+        ['manual', '2025-03-10', '手动校准（仍随剧情推进）', true],
+        ['auto', '2025-03-10', '自动识别', false],
+        ['smart', '2025-03-10', '智能识别', false],
+        ['none', null, '未识别', false],
+    ];
+    for (const [src, date, label, back] of cases) {
+        const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; s.dateSource = src; s.storyDate = date; });
+        ui.open('calendar');
+        const ov = overlays(doc)[0];
+        const tag = ov.findAll(n => hasCls(n, 'rc-src-' + src))[0];
+        assert.ok(tag, src);
+        assert.equal(tag.textContent, label);
+        assert.equal(!!byText(ov, '交还自动'), back, `${src} return-to-auto`);
+        if (back) {
+            byText(ov, '交还自动').dispatch('click');
+            await tick();
+            assert.deepEqual(api.calls.at(-1), ['setStoryDate', null]);
+        }
+        ui.destroy();
+    }
+});
+
+test('every mini calendar puts year input and month select in one nav row; CSS aligns them against host styles', async () => {
+    const navOf = root => root.findAll(n => hasCls(n, 'rc-mc-nav'));
+    const check = nav => {
+        const year = nav.children.find(n => hasCls(n, 'rc-year'));
+        const month = nav.children.find(n => hasCls(n, 'rc-month'));
+        assert.equal(year.tagName, 'INPUT');
+        assert.equal(month.tagName, 'SELECT');
+        assert.ok(hasCls(year, 'rc-input') && hasCls(month, 'rc-input'), 'both share the same base class');
+    };
+    const { doc, ui } = setup(s => { s.settings.onboardingDone = true; });
+    ui.open('calendar');
+    byAria(overlays(doc)[0], '剧情今天').dispatch('click');
+    check(navOf(overlays(doc)[0])[0]);
+    ui.open('cycle');
+    anchorHead(overlays(doc)[0]).dispatch('click');
+    check(navOf(overlays(doc)[0])[0]);
+    ui.destroy();
+    const t2 = setup();
+    byAria(obCard(t2.doc), '剧情今天').dispatch('click');
+    check(navOf(obCard(t2.doc))[0]);
+    t2.ui.destroy();
+
+    const css = await (await import('node:fs/promises')).readFile(new URL('../style.css', import.meta.url), 'utf8');
+    const rule = /\.rc-root \.rc-mc-nav > \.rc-input\s*\{([^}]*)\}/.exec(css)?.[1] || '';
+    for (const p of [/box-sizing:\s*border-box/, /(^|\s|;)height:\s*34px/, /min-height:\s*34px/, /max-height:\s*34px/, /margin:\s*0/, /padding-top:\s*0/, /padding-bottom:\s*0/, /line-height:\s*normal/, /border:\s*1px solid/, /vertical-align:\s*middle/])
+        assert.match(rule, p);
+    // 不再有只针对某个月历的年份框尺寸规则，避免三处高低不一
+    assert.doesNotMatch(css, /\.rc-(story-pick|ob-date|anchor) \.rc-year/);
+});
+
+test('smart model: fetch list per connection, manual entry, partial/error notes, no cross-talk, real target', async () => {
+    const reqs = [];
+    const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; s.settings.smartEnabled = true; s.settings.smartModels = { other: 'keep-me' }; });
+    api.listModels = id => { const d = deferred(); reqs.push({ id, ...d }); api.calls.push(['listModels', id]); return d.p; };
+    ui.open('settings');
+    const ov = () => overlays(doc)[0];
+    const modelSel = () => byAria(ov(), '从列表选择模型');
+    const modelInput = () => byAria(ov(), '识别模型');
+    assert.equal(modelSel(), undefined, 'no list before fetching');
+    assert.equal(modelInput().value, '');
+    assert.match(modelInput().attributes.placeholder, /留空沿用酒馆当前模型/);
+
+    byText(ov(), '获取模型').dispatch('click');
+    await tick();
+    assert.deepEqual(api.calls.at(-1), ['listModels', '']);
+    assert.match(ov().textContent, /正在获取模型列表/);
+    // 加载中输入的手填内容不会被异步结果的重绘冲掉
+    pick(modelInput(), 'typed-x', 'input');
+    assert.equal(ui.hasUnsavedWork(), true, 'typed model draft');
+    reqs[0].resolve({ models: ['gpt-a', 'gpt-b', 'gpt-a', '', 3], partial: true });
+    await tick(); await tick();
+    assert.equal(modelInput().value, 'typed-x', 'draft survives async refresh');
+    assert.deepEqual(modelSel().children.map(o => o.value), ['', 'gpt-a', 'gpt-b']);
+    assert.match(ov().textContent, /只能列出部分模型，没列出的可以手填/);
+    pick(modelSel(), 'gpt-b');
+    await tick(); await tick();
+    assert.deepEqual(api.calls.at(-1), ['updateSettings', { smartModels: { other: 'keep-me', '': 'gpt-b' } }], 'current connection saved under "" and other keys kept');
+    assert.equal(modelInput().value, 'gpt-b');
+    assert.equal(ui.hasUnsavedWork(), false);
+    byText(ov(), '识别一次').dispatch('click');
+    assert.match(ov().textContent, /发给 酒馆当前模型（模型 gpt-b） 一次/);
+    byText(ov(), '取消').dispatch('click');
+
+    // 切换连接：旧连接的列表不显示在新连接下，晚到的结果也不串
+    pick(ov().findAll(n => n.tagName === 'SELECT' && !n.attributes['aria-label'])[0], 'p1');
+    await tick();
+    assert.equal(api.raw.settings.smartProfileId, 'p1');
+    assert.equal(modelSel(), undefined, 'p1 has no fetched list yet');
+    assert.equal(modelInput().value, '', 'p1 has no saved model');
+    byText(ov(), '获取模型').dispatch('click');
+    byText(ov(), '获取中…') || assert.fail('button shows loading');
+    await tick();
+    const p1req = reqs.at(-1);
+    assert.equal(p1req.id, 'p1');
+    pick(ov().findAll(n => n.tagName === 'SELECT' && !n.attributes['aria-label'])[0], '');
+    await tick();
+    p1req.resolve({ models: ['p1-only'], partial: false });
+    await tick(); await tick();
+    assert.ok(!modelSel().children.some(o => o.value === 'p1-only'), 'p1 result not shown under current connection');
+    pick(ov().findAll(n => n.tagName === 'SELECT' && !n.attributes['aria-label'])[0], 'p1');
+    await tick();
+    assert.deepEqual(modelSel().children.map(o => o.value), ['', 'p1-only']);
+    // 失败：说明原因，仍可手填；清空即删除该连接的键，沿用默认
+    byText(ov(), '获取模型').dispatch('click');
+    await tick();
+    reqs.at(-1).reject(new Error('该连接不能列出模型'));
+    await tick(); await tick();
+    assert.match(ov().textContent, /获取模型失败：该连接不能列出模型。可以直接手填模型名/);
+    pick(modelInput(), '  hand-1  ', 'input');
+    modelInput().dispatch('change');
+    await tick(); await tick();
+    assert.deepEqual(api.calls.at(-1), ['updateSettings', { smartModels: { other: 'keep-me', '': 'gpt-b', p1: 'hand-1' } }]);
+    byText(ov(), '识别一次').dispatch('click');
+    assert.match(ov().textContent, /发给 已保存的连接「便宜连接」（模型 hand-1） 一次/);
+    byText(ov(), '取消').dispatch('click');
+    pick(modelInput(), '', 'input');
+    modelInput().dispatch('change');
+    await tick(); await tick();
+    assert.deepEqual(api.calls.at(-1), ['updateSettings', { smartModels: { other: 'keep-me', '': 'gpt-b' } }]);
+    assert.ok(!api.calls.some(c => c[0] === 'recognizeOnce'), 'never sends without confirm');
+    ui.destroy();
+});
+
+test('smart model: custom API target shows chosen model; hosts without listModels allow manual entry only', async () => {
+    const t = setupCustom(s => { s.settings.smartProfileId = 'c1'; s.settings.smartModels = { c1: 'big-2' }; }, [{ id: 'c1', name: '甲', url: 'https://a.example/v1', model: 'm1', key: 'sk-1' }]);
+    assert.equal(byText(t.ov(), '获取模型'), undefined, 'no fetch button without api.listModels');
+    assert.equal(byAria(t.ov(), '识别模型').value, 'big-2');
+    assert.match(byAria(t.ov(), '识别模型').attributes.placeholder, /连接默认（m1）/);
+    byText(t.ov(), '识别一次').dispatch('click');
+    assert.match(t.ov().textContent, /发给 独立 API「甲」（模型 big-2，地址 a\.example） 一次/);
+    t.ui.destroy();
+});
+
+test('period preference (浴血奋战): three choices, default unspecified, never enables pregnancy', async () => {
+    const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; });
+    ui.open('cycle');
+    let sel = labelSelect(overlays(doc)[0], '浴血奋战');
+    assert.deepEqual(sel.children.map(o => o.value), ['unspecified', 'avoid', 'allow']);
+    assert.equal(sel.children.find(o => o.selected).value, 'unspecified');
+    assert.match(overlays(doc)[0].textContent, /经期插入式情节偏好：只影响经期时告诉角色的偏好，不会开启怀孕/);
+    pick(sel, 'avoid');
+    await tick();
+    assert.deepEqual(api.calls.at(-1), ['updateCycle', { periodPreference: 'avoid' }]);
+    assert.equal(api.raw.cycle.pregnancy.enabled, false);
+    assert.match(api.getPromptView('cycle', 'notice').actual, /避免插入式情节/);
+    sel = labelSelect(overlays(doc)[0], '浴血奋战');
+    assert.equal(sel.children.find(o => o.selected).value, 'avoid');
+    // 周期“仅用户”：说明不会发送
+    await api.updateCycle({ mode: 'player' });
+    assert.match(overlays(doc)[0].textContent, /周期选了“仅用户”，这项偏好不会发送/);
+    assert.equal(buildInjection(structuredClone(api.raw)).includes('插入式'), false);
+    ui.destroy();
+});
+
+test('pregnancy mode: legacy missing mode stays fixed with 0; phase mode edits four phases, reset, current chance, no-date', async () => {
+    // 旧数据：没有 mode、概率 0 => 固定 0%
+    const t1 = setup(s => { s.settings.onboardingDone = true; s.cycle.pregnancy = { enabled: true, probability: 0, conceivedDate: null }; });
+    t1.ui.open('cycle');
+    let ov = overlays(t1.doc)[0];
+    assert.equal(byText(ov, '固定').getAttribute('aria-checked'), 'true');
+    assert.equal(labelInput(ov, '怀孕概率%').value, '0');
+    assert.match(ov.textContent, /当前模拟概率：0%/);
+    assert.match(ov.textContent, /概率只是剧情参数，不是医学数值/);
+    byText(ov, '按阶段').dispatch('click');
+    await tick();
+    assert.deepEqual(t1.api.calls.at(-1), ['updateCycle', { pregnancy: { enabled: true, probability: 0, conceivedDate: null, mode: 'phase' } }], 'switching keeps the old fixed value');
+    ov = overlays(t1.doc)[0];
+    assert.equal(ov.findAll(n => n.tagName === 'LABEL' && n.textContent.startsWith('怀孕概率%')).length, 0, 'fixed input hidden in phase mode');
+    const phaseVal = k => byAria(overlays(t1.doc)[0], k + '概率').value;
+    assert.deepEqual(['经期', '卵泡期', '排卵期', '黄体期'].map(phaseVal), ['2', '10', '30', '3'], 'defaults from cycle.js');
+    // 剧情日 2025-03-10 为经期第 3 天
+    assert.match(ov.textContent, /当前模拟概率：2%（经期）/);
+    assert.equal(byText(ov, '恢复默认').getAttribute('disabled'), '', 'nothing to reset yet');
+    pick(byAria(ov, '经期概率'), '7.5');
+    await tick();
+    assert.deepEqual(t1.api.calls.at(-1)[1].pregnancy.phaseProbabilities, { period: 0.075 });
+    ov = overlays(t1.doc)[0];
+    assert.equal(phaseVal('经期'), '7.5');
+    assert.match(ov.textContent, /当前模拟概率：7\.5%（经期）/);
+    pick(byAria(ov, '排卵期概率'), '150');
+    await tick();
+    assert.deepEqual(t1.api.calls.at(-1)[1].pregnancy.phaseProbabilities, { period: 0.075, ovulation: 1 }, 'clamped to 0..1, other phases kept');
+    t1.api.raw.cycle.pregnancy.phaseProbabilities.extra = 0.5;
+    t1.ui.refresh();
+    byText(overlays(t1.doc)[0], '恢复默认').dispatch('click');
+    await tick();
+    assert.deepEqual(t1.api.calls.at(-1)[1].pregnancy.phaseProbabilities, { extra: 0.5 }, 'reset clears only the four phases');
+    assert.equal(t1.api.calls.at(-1)[1].pregnancy.mode, 'phase');
+    assert.equal(t1.api.calls.at(-1)[1].pregnancy.enabled, true);
+    t1.ui.destroy();
+
+    // 缺剧情日：按阶段无法计算；试算 no-date 有说明
+    const t2 = setup(s => { s.settings.onboardingDone = true; s.storyDate = null; s.cycle.pregnancy = { enabled: true, mode: 'phase', probability: 0.2, conceivedDate: null }; });
+    t2.api.tryPregnancy = async () => ({ eligible: false, conceived: false, reason: 'no-date' });
+    t2.ui.open('cycle');
+    ov = overlays(t2.doc)[0];
+    assert.match(ov.textContent, /当前模拟概率：缺少剧情日期，无法按阶段计算/);
+    byText(ov, '试算一下').dispatch('click');
+    await tick();
+    assert.match(overlays(t2.doc)[0].textContent, /无法试算（缺少剧情日期，无法按阶段计算）/);
+    t2.ui.destroy();
+
+    // 总开关保持关闭时不显示判定方式
+    const t3 = setup(s => { s.settings.onboardingDone = true; s.cycle.pregnancy = { enabled: false, mode: 'phase', probability: 0.2, conceivedDate: null }; });
+    t3.ui.open('cycle');
+    assert.equal(byText(overlays(t3.doc)[0], '按阶段'), undefined);
+    t3.ui.destroy();
 });

@@ -342,12 +342,21 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 /* 怀孕概率：标签与输入同一行 */
 .rc-root .rc-field.rc-preg-prob { flex-direction: row; align-items: center; justify-content: flex-start; gap: 8px; }
 .rc-root .rc-preg-prob > .rc-field-label { font-size: 0.92em; color: var(--rc-fg); }
+/* 按阶段概率：手机两列，宽屏四列 */
+.rc-preg-mode { display: flex; flex-direction: column; gap: 6px; }
+.rc-preg-phases { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px 10px; }
+.rc-root .rc-preg-phases .rc-preg-prob { justify-content: space-between; }
+/* 智能识别模型：手填框与“获取模型”同一行 */
+.rc-smart-model .rc-row { flex-wrap: nowrap; }
+.rc-root .rc-smart-model .rc-model-input { flex: 1 1 auto; width: auto; min-width: 0; }
+.rc-period-pref { display: flex; flex-direction: column; gap: 4px; }
+.rc-date-src { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.rc-date-src .rc-row { gap: 6px; }
 /* 剧情今天：字段按钮与 ±1 同一行 */
 .rc-story-row { flex-wrap: nowrap; }
 .rc-story-row > .rc-datefield { flex: 1 1 auto; min-width: 0; }
 .rc-story-row > .rc-datefield .rc-field-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rc-ob-date, .rc-story-pick { display: flex; flex-direction: column; gap: 4px; }
-.rc-root .rc-story-pick .rc-year, .rc-root .rc-ob-date .rc-year { flex: 0 0 76px; width: 76px; text-align: center; }
 .rc-pre {
     margin: 0;
     white-space: pre-wrap;
@@ -404,9 +413,26 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
     border-radius: 10px;
     background: color-mix(in srgb, var(--rc-fg) 4%, transparent);
 }
-.rc-mc-nav { flex-wrap: nowrap; }
-.rc-mc-nav > select.rc-input { flex: 1 1 70px; width: auto; min-width: 0; }
-.rc-root .rc-anchor .rc-year { flex: 0 0 76px; width: 76px; text-align: center; }
+.rc-mc-nav { flex-wrap: nowrap; align-items: center; }
+/* 年份输入框与月份下拉同高同边距：压住主题对 input/select 不同的 margin、padding、行高与盒模型 */
+.rc-root .rc-mc-nav > .rc-input {
+    box-sizing: border-box;
+    height: 34px;
+    min-height: 34px;
+    max-height: 34px;
+    margin: 0;
+    padding-top: 0;
+    padding-bottom: 0;
+    border: 1px solid var(--rc-line);
+    line-height: normal;
+    font: inherit;
+    vertical-align: middle;
+    align-self: center;
+    top: 0;
+    position: static;
+}
+.rc-root .rc-mc-nav > select.rc-input { flex: 1 1 70px; width: auto; min-width: 0; padding-left: 8px; padding-right: 8px; }
+.rc-root .rc-mc-nav > input.rc-input.rc-year { flex: 0 0 76px; width: 76px; min-width: 0; padding-left: 4px; padding-right: 4px; text-align: center; }
 .rc-mc-grid { gap: 2px; }
 .rc-root .rc-mc-grid .rc-cell { min-height: 30px; font-size: 0.92em; }
 .rc-root .rc-mc-grid .rc-cell:hover { background: var(--rc-soft); }

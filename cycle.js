@@ -9,6 +9,10 @@ export const DEFAULT_DESCRIPTIONS = Object.freeze({
     ovulation: '可能更有活力，感受因角色设定而异。',
     luteal: '可能更敏感，也可能和平常一样。',
 });
+// Fictional game weights, not medical probabilities.
+export const DEFAULT_PHASE_PROBABILITIES = Object.freeze({
+    period: 0.02, follicular: 0.10, ovulation: 0.30, luteal: 0.03,
+});
 const MODES = new Set(['player', 'notice', 'care', 'custom']);
 
 function parseDate(value) {
@@ -112,6 +116,19 @@ export function getCycleInfo(cycle, storyDate) {
     };
 }
 
+/** Phase weights use the complete story cycle even when ovulation is hidden in the UI. */
+export function pregnancyChance(cycle, storyDate) {
+    const pregnancy = cycle?.pregnancy;
+    const phase = cycle && parseDate(storyDate) !== null
+        ? getCycleInfo({ ...cycle, enabled: true, ovulationEnabled: true, pregnancy: null }, storyDate)?.phase ?? null : null;
+    if (pregnancy?.mode !== 'phase') return { phase, probability: probability(pregnancy?.probability) };
+    if (!phase) return { phase: null, probability: null };
+    const override = pregnancy.phaseProbabilities?.[phase];
+    const weight = typeof override === 'number' && Number.isFinite(override)
+        ? probability(override) : DEFAULT_PHASE_PROBABILITIES[phase];
+    return { phase, probability: weight };
+}
+
 /** Only an explicit story opportunity may be evaluated; the caller saves any result. */
 export function evaluatePregnancy(cycle, opportunity) {
     const date = parseDate(opportunity?.date);
@@ -125,20 +142,22 @@ export function evaluatePregnancy(cycle, opportunity) {
         return { eligible: false, conceived: false, reason: 'already-conceived' };
     }
     const roll = draw(cycle.seed ?? 'ruchang', 'pregnancy', opportunity.date, opportunity.id);
-    return { eligible: true, conceived: roll < probability(cycle.pregnancy.probability), reason: 'evaluated' };
+    return { eligible: true, conceived: roll < pregnancyChance(cycle, opportunity.date).probability, reason: 'evaluated' };
 }
 
 /** A disposable preview. The supplied random source never enters the story seed. */
-export function previewPregnancy(cycle, random = Math.random) {
+export function previewPregnancy(cycle, random = Math.random, storyDate = null) {
     if (cycle?.enabled === false || cycle?.pregnancy?.enabled !== true) {
         return { eligible: false, conceived: false, reason: 'disabled' };
     }
     if (parseDate(cycle.pregnancy.conceivedDate) !== null) {
         return { eligible: false, conceived: false, reason: 'already-conceived' };
     }
+    const chance = pregnancyChance(cycle, storyDate);
+    if (chance.probability === null) return { eligible: false, conceived: false, reason: 'no-date' };
     const roll = random();
     return { eligible: true, conceived: Number.isFinite(roll) && roll >= 0 && roll < 1
-        && roll < probability(cycle.pregnancy.probability), reason: 'evaluated' };
+        && roll < chance.probability, reason: 'evaluated' };
 }
 
 /** Conservative local recognition of an already occurring, first-person story event. */
@@ -200,6 +219,8 @@ function cycleFacts(info, cycle) {
     if (info.phase === 'period') {
         const start = info.periodStart ? `，本次开始于${info.periodStart}` : '';
         details.push(`${periodName}第${info.day}天${start}`);
+        if (cycle?.periodPreference === 'avoid') details.push(`${periodName}期间避免插入式情节，尊重当下意愿`);
+        if (cycle?.periodPreference === 'allow') details.push(`${periodName}期间可接受插入式情节，仍以当下意愿为准`);
     }
     if (info.nextPeriodDate) {
         details.push(`下次预计${periodName}：${info.nextPeriodDate}（还有${info.daysUntilNextPeriod}天）`);
@@ -250,7 +271,7 @@ export function getPromptView(state, kind, mode) {
     const actual = mode === activeMode && mode !== 'player' ? renderPrompt(template, facts) : '';
     const exampleCycle = { anchorDate: '2024-01-01', length: state?.cycle?.length,
         periodLength: state?.cycle?.periodLength, phaseNames: state?.cycle?.phaseNames,
-        phaseDescriptions: state?.cycle?.phaseDescriptions };
+        phaseDescriptions: state?.cycle?.phaseDescriptions, periodPreference: state?.cycle?.periodPreference };
     const exampleFacts = kind === 'cycle'
         ? cycleFacts(getCycleInfo(exampleCycle, '2024-01-01'), exampleCycle) : '相遇：第100天里程碑';
     const example = mode === 'player' ? '仅玩家查看，不发送提示词。' : renderPrompt(template, exampleFacts);

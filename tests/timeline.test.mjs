@@ -20,6 +20,17 @@ test('重抽、编辑、删除和校准通过当前内容重算',()=>{
   assert.equal(deriveTimeline([...msgs,{mes:'次日'}],calibration).storyDate,'2027-02-02');
   msgs[0]={mes:'2028-02-01'}; assert.equal(deriveTimeline(msgs,calibration).storyDate,'2028-02-04');
 });
+test('剧情日期来源按有效锚点和之后消息推进',()=>{
+ const prefix=[{mes:'背景信息'}], anchor={date:'2024-01-01',index:1,prefix:messagesHash(prefix)};
+ assert.equal(deriveTimeline(prefix).dateSource,'none');
+ assert.equal(deriveTimeline([{mes:'2024-01-01'}]).dateSource,'auto');
+ assert.equal(deriveTimeline([...prefix,{mes:'次日'}],anchor,'manual').dateSource,'manual');
+ assert.equal(deriveTimeline([...prefix,{mes:'次日'}],anchor,'smart').dateSource,'smart');
+ assert.equal(deriveTimeline([...prefix,{mes:'2025-02-03'}],anchor,'manual').dateSource,'auto');
+ assert.equal(deriveTimeline([{mes:'已改写'},{mes:'次日'}],anchor,'manual').dateSource,'none');
+ const systemThenNext=[...prefix,{is_system:true,mes:'system'},{mes:'次日'}];
+ assert.equal(deriveTimeline(systemThenNext,anchor,'manual').storyDate,'2024-01-02');
+});
 test('智能结果只接受有效日期并限长',()=>{
   assert.deepEqual(parseSmartResult('{"storyDate":"2026-02-30","events":[{"title":"初见","date":"2026-01-01","type":"first_meet"}]}').storyDate,null);
   assert.equal(parseSmartResult('{"storyDate":null,"events":[{"title":"初见","date":"2026-01-01"}]}').events.length,1);

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getCycleInfo, buildInjection, evaluatePregnancy, previewPregnancy, isPregnancyOpportunity, getPromptView, DEFAULT_DESCRIPTIONS } from '../cycle.js';
+import { getCycleInfo, buildInjection, evaluatePregnancy, previewPregnancy, isPregnancyOpportunity, getPromptView, pregnancyChance, DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES } from '../cycle.js';
 
 const cycle = () => ({
     seed: 'story-a', enabled: true, mode: 'notice', anchorDate: '2024-01-01',
@@ -305,4 +305,63 @@ test('cycle facts include current and next dates with stable countdowns and cust
     assert.doesNotMatch(buildInjection(state), /月潮|2024-01-29|还有/);
     state.settings.cycleEnabled = false;
     assert.equal(buildInjection(state), '');
+});
+
+test('period preference is opt in and only shared during the period', () => {
+    const c = cycle();
+    const state = { storyDate: '2024-01-01', cycle: c, settings: {} };
+    const before = structuredClone(c.pregnancy);
+    assert.doesNotMatch(buildInjection(state), /插入式情节/);
+    c.periodPreference = 'avoid';
+    assert.match(buildInjection(state), /经期期间避免插入式情节/);
+    assert.match(getPromptView(state, 'cycle', 'notice').actual, /避免插入式情节/);
+    c.periodPreference = 'allow';
+    assert.match(buildInjection(state), /可接受插入式情节，仍以当下意愿为准/);
+    assert.deepEqual(c.pregnancy, before);
+    state.storyDate = '2024-01-06';
+    assert.doesNotMatch(buildInjection(state), /插入式情节/);
+    state.storyDate = '2024-01-01';
+    c.mode = 'player';
+    assert.equal(buildInjection(state), '');
+    c.mode = 'notice';
+    state.settings.cycleEnabled = false;
+    assert.equal(buildInjection(state), '');
+    state.settings.cycleEnabled = true;
+    c.pregnancy = { enabled: true, conceivedDate: '2024-01-01' };
+    assert.equal(buildInjection(state), '虚构孕期：2周0天');
+    state.storyDate = null;
+    assert.equal(buildInjection(state), '');
+});
+
+test('phase pregnancy weights use complete phases without changing display', () => {
+    const c = { ...cycle(), ovulationEnabled: false, pregnancy: { enabled: true, mode: 'phase', probability: 1 } };
+    assert.deepEqual(DEFAULT_PHASE_PROBABILITIES, { period: 0.02, follicular: 0.10, ovulation: 0.30, luteal: 0.03 });
+    for (const [date, phase] of [['2024-01-01', 'period'], ['2024-01-06', 'follicular'],
+        ['2024-01-14', 'ovulation'], ['2024-01-20', 'luteal']]) {
+        assert.deepEqual(pregnancyChance(c, date), { phase, probability: DEFAULT_PHASE_PROBABILITIES[phase] });
+    }
+    assert.notEqual(getCycleInfo(c, '2024-01-14').phase, 'ovulation');
+    assert.equal(getCycleInfo(c, '2024-01-14').ovulationDate, null);
+    c.pregnancy.phaseProbabilities = { period: 0, ovulation: 1 };
+    assert.deepEqual(pregnancyChance(c, '2024-01-01'), { phase: 'period', probability: 0 });
+    assert.equal(evaluatePregnancy(c, { date: '2024-01-01', id: 'a' }).conceived, false);
+    assert.equal(evaluatePregnancy(c, { date: '2024-01-14', id: 'a' }).conceived, true);
+    assert.equal(previewPregnancy(c, () => 0, '2024-01-01').conceived, false);
+    assert.equal(previewPregnancy(c, () => 0.999, '2024-01-14').conceived, true);
+    assert.deepEqual(previewPregnancy(c, () => { throw Error('no draw'); }),
+        { eligible: false, conceived: false, reason: 'no-date' });
+    assert.deepEqual(pregnancyChance(c, null), { phase: null, probability: null });
+    assert.deepEqual(evaluatePregnancy(c, { date: '2024-01-10', id: 'a' }),
+        evaluatePregnancy(c, { date: '2024-01-10', id: 'a' }));
+});
+
+test('legacy fixed pregnancy probability, including zero, remains unchanged', () => {
+    const c = { ...cycle(), pregnancy: { enabled: true, probability: 0 } };
+    assert.equal(pregnancyChance(c, null).probability, 0);
+    assert.equal(previewPregnancy(c, () => 0).conceived, false);
+    c.pregnancy.probability = 1;
+    assert.equal(previewPregnancy(c, () => 0.99).conceived, true);
+    assert.equal(evaluatePregnancy(c, { date: '2024-01-01', id: 'a' }).conceived, true);
+    c.pregnancy.enabled = false;
+    assert.equal(previewPregnancy(c, () => { throw Error('disabled'); }).reason, 'disabled');
 });

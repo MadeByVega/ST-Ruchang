@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {globalData,chatData,cycleData,settings} from '../storage.js';
 import {recognize,customEndpoint,requestCustom} from '../smart.js';
 import {createCustomConnections} from '../custom-connections.js';
+import {listModels,getSavedProfile} from '../models.js';
 function makeContext() {return {extensionSettings:{},chatMetadata:{},saveSettingsDebounced(){},saveMetadataDebounced(){}};}
 test('聊天周期独立，选择共享后按 Persona 保存',()=>{
  const a=makeContext(), b=makeContext(); b.extensionSettings=a.extensionSettings;
@@ -21,8 +22,63 @@ test('默认不请求模型，主动启用并发只允许一次',async()=>{
 });
 test('连接配置直接调用并限制输入范围',async()=>{
  let args; const c={ConnectionManagerRequestService:{sendRequest:async (...a)=>{args=a;return {content:'{"storyDate":null,"events":[]}'};}}};
- await recognize(c,{enabled:true,smartEnabled:true,smartProfileId:'profile'},Array.from({length:8},(_,i)=>({mes:String(i).repeat(3000)})));
+ await recognize(c,{enabled:true,smartEnabled:true,smartProfileId:'profile'},Array.from({length:8},(_,i)=>({mes:String(i).repeat(3000)})),null,null,{profile:{}});
  assert.equal(args[0],'profile'); assert.equal(args[2],400); assert.ok(args[1].length<6500); assert.equal(args[1].includes('00000'),false);
+});
+test('旧怀孕配置兼容：未启用默认阶段，已启用固定值包括零',()=>{
+ const c=makeContext();c.chatMetadata.ruchang={cycle:{seed:'a',pregnancy:{enabled:false,probability:0,conceivedDate:null}}};
+ assert.equal(cycleData(c,'p').pregnancy.mode,'phase');assert.equal(cycleData(c,'p').pregnancy.probability,0);
+ const d=makeContext();d.chatMetadata.ruchang={cycle:{seed:'b',pregnancy:{enabled:true,probability:0,conceivedDate:null}}};
+ assert.equal(cycleData(d,'p').pregnancy.mode,'fixed');cycleData(d,'p').pregnancy.enabled=false;assert.equal(cycleData(d,'p').pregnancy.mode,'fixed');
+ const e=makeContext();e.chatMetadata.ruchang={cycle:{seed:'c',pregnancy:{enabled:false,probability:0.5,conceivedDate:'2024-01-01'}}};assert.equal(cycleData(e,'p').pregnancy.mode,'fixed');
+});
+test('已存连接只向其自身路由取列表，模型覆盖按配置发送',async()=>{
+ const profile={id:'p',api:'custom',model:'old','api-url':'https://saved.test/v1','secret-id':'saved-key'};
+ const service={getProfile:id=>{assert.equal(id,'p');return profile;},validateProfile:()=>({selected:'openai',source:'custom'}),sendRequest:async(...a)=>{sent=a;return {content:'{"storyDate":null,"events":[]}'};}};
+ let sent,request;const ctx={ConnectionManagerRequestService:service,chatCompletionSettings:{chat_completion_source:'custom',custom_url:'https://other.test/v1',proxy_password:'CURRENT-SECRET'},getRequestHeaders:()=>({'X-CSRF-Token':'csrf'})};
+ const mock=async(url,opts)=>{request={url,body:JSON.parse(opts.body)};return {ok:true,json:async()=>({data:[{id:'new'}],has_more:false})};};
+ assert.deepEqual(await listModels(ctx,'p',null,{proxies:[]},mock),{models:['old','new'],partial:false});
+ assert.equal(request.url,'/api/backends/chat-completions/status'); assert.equal(request.body.custom_url,'https://saved.test/v1');
+ assert.equal(request.body.secret_id,'saved-key');assert.equal(JSON.stringify(request.body).includes('CURRENT-SECRET'),false);
+ await recognize(ctx,{enabled:true,smartEnabled:true,smartProfileId:'p',smartModels:{p:'new'}},[{mes:'剧情'}],null,null,getSavedProfile(ctx,'p',{proxies:[]}));
+ assert.deepEqual(sent[4],{model:'new'});assert.equal(sent[0],'p');
+ delete profile['secret-id'];assert.throws(()=>getSavedProfile(ctx,'p',{proxies:[]}),/指定密钥/);
+});
+test('当前连接仅单次覆盖模型，独立连接从自身地址取列表',async()=>{
+ let generated,request; const original={chat_completion_source:'openai',custom_include_body:''};
+ const ctx={mainApi:'openai',chatCompletionSettings:original,getChatCompletionModel:()=> 'main',ChatCompletionService:{sendRequest:async x=>{generated=x;return {content:'{"storyDate":null,"events":[]}'};}},getRequestHeaders:()=>({})};
+ const oa={createGenerationParameters:async(s,model,type,messages)=>{s.changed=true;return {model,chat_completion_source:s.chat_completion_source,messages,type};}};
+ await recognize(ctx,{enabled:true,smartEnabled:true,smartModels:{'':'alt'}},[{mes:'剧情'}],null,oa);
+ assert.equal(generated.model,'alt');assert.equal(generated.max_tokens,400);assert.equal(original.changed,undefined);
+ const conn={model:'old',url:'https://independent.test/v1',key:'key'};
+ const fetcher=async(url,opts)=>{request={url,opts};return {ok:true,json:async()=>({data:[{id:'alt'}],has_more:false})};};
+ assert.deepEqual(await listModels(ctx,'ruchang-custom:x',{resolve:()=>conn},oa,fetcher),{models:['old','alt'],partial:false});
+ assert.equal(request.url,'https://independent.test/v1/models');assert.equal(request.opts.redirect,'error');assert.equal(request.opts.headers.Authorization,'Bearer key');
+ let used=false;await assert.rejects(recognize({mainApi:'novel',generateRaw:()=>{used=true;}},{enabled:true,smartEnabled:true,smartModels:{'':'alt'}},[{mes:'剧情'}]),/不支持/);assert.equal(used,false);
+});
+test('代理沿用酒馆原生确认，列表不会绕过确认或偷用当前代理',async()=>{
+ let validate=0, sent, calls=0;
+ const config={chat_completion_source:'openai',reverse_proxy:'https://proxy.test/v1',proxy_password:'p',custom_include_body:''};
+ const ctx={mainApi:'openai',chatCompletionSettings:config,getChatCompletionModel:()=> 'm',ChatCompletionService:{sendRequest:async data=>{sent=data;return {content:'{}'};}}};
+ const oa={proxies:[{name:'saved',url:'https://saved-proxy.test/v1',password:'saved'}],createGenerationParameters:async(s,model,_type,messages)=>{assert.equal(s.reverse_proxy,'https://proxy.test/v1');validate++;return {model,messages,reverse_proxy:s.reverse_proxy,proxy_password:s.proxy_password};}};
+ const fetcher=async()=>{calls++;throw new Error('must not query');};
+ assert.deepEqual(await listModels(ctx,'',null,oa,fetcher),{models:['m'],partial:true});assert.equal(calls,0);
+ await recognize(ctx,{enabled:true,smartEnabled:true,smartModels:{'':'chosen'}},[{mes:'剧情'}],null,oa);
+ assert.equal(validate,1);assert.equal(sent.reverse_proxy,config.reverse_proxy);assert.equal(sent.model,'chosen');
+ const profile={id:'p',api:'openai',model:'old',proxy:'saved'};
+ ctx.ConnectionManagerRequestService={getProfile:()=>profile,validateProfile:()=>({selected:'openai',source:'openai'})};
+ assert.deepEqual(await listModels(ctx,'p',null,oa,fetcher),{models:['old'],partial:true});assert.equal(calls,0);
+ profile.proxy='missing';assert.throws(()=>getSavedProfile(ctx,'p',oa),/不存在/);
+});
+test('文本补全连接只访问选定服务器且不复用别处默认密钥',async()=>{
+ const profile={api:'vllm',model:'base','api-url':'https://saved.test/v1','secret-id':'own'};
+ const c={mainApi:'textgenerationwebui',textCompletionSettings:{type:'vllm',server_urls:{vllm:'https://current.test/v1'}},getRequestHeaders:()=>({}),ConnectionManagerRequestService:{getProfile:()=>profile,validateProfile:()=>({selected:'textgenerationwebui',type:'vllm'})}};
+ let sent;const fetcher=async(url,opts)=>{sent=[url,JSON.parse(opts.body)];return {ok:true,json:async()=>({data:[{id:'next'}]})};};
+ assert.deepEqual(await listModels(c,'p',null,{proxies:[]},fetcher),{models:['base','next'],partial:true});
+ assert.deepEqual(sent,['/api/backends/text-completions/status',{api_type:'vllm',api_server:'https://saved.test/v1',secret_id:'own'}]);
+ delete profile['secret-id'];assert.throws(()=>getSavedProfile(c,'p',{proxies:[]}),/指定密钥/);
+ let data;c.getTextGenServer=()=> 'https://current.test/v1';c.TextCompletionService={processRequest:async x=>{data=x;return {content:'{}'};}};
+ await recognize(c,{enabled:true,smartEnabled:true,smartModels:{'':'next'}},[{mes:'剧情'}]);assert.equal(data.model,'next');assert.equal(data.api_server,'https://current.test/v1');
 });
 test('独立接口只发送到明确地址，禁止重定向与附带浏览器凭据',async()=>{
  let sent; const mock=async (url,opts)=>{sent={url,opts};return {ok:true,json:async()=>({choices:[{message:{content:'{}'}}]})};};
@@ -31,6 +87,7 @@ test('独立接口只发送到明确地址，禁止重定向与附带浏览器�
  assert.equal(sent.opts.redirect,'error'); assert.equal(sent.opts.credentials,'omit'); assert.equal(sent.opts.mode,'cors');
  assert.equal(sent.opts.headers.Authorization,'Bearer test-key');
  assert.equal(JSON.stringify(JSON.parse(sent.opts.body)).includes('test-key'),false);
+ await requestCustom({url:'https://api.example.test/v1/',model:'old',key:'test-key'},'剧情',mock,'chosen');assert.equal(JSON.parse(sent.opts.body).model,'chosen');
  assert.equal(customEndpoint('https://api.example.test/custom/chat/completions'),'https://api.example.test/custom/chat/completions');
  assert.throws(()=>customEndpoint('https://user:pass@api.example.test/v1'));
  assert.throws(()=>customEndpoint('https://api.example.test/v1?key=secret'));

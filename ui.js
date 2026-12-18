@@ -1,5 +1,5 @@
 // 如常 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS } from './cycle.js?v=0.1.6';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, pregnancyChance } from './cycle.js?v=0.1.7';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -29,7 +29,13 @@ const dateModeOf = s => (s?.dateMode === 'off' || s?.dateMode === 'player' ? 'of
 const CHECK_LABELS = { present: '已找到', missing: '未找到', off: '当时未写入', unknown: '无法核对' };
 const DEFAULT_PHASES = { period: '经期', follicular: '卵泡期', ovulation: '排卵期', luteal: '黄体期' };
 const MILESTONES = [100, 200, 300, 365, 520, 666, 777, 999, 1000, 1314];
-const PREG_REASONS = { disabled: '未开启允许怀孕', 'invalid-opportunity': '缺少剧情日', 'already-conceived': '已受孕' };
+const PREG_REASONS = { disabled: '未开启允许怀孕', 'invalid-opportunity': '缺少剧情日', 'already-conceived': '已受孕', 'no-date': '缺少剧情日期，无法按阶段计算' };
+// 剧情今天的来源（宿主 state.dateSource）；未知来源不显示
+const DATE_SOURCE_LABELS = { manual: '手动校准（仍随剧情推进）', auto: '自动识别', smart: '智能识别', none: '未识别' };
+// 经期插入式情节偏好（“浴血奋战”），只影响经期时给角色的提示
+const PERIOD_PREF_LABELS = { unspecified: '不干预（默认）', avoid: '避免', allow: '允许' };
+const PREG_MODE_LABELS = { phase: '按阶段', fixed: '固定' };
+const PREG_PHASES = ['period', 'follicular', 'ovulation', 'luteal'];
 const MODULES = [
     ['timeEnabled', '剧情日'],
     ['calendarEnabled', '纪念日'],
@@ -463,7 +469,7 @@ export function mountUI(api) {
         ui.open = false;
         ui.msg = '';
         ui.editing = null; ui.confirmDel = null; ui.smartAsk = false;
-        ui.conn = null; ui.confirmConn = null; // 关闭面板即丢弃未保存的密钥草稿
+        ui.conn = null; ui.confirmConn = null; ui.modelDrafts = {}; // 关闭面板即丢弃未保存的密钥与模型草稿
         ui.anchor = null; ui.storyPick = null; ui.pregResult = null; // 收起小月历；试算结果不跨次保留
         refresh();
         // 内嵌面板收起后把焦点交还给抽屉按钮，不滚动页面
@@ -487,8 +493,8 @@ export function mountUI(api) {
         b.setAttribute('aria-pressed', String(!!on));
         return b;
     }
-    function select(value, options, onChange) {
-        return el('select', { class: 'rc-input', onchange: e => onChange(e.target.value) },
+    function select(value, options, onChange, cls = '') {
+        return el('select', { class: 'rc-input' + (cls ? ' ' + cls : ''), onchange: e => onChange(e.target.value) },
             (Array.isArray(options) ? options : Object.entries(options)).map(([v, t]) => {
                 const o = el('option', { value: v, text: t });
                 if (v === value) o.selected = true;
@@ -644,6 +650,21 @@ export function mountUI(api) {
                     }, '已保存');
                 }, 'rc-primary')));
     }
+    // 剧情今天的来源与“交还自动”：只有手动校准时交还自动才有意义；旧宿主未提供来源时保持原样
+    function dateSourceRow(story) {
+        const src = state?.dateSource;
+        const known = Object.hasOwn(DATE_SOURCE_LABELS, src);
+        const canReturn = known ? src === 'manual' : !!story;
+        const hint = !known ? (story ? '会随剧情自动推进；手动改动即为校准。' : '未设定时会从剧情中自动识别。')
+            : src === 'manual' ? '已按你的校准为准，之后仍随剧情推进。'
+                : src === 'none' ? '剧情里还没有可识别的日期，可手动校准。' : '会随剧情自动推进；手动改动即为校准。';
+        return el('div', { class: 'rc-date-src' },
+            known ? el('div', { class: 'rc-row rc-center' },
+                el('span', { class: 'rc-field-label', text: '来源' }),
+                el('span', { class: 'rc-tag rc-src-' + src, role: 'status', text: DATE_SOURCE_LABELS[src] })) : null,
+            el('small', { class: 'rc-hint', text: hint }),
+            canReturn ? btn('交还自动', () => act(() => api.setStoryDate(null), '已改回自动'), 'rc-link') : null);
+    }
     function renderCalendar() {
         const s = S();
         const story = state?.storyDate || null;
@@ -666,8 +687,7 @@ export function mountUI(api) {
                         : story ? `当前 ${shortDate(story)}，点其他日期即可校准。` : '点日期即设为剧情今天。',
                     actions: [btn('收起', () => { ui.storyPick = null; refresh(); }, 'rc-ghost')],
                 })) : null,
-                el('small', { class: 'rc-hint', text: story ? '会随剧情自动推进；手动改动即为校准。' : '未设定时会从剧情中自动识别。' }),
-                story ? btn('交还自动', () => act(() => api.setStoryDate(null), '已改回自动'), 'rc-link') : null));
+                dateSourceRow(story)));
         }
         const events = (state?.events || []).slice().sort((a, b) => String(a.date).localeCompare(String(b.date)));
         if (!ui.view) ui.view = (story || events[0]?.date || C().anchorDate || '').slice(0, 7) || null;
@@ -758,7 +778,7 @@ export function mountUI(api) {
             el('input', { class: 'rc-input rc-year', type: 'text', inputmode: 'numeric', maxlength: '4', 'aria-label': '年份', placeholder: '年份', value: cal.year,
                 oninput: e => { cal.year = e.target.value.replace(/\D/g, '').slice(0, 4); },
                 onchange: () => redraw() }),
-            labeled(select(String(cal.month), Array.from({ length: 12 }, (_, i) => [String(i + 1), `${i + 1}月`]), v => { cal.month = +v; redraw(); }), '月'),
+            labeled(select(String(cal.month), Array.from({ length: 12 }, (_, i) => [String(i + 1), `${i + 1}月`]), v => { cal.month = +v; redraw(); }, 'rc-month'), '月'),
             btn('›', () => go(1), 'rc-icon', '下个月'));
         const grid = ym ? el('div', { class: 'rc-grid rc-mc-grid', role: 'grid', 'aria-label': `${cal.year}年${cal.month}月` },
             ['一', '二', '三', '四', '五', '六', '日'].map(w => el('span', { class: 'rc-wd', text: w })),
@@ -802,6 +822,61 @@ export function mountUI(api) {
                 btn('收起', closePicker, 'rc-ghost'),
                 story ? btn('使用剧情今天', () => save(story), 'rc-primary') : null,
             ] }));
+    }
+    // 浴血奋战：经期插入式情节偏好。只改经期时给角色的提示，不开启怀孕；周期“仅用户”时不发送
+    function periodPrefBlock(c) {
+        const v = Object.hasOwn(PERIOD_PREF_LABELS, c.periodPreference) ? c.periodPreference : 'unspecified';
+        const player = (c.mode || 'notice') === 'player';
+        return el('div', { class: 'rc-period-pref' },
+            field('浴血奋战', select(v, PERIOD_PREF_LABELS, x => setC({ periodPreference: x }), 'rc-period-pref-input')),
+            el('small', { class: 'rc-hint', text: '经期插入式情节偏好：只影响经期时告诉角色的偏好，不会开启怀孕。' }),
+            player && v !== 'unspecified' ? el('small', { class: 'rc-hint', text: '周期选了“仅用户”，这项偏好不会发送。' }) : null);
+    }
+    // 怀孕判定方式：按阶段（四阶段概率可改）或固定概率。旧数据缺 mode 视为固定，原概率（含 0）不变
+    const pct1 = p => Math.round(Math.min(1, Math.max(0, Number(p) || 0)) * 1000) / 10;
+    function pregModeBlock(preg, setPreg, pProb) {
+        const mode = preg.mode === 'phase' ? 'phase' : 'fixed';
+        const c = C();
+        const seg = el('div', { class: 'rc-seg', role: 'radiogroup', 'aria-label': '判定方式' },
+            Object.entries(PREG_MODE_LABELS).map(([k, t]) => {
+                const b = btn(t, () => { if (k !== mode) setPreg({ mode: k }); }, k === mode ? 'rc-on' : '');
+                b.setAttribute('role', 'radio');
+                b.setAttribute('aria-checked', String(k === mode));
+                return b;
+            }));
+        let chance = null;
+        try { chance = pregnancyChance({ ...c, pregnancy: { ...preg, probability: pProb } }, state?.storyDate ?? null); } catch (err) { report('计算模拟概率', err); }
+        const phaseName = k => (typeof c.phaseNames?.[k] === 'string' && c.phaseNames[k].trim()) || DEFAULT_PHASES[k];
+        const now = !chance || chance.probability == null
+            ? (mode === 'phase' ? '当前模拟概率：缺少剧情日期，无法按阶段计算。' : '')
+            : `当前模拟概率：${pct1(chance.probability)}%${mode === 'phase' && chance.phase ? `（${phaseName(chance.phase)}）` : ''}`;
+        const out = [el('div', { class: 'rc-sub', text: '判定方式' }), seg];
+        if (mode === 'fixed') {
+            out.push(field('怀孕概率%', el('input', { class: 'rc-input rc-num', type: 'number', min: '0', max: '100', inputmode: 'numeric', value: toPct(pProb), onchange: e => setPreg({ probability: fromPct(e.target.value) }) }), 'rc-preg-prob'));
+        } else {
+            const saved = preg.phaseProbabilities && typeof preg.phaseProbabilities === 'object' ? preg.phaseProbabilities : {};
+            const valueOf = k => (typeof saved[k] === 'number' && Number.isFinite(saved[k]) ? saved[k] : DEFAULT_PHASE_PROBABILITIES[k]);
+            const custom = PREG_PHASES.some(k => typeof saved[k] === 'number' && Number.isFinite(saved[k]));
+            const setPhase = (k, v) => {
+                const n = Number(v);
+                const p = Number.isFinite(n) ? Math.round(Math.min(100, Math.max(0, n)) * 10) / 1000 : valueOf(k);
+                setPreg({ phaseProbabilities: { ...saved, [k]: p } });
+            };
+            const reset = () => {
+                const rest = { ...saved };
+                for (const k of PREG_PHASES) delete rest[k];
+                setPreg({ phaseProbabilities: rest });
+            };
+            out.push(el('div', { class: 'rc-preg-phases' }, PREG_PHASES.map(k =>
+                field(`${phaseName(k)}%`, el('input', { class: 'rc-input rc-num', type: 'number', min: '0', max: '100', step: '0.1', inputmode: 'decimal', 'aria-label': `${phaseName(k)}概率`, value: pct1(valueOf(k)),
+                    onchange: e => setPhase(k, e.target.value) }), 'rc-preg-prob'))));
+            out.push(el('div', { class: 'rc-row rc-center' },
+                el('small', { class: 'rc-hint rc-grow', text: `默认：${PREG_PHASES.map(k => `${phaseName(k)} ${pct1(DEFAULT_PHASE_PROBABILITIES[k])}%`).join('、')}` }),
+                btn('恢复默认', reset, 'rc-ghost', '恢复默认阶段概率', !custom)));
+        }
+        if (now) out.push(el('small', { class: 'rc-hint rc-preg-now', role: 'status', text: now }));
+        out.push(el('small', { class: 'rc-hint', text: '概率只是剧情参数，不是医学数值。' }));
+        return el('div', { class: 'rc-preg-mode' }, out);
     }
     function renderCycle() {
         const s = S(), c = C(), info = state?.cycleInfo;
@@ -872,6 +947,7 @@ export function mountUI(api) {
             toggle('显示排卵日', !!c.ovulationEnabled, v => setC({ ovulationEnabled: v })),
             modeBlock('cycle', c.mode || 'notice',
                 t => api.updateCycle({ templates: withTemplate(c.templates, c.mode || 'notice', t) })),
+            periodPrefBlock(c),
             el('div', { class: 'rc-sub', text: '阶段名称与描述' }),
             phaseKeys.map(k => el('div', { class: 'rc-phase rc-phase-edit' },
                 el('input', { class: 'rc-input', type: 'text', maxlength: '12', 'aria-label': '阶段名称', placeholder: DEFAULT_PHASES[k] || k, value: c.phaseNames?.[k] || '', onchange: e => setC({ phaseNames: { ...(c.phaseNames || {}), [k]: e.target.value.trim() } }) }),
@@ -895,7 +971,7 @@ export function mountUI(api) {
             el('small', { class: 'rc-hint', text: '开启后，新发的剧情里出现明确已发生的相关情节时，会按概率自动判定一次，无需再点；写得隐晦时可能识别不到。同一剧情日结果固定。' }),
             toggle('允许怀孕情节', !!preg.enabled, v => setPreg({ enabled: v })),
             preg.enabled ? [
-                field('怀孕概率%', el('input', { class: 'rc-input rc-num', type: 'number', min: '0', max: '100', inputmode: 'numeric', value: toPct(pProb), onchange: e => setPreg({ probability: fromPct(e.target.value) }) }), 'rc-preg-prob'),
+                pregModeBlock(preg, setPreg, pProb),
                 preg.conceivedDate
                     ? el('div', { class: 'rc-row rc-center' },
                         el('span', { class: 'rc-grow', text: `受孕 ${preg.conceivedDate}${info?.pregnancy ? ` · 预产期 ${info.pregnancy.dueDate}` : ''}` }),
@@ -934,10 +1010,74 @@ export function mountUI(api) {
         let blocked = '';
         if (missing) blocked = '原选连接已不存在，请重新选择。不会自动改用酒馆主连接。';
         else if (cur && !cur.hasKey) blocked = `独立 API「${cur.name}」还没有密钥，请先编辑填写。`;
-        const target = sel === '' ? '酒馆当前模型'
-            : cur ? `独立 API「${cur.name}」（模型 ${cur.model}，地址 ${hostOf(cur.url)}）`
-                : `已保存的连接「${new Map(opts).get(sel)}」`;
-        return { opts, sel, blocked, target, customs, manage, listErr };
+        const chosen = smartModelOf(s, sel);
+        const target = sel === '' ? `酒馆当前模型${chosen ? `（模型 ${chosen}）` : ''}`
+            : cur ? `独立 API「${cur.name}」（模型 ${chosen || cur.model}，地址 ${hostOf(cur.url)}）`
+                : `已保存的连接「${new Map(opts).get(sel)}」${chosen ? `（模型 ${chosen}）` : ''}`;
+        return { opts, sel, blocked, target, customs, manage, listErr, cur, chosen };
+    }
+    // 每个连接各自记住的识别模型；空值表示沿用连接自己的模型
+    function smartModelOf(s, id) {
+        const v = s?.smartModels && typeof s.smartModels === 'object' ? s.smartModels[id] : '';
+        return typeof v === 'string' ? v.trim() : '';
+    }
+    function saveSmartModel(id, model) {
+        ui.smartAsk = false;
+        return act(() => api.updateSettings({ smartModels: nextModels(id, model) }), '', { queue: true });
+    }
+    // 获取模型列表：结果按连接 id 存放，只显示当前所选连接的结果；旧请求晚到不会覆盖新请求
+    let modelSeq = 0;
+    function fetchModels(id) {
+        if (typeof api.listModels !== 'function') return;
+        const req = ++modelSeq;
+        ui.models ??= {};
+        ui.models[id] = { status: 'loading', models: [], partial: false, error: '', req };
+        refresh();
+        Promise.resolve().then(() => api.listModels(id)).then(res => {
+            if (ui.destroyed || ui.models?.[id]?.req !== req) return;
+            const list = Array.isArray(res?.models) ? [...new Set(res.models.filter(m => typeof m === 'string' && m.trim()).map(m => m.trim()))] : [];
+            ui.models[id] = { status: 'ok', models: list, partial: res?.partial === true, error: '', req };
+        }, err => {
+            if (ui.destroyed || ui.models?.[id]?.req !== req) return;
+            globalThis.console?.warn?.('[如常] 获取模型失败', err);
+            ui.models[id] = { status: 'error', models: [], partial: false, error: errText(err), req };
+        }).finally(() => { if (!ui.destroyed && ui.models?.[id]?.req === req) refresh(); });
+    }
+    function modelBlock(smart, s) {
+        const id = smart.sel;
+        const saved = smartModelOf(s, id);
+        ui.modelDrafts ??= {};
+        const draft = Object.hasOwn(ui.modelDrafts, id) ? ui.modelDrafts[id] : saved;
+        const info = ui.models?.[id] || null;
+        const fallback = id === '' ? '酒馆当前模型' : smart.cur ? `连接默认（${smart.cur.model}）` : '该连接自己的模型';
+        const canList = typeof api.listModels === 'function';
+        const input = el('input', { class: 'rc-input rc-grow rc-model-input', type: 'text', maxlength: '200', autocomplete: 'off', spellcheck: 'false', 'aria-label': '识别模型',
+            placeholder: `留空沿用${fallback}`, value: draft,
+            oninput: e => { ui.modelDrafts[id] = e.target.value; },
+            onchange: e => { const v = e.target.value; ui.smartAsk = false; act(async () => { await api.updateSettings({ smartModels: nextModels(id, v) }); delete ui.modelDrafts[id]; }, '', { queue: true }); } });
+        let status = null;
+        if (info?.status === 'loading') status = el('small', { class: 'rc-hint', role: 'status', text: '正在获取模型列表…' });
+        else if (info?.status === 'error') status = el('small', { class: 'rc-hint rc-warn', role: 'alert', text: `获取模型失败：${info.error}。可以直接手填模型名。` });
+        else if (info?.status === 'ok' && !info.models.length) status = el('small', { class: 'rc-hint', role: 'status', text: '这个连接没有列出模型，可以直接手填。' });
+        else if (info?.status === 'ok' && info.partial) status = el('small', { class: 'rc-hint', role: 'status', text: '这个连接只能列出部分模型，没列出的可以手填。' });
+        let list = null;
+        if (info?.status === 'ok' && info.models.length) {
+            const opts = [['', `沿用${fallback}`], ...info.models.map(m => [m, m])];
+            if (saved && !info.models.includes(saved)) opts.push([saved, `${saved}（手填）`]);
+            list = labeled(select(saved, opts, v => { delete ui.modelDrafts[id]; saveSmartModel(id, v); }, 'rc-model-select'), '从列表选择模型');
+        }
+        return el('div', { class: 'rc-field rc-smart-model' },
+            el('span', { class: 'rc-field-label', text: '识别模型' }),
+            el('div', { class: 'rc-row rc-center' }, input,
+                canList ? btn(info?.status === 'loading' ? '获取中…' : '获取模型', () => fetchModels(id), 'rc-ghost', '获取该连接支持的模型', info?.status === 'loading') : null),
+            list, status,
+            el('small', { class: 'rc-hint', text: '只用于智能识别，不会更改酒馆主连接的模型。' }));
+    }
+    function nextModels(id, model) {
+        const next = { ...(S().smartModels && typeof S().smartModels === 'object' ? S().smartModels : {}) };
+        const v = String(model ?? '').trim().slice(0, 200);
+        if (v) next[id] = v; else delete next[id];
+        return next;
     }
     function connEditor(d, old) {
         const input = (label, key, attrs) => field(label, el('input', { class: 'rc-input', type: 'text', autocomplete: 'off', spellcheck: 'false', value: d[key] || '', oninput: e => { d[key] = e.target.value; }, ...attrs }));
@@ -1045,6 +1185,7 @@ export function mountUI(api) {
             s.smartEnabled ? [
                 field('使用连接', select(smart.sel, smart.opts, v => { ui.smartAsk = false; setS({ smartProfileId: v }); })),
                 smart.blocked ? el('small', { class: 'rc-hint rc-warn', role: 'alert', text: smart.blocked }) : null,
+                smart.blocked ? null : modelBlock(smart, s),
                 ui.smartAsk && !smart.blocked
                     ? el('div', { class: 'rc-confirm' },
                         el('small', { text: `仅在你确认后，把最近 4 条聊天（合计最多 6000 字）发给 ${smart.target} 一次，识别剧情日期与纪念日。可能按该连接计费；失败时保留本地结果。` }),
@@ -1376,7 +1517,10 @@ export function mountUI(api) {
         if (ui.destroyed) return false;
         if (pending > 0 || reloading) return true;
         for (const n of dirtyFields) { if (connected(n)) return true; dirtyFields.delete(n); }
-        return eventDirty(ui.editing) || connDirty(ui.conn) || draftsDirty() || onboardDirty();
+        return eventDirty(ui.editing) || connDirty(ui.conn) || draftsDirty() || onboardDirty() || modelDraftsDirty();
+    }
+    function modelDraftsDirty() {
+        return Object.entries(ui.modelDrafts || {}).some(([id, v]) => String(v ?? '').trim() !== smartModelOf(S(), id));
     }
     function renderStatus() {
         renderUpdateBox();
