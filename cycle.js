@@ -1,13 +1,15 @@
+import { discoveryInstruction } from './discovery.js?v=0.1.8';
+
 // Fictional story simulation. All dates are story dates in UTC day units.
 const DAY = 86400000;
 const DEFAULT_NAMES = {
     period: '经期', follicular: '卵泡期', ovulation: '排卵期', luteal: '黄体期',
 };
 export const DEFAULT_DESCRIPTIONS = Object.freeze({
-    period: '可能更容易感到疲倦，适合按自己的节奏休息。',
-    follicular: '精力可能逐渐恢复。',
-    ovulation: '可能更有活力，感受因角色设定而异。',
-    luteal: '可能更敏感，也可能和平常一样。',
+    period: '下腹发胀，容易疲倦。',
+    follicular: '精力逐渐恢复，气色变好。',
+    ovulation: '分泌物增多，精神较好。',
+    luteal: '胸部发胀，容易困倦。',
 });
 // Fictional game weights, not medical probabilities.
 export const DEFAULT_PHASE_PROBABILITIES = Object.freeze({
@@ -213,7 +215,10 @@ function sharedFacts(state) {
 }
 
 function cycleFacts(info, cycle) {
-    if (info.pregnancy) return `虚构孕期：${info.pregnancy.weeks}周${info.pregnancy.days}天`;
+    if (info.pregnancy) {
+        const discovery = discoveryInstruction(cycle);
+        return [`虚构孕期：${info.pregnancy.weeks}周${info.pregnancy.days}天`, discovery].filter(Boolean).join('；');
+    }
     const details = [`剧情生理阶段：${info.phaseName}`];
     const periodName = cleanText(cycle?.phaseNames?.period) || DEFAULT_NAMES.period;
     if (info.phase === 'period') {
@@ -272,8 +277,17 @@ export function getPromptView(state, kind, mode) {
     const exampleCycle = { anchorDate: '2024-01-01', length: state?.cycle?.length,
         periodLength: state?.cycle?.periodLength, phaseNames: state?.cycle?.phaseNames,
         phaseDescriptions: state?.cycle?.phaseDescriptions, periodPreference: state?.cycle?.periodPreference };
+    const currentCycleInfo = kind === 'cycle' ? getCycleInfo(state?.cycle, state?.storyDate) : null;
+    let exampleDate = '2024-01-01';
+    if (currentCycleInfo?.pregnancy) {
+        exampleCycle.seed = state.cycle.seed;
+        exampleCycle.discovery = state.cycle.discovery;
+        exampleCycle.discoveryText = state.cycle.discoveryText;
+        exampleCycle.pregnancy = { enabled: true, conceivedDate: state.cycle.pregnancy.conceivedDate };
+        exampleDate = exampleCycle.pregnancy.conceivedDate;
+    }
     const exampleFacts = kind === 'cycle'
-        ? cycleFacts(getCycleInfo(exampleCycle, '2024-01-01'), exampleCycle) : '相遇：第100天里程碑';
+        ? cycleFacts(getCycleInfo(exampleCycle, exampleDate), exampleCycle) : '相遇：第100天里程碑';
     const example = mode === 'player' ? '仅玩家查看，不发送提示词。' : renderPrompt(template, exampleFacts);
     return { template, defaultTemplate: fallback, actual, example };
 }

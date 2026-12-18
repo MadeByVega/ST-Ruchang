@@ -113,6 +113,9 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 .rc-sheet {
     width: 100%;
     max-width: 520px;
+    /* 三页同高：标题与页签固定，中间滚动，切页不跳高度 */
+    height: 86vh;
+    height: min(86vh, 86dvh);
     max-height: 86vh;
     max-height: min(86vh, 86dvh);
     display: flex;
@@ -130,6 +133,7 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
     .rc-sheet { border-radius: 16px; border-bottom: 1px solid var(--rc-line); }
 }
 .rc-head {
+    flex: 0 0 auto;
     display: flex;
     align-items: center;
     gap: 8px;
@@ -149,14 +153,19 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 }
 .rc-root .rc-tab.rc-on { color: var(--rc-fg); border-bottom-color: var(--rc-accent); background: none; }
 .rc-body {
+    flex: 1 1 auto;
+    min-height: 0;
     overflow-y: auto;
+    overflow-anchor: none;
     overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
     padding: 10px 12px 14px;
     display: flex;
     flex-direction: column;
     gap: 10px;
 }
 .rc-msg {
+    flex: 0 0 auto;
     margin: 6px 12px 0;
     padding: 4px 10px;
     border-radius: 8px;
@@ -233,9 +242,21 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 .rc-switch .rc-hint { grid-column: 2; }
 .rc-toggles { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); column-gap: 8px; }
 
-.rc-seg { display: flex; flex-wrap: wrap; gap: 4px; }
-.rc-seg .rc-btn { border-color: var(--rc-line); padding: 3px 10px; min-height: 28px; }
+/* 分段选择：跟随主题的内嵌单选，代替原生下拉（安卓上会弹出系统白色底部面板） */
+.rc-seg { display: flex; flex-wrap: wrap; gap: 2px; padding: 2px; border-radius: 10px; background: var(--rc-soft); }
+.rc-root .rc-seg .rc-btn { flex: 1 1 auto; border: 0; border-radius: 8px; padding: 3px 10px; min-height: 30px; color: var(--rc-muted); }
+.rc-root .rc-seg .rc-btn.rc-on {
+    background: color-mix(in srgb, var(--rc-accent) 24%, transparent);
+    color: var(--rc-fg);
+    font-weight: 600;
+}
+@supports not (color: color-mix(in srgb, red 50%, transparent)) {
+    .rc-root .rc-seg .rc-btn.rc-on { background: var(--rc-line); }
+}
 .rc-mode { display: flex; flex-direction: column; gap: 6px; }
+/* 标题 + 分段选择的一行短选项 */
+.rc-opt { display: flex; flex-direction: column; gap: 3px; }
+.rc-basics { gap: 10px; }
 
 /* 折叠 */
 .rc-fold {
@@ -251,15 +272,15 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 .rc-fold > summary::-webkit-details-marker { display: none; }
 .rc-fold > summary::before { content: '▸ '; }
 .rc-fold[open] > summary::before { content: '▾ '; }
-.rc-card .rc-fold { background: none; }
+.rc-card .rc-fold, .rc-fold .rc-fold { background: none; }
+.rc-card .rc-fold > summary, .rc-fold .rc-fold > summary { padding-left: 0; padding-right: 0; }
+.rc-card .rc-fold > .rc-fold-body, .rc-fold .rc-fold > .rc-fold-body { padding-left: 0; padding-right: 0; }
 .rc-fold-body { display: flex; flex-direction: column; gap: 8px; padding: 0 10px 10px; }
 
-/* 提示词查看与编辑 */
-.rc-fold.rc-prompt { border: 1px solid var(--rc-line); }
-.rc-fold.rc-prompt > summary { padding: 6px 10px; font-size: 0.9em; }
+/* 提示词查看与编辑：默认收起，不另加边框 */
+.rc-fold.rc-prompt > summary { padding: 6px 0; font-size: 0.9em; }
+.rc-fold.rc-prompt > .rc-fold-body { padding: 0 0 6px; }
 .rc-prompt .rc-pre.rc-none { color: var(--rc-muted); font-style: italic; }
-.rc-prompt .rc-example { display: flex; flex-direction: column; gap: 4px; opacity: 0.75; }
-.rc-prompt .rc-pre.rc-sample { border: 1px dashed var(--rc-line); background: none; }
 
 /* 月历 */
 .rc-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; text-align: center; }
@@ -323,7 +344,7 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
     border: 1px solid var(--rc-line);
     color: var(--rc-muted);
 }
-.rc-edit { background: none; border: 1px dashed var(--rc-line); }
+.rc-edit { background: none; padding: 6px 0; }
 .rc-phase { display: flex; gap: 6px; align-items: center; }
 .rc-phase > .rc-input:first-child:not(.rc-grow) { width: 34%; flex: 0 0 34%; }
 /* 阶段描述：多行可见，手机短行不截断 */
@@ -350,6 +371,9 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 .rc-smart-model .rc-row { flex-wrap: nowrap; }
 .rc-root .rc-smart-model .rc-model-input { flex: 1 1 auto; width: auto; min-width: 0; }
 .rc-period-pref { display: flex; flex-direction: column; gap: 4px; }
+/* 怀孕：开启后首行显示当前概率，规则一行 */
+.rc-preg-now { font-weight: 600; }
+.rc-preg-rule { line-height: 1.35; }
 .rc-date-src { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
 .rc-date-src .rc-row { gap: 6px; }
 /* 剧情今天：字段按钮与 ±1 同一行 */
@@ -403,44 +427,27 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 .rc-root .rc-datefield:focus-visible { outline: 2px solid var(--rc-accent); outline-offset: 1px; }
 .rc-datefield .rc-field-label { margin: 0; }
 .rc-datefield-icon { color: var(--rc-muted); font-size: 0.85em; }
-/* 内嵌小月历：跟随主题配色，普通文档流，不用系统日期框 */
-.rc-minical {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    padding: 8px;
-    border: 1px solid var(--rc-line);
-    border-radius: 10px;
-    background: color-mix(in srgb, var(--rc-fg) 4%, transparent);
+/* 紧凑年月日：一行数字框，跟随主题，不用系统日期框 */
+.rc-ymd { display: flex; align-items: center; gap: 4px; flex: 1 1 auto; min-width: 0; }
+.rc-root .rc-ymd > input.rc-input {
+    height: 34px; min-height: 0; max-height: 34px; margin: 0;
+    padding: 0 4px; line-height: normal; text-align: center;
 }
-.rc-mc-nav { flex-wrap: nowrap; align-items: center; }
-/* 年份输入框与月份下拉同高同边距：压住主题对 input/select 不同的 margin、padding、行高与盒模型 */
-.rc-root .rc-mc-nav > .rc-input {
-    box-sizing: border-box;
-    height: 34px;
-    min-height: 34px;
-    max-height: 34px;
-    margin: 0;
-    padding-top: 0;
-    padding-bottom: 0;
-    border: 1px solid var(--rc-line);
-    line-height: normal;
-    font: inherit;
-    vertical-align: middle;
-    align-self: center;
-    top: 0;
-    position: static;
-}
-.rc-root .rc-mc-nav > select.rc-input { flex: 1 1 70px; width: auto; min-width: 0; padding-left: 8px; padding-right: 8px; }
-.rc-root .rc-mc-nav > input.rc-input.rc-year { flex: 0 0 76px; width: 76px; min-width: 0; padding-left: 4px; padding-right: 4px; text-align: center; }
-.rc-mc-grid { gap: 2px; }
-.rc-root .rc-mc-grid .rc-cell { min-height: 30px; font-size: 0.92em; }
-.rc-root .rc-mc-grid .rc-cell:hover { background: var(--rc-soft); }
-.rc-root .rc-mc-grid .rc-cell.rc-sel { outline: none; background: var(--rc-accent); color: var(--rc-bg); font-weight: 700; }
-.rc-root .rc-mc-grid .rc-cell:focus-visible { outline: 2px solid var(--rc-accent); outline-offset: -2px; }
+.rc-root .rc-ymd > .rc-ymd-y { flex: 0 1 4.6em; width: 4.6em; min-width: 0; }
+.rc-root .rc-ymd > .rc-ymd-m, .rc-root .rc-ymd > .rc-ymd-d { flex: 0 1 3em; width: 3em; min-width: 0; }
+.rc-ymd-sep { color: var(--rc-muted); }
+.rc-story-row.rc-editing, .rc-anchor-row { flex-wrap: nowrap; }
+.rc-month-card.rc-picking { outline: 1px solid var(--rc-accent); outline-offset: -1px; }
+.rc-cycle-line { font-size: 0.95em; }
+.rc-unit { color: var(--rc-muted); margin-left: -2px; }
+.rc-preg-try { flex-wrap: nowrap; }
+.rc-preg-result { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.rc-discovery { display: flex; flex-direction: column; gap: 4px; }
+.rc-story .rc-opt, .rc-discovery .rc-opt { flex-direction: row; align-items: center; gap: 8px; }
+.rc-story .rc-opt > .rc-seg, .rc-discovery .rc-opt > .rc-seg { flex: 1 1 auto; }
 .rc-root .rc-btn[disabled] { opacity: 0.5; cursor: not-allowed; }
 
-.rc-onboard { padding: 18px 16px 16px; gap: 12px; }
+.rc-onboard { padding: 18px 16px 16px; gap: 12px; height: auto; max-height: none; }
 .rc-drawer { display: flex; flex-direction: column; gap: 4px; padding: 4px 0; }
 
 /* 扩展设置内嵌面板与引导：普通文档流，不依赖任何浮层或 z-index，由抽屉所在页面滚动。 */
@@ -457,19 +464,23 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 .rc-inline .rc-sheet, .rc-ob-slot .rc-sheet {
     position: static;
     max-width: none;
-    max-height: none;
     border: 1px solid var(--rc-line);
     border-radius: 12px;
     box-shadow: none;
     padding-bottom: 0;
 }
-.rc-inline .rc-body { overflow: visible; }
+/* 引导卡片按内容高度；内嵌面板与弹窗同样固定高度、中间滚动 */
+.rc-ob-slot .rc-sheet { height: auto; max-height: none; }
+.rc-inline .rc-sheet { height: 70vh; height: min(70vh, 70dvh); max-height: 70vh; max-height: min(70vh, 70dvh); }
 
-/* 酒馆原生 Popup 承载：外框、滚动与层级交给酒馆，这里只去掉底部弹出样式。 */
+/* 酒馆原生 Popup 承载：外框与层级交给酒馆；面板自身固定高度，标题页签不随内容滚走。 */
 .rc-popup { text-align: left; width: 100%; }
 .rc-popup .rc-sheet {
     max-width: none;
-    max-height: none;
+    height: 76vh;
+    height: min(76vh, 76dvh);
+    max-height: 76vh;
+    max-height: min(76vh, 76dvh);
     border: 0;
     border-radius: 0;
     background: transparent;
@@ -477,4 +488,5 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
     backdrop-filter: none;
     padding-bottom: 0;
 }
-.rc-popup .rc-body { overflow: visible; }
+/* 原生 Popup 只在一个引导卡片里使用时按内容高度 */
+.rc-popup > .rc-sheet.rc-onboard { height: auto; max-height: none; }

@@ -160,14 +160,15 @@ test('pregnancy replaces cycle phases and shares only permitted pregnancy inform
     assert.equal(info.pregnancy.weeks, 3);
     assert.equal(getCycleInfo(c, '2024-01-13').phase, 'ovulation');
     const state = { storyDate: '2024-01-21', cycle: c, settings: {} };
-    assert.equal(buildInjection(state), '虚构孕期：3周0天');
+    assert.match(buildInjection(state), /^虚构孕期：3周0天；发现安排：/);
+    assert.doesNotMatch(buildInjection(state), /私密描述|疲倦|下次预计|排卵期/);
     c.mode = 'player';
     assert.equal(buildInjection(state), '');
     c.mode = 'care';
     assert.match(buildInjection(state), /3周0天.*关心/);
     c.mode = 'custom';
     c.customInstruction = '轻轻带过';
-    assert.equal(buildInjection(state), '虚构孕期：3周0天。轻轻带过');
+    assert.match(buildInjection(state), /^虚构孕期：3周0天；发现安排：.*。轻轻带过$/);
     c.pregnancy.conceivedDate = null;
     assert.equal(getCycleInfo(c, '2024-01-21').phase, 'luteal');
 });
@@ -227,7 +228,7 @@ test('phase descriptions fall back for missing or blank values in views and inje
     assert.equal(buildInjection(state), '');
     c.mode = 'notice';
     c.pregnancy = { enabled: true, conceivedDate: '2024-01-01' };
-    assert.equal(buildInjection(state), '虚构孕期：2周5天');
+    assert.match(buildInjection(state), /^虚构孕期：2周5天；发现安排：/);
     state.settings.injectEnabled = false;
     assert.equal(buildInjection(state), '');
 });
@@ -328,7 +329,7 @@ test('period preference is opt in and only shared during the period', () => {
     assert.equal(buildInjection(state), '');
     state.settings.cycleEnabled = true;
     c.pregnancy = { enabled: true, conceivedDate: '2024-01-01' };
-    assert.equal(buildInjection(state), '虚构孕期：2周0天');
+    assert.match(buildInjection(state), /^虚构孕期：2周0天；发现安排：/);
     state.storyDate = null;
     assert.equal(buildInjection(state), '');
 });

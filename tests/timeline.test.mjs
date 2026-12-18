@@ -31,6 +31,15 @@ test('剧情日期来源按有效锚点和之后消息推进',()=>{
  const systemThenNext=[...prefix,{is_system:true,mes:'system'},{mes:'次日'}];
  assert.equal(deriveTimeline(systemThenNext,anchor,'manual').storyDate,'2024-01-02');
 });
+test('手动锁定后相对与绝对日期不改动，历史事件保留原日',()=>{
+ const initial=[{mes:'2026-01-01 初次见面'}], extra=[{mes:'次日 第一次约会'},{mes:'2030-02-03 确定关系'}];
+ const locked=deriveTimeline([...initial,...extra],null,'manual',{date:'2026-05-10',index:1});
+ assert.equal(locked.storyDate,'2026-05-10');assert.equal(locked.dateSource,'manual');
+ assert.deepEqual(locked.events.map(x=>x.date),['2026-01-01','2026-05-10','2026-05-10']);
+ const noDate=deriveTimeline([...initial,...extra],null,'manual',{date:null,index:1});
+ assert.equal(noDate.storyDate,null);assert.equal(noDate.dateSource,'none');assert.equal(noDate.events.length,1);
+ assert.equal(deriveTimeline([...initial,...extra]).storyDate,'2030-02-03');
+});
 test('智能结果只接受有效日期并限长',()=>{
   assert.deepEqual(parseSmartResult('{"storyDate":"2026-02-30","events":[{"title":"初见","date":"2026-01-01","type":"first_meet"}]}').storyDate,null);
   assert.equal(parseSmartResult('{"storyDate":null,"events":[{"title":"初见","date":"2026-01-01"}]}').events.length,1);

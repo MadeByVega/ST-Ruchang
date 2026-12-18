@@ -120,7 +120,9 @@ function makeApi(initial = defaultState()) {
             preview: [getDatePromptView(st, st.settings.dateMode || 'notice').actual, buildInjection(st)].filter(Boolean).join('\n'),
         }),
         updateSettings: async p => { calls.push(['updateSettings', p]); Object.assign(st.settings, p); after(); },
-        setStoryDate: async d => { calls.push(['setStoryDate', d]); st.storyDate = d; after(); },
+        setStoryDate: async d => { calls.push(['setStoryDate', d]); st.storyDate = d; st.dateMode = d ? 'manual' : 'auto'; after(); },
+        // 与宿主一致：手动锁定当前剧情日；自动交还识别
+        setDateMode: async m => { calls.push(['setDateMode', m]); st.dateMode = m; after(); },
         saveEvent: async e => { calls.push(['saveEvent', e]); const i = st.events.findIndex(x => x.id === e.id); if (i >= 0) st.events[i] = e; else st.events.push(e); after(); },
         deleteEvent: async id => { calls.push(['deleteEvent', id]); st.events = st.events.filter(e => e.id !== id); after(); },
         updateCycle: async p => { calls.push(['updateCycle', p]); Object.assign(st.cycle, p); after(); },
@@ -142,6 +144,21 @@ const overlays = doc => doc.body.children.filter(n => hasCls(n, 'rc-overlay'));
 const drawerOf = doc => doc.getElementById('rc_settings');
 const slotOf = doc => drawerOf(doc).querySelector('rc-inline');
 const obCard = doc => drawerOf(doc).querySelector('rc-ob-slot').querySelector('rc-onboard');
+// 紧凑年月日：按组标签找到三格输入，逐格输入（只触发 input，不触发重建）
+const ymdGroup = (root, label) => root.findAll(n => n.attributes.role === 'group' && n.attributes['aria-label'] === label)[0];
+const ymdVals = (root, label) => ymdGroup(root, label).findAll(n => n.tagName === 'INPUT').map(n => n.value);
+function typeYmd(root, label, y, m, d) {
+    const g = ymdGroup(root, label);
+    assert.ok(g, 'ymd group ' + label);
+    for (const [k, v] of [['年', y], ['月', m], ['日', d]]) {
+        const n = g.findAll(x => x.tagName === 'INPUT' && x.attributes['aria-label'] === k)[0];
+        n.value = String(v); n.dispatch('input');
+    }
+}
+// 真实 DOM 约束：不出现系统日期框、原生下拉或第二张月历
+const nativeDate = root => root.findAll(n => n.tagName === 'INPUT' && ['date', 'month', 'datetime-local'].includes(n.attributes.type));
+const nativeSelect = root => root.findAll(n => n.tagName === 'SELECT');
+const monthGrids = root => root.findAll(n => n.attributes.role === 'grid');
 
 function setup(stateMut) {
     const env = makeDocument();
@@ -211,14 +228,13 @@ test('mounts bar before send_form, wand item, settings drawer and onboarding', (
 test('onboarding start saves date and marks done; skip works', async () => {
     const { doc, api } = setup(s => { s.storyDate = null; s.storyYear = '2025'; });
     const ob = obCard(doc);
-    assert.equal(ob.findAll(n => n.tagName === 'INPUT' && n.attributes.type === 'date').length, 0, 'no system date box');
-    ob.findAll(n => n.attributes['aria-label'] === '剧情今天')[0].dispatch('click');
-    assert.equal(api.calls.length, 0, 'opening the picker never writes');
-    const m = ob.findAll(n => n.attributes['aria-label'] === '月')[0];
-    m.value = '6'; m.dispatch('change');
-    ob.findAll(n => n.tagName === 'BUTTON' && n.attributes['aria-label'] === '2025-06-01')[0].dispatch('click');
-    assert.equal(api.calls.length, 0, 'picking only fills the draft');
-    assert.match(ob.textContent, /剧情今天：2025-06-01/);
+    assert.equal(nativeDate(ob).length, 0, 'no system date box');
+    assert.equal(monthGrids(ob).length, 0, 'no month grid in onboarding');
+    assert.deepEqual(ymdVals(ob, '剧情今天'), ['2025', '', ''], 'story year prefilled, never a real date');
+    assert.equal(api.calls.length, 0, 'showing the editor never writes');
+    typeYmd(ob, '剧情今天', 2025, 6, 1);
+    assert.equal(api.calls.length, 0, 'typing only fills the draft');
+    assert.ok(obCard(doc) === ob, 'typing does not rebuild the card');
     byText(ob, '直接开始').dispatch('click');
     await tick(); await tick();
     assert.deepEqual(api.calls[0], ['updateSettings', { onboardingDone: true, cycleEnabled: true }]);
@@ -262,9 +278,12 @@ test('calendar: calibrate date, auto, add/edit/delete events', async () => {
     await tick();
     assert.deepEqual(api.calls.at(-1), ['setStoryDate', '2025-03-11']);
     ov = overlays(doc)[0];
-    byText(ov, '交还自动').dispatch('click');
+    const modeSeg = root => root.findAll(n => n.attributes.role === 'radiogroup' && n.attributes['aria-label'] === '剧情日期')[0];
+    assert.equal(modeSeg(ov).findAll(n => n.attributes['aria-checked'] === 'true')[0].textContent, '手动', '+1 locks the date (manual)');
+    byText(modeSeg(ov), '自动').dispatch('click');
     await tick();
-    assert.deepEqual(api.calls.at(-1), ['setStoryDate', null]);
+    assert.deepEqual(api.calls.at(-1), ['setDateMode', 'auto']);
+    assert.equal(modeSeg(overlays(doc)[0]).findAll(n => n.attributes['aria-checked'] === 'true')[0].textContent, '自动');
 
     // 点日历格子 -> 记一笔
     ov = overlays(doc)[0];
@@ -272,7 +291,7 @@ test('calendar: calibrate date, auto, add/edit/delete events', async () => {
     ov = overlays(doc)[0];
     byText(ov, '记一笔').dispatch('click');
     ov = overlays(doc)[0];
-    const title = ov.findAll(n => n.tagName === 'INPUT' && n.attributes.placeholder === '例如：第一次见面')[0];
+    const title = ov.findAll(n => n.tagName === 'INPUT' && n.attributes.placeholder === '纪念日名称')[0];
     title.value = '白色情人节<script>';
     title.dispatch('input');
     byText(ov, '保存').dispatch('click');
@@ -320,7 +339,9 @@ test('cycle tab: basics, reactions, modes, description as text', async () => {
     ui.open('cycle');
     let ov = overlays(doc)[0];
     assert.match(ov.textContent, /经期/);
-    assert.match(ov.textContent, /腹痛/);
+    const sum = ov.findAll(n => hasCls(n, 'rc-sum'))[0];
+    assert.deepEqual(sum.children.map(n => n.textContent), ['经期', '本次开始 2025-03-08'], 'summary: short phase title and dates only');
+    assert.doesNotMatch(sum.textContent, /腹痛|第\s*\d+\s*天|共\s*\d+\s*天|天后/);
     assert.equal(ov.findAll(n => n.tagName === 'B' && n.parentNode && hasCls(n.parentNode, 'rc-desc')).length, 0);
     const len = ov.findAll(n => n.tagName === 'INPUT' && n.attributes.min === '14')[0];
     len.value = '99';
@@ -330,14 +351,15 @@ test('cycle tab: basics, reactions, modes, description as text', async () => {
     ov = overlays(doc)[0];
     byText(ov, '＋ 反应').dispatch('click');
     await tick();
-    assert.deepEqual(api.calls.at(-1)[1].reactions, [{ name: '新反应', probability: 0.3 }]);
+    assert.deepEqual(api.calls.at(-1)[1].reactions, [{ name: '', probability: 0.3 }]);
     ov = overlays(doc)[0];
+    assert.equal(ov.findAll(n => n.attributes['aria-label'] === '反应')[0].attributes.placeholder, '反应名称', 'new empty item has a short placeholder');
     const pct = ov.findAll(n => n.attributes['aria-label'] === '概率')[0];
     assert.equal(pct.value, '30', 'host 0..1 shown as percent');
     pct.value = '45';
     pct.dispatch('change');
     await tick();
-    assert.deepEqual(api.calls.at(-1)[1].reactions, [{ name: '新反应', probability: 0.45 }]);
+    assert.deepEqual(api.calls.at(-1)[1].reactions, [{ name: '', probability: 0.45 }]);
     ov = overlays(doc)[0];
     const phaseName = ov.findAll(n => n.attributes.placeholder === '经期' && n.attributes['aria-label'] === '阶段名称')[0];
     phaseName.value = '小日子';
@@ -360,8 +382,7 @@ test('pregnancy: auto judged by host after enabling; try is preview only; reset'
     ui.open('cycle');
     let ov = overlays(doc)[0];
     assert.equal(byText(ov, '试算一下'), undefined, 'hidden until enabled');
-    assert.match(ov.textContent, /自动判定一次，无需再点/);
-    assert.match(ov.textContent, /隐晦时可能识别不到/);
+    assert.doesNotMatch(ov.textContent, /当前概率|细调概率|判定方式|剧情日不叠加/, 'off: only the switch');
     assert.doesNotMatch(ov.textContent, /判定本次是否怀孕|只在你点击判定时|重复判定/);
     const sw = ov.findAll(n => n.tagName === 'LABEL' && n.textContent === '允许怀孕情节')[0];
     const cb = sw.findAll(n => n.tagName === 'INPUT')[0];
@@ -373,24 +394,27 @@ test('pregnancy: auto judged by host after enabling; try is preview only; reset'
     ov = overlays(doc)[0];
     const prob = () => overlays(doc)[0].findAll(n => n.tagName === 'LABEL' && n.textContent.startsWith('怀孕概率%'))[0].findAll(n => n.tagName === 'INPUT')[0];
     assert.equal(prob().value, '20');
-    assert.match(ov.textContent, /仅试算，不会改变剧情/);
-    assert.match(ov.textContent, /等待剧情中的相关情节自动判定/);
+    assert.match(ov.textContent, /当前概率 20% · 固定/);
+    assert.ok(ov.findAll(n => n.tagName === 'SMALL' && n.textContent === '识别到相关情节才判定，同一剧情日不叠加。').length === 1, 'one short rule line');
+    assert.equal(ov.findAll(n => n.tagName === 'SUMMARY' && n.textContent === '试算').length, 0, 'try is not folded');
     byText(ov, '试算一下').dispatch('click');
     await tick();
     assert.deepEqual(api.calls.at(-1), ['tryPregnancy']);
     assert.ok(!api.calls.some(c => c[0] === 'updateCycle' && c[1].pregnancy?.conceivedDate), 'preview never writes');
-    assert.match(overlays(doc)[0].textContent, /试算结果：这次不会怀上（仅试算，剧情没有变化）/);
+    const result = () => overlays(doc)[0].findAll(n => hasCls(n, 'rc-preg-result'))[0];
+    assert.equal(result().textContent, '试算：没怀上 · 不写入剧情');
+    assert.ok(hasCls(result().parentNode, 'rc-preg-try') && result().parentNode.findAll(n => n.tagName === 'BUTTON')[0].textContent === '试算一下', 'result is on the same line as the button');
     // 更改概率清除试算
     const p = prob(); p.value = '35'; p.dispatch('change');
     await tick();
     assert.equal(api.calls.at(-1)[1].pregnancy.probability, 0.35);
-    assert.doesNotMatch(overlays(doc)[0].textContent, /试算结果/);
+    assert.equal(result(), undefined);
     // 试算为“会怀上”时也不显示为已受孕；关闭清除试算
     api.tryPregnancy = async () => { api.calls.push(['tryPregnancy']); return { eligible: true, conceived: true, reason: 'evaluated' }; };
     byText(overlays(doc)[0], '试算一下').dispatch('click');
     await tick();
     ov = overlays(doc)[0];
-    assert.match(ov.textContent, /试算结果：这次会怀上（仅试算，剧情没有变化）/);
+    assert.equal(result().textContent, '试算：怀上了 · 不写入剧情');
     assert.doesNotMatch(ov.textContent, /受孕 |孕 \d/);
     const cb2 = labelInput(ov, '允许怀孕情节');
     cb2.checked = false; cb2.dispatch('change');
@@ -399,7 +423,7 @@ test('pregnancy: auto judged by host after enabling; try is preview only; reset'
     const cb3 = labelInput(overlays(doc)[0], '允许怀孕情节');
     cb3.checked = true; cb3.dispatch('change');
     await tick();
-    assert.doesNotMatch(overlays(doc)[0].textContent, /试算结果/, 'toggle clears preview');
+    assert.doesNotMatch(overlays(doc)[0].textContent, /试算：/, 'toggle clears preview');
     // 宿主自动判定受孕后显示孕期，可重置
     api.raw.cycle.pregnancy.conceivedDate = '2025-03-01';
     ui.refresh();
@@ -521,12 +545,12 @@ test('works with real cycle.js shapes (phase keys, 0..1 probabilities, pregnancy
     assert.ok(hasCls(bar.findAll(n => hasCls(n, 'rc-cycle'))[0], 'rc-period'));
     ui.open('cycle');
     let ov = overlays(env.doc)[0];
-    assert.match(ov.textContent, /困倦/);
+    assert.equal(ov.findAll(n => n.attributes['aria-label'] === '反应')[0].value, '困倦');
     assert.equal(ov.findAll(n => n.attributes['aria-label'] === '概率')[0].value, '100');
     byText(ov, '试算一下').dispatch('click');
     await tick();
     ov = overlays(env.doc)[0];
-    assert.match(ov.textContent, /试算结果：这次会怀上（仅试算，剧情没有变化）/);
+    assert.match(ov.textContent, /试算：怀上了 · 不写入剧情/);
     assert.equal(api.raw.cycle.pregnancy.conceivedDate, null, 'preview leaves the story untouched');
     assert.doesNotMatch(ov.textContent, /孕 \d+ 周/);
     // 宿主自动判定写入后
@@ -546,13 +570,8 @@ test('onboarding without open chat still finishes and shows host error', async (
     const { doc, api } = setup(s => { s.storyDate = null; });
     api.setStoryDate = async () => { throw new Error('请先打开聊天'); };
     const ob = obCard(doc);
-    ob.findAll(n => n.attributes['aria-label'] === '剧情今天')[0].dispatch('click');
-    const y = ob.findAll(n => n.attributes['aria-label'] === '年份')[0];
-    assert.equal(y.value, '', 'no real-world year');
-    y.value = '2025'; y.dispatch('input'); y.dispatch('change');
-    const m = ob.findAll(n => n.attributes['aria-label'] === '月')[0];
-    m.value = '6'; m.dispatch('change');
-    ob.findAll(n => n.tagName === 'BUTTON' && n.attributes['aria-label'] === '2025-06-01')[0].dispatch('click');
+    assert.deepEqual(ymdVals(ob, '剧情今天'), ['', '', ''], 'no real-world year');
+    typeYmd(ob, '剧情今天', 2025, 6, 1);
     byText(ob, '直接开始').dispatch('click');
     await tick(); await tick();
     assert.equal(api.raw.settings.onboardingDone, true);
@@ -742,7 +761,7 @@ test('external refresh keeps focus, typed draft and open folds', () => {
     ui.open('calendar');
     let d = topDialog(doc);
     byText(d, '＋').dispatch('click');
-    const title = d.findAll(n => n.tagName === 'INPUT' && n.attributes.placeholder === '例如：第一次见面')[0];
+    const title = d.findAll(n => n.tagName === 'INPUT' && n.attributes.placeholder === '纪念日名称')[0];
     title.focus();
     title.value = '初雪';
     title.dispatch('input');
@@ -752,7 +771,7 @@ test('external refresh keeps focus, typed draft and open folds', () => {
     assert.equal(topDialog(doc), d, 'same dialog reused');
     const now = doc.activeElement;
     assert.equal(now.tagName, 'INPUT');
-    assert.equal(now.attributes.placeholder, '例如：第一次见面');
+    assert.equal(now.attributes.placeholder, '纪念日名称');
     assert.ok(d.contains(now), 'focus stays inside panel');
     assert.equal(now.value, '初雪');
     assert.equal(d.findAll(n => n.tagName === 'DETAILS')[0].getAttribute('open'), '', 'fold stays open');
@@ -986,94 +1005,73 @@ test('anchor year helpers: story year only, nearest past date across year end', 
 });
 
 const anchorHead = root => byAria(root, '上次经期开始');
-const dayCell = (root, d) => root.findAll(n => n.tagName === 'BUTTON' && hasCls(n, 'rc-cell') && n.attributes['aria-label'] === d)[0];
-const selCells = root => root.findAll(n => n.tagName === 'BUTTON' && hasCls(n, 'rc-cell') && n.attributes['aria-pressed'] === 'true').map(n => n.attributes['aria-label']);
 
-test('last period: inline mini calendar, story today preselected, no system date input, open is not a write', async () => {
+test('last period: one-line year/month/day, story today prefilled, no system or big calendar, open is not a write', async () => {
     const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; s.cycle.anchorDate = null; });
     ui.open('cycle');
     let ov = overlays(doc)[0];
-    assert.match(ov.textContent, /上次经期开始（未填，自动推算）/);
-    assert.equal(anchorHead(ov).attributes['aria-expanded'], 'false');
-    assert.equal(byAria(ov, '年份'), undefined, 'collapsed until tapped');
+    assert.match(ov.textContent, /上次经期开始 未填/);
+    assert.equal(anchorHead(ov).tagName, 'BUTTON');
+    assert.equal(ymdGroup(ov, '上次经期开始'), undefined, 'collapsed until tapped');
     anchorHead(ov).dispatch('click');
     ov = overlays(doc)[0];
     assert.equal(api.calls.length, 0, 'opening never writes');
-    assert.equal(anchorHead(ov).attributes['aria-expanded'], 'true');
     const anchor = ov.findAll(n => hasCls(n, 'rc-anchor'))[0];
-    assert.equal(anchor.findAll(n => n.tagName === 'INPUT' && n.attributes.type === 'date').length, 0, 'no system date picker');
-    assert.equal(byAria(ov, '年份').value, '2025');
-    assert.equal(byAria(ov, '月').children.find(o => o.selected).value, '3');
-    assert.deepEqual(selCells(ov), ['2025-03-10'], 'story today preselected');
-    assert.ok(hasCls(dayCell(ov, '2025-03-10'), 'rc-today'));
-    assert.match(ov.textContent, /已预选剧情今天 3月10日，尚未保存/);
-    // 上月跨年
-    byText(ov, '‹').dispatch('click'); byText(overlays(doc)[0], '‹').dispatch('click'); byText(overlays(doc)[0], '‹').dispatch('click');
-    ov = overlays(doc)[0];
-    assert.equal(byAria(ov, '年份').value, '2024');
-    assert.equal(byAria(ov, '月').children.find(o => o.selected).value, '12');
-    assert.ok(dayCell(ov, '2024-12-31'));
-    assert.equal(api.calls.length, 0, 'navigation never writes');
-    dayCell(ov, '2024-12-20').dispatch('click');
+    assert.equal(nativeDate(anchor).length + nativeSelect(anchor).length, 0, 'no system date picker or select');
+    assert.equal(monthGrids(ov).length, 0, 'no month grid on the cycle page');
+    assert.deepEqual(ymdVals(ov, '上次经期开始'), ['2025', '3', '10'], 'story today prefilled');
+    // 输入只改草稿，不重建也不写入
+    typeYmd(ov, '上次经期开始', 2024, 12, 20);
+    assert.equal(overlays(doc)[0].findAll(n => hasCls(n, 'rc-anchor'))[0], anchor, 'typing keeps the same nodes');
+    assert.equal(api.calls.length, 0);
+    byText(anchor, '保存').dispatch('click');
     await tick();
     assert.deepEqual(api.calls.at(-1), ['updateCycle', { anchorDate: '2024-12-20' }]);
     ov = overlays(doc)[0];
-    assert.match(ov.textContent, /上次经期开始：2024-12-20/);
-    assert.equal(byAria(ov, '年份'), undefined, 'closes after saving');
+    assert.match(ov.textContent, /上次经期开始 2024-12-20/);
+    assert.equal(ymdGroup(ov, '上次经期开始'), undefined, 'closes after saving');
     // 再次打开：已存日期优先，不被剧情今天覆盖
     anchorHead(ov).dispatch('click');
     ov = overlays(doc)[0];
-    assert.equal(byAria(ov, '年份').value, '2024');
-    assert.deepEqual(selCells(ov), ['2024-12-20']);
-    // 一键使用剧情今天
-    byText(ov, '使用剧情今天').dispatch('click');
+    assert.deepEqual(ymdVals(ov, '上次经期开始'), ['2024', '12', '20']);
+    // 一键剧情今天
+    byText(ov, '剧情今天').dispatch('click');
     await tick();
     assert.deepEqual(api.calls.at(-1), ['updateCycle', { anchorDate: '2025-03-10' }]);
-    // 清除回自动
+    // 清除
     anchorHead(overlays(doc)[0]).dispatch('click');
-    byText(overlays(doc)[0], '清除，改回自动').dispatch('click');
+    byText(overlays(doc)[0], '清除').dispatch('click');
     await tick();
     assert.deepEqual(api.calls.at(-1), ['updateCycle', { anchorDate: null }]);
-    assert.match(overlays(doc)[0].textContent, /上次经期开始（未填，自动推算）/);
+    assert.match(overlays(doc)[0].textContent, /上次经期开始 未填/);
 });
 
-test('last period: saved record not overwritten by story; manual year and month; storyYear only; no date at all', async () => {
+test('last period: saved record not overwritten by story; invalid input rejected; storyYear only; no date at all; cancel no write', async () => {
     const t1 = setup(s => { s.settings.onboardingDone = true; });
     t1.ui.open('cycle');
     anchorHead(overlays(t1.doc)[0]).dispatch('click');
     t1.api.raw.storyDate = '2025-04-02'; // 剧情推进
     t1.ui.refresh();
     let ov = overlays(t1.doc)[0];
-    assert.match(ov.textContent, /上次经期开始：2025-03-08/);
-    assert.deepEqual(selCells(ov), ['2025-03-08'], 'saved anchor stays preselected');
+    assert.deepEqual(ymdVals(ov, '上次经期开始'), ['2025', '3', '8'], 'saved anchor stays');
     assert.equal(t1.api.calls.length, 0, 'story change never rewrites the saved anchor');
-    // 手动改年、调月
-    const y = byAria(ov, '年份');
-    pick(y, '2019', 'input'); y.dispatch('change');
-    pick(byAria(overlays(t1.doc)[0], '月'), '7');
-    ov = overlays(t1.doc)[0];
-    assert.equal(byAria(ov, '年份').value, '2019');
-    byText(ov, '›').dispatch('click');
-    ov = overlays(t1.doc)[0];
-    assert.equal(byAria(ov, '月').children.find(o => o.selected).value, '8');
-    dayCell(ov, '2019-08-15').dispatch('click');
-    await tick();
-    assert.deepEqual(t1.api.calls.at(-1), ['updateCycle', { anchorDate: '2019-08-15' }]);
-    // 收起不写入
-    anchorHead(overlays(t1.doc)[0]).dispatch('click');
+    typeYmd(ov, '上次经期开始', 2019, 2, 30);
+    byText(ov.findAll(n => hasCls(n, 'rc-anchor'))[0], '保存').dispatch('click');
+    assert.equal(t1.api.calls.length, 0, 'invalid date not saved');
+    assert.match(overlays(t1.doc)[0].textContent, /请填写有效的年月日/);
     const n = t1.api.calls.length;
-    byText(overlays(t1.doc)[0], '收起').dispatch('click');
+    byText(overlays(t1.doc)[0].findAll(n => hasCls(n, 'rc-anchor'))[0], '取消').dispatch('click');
     assert.equal(t1.api.calls.length, n);
-    assert.equal(byAria(overlays(t1.doc)[0], '年份'), undefined);
+    assert.equal(ymdGroup(overlays(t1.doc)[0], '上次经期开始'), undefined);
 
     const t2 = setup(s => { s.settings.onboardingDone = true; s.storyDate = null; s.storyYear = '2031'; s.cycle.anchorDate = null; });
     t2.ui.open('cycle');
     anchorHead(overlays(t2.doc)[0]).dispatch('click');
     ov = overlays(t2.doc)[0];
-    assert.equal(byAria(ov, '年份').value, '2031', 'storyYear locates the year');
-    assert.deepEqual(selCells(ov), [], 'no day preselected without a story date');
-    assert.equal(byText(ov, '使用剧情今天'), undefined);
-    dayCell(ov, '2031-01-02').dispatch('click');
+    assert.deepEqual(ymdVals(ov, '上次经期开始'), ['2031', '', ''], 'storyYear prefills only the year');
+    assert.equal(byText(ov, '剧情今天'), undefined);
+    typeYmd(ov, '上次经期开始', 2031, 1, 2);
+    byText(ov.findAll(n => hasCls(n, 'rc-anchor'))[0], '保存').dispatch('click');
     await tick();
     assert.deepEqual(t2.api.calls.at(-1), ['updateCycle', { anchorDate: '2031-01-02' }]);
 
@@ -1081,15 +1079,9 @@ test('last period: saved record not overwritten by story; manual year and month;
     t3.ui.open('cycle');
     anchorHead(overlays(t3.doc)[0]).dispatch('click');
     ov = overlays(t3.doc)[0];
-    assert.equal(byAria(ov, '年份').value, '', 'no real-world year default');
-    assert.equal(ov.findAll(n => hasCls(n, 'rc-cell')).length, 0, 'no grid until a year is typed');
-    assert.match(ov.textContent, /请先填写四位年份/);
-    byText(ov, '›').dispatch('click');
-    assert.equal(byAria(overlays(t3.doc)[0], '年份').value, '', 'navigation without a year does nothing');
-    const y3 = byAria(overlays(t3.doc)[0], '年份');
-    pick(y3, '1998', 'input'); y3.dispatch('change');
-    pick(byAria(overlays(t3.doc)[0], '月'), '5');
-    dayCell(overlays(t3.doc)[0], '1998-05-06').dispatch('click');
+    assert.deepEqual(ymdVals(ov, '上次经期开始'), ['', '', ''], 'no real-world year default');
+    typeYmd(ov, '上次经期开始', 1998, 5, 6);
+    byText(ov.findAll(n => hasCls(n, 'rc-anchor'))[0], '保存').dispatch('click');
     await tick();
     assert.deepEqual(t3.api.calls.at(-1), ['updateCycle', { anchorDate: '1998-05-06' }]);
 });
@@ -1101,15 +1093,16 @@ test('plain Chinese copy: tell-character modes, sharing, pregnancy wording', asy
     assert.match(ov.textContent, /怎么告诉角色/);
     assert.doesNotMatch(ov.textContent, /写入方式|剧情模拟|健康/);
     for (const t of ['仅用户', '仅告知', '主动关心', '自定义']) assert.ok(byText(ov, t), t);
-    assert.ok(ov.findAll(n => n.tagName === 'SUMMARY' && n.textContent === '怀孕').length, 'pregnancy fold title without brackets');
+    assert.ok(ov.findAll(n => hasCls(n, 'rc-preg')).length, 'pregnancy card');
     assert.equal(labelInput(ov, '允许怀孕情节').checked, true, 'existing data kept');
     assert.equal(labelInput(ov, '怀孕概率%').value, '15', 'probability from host');
-    assert.match(ov.textContent, /同一剧情日结果固定/);
+    assert.match(ov.textContent, /同一剧情日不叠加/);
     assert.doesNotMatch(ov.textContent, /同一剧情日重复判定/);
     byText(ov, '仅用户').dispatch('click');
     await tick();
     assert.deepEqual(api.calls.at(-1), ['updateCycle', { mode: 'player' }]);
-    assert.match(overlays(doc)[0].textContent, /只在你的细栏与日历显示，不向角色发送该项/);
+    assert.equal(promptBox(doc), undefined, 'player: no editor');
+    assert.doesNotMatch(overlays(doc)[0].textContent, /不向角色发送该项|本项不发送给角色/, 'player: no explanation');
     ui.open('settings');
     ov = overlays(doc)[0];
     assert.doesNotMatch(ov.textContent, /Persona/i);
@@ -1270,56 +1263,75 @@ function openPrompt(doc) {
     d.open = true; d.dispatch('toggle');
     return promptBox(doc);
 }
-const actualOf = d => d.findAll(n => hasCls(n, 'rc-actual'))[0].textContent;
-const sampleOf = d => d.findAll(n => hasCls(n, 'rc-sample'))[0]?.textContent;
+// 展开后先看实际发送；点“编辑”才出现模板
+function editPrompt(doc) {
+    const b = byText(openPrompt(doc), '编辑');
+    if (b) b.dispatch('click');
+    return promptBox(doc);
+}
+const actualOf = d => d.findAll(n => hasCls(n, 'rc-actual'))[0]?.textContent;
 const tplArea = d => d.findAll(n => n.tagName === 'TEXTAREA');
+// 不再有虚构示例块，也没有“示例/虚构/例如”字样
+const noSample = root => root.findAll(n => hasCls(n, 'rc-sample') || hasCls(n, 'rc-example')).length === 0
+    && !/示例|虚构|例如/.test(root.textContent)
+    && root.findAll(n => /例如|示例/.test(n.attributes.placeholder || '')).length === 0;
 // 真实 cycle.js 对默认测试状态（剧情日 2025-03-10，上次 2025-03-08）生成的周期事实
 const CYCLE_FACTS = '剧情生理阶段：经期；经期第3天，本次开始于2025-03-08；下次预计经期：2025-04-05（还有26天）；容易累';
 
-test('cycle prompt: view actual vs sample, save/restore per mode keeps other keys, player sends nothing', async () => {
+test('cycle prompt: actual first, template on demand, save/restore per mode keeps other keys, no samples, player hides editor', async () => {
     const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; s.cycle.templates = { care: '关心{内容}' }; s.cycle.phaseDescriptions = { period: '容易累' }; });
     ui.open('cycle');
     assert.equal(tplArea(promptBox(doc)).length, 0, 'collapsed by default');
+    assert.equal(actualOf(promptBox(doc)), undefined, 'nothing rendered while collapsed');
     let d = openPrompt(doc);
     assert.equal(actualOf(d), CYCLE_FACTS);
-    assert.match(d.textContent, /示例（虚构内容，不会发送）/);
-    assert.equal(sampleOf(d), '剧情生理阶段：经期；经期第1天，本次开始于2024-01-01；下次预计经期：2024-01-29（还有28天）；容易累', 'sample uses the phase description');
+    assert.equal(tplArea(d).length, 0, 'actual and template are not shown together');
+    assert.ok(noSample(overlays(doc)[0]), 'no fictional sample');
+    d = editPrompt(doc);
+    assert.equal(actualOf(d), undefined, 'editing replaces the actual view');
     assert.equal(tplArea(d).length, 1);
     assert.equal(tplArea(d)[0].value, '{内容}');
+    assert.ok(noSample(overlays(doc)[0]), 'editor has no example placeholder');
     pick(tplArea(d)[0], '轻轻提一句', 'input');
     byText(d, '保存').dispatch('click');
     await tick();
     assert.deepEqual(api.calls.at(-1), ['updateCycle', { templates: { care: '关心{内容}', notice: '轻轻提一句' } }]);
     d = promptBox(doc);
+    assert.equal(tplArea(d).length, 0, 'saving closes the editor');
     assert.equal(actualOf(d), CYCLE_FACTS + '。轻轻提一句', 'missing placeholder: facts first');
+    d = editPrompt(doc);
     assert.equal(tplArea(d)[0].value, '轻轻提一句');
     byText(d, '恢复默认').dispatch('click');
     await tick();
     assert.deepEqual(api.calls.at(-1), ['updateCycle', { templates: { care: '关心{内容}' } }]);
-    d = promptBox(doc);
+    d = editPrompt(doc);
     assert.equal(tplArea(d)[0].value, '{内容}');
     // 清空后保存同样恢复默认
     pick(tplArea(d)[0], '   ', 'input');
     byText(d, '保存').dispatch('click');
     await tick();
     assert.deepEqual(api.calls.at(-1), ['updateCycle', { templates: { care: '关心{内容}' } }]);
+    // 取消丢弃草稿，回到实际发送
+    d = editPrompt(doc);
+    pick(tplArea(d)[0], '草稿', 'input');
+    assert.equal(ui.hasUnsavedWork(), true);
+    byText(d, '取消').dispatch('click');
+    assert.equal(tplArea(promptBox(doc)).length, 0);
+    assert.equal(ui.hasUnsavedWork(), false, 'cancel discards the draft');
     byText(overlays(doc)[0], '主动关心').dispatch('click');
     await tick();
-    d = promptBox(doc);
-    assert.equal(tplArea(d)[0].value, '关心{内容}', 'each mode edits its own template');
-    assert.equal(actualOf(d), '关心' + CYCLE_FACTS);
+    assert.equal(actualOf(promptBox(doc)), '关心' + CYCLE_FACTS);
+    assert.equal(tplArea(editPrompt(doc))[0].value, '关心{内容}', 'each mode edits its own template');
     byText(overlays(doc)[0], '仅用户').dispatch('click');
     await tick();
-    d = promptBox(doc);
-    assert.equal(actualOf(d), '仅用户：本项不发送给角色。');
-    assert.equal(tplArea(d).length, 0);
-    assert.equal(sampleOf(d), undefined);
+    assert.equal(promptBox(doc), undefined, 'player: no editor');
+    assert.equal(promptAreas(overlays(doc)[0]).length, 0);
 });
 
 test('custom mode: legacy customInstruction shown in the single editor, saved to templates.custom', async () => {
     const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; s.cycle.mode = 'custom'; s.cycle.customInstruction = '旧说法'; s.cycle.phaseDescriptions = { period: '容易累' }; });
     ui.open('cycle');
-    const d = promptBox(doc);
+    const d = editPrompt(doc);
     assert.equal(promptAreas(overlays(doc)[0]).length, 1, 'only one editor');
     assert.equal(tplArea(d)[0].value, '{内容}。旧说法');
     pick(tplArea(d)[0], '{内容}，新说法', 'input');
@@ -1334,18 +1346,18 @@ test('anniversary prompt: empty facts say not sent, save keeps settings and othe
     const t1 = setup(s => { s.settings.onboardingDone = true; });
     t1.ui.open('calendar');
     assert.equal(actualOf(openPrompt(t1.doc)), '现在没有可发送的剧情内容，本项暂不发送。');
-    assert.equal(sampleOf(promptBox(t1.doc)), '相遇：第100天里程碑', 'sample kept separate');
+    assert.ok(noSample(overlays(t1.doc)[0]), 'no fictional sample');
 
     const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; s.storyDate = '2025-04-10'; s.settings.anniversaries.templates = { care: 'C' }; });
     ui.open('calendar');
-    let d = openPrompt(doc);
-    assert.equal(actualOf(d), '初遇：第100天里程碑');
+    assert.equal(actualOf(openPrompt(doc)), '初遇：第100天里程碑');
+    let d = editPrompt(doc);
     pick(tplArea(d)[0], '记得{内容}', 'input');
     byText(d, '保存').dispatch('click');
     await tick();
     assert.deepEqual(api.calls.at(-1), ['updateSettings', { anniversaries: { enabled: true, mode: 'notice', customInstruction: '', templates: { care: 'C', notice: '记得{内容}' } } }]);
-    d = promptBox(doc);
-    assert.equal(actualOf(d), '记得初遇：第100天里程碑');
+    assert.equal(actualOf(promptBox(doc)), '记得初遇：第100天里程碑');
+    d = editPrompt(doc);
     byText(d, '恢复默认').dispatch('click');
     await tick();
     assert.deepEqual(api.calls.at(-1)[1].anniversaries.templates, { care: 'C' });
@@ -1363,21 +1375,21 @@ test('date prompt in settings: off/notice only, default notice, save/clear dateT
     const seg = promptBox(doc).parentNode.findAll(n => hasCls(n, 'rc-seg'))[0];
     assert.deepEqual(seg.children.map(b => b.textContent), ['关闭', '仅告知']);
     assert.ok(hasCls(byText(seg, '仅告知'), 'rc-on'), 'default notice');
-    let d = openPrompt(doc);
-    assert.equal(actualOf(d), '当前剧情日期：2025-03-10。');
-    assert.equal(sampleOf(d), '当前剧情日期：2025-03-10。');
+    assert.equal(actualOf(openPrompt(doc)), '当前剧情日期：2025-03-10。');
+    assert.ok(noSample(overlays(doc)[0]), 'no sample in settings');
+    let d = editPrompt(doc);
     pick(tplArea(d)[0], '今天是{内容}', 'input');
     byText(d, '保存').dispatch('click');
     await tick();
     assert.deepEqual(api.calls.at(-1), ['updateSettings', { dateTemplate: '今天是{内容}' }]);
-    d = promptBox(doc);
-    assert.equal(actualOf(d), '今天是2025-03-10');
+    assert.equal(actualOf(promptBox(doc)), '今天是2025-03-10');
+    d = editPrompt(doc);
     pick(tplArea(d)[0], '', 'input');
     byText(d, '保存').dispatch('click');
     await tick();
     assert.deepEqual(api.calls.at(-1), ['updateSettings', { dateTemplate: '' }]);
     assert.equal(actualOf(promptBox(doc)), '当前剧情日期：2025-03-10。');
-    byText(promptBox(doc), '恢复默认').dispatch('click');
+    byText(editPrompt(doc), '恢复默认').dispatch('click');
     await tick();
     assert.deepEqual(api.calls.at(-1), ['updateSettings', { dateTemplate: '' }]);
     byText(promptBox(doc).parentNode, '关闭').dispatch('click');
@@ -1386,6 +1398,7 @@ test('date prompt in settings: off/notice only, default notice, save/clear dateT
     ov = overlays(doc)[0];
     assert.equal(promptBox(doc), undefined, 'off hides the template editor');
     assert.ok(hasCls(byText(ov, '关闭'), 'rc-on'));
+    assert.doesNotMatch(ov.findAll(n => hasCls(n, 'rc-mode'))[0].textContent, /不把剧情日期发给角色/, 'off: no explanation under the modes');
     assert.equal(injRow(ov, 'date').textContent, '剧情日不写入：已关闭，不告诉角色日期');
     assert.equal(api.getState().preview.includes('当前剧情日期'), false, 'off sends no date');
     assert.equal(api.getState().storyDate, '2025-03-10', 'story calendar unaffected');
@@ -1425,9 +1438,9 @@ test('cycle bar and detail: countdown instead of D-number, period day, custom na
     assert.doesNotMatch(t.form.children[0].textContent, /D23/);
     t.ui.open('cycle');
     let ov = overlays(t.doc)[0];
-    assert.match(ov.textContent, /本次经期从 2025-03-08 开始，今天是那天起第 23 天（本周期共 28 天）/);
-    assert.match(ov.textContent, /下次经期预计 2025-04-05（约6天后）/);
-    assert.doesNotMatch(ov.textContent, /第 23 \/ 28 天/);
+    const sumLines = root => root.findAll(n => hasCls(n, 'rc-sum'))[0].children.map(n => n.textContent);
+    assert.deepEqual(sumLines(ov), ['黄体期', '本次开始 2025-03-08', '下次预计 2025-04-05'], 'title and two date lines only');
+    assert.doesNotMatch(ov.textContent, /今天是那天起|本周期共|天后|第 23/, 'no day-count restatement');
     t.ui.destroy();
 
     t = mk({ ...base, day: 2, phase: 'period', phaseName: '月事', daysUntilNextPeriod: 27 }, s => { s.cycle.phaseNames = { period: '月事' }; });
@@ -1441,7 +1454,7 @@ test('cycle bar and detail: countdown instead of D-number, period day, custom na
     t.ui.open('cycle');
     ov = overlays(t.doc)[0];
     assert.match(ov.textContent, /预产期 2025-11-01/);
-    assert.doesNotMatch(ov.textContent, /下次经期预计/);
+    assert.doesNotMatch(ov.textContent, /下次预计/);
     t.ui.destroy();
 });
 
@@ -1449,8 +1462,10 @@ test('cycle detail with real cycle.js info uses periodStart and nextPeriodDate',
     const { doc, ui } = realSetup();
     ui.open('cycle');
     const ov = overlays(doc)[0];
-    assert.match(ov.textContent, /本次经期从 \d{4}-\d{2}-\d{2} 开始，今天是那天起第 \d+ 天/);
-    assert.match(ov.textContent, /下次经期预计 \d{4}-\d{2}-\d{2}/);
+    const lines = ov.findAll(n => hasCls(n, 'rc-sum'))[0].children.map(n => n.textContent);
+    assert.equal(lines.length, 3);
+    assert.match(lines[1], /^本次开始 \d{4}-\d{2}-\d{2}$/);
+    assert.match(lines[2], /^下次预计 \d{4}-\d{2}-\d{2}$/);
     ui.destroy();
 });
 
@@ -1485,11 +1500,11 @@ test('injection preview separates prepared content from last assembly check', ()
     t3.ui.destroy();
 });
 
-test('ui.js imports cycle.js with the 0.1.7 cache key', async () => {
+test('ui.js imports cycle.js with the 0.1.8 cache key', async () => {
     const { readFile } = await import('node:fs/promises');
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
-    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.7'/);
-    assert.doesNotMatch(src, /\?v=0\.1\.6/);
+    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.8'/);
+    assert.doesNotMatch(src, /\?v=0\.1\.[67]/);
 });
 
 test('prompt editor degrades when host lacks getPromptView', () => {
@@ -1501,73 +1516,86 @@ test('prompt editor degrades when host lacks getPromptView', () => {
 
 // ---------- 0.1.4：剧情今天主题月历、阶段默认描述、数字框、反应所属阶段 ----------
 const noDateBox = root => root.findAll(n => n.tagName === 'INPUT' && n.attributes.type === 'date').length === 0;
-const storyCard = root => byAria(root, '剧情今天').parentNode.parentNode;
+const storyCard = root => root.findAll(n => hasCls(n, 'rc-story'))[0];
+const storyModeOf = root => root.findAll(n => n.attributes.role === 'radiogroup' && n.attributes['aria-label'] === '剧情日期')[0]
+    .findAll(n => n.attributes['aria-checked'] === 'true')[0].textContent;
 
-test('calendar story today: theme mini calendar, locates story date, cross-year jump, no system date box', async () => {
+test('calendar story today: picks in place on the single month calendar or compact y/m/d; never a second calendar', async () => {
     const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; });
     ui.open('calendar');
     let ov = overlays(doc)[0];
-    assert.ok(noDateBox(storyCard(ov)), 'no native date input for story today');
+    assert.ok(noDateBox(ov) && nativeSelect(ov).length === 0, 'no native date input or select on the calendar page');
+    assert.equal(monthGrids(ov).length, 1, 'exactly one month calendar');
     assert.match(byAria(ov, '剧情今天').textContent, /2025-03-10/);
+    assert.equal(storyModeOf(ov), '自动');
+    const before = ov.findAll(n => hasCls(n, 'rc-card')).length;
     byAria(ov, '剧情今天').dispatch('click');
     assert.equal(api.calls.length, 0, 'opening never writes');
     ov = overlays(doc)[0];
-    let card = storyCard(ov);
-    assert.equal(byAria(card, '年份').value, '2025');
-    assert.equal(byAria(card, '月').children.find(o => o.selected).value, '3');
-    assert.deepEqual(selCells(card), ['2025-03-10'], 'current story date located');
-    for (let i = 0; i < 3; i++) byText(storyCard(overlays(doc)[0]), '‹').dispatch('click');
-    card = storyCard(overlays(doc)[0]);
-    assert.equal(byAria(card, '年份').value, '2024');
-    assert.equal(byAria(card, '月').children.find(o => o.selected).value, '12');
-    const y = byAria(card, '年份');
-    pick(y, '2030', 'input'); y.dispatch('change');
-    card = storyCard(overlays(doc)[0]);
-    assert.equal(byAria(card, '年份').value, '2030', 'year can be typed to jump');
-    assert.equal(api.calls.length, 0, 'navigation never writes');
-    dayCell(card, '2030-12-24').dispatch('click');
+    assert.equal(monthGrids(ov).length, 1, 'still one calendar while picking');
+    assert.equal(ov.findAll(n => hasCls(n, 'rc-card')).length, before, 'no extra card pushes the page down');
+    assert.deepEqual(ymdVals(storyCard(ov), '剧情今天'), ['2025', '3', '10']);
+    assert.ok(hasCls(ov.findAll(n => hasCls(n, 'rc-month-card'))[0], 'rc-picking'));
+    // 浏览月份不写入
+    byText(ov.findAll(n => hasCls(n, 'rc-month-card'))[0], '‹').dispatch('click');
+    ov = overlays(doc)[0];
+    assert.match(ov.textContent, /2025年2月/);
+    assert.equal(api.calls.length, 0, 'browsing never changes the date');
+    // 点月历上的日子即设为剧情今天（手动）
+    ov.findAll(n => n.attributes['aria-label'] === '2025-02-14')[0].dispatch('click');
+    await tick();
+    assert.deepEqual(api.calls.at(-1), ['setStoryDate', '2025-02-14']);
+    ov = overlays(doc)[0];
+    assert.equal(ymdGroup(ov, '剧情今天'), undefined, 'closes after picking');
+    assert.equal(storyModeOf(ov), '手动', 'a concrete date means manual');
+    // 年月日直接填写，跨年
+    byAria(ov, '剧情今天').dispatch('click');
+    typeYmd(storyCard(overlays(doc)[0]), '剧情今天', 2030, 12, 24);
+    assert.equal(api.calls.length, 1, 'typing never writes');
+    byText(storyCard(overlays(doc)[0]), '确定').dispatch('click');
     await tick();
     assert.deepEqual(api.calls.at(-1), ['setStoryDate', '2030-12-24']);
+    // 浏览时点日子只是选中，不会改剧情日
     ov = overlays(doc)[0];
-    assert.equal(byAria(storyCard(ov), '年份'), undefined, 'collapses after calibrating');
-    assert.ok(byText(ov, '+1') && byText(ov, '交还自动'), 'existing ±1 and auto kept');
+    const n = api.calls.length;
+    ov.findAll(n => n.attributes['aria-label'] === '2025-02-20')[0]?.dispatch('click');
+    ov = overlays(doc)[0];
+    assert.equal(api.calls.length, n, 'tapping a day while not picking does not change the date');
+    assert.ok(byText(ov, '+1'), '±1 kept');
 });
 
-test('calendar story today: year-only and no date at all; never fills a real date', async () => {
-    const t1 = setup(s => { s.settings.onboardingDone = true; s.storyDate = null; s.storyYear = '2031'; });
+test('calendar story today: year-only and no date at all; manual without a date opens y/m/d; never fills a real date', async () => {
+    const t1 = setup(s => { s.settings.onboardingDone = true; s.storyDate = null; s.storyYear = '2031'; s.events = []; s.cycle.anchorDate = null; });
     t1.ui.open('calendar');
     byAria(overlays(t1.doc)[0], '剧情今天').dispatch('click');
-    let card = storyCard(overlays(t1.doc)[0]);
-    assert.equal(byAria(card, '年份').value, '2031');
-    assert.deepEqual(selCells(card), []);
-    dayCell(card, '2031-01-05').dispatch('click');
+    let ov = overlays(t1.doc)[0];
+    assert.deepEqual(ymdVals(storyCard(ov), '剧情今天'), ['2031', '', '']);
+    assert.match(ov.textContent, /2031年1月/, 'story year locates the single calendar');
+    ov.findAll(n => n.attributes['aria-label'] === '2031-01-05')[0].dispatch('click');
     await tick();
     assert.deepEqual(t1.api.calls, [['setStoryDate', '2031-01-05']]);
 
-    const t2 = setup(s => { s.settings.onboardingDone = true; s.storyDate = null; });
+    const t2 = setup(s => { s.settings.onboardingDone = true; s.storyDate = null; s.events = []; s.cycle.anchorDate = null; });
     t2.ui.open('calendar');
-    byAria(overlays(t2.doc)[0], '剧情今天').dispatch('click');
-    card = storyCard(overlays(t2.doc)[0]);
-    assert.equal(byAria(card, '年份').value, '', 'no real-world year');
-    assert.equal(card.findAll(n => hasCls(n, 'rc-cell')).length, 0);
-    assert.match(card.textContent, /请先填写四位年份/);
-    const y = byAria(card, '年份');
-    pick(y, '1999', 'input'); y.dispatch('change');
-    pick(byAria(storyCard(overlays(t2.doc)[0]), '月'), '9');
-    dayCell(storyCard(overlays(t2.doc)[0]), '1999-09-09').dispatch('click');
+    ov = overlays(t2.doc)[0];
+    assert.equal(monthGrids(ov).length, 0, 'no calendar without any year');
+    byText(storyCard(ov), '手动').dispatch('click');
     await tick();
-    assert.deepEqual(t2.api.calls, [['setStoryDate', '1999-09-09']]);
+    assert.deepEqual(t2.api.calls, [['setDateMode', 'manual']]);
+    ov = overlays(t2.doc)[0];
+    assert.deepEqual(ymdVals(storyCard(ov), '剧情今天'), ['', '', ''], 'no real-world year');
+    typeYmd(storyCard(ov), '剧情今天', 1999, 9, 9);
+    byText(storyCard(overlays(t2.doc)[0]), '确定').dispatch('click');
+    await tick();
+    assert.deepEqual(t2.api.calls.at(-1), ['setStoryDate', '1999-09-09']);
 });
 
-test('onboarding story today uses the mini calendar and locates an existing story date', () => {
+test('onboarding story today is one compact y/m/d row, prefilled from the story date', () => {
     const { doc, api } = setup();
     const ob = obCard(doc);
     assert.ok(noDateBox(ob));
-    byAria(ob, '剧情今天').dispatch('click');
-    assert.equal(byAria(ob, '年份').value, '2025');
-    assert.deepEqual(selCells(ob), ['2025-03-10']);
-    byText(ob, '收起').dispatch('click');
-    assert.equal(byAria(ob, '年份'), undefined);
+    assert.equal(monthGrids(ob).length, 0);
+    assert.deepEqual(ymdVals(ob, '剧情今天'), ['2025', '3', '10']);
     assert.equal(api.calls.length, 0);
 });
 
@@ -1611,11 +1639,12 @@ test('reactions: optional with example; all phases by default, single or multi p
     const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; s.cycle.reactions = [{ name: '腹痛', probability: 0.6 }, { name: '嘴馋', probability: 0.4, phases: ['luteal', 'period'] }]; });
     ui.open('cycle');
     let ov = overlays(doc)[0];
-    assert.match(ov.textContent, /可能的反应（可选）/);
-    assert.match(ov.textContent, /例如/);
+    assert.ok(ov.findAll(n => n.tagName === 'SUMMARY' && n.textContent === '随机反应').length, 'reactions in their own fold');
+    assert.ok(ov.findAll(n => n.tagName === 'SUMMARY' && n.textContent === '阶段描述').length, 'descriptions in their own fold');
+    assert.doesNotMatch(ov.textContent, /例如|每个周期按概率/, 'no tutorial or examples');
     const groups = () => overlays(doc)[0].findAll(n => n.attributes['aria-label'] === '所属阶段');
     const pressed = g => g.children.filter(b => b.attributes['aria-pressed'] === 'true').map(b => b.textContent);
-    assert.deepEqual(pressed(groups()[0]), ['全部阶段'], 'missing phases means all');
+    assert.deepEqual(pressed(groups()[0]), ['全部'], 'missing phases means all');
     assert.deepEqual(pressed(groups()[1]).sort(), ['经期', '黄体期'].sort(), 'existing multi-select kept');
     assert.equal(api.calls.length, 0, 'no reaction added automatically');
     byText(groups()[0], '经期').dispatch('click');
@@ -1625,7 +1654,7 @@ test('reactions: optional with example; all phases by default, single or multi p
     byText(groups()[0], '卵泡期').dispatch('click');
     await tick();
     assert.deepEqual(api.calls.at(-1)[1].reactions[0].phases, ['period', 'follicular']);
-    byText(groups()[0], '全部阶段').dispatch('click');
+    byText(groups()[0], '全部').dispatch('click');
     await tick();
     assert.deepEqual(api.calls.at(-1)[1].reactions[0], { name: '腹痛', probability: 0.6 }, 'all phases drops the key');
     byText(groups()[1], '经期').dispatch('click');
@@ -1684,7 +1713,7 @@ test('custom with empty template: preview and cycle tab say why; switching to no
 
     ui.open('cycle');
     ov = overlays(doc)[0];
-    assert.match(ov.textContent, /周期选了“自定义”但模板未填写，暂不发送给角色/);
+    assert.match(ov.textContent, /周期自定义模板未填写，暂不发送/);
     assert.match(ov.textContent, /自定义模板未填写，本项暂不发送。/);
 
     // 正在编辑阶段描述时按下“仅告知”：blur 引起的 change 写入不能在 click 前换掉按钮
@@ -1891,7 +1920,7 @@ test('update hint shows in drawer and settings page, pending button calls reload
     // 打开内嵌纪念日编辑并输入草稿
     byText(drawer, '打开如常').dispatch('click');
     byText(slotOf(doc), '＋').dispatch('click');
-    const title = () => slotOf(doc).findAll(n => n.tagName === 'INPUT' && n.attributes.placeholder === '例如：第一次见面')[0];
+    const title = () => slotOf(doc).findAll(n => n.tagName === 'INPUT' && n.attributes.placeholder === '纪念日名称')[0];
     title().value = '草稿'; title().dispatch('input');
 
     api.raw.updateStatus = 'available';
@@ -1953,7 +1982,7 @@ test('hasUnsavedWork: opening panels or saved state is clean; real drafts and bu
     byText(ov, '＋').dispatch('click');
     assert.equal(ui.hasUnsavedWork(), false, 'empty new event editor');
     ov = overlays(doc)[0];
-    const title = ov.findAll(n => n.tagName === 'INPUT' && n.attributes.placeholder === '例如：第一次见面')[0];
+    const title = ov.findAll(n => n.tagName === 'INPUT' && n.attributes.placeholder === '纪念日名称')[0];
     title.value = '第一次牵手'; title.dispatch('input');
     assert.equal(ui.hasUnsavedWork(), true, 'typed event title');
     title.dispatch('change');
@@ -1966,7 +1995,7 @@ test('hasUnsavedWork: opening panels or saved state is clean; real drafts and bu
     // 编辑已有事件：未改动不算，改了才算
     byText(overlays(doc)[0], '改').dispatch('click');
     assert.equal(ui.hasUnsavedWork(), false, 'opened existing event unchanged');
-    const t2 = overlays(doc)[0].findAll(n => n.tagName === 'INPUT' && n.attributes.placeholder === '例如：第一次见面')[0];
+    const t2 = overlays(doc)[0].findAll(n => n.tagName === 'INPUT' && n.attributes.placeholder === '纪念日名称')[0];
     t2.value = '改名'; t2.dispatch('input'); t2.dispatch('change');
     assert.equal(ui.hasUnsavedWork(), true);
     byText(overlays(doc)[0], '取消').dispatch('click');
@@ -1982,12 +2011,11 @@ test('hasUnsavedWork: opening panels or saved state is clean; real drafts and bu
     assert.equal(api.raw.cycle.length, 30);
     assert.equal(ui.hasUnsavedWork(), false, 'committed');
 
-    // 年份框只是翻月，不算草稿
-    const anchorHead = overlays(doc)[0].findAll(n => n.attributes['aria-label'] === '上次经期开始')[0];
-    if (!overlays(doc)[0].findAll(n => hasCls(n, 'rc-year')).length) anchorHead.dispatch('click');
-    const year = overlays(doc)[0].findAll(n => hasCls(n, 'rc-year'))[0];
-    year.value = '202'; year.dispatch('input');
-    assert.equal(ui.hasUnsavedWork(), false, 'year navigation is not a draft');
+    // 上次经期的年月日草稿：未保存前只是草稿，取消即丢弃
+    overlays(doc)[0].findAll(n => n.attributes['aria-label'] === '上次经期开始' && n.tagName === 'BUTTON')[0].dispatch('click');
+    assert.equal(ui.hasUnsavedWork(), false, 'opening the y/m/d editor is clean');
+    byText(overlays(doc)[0].findAll(n => hasCls(n, 'rc-anchor'))[0], '取消').dispatch('click');
+    assert.equal(ui.hasUnsavedWork(), false);
 
     // 写入进行中
     let release;
@@ -2005,14 +2033,14 @@ test('hasUnsavedWork: opening panels or saved state is clean; real drafts and bu
 test('hasUnsavedWork: prompt template draft, custom connection draft, onboarding draft', async () => {
     let env = setup(s => { s.settings.onboardingDone = true; });
     env.ui.open('cycle');
-    let d = openPrompt(env.doc);
+    let d = editPrompt(env.doc);
     assert.equal(env.ui.hasUnsavedWork(), false, 'opened prompt editor');
     pick(tplArea(d)[0], '轻轻提一句', 'input');
     assert.equal(env.ui.hasUnsavedWork(), true, 'prompt draft');
     byText(promptBox(env.doc), '保存').dispatch('click');
     await tick(); await tick();
     assert.equal(env.ui.hasUnsavedWork(), false, 'prompt saved');
-    pick(tplArea(promptBox(env.doc))[0], '轻轻提一句', 'input');
+    pick(tplArea(editPrompt(env.doc))[0], '轻轻提一句', 'input');
     assert.equal(env.ui.hasUnsavedWork(), false, 'draft equal to saved template');
     env.ui.destroy();
 
@@ -2038,7 +2066,7 @@ test('hasUnsavedWork: prompt template draft, custom connection draft, onboarding
     assert.equal(ui.hasUnsavedWork(), false);
     byText(inner(), '＋ 添加').dispatch('click');
     assert.equal(ui.hasUnsavedWork(), false, 'empty add form');
-    const nameBox = inner().findAll(n => n.tagName === 'INPUT' && n.attributes.placeholder === '例如：识别专用')[0];
+    const nameBox = inner().findAll(n => n.tagName === 'INPUT' && n.attributes.placeholder === '自己起个名字')[0];
     pick(nameBox, '备用', 'input');
     assert.equal(ui.hasUnsavedWork(), true, 'typed new connection');
     ui.destroy();
@@ -2047,9 +2075,8 @@ test('hasUnsavedWork: prompt template draft, custom connection draft, onboarding
     env = setup(s => { s.settings.onboardingDone = false; });
     assert.equal(env.ui.hasUnsavedWork(), false, 'onboarding shown, untouched');
     const ob = obCard(env.doc);
-    ob.findAll(n => n.attributes['aria-label'] === '剧情今天')[0].dispatch('click');
-    obCard(env.doc).findAll(n => n.tagName === 'BUTTON' && n.attributes['aria-label'] === '2025-03-12')[0].dispatch('click');
-    assert.equal(env.ui.hasUnsavedWork(), true, 'picked onboarding date');
+    typeYmd(ob, '剧情今天', 2025, 3, 12);
+    assert.equal(env.ui.hasUnsavedWork(), true, 'typed onboarding date');
     byText(obCard(env.doc), '直接开始').dispatch('click');
     await tick(); await tick();
     assert.equal(env.api.raw.settings.onboardingDone, true);
@@ -2114,58 +2141,72 @@ test('updateStatus patches drawer and open settings hint in place, keeps panel, 
 const labelSelect = (root, text) => root.findAll(n => n.tagName === 'LABEL' && n.textContent.startsWith(text))[0]?.findAll(n => n.tagName === 'SELECT')[0];
 const deferred = () => { let resolve, reject; const p = new Promise((a, b) => { resolve = a; reject = b; }); return { p, resolve, reject }; };
 
-test('calendar story today shows date source; return-to-auto only after manual calibration', async () => {
-    const cases = [
-        ['manual', '2025-03-10', '手动校准（仍随剧情推进）', true],
-        ['auto', '2025-03-10', '自动识别', false],
-        ['smart', '2025-03-10', '智能识别', false],
-        ['none', null, '未识别', false],
-    ];
-    for (const [src, date, label, back] of cases) {
-        const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; s.dateSource = src; s.storyDate = date; });
+test('story date mode: state.dateMode drives the auto/manual switch, api.setDateMode writes it, separate from settings.dateMode', async () => {
+    for (const [mode, label] of [['auto', '自动'], ['manual', '手动']]) {
+        const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; s.dateMode = mode; s.settings.dateMode = 'off'; });
         ui.open('calendar');
-        const ov = overlays(doc)[0];
-        const tag = ov.findAll(n => hasCls(n, 'rc-src-' + src))[0];
-        assert.ok(tag, src);
-        assert.equal(tag.textContent, label);
-        assert.equal(!!byText(ov, '交还自动'), back, `${src} return-to-auto`);
-        if (back) {
-            byText(ov, '交还自动').dispatch('click');
-            await tick();
-            assert.deepEqual(api.calls.at(-1), ['setStoryDate', null]);
-        }
+        let ov = overlays(doc)[0];
+        assert.equal(storyModeOf(ov), label);
+        assert.doesNotMatch(ov.textContent, /交还自动|手动校准|来源/, 'no old source/return wording');
+        const other = mode === 'auto' ? 'manual' : 'auto';
+        byText(storyCard(ov), other === 'auto' ? '自动' : '手动').dispatch('click');
+        await tick();
+        assert.deepEqual(api.calls.at(-1), ['setDateMode', other]);
+        assert.equal(api.raw.settings.dateMode, 'off', 'injection setting untouched');
+        assert.equal(storyModeOf(overlays(doc)[0]), other === 'auto' ? '自动' : '手动');
+        // 再点当前项不重复写入
+        const n = api.calls.length;
+        byText(storyCard(overlays(doc)[0]), other === 'auto' ? '自动' : '手动').dispatch('click');
+        await tick();
+        assert.equal(api.calls.length, n);
         ui.destroy();
     }
+    // 宿主未写入时给出可见错误
+    const t = setup(s => { s.settings.onboardingDone = true; s.dateMode = 'auto'; });
+    t.api.setDateMode = async m => { t.api.calls.push(['setDateMode', m]); };
+    t.ui.open('calendar');
+    byText(storyCard(overlays(t.doc)[0]), '手动').dispatch('click');
+    await tick(); await tick();
+    assert.match(overlays(t.doc)[0].textContent, /切换到“手动”未写入/);
+    t.ui.destroy();
+    // 旧宿主没有 setDateMode：手动=锁定当前日，自动=交还识别
+    const o = setup(s => { s.settings.onboardingDone = true; s.dateSource = 'auto'; });
+    delete o.api.setDateMode;
+    o.ui.open('calendar');
+    byText(storyCard(overlays(o.doc)[0]), '手动').dispatch('click');
+    await tick();
+    assert.deepEqual(o.api.calls.at(-1), ['setStoryDate', '2025-03-10']);
+    byText(storyCard(overlays(o.doc)[0]), '自动').dispatch('click');
+    await tick();
+    assert.deepEqual(o.api.calls.at(-1), ['setStoryDate', null]);
+    o.ui.destroy();
 });
 
-test('every mini calendar puts year input and month select in one nav row; CSS aligns them against host styles', async () => {
-    const navOf = root => root.findAll(n => hasCls(n, 'rc-mc-nav'));
-    const check = nav => {
-        const year = nav.children.find(n => hasCls(n, 'rc-year'));
-        const month = nav.children.find(n => hasCls(n, 'rc-month'));
-        assert.equal(year.tagName, 'INPUT');
-        assert.equal(month.tagName, 'SELECT');
-        assert.ok(hasCls(year, 'rc-input') && hasCls(month, 'rc-input'), 'both share the same base class');
-    };
-    const { doc, ui } = setup(s => { s.settings.onboardingDone = true; });
+test('no system date box, native select or second calendar on calendar, cycle, onboarding and anniversary editor; CSS keeps y/m/d compact', async () => {
+    const { doc, ui } = setup(s => { s.settings.onboardingDone = true; s.cycle.pregnancy = { enabled: true, probability: 0.2, conceivedDate: null }; });
     ui.open('calendar');
     byAria(overlays(doc)[0], '剧情今天').dispatch('click');
-    check(navOf(overlays(doc)[0])[0]);
+    byText(overlays(doc)[0], '＋').dispatch('click');
+    let ov = overlays(doc)[0];
+    assert.equal(nativeDate(ov).length + nativeSelect(ov).length, 0, 'calendar page');
+    assert.equal(monthGrids(ov).length, 1);
+    assert.ok(ymdGroup(ov, '纪念日日期'), 'anniversary date is compact y/m/d');
+    assert.ok(ov.findAll(n => n.attributes.role === 'radiogroup' && n.attributes['aria-label'] === '类型').length, 'event type is inline');
     ui.open('cycle');
     anchorHead(overlays(doc)[0]).dispatch('click');
-    check(navOf(overlays(doc)[0])[0]);
+    ov = overlays(doc)[0];
+    for (const d of ov.findAll(n => n.tagName === 'DETAILS')) { d.open = true; d.dispatch('toggle'); }
+    ov = overlays(doc)[0];
+    assert.equal(nativeDate(ov).length + nativeSelect(ov).length + monthGrids(ov).length, 0, 'cycle page');
     ui.destroy();
     const t2 = setup();
-    byAria(obCard(t2.doc), '剧情今天').dispatch('click');
-    check(navOf(obCard(t2.doc))[0]);
+    assert.equal(nativeDate(obCard(t2.doc)).length + nativeSelect(obCard(t2.doc)).length + monthGrids(obCard(t2.doc)).length, 0, 'onboarding');
     t2.ui.destroy();
 
     const css = await (await import('node:fs/promises')).readFile(new URL('../style.css', import.meta.url), 'utf8');
-    const rule = /\.rc-root \.rc-mc-nav > \.rc-input\s*\{([^}]*)\}/.exec(css)?.[1] || '';
-    for (const p of [/box-sizing:\s*border-box/, /(^|\s|;)height:\s*34px/, /min-height:\s*34px/, /max-height:\s*34px/, /margin:\s*0/, /padding-top:\s*0/, /padding-bottom:\s*0/, /line-height:\s*normal/, /border:\s*1px solid/, /vertical-align:\s*middle/])
-        assert.match(rule, p);
-    // 不再有只针对某个月历的年份框尺寸规则，避免三处高低不一
-    assert.doesNotMatch(css, /\.rc-(story-pick|ob-date|anchor) \.rc-year/);
+    const rule = /\.rc-root \.rc-ymd > input\.rc-input\s*\{([^}]*)\}/.exec(css)?.[1] || '';
+    for (const p of [/(^|\s|;)height:\s*34px/, /max-height:\s*34px/, /min-height:\s*0/, /margin:\s*0/]) assert.match(rule, p);
+    assert.doesNotMatch(css, /rc-mc-nav|rc-minical/, 'old mini calendar rules removed');
 });
 
 test('smart model: fetch list per connection, manual entry, partial/error notes, no cross-talk, real target', async () => {
@@ -2251,23 +2292,30 @@ test('smart model: custom API target shows chosen model; hosts without listModel
     t.ui.destroy();
 });
 
-test('period preference (浴血奋战): three choices, default unspecified, never enables pregnancy', async () => {
+test('period preference (浴血奋战): three inline choices, default unspecified, never enables pregnancy', async () => {
     const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; });
     ui.open('cycle');
-    let sel = labelSelect(overlays(doc)[0], '浴血奋战');
-    assert.deepEqual(sel.children.map(o => o.value), ['unspecified', 'avoid', 'allow']);
-    assert.equal(sel.children.find(o => o.selected).value, 'unspecified');
-    assert.match(overlays(doc)[0].textContent, /经期插入式情节偏好：只影响经期时告诉角色的偏好，不会开启怀孕/);
-    pick(sel, 'avoid');
+    const seg = () => byAria(overlays(doc)[0], '浴血奋战');
+    const checked = () => seg().children.filter(b => b.attributes['aria-checked'] === 'true').map(b => b.textContent);
+    assert.equal(seg().attributes.role, 'radiogroup');
+    assert.ok(!seg().findAll(() => true).some(n => n.tagName === 'SELECT' || n.tagName === 'OPTION'), 'no native select');
+    assert.deepEqual(seg().children.map(b => b.textContent), ['不干预', '避免', '允许']);
+    assert.deepEqual(checked(), ['不干预']);
+    assert.ok(!seg().parentNode.closest('rc-fold'), 'directly visible, not inside a fold');
+    assert.doesNotMatch(overlays(doc)[0].textContent, /经期插入式情节偏好：只影响/, 'no long explanation');
+    byText(seg(), '避免').dispatch('click');
     await tick();
     assert.deepEqual(api.calls.at(-1), ['updateCycle', { periodPreference: 'avoid' }]);
     assert.equal(api.raw.cycle.pregnancy.enabled, false);
     assert.match(api.getPromptView('cycle', 'notice').actual, /避免插入式情节/);
-    sel = labelSelect(overlays(doc)[0], '浴血奋战');
-    assert.equal(sel.children.find(o => o.selected).value, 'avoid');
-    // 周期“仅用户”：说明不会发送
+    assert.deepEqual(checked(), ['避免']);
+    const n = api.calls.length;
+    byText(seg(), '避免').dispatch('click');
+    await tick();
+    assert.equal(api.calls.length, n, 'clicking the current choice does not write');
+    // 周期“仅用户”：短句说明不会发送
     await api.updateCycle({ mode: 'player' });
-    assert.match(overlays(doc)[0].textContent, /周期选了“仅用户”，这项偏好不会发送/);
+    assert.match(overlays(doc)[0].textContent, /周期为“仅用户”，这项不发送/);
     assert.equal(buildInjection(structuredClone(api.raw)).includes('插入式'), false);
     ui.destroy();
 });
@@ -2279,7 +2327,7 @@ test('pregnancy mode: legacy missing mode stays fixed with 0; phase mode edits f
     let ov = overlays(t1.doc)[0];
     assert.equal(byText(ov, '固定').getAttribute('aria-checked'), 'true');
     assert.equal(labelInput(ov, '怀孕概率%').value, '0');
-    assert.match(ov.textContent, /当前模拟概率：0%/);
+    assert.match(ov.textContent, /当前概率 0% · 固定/);
     assert.match(ov.textContent, /概率只是剧情参数，不是医学数值/);
     byText(ov, '按阶段').dispatch('click');
     await tick();
@@ -2289,14 +2337,14 @@ test('pregnancy mode: legacy missing mode stays fixed with 0; phase mode edits f
     const phaseVal = k => byAria(overlays(t1.doc)[0], k + '概率').value;
     assert.deepEqual(['经期', '卵泡期', '排卵期', '黄体期'].map(phaseVal), ['2', '10', '30', '3'], 'defaults from cycle.js');
     // 剧情日 2025-03-10 为经期第 3 天
-    assert.match(ov.textContent, /当前模拟概率：2%（经期）/);
+    assert.match(ov.textContent, /当前概率 2%（经期） · 按阶段/);
     assert.equal(byText(ov, '恢复默认').getAttribute('disabled'), '', 'nothing to reset yet');
     pick(byAria(ov, '经期概率'), '7.5');
     await tick();
     assert.deepEqual(t1.api.calls.at(-1)[1].pregnancy.phaseProbabilities, { period: 0.075 });
     ov = overlays(t1.doc)[0];
     assert.equal(phaseVal('经期'), '7.5');
-    assert.match(ov.textContent, /当前模拟概率：7\.5%（经期）/);
+    assert.match(ov.textContent, /当前概率 7\.5%（经期） · 按阶段/);
     pick(byAria(ov, '排卵期概率'), '150');
     await tick();
     assert.deepEqual(t1.api.calls.at(-1)[1].pregnancy.phaseProbabilities, { period: 0.075, ovulation: 1 }, 'clamped to 0..1, other phases kept');
@@ -2314,10 +2362,10 @@ test('pregnancy mode: legacy missing mode stays fixed with 0; phase mode edits f
     t2.api.tryPregnancy = async () => ({ eligible: false, conceived: false, reason: 'no-date' });
     t2.ui.open('cycle');
     ov = overlays(t2.doc)[0];
-    assert.match(ov.textContent, /当前模拟概率：缺少剧情日期，无法按阶段计算/);
+    assert.match(ov.textContent, /当前概率：缺少剧情日期，无法按阶段计算/);
     byText(ov, '试算一下').dispatch('click');
     await tick();
-    assert.match(overlays(t2.doc)[0].textContent, /无法试算（缺少剧情日期，无法按阶段计算）/);
+    assert.equal(overlays(t2.doc)[0].findAll(n => hasCls(n, 'rc-preg-result'))[0].textContent, '试算：无法判定（缺少剧情日期，无法按阶段计算）');
     t2.ui.destroy();
 
     // 总开关保持关闭时不显示判定方式
@@ -2325,4 +2373,305 @@ test('pregnancy mode: legacy missing mode stays fixed with 0; phase mode edits f
     t3.ui.open('cycle');
     assert.equal(byText(overlays(t3.doc)[0], '按阶段'), undefined);
     t3.ui.destroy();
+});
+
+// ---------- 0.1.8：去掉示例与长解释、周期页内嵌分段选择、怀孕按需展开 ----------
+// 把面板里所有折叠和提示词编辑器都展开，确保“看得到的一切”里都没有示例
+function expandAll(doc) {
+    for (let i = 0; i < 6; i++) {
+        const closed = overlays(doc)[0].findAll(n => n.tagName === 'DETAILS' && !('open' in n.attributes));
+        const edit = byText(overlays(doc)[0], '编辑');
+        if (!closed.length && !edit) return;
+        for (const d of closed) { d.setAttribute('open', ''); d.open = true; d.dispatch('toggle'); }
+        if (edit) edit.dispatch('click');
+    }
+}
+
+test('0.1.8: calendar, cycle and settings show no fictional samples or example text, even fully expanded', () => {
+    const { doc, ui } = setup(s => {
+        s.settings.onboardingDone = true; s.settings.smartEnabled = true;
+        s.cycle.pregnancy = { enabled: true, mode: 'phase', probability: 0.2, conceivedDate: null };
+        s.cycle.reactions = [{ name: '腹痛', probability: 0.6 }];
+    });
+    for (const tab of ['calendar', 'cycle', 'settings']) {
+        ui.open(tab);
+        expandAll(doc);
+        const ov = overlays(doc)[0];
+        if (tab === 'calendar') byText(ov, '＋').dispatch('click');
+        assert.ok(noSample(overlays(doc)[0]), tab + ': no sample / example');
+        assert.doesNotMatch(overlays(doc)[0].textContent, /不会发送）|虚构内容/, tab);
+    }
+    ui.destroy();
+    // 独立 API 编辑框同样不用举例占位
+    const t = setupCustom();
+    byText(t.ov(), '＋ 添加').dispatch('click');
+    assert.ok(noSample(t.ov()), 'connection editor has no example placeholders');
+    t.ui.destroy();
+});
+
+test('0.1.8: prompt editors start collapsed on all three pages; settings keeps one injection preview with last-assembly check', () => {
+    const { doc, ui, api } = setup(s => { s.settings.onboardingDone = true; });
+    const get = api.getState;
+    api.getState = () => ({ ...get(), requestCheck: { date: 'present', cycle: 'present', anniversaries: 'off' } });
+    for (const tab of ['calendar', 'cycle', 'settings']) {
+        ui.open(tab);
+        const ov = overlays(doc)[0];
+        assert.equal(promptAreas(ov).length, 0, tab + ': no template editor by default');
+        assert.equal(ov.findAll(n => hasCls(n, 'rc-actual')).length, 0, tab + ': no actual preview by default');
+        assert.ok(ov.findAll(n => hasCls(n, 'rc-prompt')).every(d => !('open' in d.attributes)), tab + ': prompt folds collapsed');
+    }
+    const ov = overlays(doc)[0];
+    const preview = ov.findAll(n => n.tagName === 'SUMMARY' && n.textContent === '注入预览');
+    assert.equal(preview.length, 1, 'one folded injection preview');
+    assert.ok(preview[0].parentNode.tagName === 'DETAILS' && !('open' in preview[0].parentNode.attributes), 'folded by default');
+    assert.equal(ov.findAll(n => hasCls(n, 'rc-inject')).length, 1);
+    assert.equal(ov.findAll(n => hasCls(n, 'rc-inject-check')).length, 3, 'last assembly once per row');
+    ui.destroy();
+});
+
+test('0.1.8: off / player / reminders off show only the switch, no explanation, no editor', async () => {
+    const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; s.cycle.mode = 'player'; s.settings.anniversaries.enabled = false; });
+    ui.open('cycle');
+    let ov = overlays(doc)[0];
+    assert.equal(byText(ov, '仅用户').getAttribute('aria-checked'), 'true');
+    assert.equal(promptBox(doc), undefined);
+    const mode = ov.findAll(n => hasCls(n, 'rc-mode'))[0];
+    assert.equal(mode.findAll(n => hasCls(n, 'rc-hint')).length, 0, 'no hint under modes');
+    ui.open('calendar');
+    ov = overlays(doc)[0];
+    assert.equal(labelInput(ov, '纪念日提醒').checked, false);
+    assert.equal(ov.findAll(n => hasCls(n, 'rc-mode')).length, 0, 'reminders off: no mode block');
+    const cb = labelInput(ov, '纪念日提醒');
+    cb.checked = true; cb.dispatch('change');
+    await tick();
+    ov = overlays(doc)[0];
+    assert.equal(ov.findAll(n => hasCls(n, 'rc-mode')).length, 1, 'reminders on: modes back');
+    assert.ok(promptBox(doc), 'and the collapsed prompt view');
+    for (const t of ['简短告诉角色', '请角色自然地关心你', '按你写的话告诉角色']) assert.doesNotMatch(ov.textContent, new RegExp(t));
+    assert.equal(api.raw.cycle.mode, 'player', 'nothing else rewritten');
+    ui.destroy();
+});
+
+test('0.1.8: cycle page has no native select; regularity, period preference and month are inline segmented choices', async () => {
+    const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; s.cycle.pregnancy = { enabled: true, probability: 0.2, conceivedDate: null }; });
+    ui.open('cycle');
+    const ov = () => overlays(doc)[0];
+    const noSelect = () => ov().findAll(n => n.tagName === 'SELECT' || n.tagName === 'OPTION').length === 0;
+    assert.ok(noSelect(), 'no select on the cycle page');
+    // 常用项一屏可见：不在任何折叠里
+    const basics = ov().findAll(n => hasCls(n, 'rc-basics'))[0];
+    assert.ok(basics && !basics.closest('rc-fold'), 'basics card is not folded');
+    for (const a of ['上次经期开始', '规律', '浴血奋战']) assert.ok(byAria(basics, a), a + ' visible in basics');
+    assert.ok(basics.findAll(n => n.tagName === 'INPUT' && n.attributes.min === '14').length, 'cycle length visible');
+    const reg = byAria(ov(), '规律');
+    assert.equal(reg.attributes.role, 'radiogroup');
+    assert.deepEqual(reg.children.map(b => b.textContent), ['规律', '偶有波动', '不规律']);
+    assert.equal(byText(reg, '规律').getAttribute('aria-checked'), 'true');
+    byText(reg, '偶有波动').dispatch('click');
+    await tick();
+    assert.deepEqual(api.calls.at(-1), ['updateCycle', { regularity: 'occasional' }]);
+    assert.equal(byText(byAria(ov(), '规律'), '偶有波动').getAttribute('aria-checked'), 'true');
+    // 上次经期：一行年月日，全程无原生 select / 日期框，也没有月历；打开不写入
+    const n = api.calls.length;
+    anchorHead(ov()).dispatch('click');
+    assert.ok(noSelect(), 'anchor editor has no select');
+    assert.equal(nativeDate(ov()).length + monthGrids(ov()).length, 0);
+    assert.ok(ymdGroup(ov(), '上次经期开始'));
+    assert.equal(api.calls.length, n, 'opening never writes');
+    // 周期跟剧情日，没有独立的自动/手动
+    assert.equal(byAria(ov(), '剧情日期'), undefined, 'no auto/manual switch on the cycle page');
+    // 阶段描述、反应、提示词各自收起
+    for (const t of ['怎么告诉角色', '阶段描述', '随机反应', '细调概率']) {
+        const s = ov().findAll(x => x.tagName === 'SUMMARY' && x.textContent === t)[0];
+        assert.ok(s, t + ' fold exists');
+        assert.ok(!('open' in s.parentNode.attributes), t + ' collapsed by default');
+    }
+    assert.equal(ov().findAll(x => x.tagName === 'SUMMARY' && ['高级', '试算'].includes(x.textContent)).length, 0, 'no catch-all advanced fold, try not folded');
+    ui.destroy();
+});
+
+test('0.1.8: pregnancy off is just a switch; on shows current chance and one-line rule, details on demand, status and reset kept', async () => {
+    const t1 = setup(s => { s.settings.onboardingDone = true; });
+    t1.ui.open('cycle');
+    const card = root => root.findAll(n => hasCls(n, 'rc-preg'))[0];
+    let c = card(overlays(t1.doc)[0]);
+    assert.equal(c.findAll(n => n.tagName === 'DETAILS').length, 0, 'off: no folds');
+    assert.equal(c.findAll(n => hasCls(n, 'rc-hint')).length, 0, 'off: no explanation');
+    assert.equal(labelInput(c, '允许怀孕情节').checked, false);
+    t1.ui.destroy();
+
+    const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; s.cycle.pregnancy = { enabled: true, mode: 'phase', probability: 0.2, conceivedDate: null }; });
+    ui.open('cycle');
+    c = card(overlays(doc)[0]);
+    const now = c.findAll(n => hasCls(n, 'rc-preg-now'))[0];
+    assert.ok(now && !now.closest('rc-fold'), 'current chance outside folds');
+    assert.equal(now.textContent, '当前概率 2%（经期） · 按阶段');
+    const rule = c.findAll(n => hasCls(n, 'rc-preg-rule'));
+    assert.equal(rule.length, 1, 'one rule line');
+    assert.equal(rule[0].textContent, '识别到相关情节才判定，同一剧情日不叠加。');
+    // 细调在折叠里；试算直接可点，结果单行
+    const foldOf = t => c.findAll(n => n.tagName === 'SUMMARY' && n.textContent === t)[0].parentNode;
+    assert.ok(byAria(foldOf('细调概率'), '经期概率'), 'phase inputs in 细调');
+    assert.ok(byAria(foldOf('细调概率'), '判定方式'), 'mode switch in 细调');
+    const tryBtn = byText(c, '试算一下');
+    assert.ok(tryBtn && !tryBtn.closest('rc-fold'), 'try is directly visible');
+    tryBtn.dispatch('click');
+    await tick();
+    assert.deepEqual(api.calls.at(-1), ['tryPregnancy']);
+    const res = overlays(doc)[0].findAll(n => hasCls(n, 'rc-preg-result'));
+    assert.equal(res.length, 1);
+    assert.equal(res[0].textContent, '试算：没怀上 · 不写入剧情');
+    // 已受孕：显示状态和重置，不再显示当前概率与试算
+    api.raw.cycle.pregnancy.conceivedDate = '2025-03-01';
+    ui.refresh();
+    c = card(overlays(doc)[0]);
+    assert.match(c.textContent, /受孕 2025-03-01 · 预产期 2025-11-22/);
+    assert.match(overlays(doc)[0].textContent, /孕 3 周 2 天/);
+    assert.equal(c.findAll(n => hasCls(n, 'rc-preg-now')).length, 0);
+    assert.equal(byText(c, '试算一下'), undefined);
+    byText(c, '重置').dispatch('click');
+    await tick();
+    assert.equal(api.calls.at(-1)[1].pregnancy.conceivedDate, null);
+    ui.destroy();
+});
+
+test('0.1.8 style: segmented choice follows theme colors; prompt fold and mini calendar drop extra borders; no sample rules', async () => {
+    const css = await (await import('node:fs/promises')).readFile(new URL('../style.css', import.meta.url), 'utf8');
+    const seg = /\.rc-seg\s*\{([^}]*)\}/.exec(css)?.[1] || '';
+    assert.match(seg, /background:\s*var\(--rc-soft\)/);
+    const on = /\.rc-root \.rc-seg \.rc-btn\.rc-on\s*\{([^}]*)\}/.exec(css)?.[1] || '';
+    assert.match(on, /var\(--rc-accent\)/);
+    assert.match(on, /color:\s*var\(--rc-fg\)/);
+    assert.doesNotMatch(css, /rc-sample|rc-example/);
+    assert.doesNotMatch(/\.rc-fold\.rc-prompt\s*\{([^}]*)\}/.exec(css)?.[1] || '', /border/);
+    // 三页同高：面板固定高度，标题不收缩，中间可滚动；内嵌与原生 Popup 都不再把滚动交出去
+    const sheet = /\n\.rc-sheet\s*\{([^}]*)\}/.exec(css)?.[1] || '';
+    assert.match(sheet, /(^|\s|;)height:\s*min\(86vh, 86dvh\)/);
+    assert.match(/\n\.rc-head\s*\{([^}]*)\}/.exec(css)?.[1] || '', /flex:\s*0 0 auto/);
+    const body = /\n\.rc-body\s*\{([^}]*)\}/.exec(css)?.[1] || '';
+    for (const p of [/flex:\s*1 1 auto/, /min-height:\s*0/, /overflow-y:\s*auto/, /overflow-anchor:\s*none/]) assert.match(body, p);
+    assert.match(/\.rc-popup \.rc-sheet\s*\{([^}]*)\}/.exec(css)?.[1] || '', /(^|\s|;)height:\s*min\(76vh, 76dvh\)/);
+    assert.match(/\.rc-inline \.rc-sheet\s*\{([^}]*)\}/.exec(css)?.[1] || '', /(^|\s|;)height:\s*min\(70vh, 70dvh\)/);
+    assert.doesNotMatch(css, /\.rc-(popup|inline) \.rc-body\s*\{[^}]*overflow:\s*visible/, 'body keeps its own scroll in every host');
+    assert.match(css, /\.rc-popup > \.rc-sheet\.rc-onboard\s*\{[^}]*height:\s*auto/, 'onboarding popup sizes to content');
+});
+
+// ---------- 0.1.8 收尾：谁先发现、切页滚动与折叠、焦点、默认阶段描述、编辑不重复 ----------
+test('0.1.8: discovery choice is inline, defaults to random, custom text editable; hidden while pregnancy is off', async () => {
+    const off = setup(s => { s.settings.onboardingDone = true; });
+    off.ui.open('cycle');
+    assert.equal(byAria(overlays(off.doc)[0], '谁先发现'), undefined, 'off: only the switch');
+    off.ui.destroy();
+
+    const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; s.cycle.pregnancy = { enabled: true, probability: 0.2, conceivedDate: null }; });
+    ui.open('cycle');
+    const seg = () => byAria(overlays(doc)[0], '谁先发现');
+    assert.equal(seg().attributes.role, 'radiogroup');
+    assert.deepEqual(seg().children.map(b => b.textContent), ['随机', '自己', '对方', '朋友', '意外', '自定义']);
+    assert.equal(byText(seg(), '随机').getAttribute('aria-checked'), 'true', 'default random');
+    assert.equal(nativeSelect(overlays(doc)[0]).length, 0);
+    byText(seg(), '朋友').dispatch('click');
+    await tick();
+    assert.deepEqual(api.calls.at(-1), ['updateCycle', { discovery: 'friend' }]);
+    assert.equal(byText(seg(), '朋友').getAttribute('aria-checked'), 'true');
+    assert.equal(byAria(overlays(doc)[0], '自定义发现方式'), undefined);
+    byText(seg(), '自定义').dispatch('click');
+    await tick();
+    assert.deepEqual(api.calls.at(-1), ['updateCycle', { discovery: 'custom' }]);
+    const box = byAria(overlays(doc)[0], '自定义发现方式');
+    assert.equal(box.attributes.placeholder, '谁、怎样发现');
+    pick(box, '  体检时医生说的  ');
+    await tick();
+    assert.deepEqual(api.calls.at(-1), ['updateCycle', { discoveryText: '体检时医生说的' }]);
+    assert.equal(byAria(overlays(doc)[0], '自定义发现方式').value, '体检时医生说的', 'custom text kept');
+    // 受孕后仍可改
+    api.raw.cycle.pregnancy.conceivedDate = '2025-03-01';
+    ui.refresh();
+    assert.ok(seg(), 'discovery stays editable after conception');
+    ui.destroy();
+});
+
+test('0.1.8: each tab remembers its own scroll; folds keep state across tab switches and close/reopen', () => {
+    const { doc, ui } = setup(s => { s.settings.onboardingDone = true; });
+    ui.open('calendar');
+    const body = () => overlays(doc)[0].querySelector('rc-body');
+    const tab = t => overlays(doc)[0].findAll(n => hasCls(n, 'rc-tab') && n.textContent === t)[0];
+    assert.equal(overlays(doc)[0].querySelector('rc-sheet').getAttribute('data-tab'), 'calendar');
+    body().scrollTop = 120;
+    tab('周期').dispatch('click');
+    assert.equal(body().scrollTop, 0, 'new tab starts at its own top');
+    body().scrollTop = 40;
+    // 展开“随机反应”，原生 details 自己展开，不重建面板
+    const sheetBefore = overlays(doc)[0].querySelector('rc-sheet');
+    const sum = overlays(doc)[0].findAll(n => n.tagName === 'SUMMARY' && n.textContent === '随机反应')[0];
+    sum.parentNode.open = true; sum.parentNode.dispatch('toggle');
+    assert.equal(overlays(doc)[0].querySelector('rc-sheet'), sheetBefore, 'toggling a fold does not rebuild');
+    assert.equal(body().scrollTop, 40, 'toggling a fold does not jump');
+    tab('日历').dispatch('click');
+    assert.equal(body().scrollTop, 120, 'calendar scroll restored');
+    tab('周期').dispatch('click');
+    assert.equal(body().scrollTop, 40, 'cycle scroll restored');
+    const isOpen = () => 'open' in overlays(doc)[0].findAll(n => n.tagName === 'SUMMARY' && n.textContent === '随机反应')[0].parentNode.attributes;
+    assert.ok(isOpen(), 'fold stays open after switching tabs');
+    // 刷新（宿主状态变化）不改滚动与折叠
+    ui.refresh();
+    assert.equal(body().scrollTop, 40);
+    assert.ok(isOpen());
+    // 关掉再打开，折叠状态仍保留
+    byText(overlays(doc)[0], '×').dispatch('click');
+    assert.equal(overlays(doc).length, 0);
+    ui.open('cycle');
+    assert.ok(isOpen(), 'fold kept after close and reopen');
+    ui.destroy();
+});
+
+test('0.1.8: rebuilding after a write keeps focus on the same control; switching tabs keeps focus on the tab', async () => {
+    const env = withDialogs(makeDocument());
+    globalThis.document = env.doc;
+    const s = defaultState(); s.settings.onboardingDone = true;
+    const api = makeApi(s);
+    const ui = mountUI(api); api.bind(ui);
+    const { doc } = env;
+    ui.open('cycle');
+    const reg = () => byAria(overlays(doc)[0], '规律');
+    const b = byText(reg(), '偶有波动');
+    b.focus();
+    b.dispatch('click');
+    await tick(); await tick();
+    assert.equal(doc.activeElement.textContent, '偶有波动', 'focus restored on the rebuilt button');
+    assert.ok(overlays(doc)[0].contains(doc.activeElement));
+    const tab = overlays(doc)[0].findAll(n => hasCls(n, 'rc-tab') && n.textContent === '设置')[0];
+    tab.focus();
+    tab.dispatch('click');
+    assert.equal(doc.activeElement.textContent, '设置', 'tab keeps focus after switching');
+    assert.ok(overlays(doc)[0].contains(doc.activeElement));
+    ui.destroy();
+});
+
+test('0.1.8: prompt editor shows either the real preview or the template, never both', () => {
+    const { doc, ui } = setup(s => { s.settings.onboardingDone = true; });
+    ui.open('cycle');
+    const d = openPrompt(doc);
+    assert.equal(d.findAll(n => hasCls(n, 'rc-actual')).length, 1, 'real preview first');
+    assert.equal(promptAreas(d).length, 0);
+    byText(d, '编辑').dispatch('click');
+    const d2 = promptBox(doc);
+    assert.equal(d2.findAll(n => hasCls(n, 'rc-actual')).length, 0, 'editing hides the preview');
+    assert.equal(promptAreas(d2).length, 1);
+    byText(d2, '取消').dispatch('click');
+    assert.equal(promptBox(doc).findAll(n => hasCls(n, 'rc-actual')).length, 1, 'cancel returns to preview');
+    ui.destroy();
+});
+
+test('0.1.8: default phase descriptions are short and concrete; custom text still wins', async () => {
+    const { DEFAULT_DESCRIPTIONS } = await import('../cycle.js');
+    for (const [k, v] of Object.entries(DEFAULT_DESCRIPTIONS)) {
+        assert.ok(v.length <= 14, k + ' short');
+        assert.doesNotMatch(v, /可能|因人而异|角色设定|也可能/, k + ' no hedging');
+    }
+    assert.match(DEFAULT_DESCRIPTIONS.period, /下腹发胀/);
+    assert.match(DEFAULT_DESCRIPTIONS.ovulation, /分泌物增多/);
+    assert.match(DEFAULT_DESCRIPTIONS.luteal, /胸部发胀/);
+    const info = getCycleInfo({ seed: 's', anchorDate: '2025-03-08', length: 28, periodLength: 5, phaseDescriptions: { period: '自定义' } }, '2025-03-10');
+    assert.equal(info.description, '自定义');
 });

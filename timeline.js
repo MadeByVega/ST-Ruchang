@@ -41,17 +41,23 @@ export function parseDate(text, base = null) {
 export function fingerprint(text) { let h=2166136261; for(const c of String(text)) { h^=c.charCodeAt(0); h=Math.imul(h,16777619); } return (h>>>0).toString(36); }
 export function messagesHash(messages) { return fingerprint(JSON.stringify(messages.map(m=>[m.mes,m.is_system,m.send_date]))); }
 const eventPatterns = [ ['first_meet','初见',/初次见面|第一次见面|初遇|first met|met for the first time/i], ['first_date','第一次约会',/第一次约会|首次约会|first date/i], ['relationship','开始交往',/开始交往|正式交往|确定关系|成为恋人|became a couple|started dating/i], ['birthday','生日',/今天(?:是|为).{0,12}生日|(?:my|your|his|her) birthday is today|today is .{0,20}birthday/i] ];
-export function deriveTimeline(messages, calibration = null, anchorSource = 'manual') {
+export function deriveTimeline(messages, calibration = null, anchorSource = 'manual', manualLock = null) {
     let date = null, year=null, source='none'; const events=[];
     const anchored = calibration && Number.isInteger(calibration.index) && calibration.index>=0 && calibration.index<=messages.length && validDate(calibration.date) && calibration.prefix === messagesHash(messages.slice(0, calibration.index));
+    const locked=manualLock && Number.isInteger(manualLock.index) && manualLock.index>=0;
+    const lockAt=locked ? Math.min(manualLock.index,messages.length) : null;
+    const lockDate=locked && validDate(manualLock.date) ? manualLock.date : null;
     for (let i=0;i<messages.length;i++) {
-        if (anchored && i===calibration.index) {date=calibration.date;source=anchorSource;}
+        const afterLock=locked && i>=lockAt;
+        if (afterLock) {date=lockDate;source=date ? 'manual' : 'none';}
+        else if (anchored && i===calibration.index) {date=calibration.date;source=anchorSource;}
         const m=messages[i]; if (m.is_system || typeof m.mes !== 'string') continue;
-        const explicit=parseDate(m.mes,null);
-        date=parseDate(m.mes,date); if (explicit) source='auto'; year=parseStoryYear(m.mes,year);
+        if(!afterLock) {const explicit=parseDate(m.mes,null);date=parseDate(m.mes,date);if(explicit)source='auto';}
+        year=parseStoryYear(m.mes,year);
         if (!date || /回忆|回想|想起|曾经|当年|往事|remembered|recalled|flashback/i.test(m.mes)) continue;
         for (const [type,title,pattern] of eventPatterns) if(pattern.test(m.mes)) events.push({id:`auto-${type}-${fingerprint(m.send_date || `index:${i}`)}`,title,date,type,source:'auto'});
     }
-    if (anchored && calibration.index===messages.length) {date=calibration.date;source=anchorSource;}
+    if (locked) {date=lockDate;source=date ? 'manual' : 'none';}
+    else if (anchored && calibration.index===messages.length) {date=calibration.date;source=anchorSource;}
     return {storyDate:date, storyYear:date?.slice(0,4) || year, dateSource:date ? source : 'none', events:[...new Map(events.map(e=>[e.id,e])).values()]};
 }

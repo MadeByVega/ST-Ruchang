@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
+import {messagesHash} from '../timeline.js';
 import {createUpdateReloadGuard} from '../update-reload.js';
 import {createUpdateChecker} from '../update-check.js';
 import {checkAssembled} from '../request-check.js';
@@ -65,14 +66,14 @@ test('只查本插件，重复版本不再提醒，失败静默且旧请求不�
 test('manifest 和模块使用同一版本 URL，旧安装目录保持不变',async()=>{
  const manifest=JSON.parse(await readFile(new URL('../manifest.json',import.meta.url),'utf8'));
  const source=await readFile(new URL('../index.js',import.meta.url),'utf8');
- assert.equal(manifest.version,'0.1.7'); assert.equal(manifest.hooks.update,'onExtensionUpdate');
+ assert.equal(manifest.version,'0.1.8'); assert.equal(manifest.hooks.update,'onExtensionUpdate');
  for(const [asset,expected] of [[manifest.js,'index.js'],[manifest.css,'style.css']]) {
   const base=new URL('https://example.test/scripts/extensions/third-party/ST-Ruchang/');
   const url=new URL(asset,base);
-  assert.equal(url.pathname,base.pathname+expected); assert.equal(url.search,'?v=0.1.7');
+  assert.equal(url.pathname,base.pathname+expected); assert.equal(url.search,'?v=0.1.8');
   assert.ok((await readFile(new URL('../'+expected,import.meta.url))).length>0);
  }
- for(const name of ['ui','cycle','timeline','storage','smart','custom-connections','pregnancy','date-prompt','update-reload','request-check','update-check','models']) assert.ok(source.includes(`'./${name}.js?v=0.1.7'`));
+ for(const name of ['ui','cycle','timeline','storage','smart','custom-connections','pregnancy','date-prompt','update-reload','request-check','update-check','models']) assert.ok(source.includes(`'./${name}.js?v=0.1.8'`));
 });
 
 test('剧情日模板始终保留事实，未启用或仅自己看不注入',async()=>{
@@ -136,10 +137,12 @@ test('酒馆适配：隔离聊天、剧情校准、智能接续及关闭清理',
   .replace("'/script.js'",`'data:text/javascript,export%20function%20isGenerating()%7Breturn%20false%7D'`)
   .replace("'/scripts/group-chats.js'",`'data:text/javascript,export%20const%20is_group_generating%3Dfalse'`)
   .replace(/'\.\/ui\.js\?v=[^']+'/,`'data:text/javascript,export%20function%20mountUI(api)%7BglobalThis.__ruchangApi%3Dapi%3Breturn%20%7Brefresh()%7B%7D%7D%7D'`);
- for(const name of ['cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js']) source=source.replace(`'./${name}?v=0.1.7'`,`'${new URL('../'+name+'?v=0.1.7',import.meta.url).href}'`);
+ for(const name of ['cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js']) source=source.replace(`'./${name}?v=0.1.8'`,`'${new URL('../'+name+'?v=0.1.8',import.meta.url).href}'`);
  await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
  const api=globalThis.__ruchangApi;
- assert.equal(api.getState().storyDate,'2026-01-01'); assert.equal(api.getState().dateSource,'auto');
+ assert.equal(api.getState().storyDate,'2026-01-01'); assert.equal(api.getState().dateSource,'auto');assert.equal(api.getState().dateMode,'auto');
+ api.setDateMode('manual');assert.equal(api.getState().storyDate,'2026-01-01');assert.equal(api.getState().dateSource,'manual');
+ api.setDateMode('auto');assert.equal(api.getState().storyDate,'2026-01-01');assert.equal(api.getState().dateSource,'auto');
  api.updateSettings({dateMode:'off'}); assert.equal(api.getPromptView('date','off').actual,'');
  assert.equal(api.getState().storyDate,'2026-01-01'); assert.ok(api.getPromptView('cycle','notice').actual);
  assert.equal(api.getState().preview.includes('当前剧情日期'),false); api.updateSettings({dateMode:'notice'});
@@ -179,14 +182,17 @@ test('酒馆适配：隔离聊天、剧情校准、智能接续及关闭清理',
  assert.equal(api.getPromptView('date','notice').actual,'今天：2026-01-01');
  api.updateSettings({dateTemplate:'请记住剧情日期'}); assert.equal(api.getPromptView('date','notice').actual,'2026-01-01 请记住剧情日期');
  api.updateSettings({dateTemplate:''}); assert.equal(api.getPromptView('date','notice').actual,'当前剧情日期：2026-01-01。');
- api.setStoryDate('2026-01-05'); assert.equal(api.getState().storyDate,'2026-01-05');assert.equal(api.getState().dateSource,'manual');
- a.chat.push({mes:'次日'}); handlers.received(); assert.equal(api.getState().storyDate,'2026-01-06');assert.equal(api.getState().dateSource,'manual');
- assert.match(prompts.at(-1)[1],/2026-01-06/); assert.equal(prompts.at(-1)[3],1);
+ api.setStoryDate('2026-01-05'); assert.equal(api.getState().storyDate,'2026-01-05');assert.equal(api.getState().dateSource,'manual');assert.equal(api.getState().dateMode,'manual');
+ a.chat.push({mes:'次日'}); handlers.received(); assert.equal(api.getState().storyDate,'2026-01-05');assert.equal(api.getState().dateSource,'manual');assert.equal(api.getState().cycleInfo.date,'2026-01-05');
+ a.chat.push({mes:'2030-02-03'}); handlers.received();assert.equal(api.getState().storyDate,'2026-01-05');
+ active=b;handlers.chat();assert.equal(api.getState().dateMode,'auto');active=a;handlers.chat();assert.equal(api.getState().storyDate,'2026-01-05');
+ const reopened=mk('a',structuredClone(a.chat));reopened.chatMetadata=structuredClone(a.chatMetadata);active=reopened;handlers.chat();assert.equal(api.getState().storyDate,'2026-01-05');assert.equal(api.getState().dateMode,'manual');active=a;handlers.chat();
+ assert.match(prompts.at(-1)[1],/2026-01-05/); assert.equal(prompts.at(-1)[3],1);
  assert.deepEqual(api.getConnections(),[{id:'p',name:'模型'}]);
  await assert.rejects(api.recognizeOnce()); api.updateSettings({smartEnabled:true}); await api.recognizeOnce();
- assert.equal(api.getState().storyDate,'2026-01-10'); assert.equal(api.getState().dateSource,'smart');
- a.chat.push({mes:'次日'}); handlers.received(); assert.equal(api.getState().storyDate,'2026-01-11');
- api.setStoryDate(null);assert.equal(api.getState().dateSource,'smart');assert.equal(api.getState().storyDate,'2026-01-11');
+ assert.equal(api.getState().storyDate,'2026-01-05'); assert.equal(api.getState().dateSource,'manual');
+ a.chat.push({mes:'次日'}); handlers.received(); assert.equal(api.getState().storyDate,'2026-01-05');
+ api.setDateMode('auto');assert.equal(api.getState().dateMode,'auto');assert.equal(api.getState().dateSource,'smart');assert.equal(api.getState().storyDate,'2026-01-11');
  assert.ok(api.getState().events.some(e=>e.title==='特别的一天'));
  api.updateSettings({smartEnabled:false}); assert.equal(api.getState().storyDate,'2026-01-11');
  api.updateSettings({calendarEnabled:false}); const n=notices.length;
@@ -234,6 +240,15 @@ test('酒馆适配：隔离聊天、剧情校准、智能接续及关闭清理',
  b.ConnectionManagerRequestService.sendRequest=async(...args)=>{sent=args;return {content:'{"storyDate":null,"events":[]}'};};
  api.updateSettings({smartProfileId:'p',smartModels:{p:'chosen',[conn]:'independent-model'}});await api.recognizeOnce();
  assert.equal(sent[0],'p');assert.deepEqual(sent[4],{model:'chosen'});assert.equal(b.mainApi,'openai');
+ // Manual mode can be selected before any date exists; old calibrations remain recoverable.
+ const empty=mk('empty',[{mes:'没有日期'}]);active=empty;handlers.chat();api.setDateMode('manual');
+ assert.equal(api.getState().dateMode,'manual');assert.equal(api.getState().storyDate,null);
+ empty.chat.push({mes:'2031-03-04'});handlers.received();assert.equal(api.getState().storyDate,null);
+ api.setStoryDate('2028-01-02');assert.equal(api.getState().storyDate,'2028-01-02');api.setDateMode('auto');assert.equal(api.getState().storyDate,'2031-03-04');
+ const old=mk('old',[{mes:'2020-01-01'},{mes:'次日'}]);old.chatMetadata.ruchang={calibration:{date:'2023-01-01',index:1,prefix:messagesHash(old.chat.slice(0,1))},cycle:{},events:[],overrides:{},tombstones:[]};
+ active=old;handlers.chat();assert.equal(api.getState().storyDate,'2023-01-02');assert.equal(api.getState().dateMode,'manual');
+ old.chat.push({mes:'次日'});handlers.received();assert.equal(api.getState().storyDate,'2023-01-02');
+ api.setStoryDate(null);assert.equal(api.getState().dateMode,'auto');assert.equal(api.getState().storyDate,'2020-01-03');
 });
 
 test('自然判定严格依赖开启、剧情日和真实追加；零概率有效',async()=>{

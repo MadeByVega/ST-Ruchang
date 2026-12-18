@@ -4,18 +4,18 @@ import * as stScript from '/script.js';
 import * as stGroup from '/scripts/group-chats.js';
 import * as stExtensions from '/scripts/extensions.js';
 import * as stOpenAI from '/scripts/openai.js';
-import * as uiModule from './ui.js?v=0.1.7';
-import { getCycleInfo, buildInjection, previewPregnancy, getPromptView } from './cycle.js?v=0.1.7';
-import { deriveTimeline, messagesHash, validDate } from './timeline.js?v=0.1.7';
-import { settings, globalData, chatData, cycleData } from './storage.js?v=0.1.7';
-import { recognize, CUSTOM_PREFIX } from './smart.js?v=0.1.7';
-import { createCustomConnections } from './custom-connections.js?v=0.1.7';
-import { currentConception, resetPregnancy, considerPregnancy } from './pregnancy.js?v=0.1.7';
-import { getDatePromptView } from './date-prompt.js?v=0.1.7';
-import { createUpdateReloadGuard } from './update-reload.js?v=0.1.7';
-import { expectedLines, checkAssembled } from './request-check.js?v=0.1.7';
-import { createUpdateChecker } from './update-check.js?v=0.1.7';
-import { listModels, getSavedProfile } from './models.js?v=0.1.7';
+import * as uiModule from './ui.js?v=0.1.8';
+import { getCycleInfo, buildInjection, previewPregnancy, getPromptView } from './cycle.js?v=0.1.8';
+import { deriveTimeline, messagesHash, validDate } from './timeline.js?v=0.1.8';
+import { settings, globalData, chatData, cycleData } from './storage.js?v=0.1.8';
+import { recognize, CUSTOM_PREFIX } from './smart.js?v=0.1.8';
+import { createCustomConnections } from './custom-connections.js?v=0.1.8';
+import { currentConception, resetPregnancy, considerPregnancy } from './pregnancy.js?v=0.1.8';
+import { getDatePromptView } from './date-prompt.js?v=0.1.8';
+import { createUpdateReloadGuard } from './update-reload.js?v=0.1.8';
+import { expectedLines, checkAssembled } from './request-check.js?v=0.1.8';
+import { createUpdateChecker } from './update-check.js?v=0.1.8';
+import { listModels, getSavedProfile } from './models.js?v=0.1.8';
 
 const context = () => SillyTavern.getContext();
 const customConnections=createCustomConnections(context,()=>stUser.accountsEnabled && !stUser.currentUser ? null : (stUser.getCurrentUserHandle?.() || stUser.currentUser?.handle || 'default-user'));
@@ -25,21 +25,27 @@ let view, cachedKey='', cachedTimeline, seenChat=null, seenEvents=new Set(), obs
 export function onExtensionUpdate() { updateChecker?.invalidate(); reloadGuard?.onUpdate(); }
 function state() {
     const c=context(), opts=settings(c);
-    if (!c.chatId) return {settings:opts,storyDate:null,storyYear:null,dateSource:'none',events:[],cycle:{},cycleInfo:null,preview:'',requestCheck:null,updateStatus:reloadGuard?.getStatus() ?? null};
+    if (!c.chatId) return {settings:opts,storyDate:null,storyYear:null,dateSource:'none',dateMode:'auto',events:[],cycle:{},cycleInfo:null,preview:'',requestCheck:null,updateStatus:reloadGuard?.getStatus() ?? null};
     const data=chatData(c), baseCycle=cycleData(c,user_avatar), hash=hashMessages(c);
     const cycle={...baseCycle,pregnancy:{...baseCycle.pregnancy,conceivedDate:currentConception(data,c.chat,chatKey(c),user_avatar,baseCycle.pregnancy?.conceivedDate)}};
     const smart=(data.smart || []).filter(x=>x.index<=c.chat.length && x.prefix===messagesHash(c.chat.slice(0,x.index)));
     const lastDate=smart.filter(x=>x.storyDate).at(-1);
     const cal=data.calibration, validCal=cal && Number.isInteger(cal.index) && cal.index>=0 && cal.index<=c.chat.length && cal.prefix===messagesHash(c.chat.slice(0,cal.index)) && validDate(cal.date) ? cal : null;
-    const useSmart=lastDate && (!validCal || lastDate.index>validCal.index);
-    const anchor=useSmart ? {date:lastDate.storyDate,index:lastDate.index,prefix:lastDate.prefix} : validCal;
+    // A pre-0.1.8 calibration becomes a manual lock at its last visible date.
+    // Explicit auto mode ignores old calibration while retaining the original data.
+    const legacy=!['auto','manual'].includes(data.dateMode) && !!validCal;
+    const useSmart=lastDate && (!legacy || !validCal || lastDate.index>validCal.index);
+    const anchor=useSmart ? {date:lastDate.storyDate,index:lastDate.index,prefix:lastDate.prefix} : (legacy ? validCal : null);
     const anchorSource=useSmart ? 'smart' : 'manual';
-    const key=JSON.stringify([chatKey(c),hash,anchor,anchorSource]);
-    if (cachedKey!==key) { cachedTimeline=deriveTimeline(c.chat,anchor,anchorSource); cachedKey=key; }
+    if(legacy) { const old=deriveTimeline(c.chat,anchor,anchorSource); data.dateMode='manual';data.manualDate=old.storyDate;data.manualSince=c.chat.length;c.saveMetadataDebounced(); }
+    const dateMode=data.dateMode==='manual' ? 'manual' : 'auto';
+    const lock=dateMode==='manual' ? {date:validDate(data.manualDate)?data.manualDate:null,index:Number.isInteger(data.manualSince)&&data.manualSince>=0?data.manualSince:c.chat.length} : null;
+    const key=JSON.stringify([chatKey(c),hash,anchor,anchorSource,lock]);
+    if (cachedKey!==key) { cachedTimeline=deriveTimeline(c.chat,anchor,anchorSource,lock); cachedKey=key; }
     const result=cachedTimeline;
     const events=[...new Map([...result.events,...smart.flatMap(x=>x.events||[])].map(e=>[e.id,e])).values()].filter(e=>!(data.tombstones||[]).includes(e.id)).map(e=>({...e,...(data.overrides?.[e.id]||{})}));
     events.push(...(data.events||[]));
-    const model={settings:opts,storyDate:result.storyDate,storyYear:result.storyYear,dateSource:result.dateSource,events,cycle};
+    const model={settings:opts,storyDate:result.storyDate,storyYear:result.storyYear,dateSource:result.dateSource,dateMode,events,cycle};
     model.cycleInfo=getCycleInfo(cycle,model.storyDate);
     const dateLine=getDatePromptView(model,opts.dateMode || 'notice').actual;
     model.preview=[dateLine,buildInjection(model)].filter(Boolean).join('\n');
@@ -64,7 +70,8 @@ const api={
     reloadUpdated() { reloadGuard?.reloadUpdated(); },
     getPromptView(kind,mode) { const s=state(); return kind==='date' ? getDatePromptView(s,mode) : getPromptView(s,kind,mode); },
     updateSettings(patch) { const c=context(), g=globalData(c); g.settings={...g.settings,...patch}; c.saveSettingsDebounced(); refresh(); },
-    setStoryDate(date) { const c=requireChat(), data=chatData(c); if (date && !validDate(date)) throw new Error('日期无效'); data.calibration=date ? {date,index:c.chat.length,prefix:hashMessages(c)} : null; c.saveMetadataDebounced(); refresh(); },
+    setDateMode(mode) { if(!['auto','manual'].includes(mode))throw new Error('日期模式无效');const c=requireChat(), data=chatData(c), before=state();if(before.dateMode===mode)return;if(mode==='manual'){data.manualDate=validDate(before.storyDate)?before.storyDate:null;data.manualSince=c.chat.length;}data.dateMode=mode;c.saveMetadataDebounced();refresh(); },
+    setStoryDate(date) { if(!date)return api.setDateMode('auto');if(!validDate(date))throw new Error('日期无效');const c=requireChat(), data=chatData(c);data.dateMode='manual';data.manualDate=date;data.manualSince=c.chat.length;c.saveMetadataDebounced();refresh(); },
     saveEvent(event) { const c=requireChat(), data=chatData(c); if (!validDate(event.date) || !String(event.title||'').trim()) throw new Error('请填写名称和有效日期'); data.events ??=[]; data.overrides ??={}; const id=event.id || `manual-${crypto.randomUUID()}`; const record={...event,id,title:String(event.title).trim(),source:event.source||'manual'}; if (record.source==='auto' || id.startsWith('auto-') || id.startsWith('smart-')) data.overrides[id]=record; else { const i=data.events.findIndex(e=>e.id===id); if(i<0) data.events.push(record); else data.events[i]=record; } c.saveMetadataDebounced(); refresh(); },
     deleteEvent(id) { const c=requireChat(), d=chatData(c); d.events=(d.events||[]).filter(e=>e.id!==id); d.tombstones ??=[]; if (!d.tombstones.includes(id)) d.tombstones.push(id); c.saveMetadataDebounced(); refresh(); },
     updateCycle(patch) { const c=requireChat(), opts=settings(c), shared=opts.personaSharing && user_avatar, target=cycleData(c,user_avatar); if (patch.pregnancy) { const old=state().cycle.pregnancy; if (old?.conceivedDate && patch.pregnancy.conceivedDate===null) { resetPregnancy(chatData(c),c.chat,chatKey(c),user_avatar); c.saveMetadataDebounced(); } patch={...patch,pregnancy:{...patch.pregnancy,conceivedDate:patch.pregnancy.conceivedDate===null ? null : (target.pregnancy?.conceivedDate || null)}}; } if (opts.enabled && opts.cycleEnabled && !Object.hasOwn(patch,'enabled') && ['notice','care'].includes(patch.mode)) patch={...patch,enabled:true}; Object.assign(target,patch); shared ? c.saveSettingsDebounced() : c.saveMetadataDebounced(); refresh(); },
@@ -134,7 +141,7 @@ function init() {
     if (c.eventTypes.CHAT_CHANGED) c.eventSource.on(c.eventTypes.CHAT_CHANGED,onChatChanged);
     if (c.eventTypes.MESSAGE_SENT) c.eventSource.on(c.eventTypes.MESSAGE_SENT,(index)=>onNewMessage(index,'sent',true));
     if (c.eventTypes.MESSAGE_RECEIVED) c.eventSource.on(c.eventTypes.MESSAGE_RECEIVED,(index,type)=>onNewMessage(index,type,false));
-    if (c.eventTypes.MESSAGE_DELETED) c.eventSource.on(c.eventTypes.MESSAGE_DELETED,()=>{ observedCount=context().chat.length; refresh(); });
+    if (c.eventTypes.MESSAGE_DELETED) c.eventSource.on(c.eventTypes.MESSAGE_DELETED,()=>{ const now=context();observedCount=now.chat.length;if(now.chatId){const d=chatData(now);if(d.dateMode==='manual' && Number.isInteger(d.manualSince) && d.manualSince>now.chat.length){d.manualSince=now.chat.length;now.saveMetadataDebounced();}}refresh(); });
     if (c.eventTypes.PERSONA_CHANGED) c.eventSource.on(c.eventTypes.PERSONA_CHANGED,()=>{requestCheck=null;requestCheckChat=null;activeRequest=null;refresh();});
     if (c.eventTypes.GENERATION_STARTED) c.eventSource.on(c.eventTypes.GENERATION_STARTED,onGenerationStarted);
     for(const key of ['GENERATION_ENDED','GENERATION_STOPPED']) if(c.eventTypes[key]) c.eventSource.on(c.eventTypes[key],()=>{activeRequest=null;});
