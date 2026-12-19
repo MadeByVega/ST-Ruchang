@@ -1,4 +1,4 @@
-import { discoveryInstruction } from './discovery.js?v=0.1.11';
+import { discoveryInstruction } from './discovery.js?v=0.1.12';
 
 // Fictional story simulation. All dates are story dates in UTC day units.
 const DAY = 86400000;
@@ -68,7 +68,7 @@ export function getCycleInfo(cycle, storyDate) {
     if (cycle.pregnancy?.enabled === true && gestation !== null) {
         return {
             date: storyDate, day: null, length: null, phase: null, phaseName: '孕期', description: '',
-            periodStart: null, nextPeriodDate: null, daysUntilNextPeriod: null, ovulationDate: null, reactions: [],
+            periodStart: null, nextPeriodDate: null, daysUntilNextPeriod: null, ovulationDate: null, nextPhaseName: null, nextPhaseDate: null, reactions: [],
             pregnancy: { weeks: Math.floor(gestation / 7), days: gestation % 7, dueDate: formatDate(conception + 266) },
         };
     }
@@ -96,11 +96,21 @@ export function getCycleInfo(cycle, storyDate) {
     const periodLength = integer(cycle.periodLength, 5, 1, length - 1);
     const day = today - periodStart + 1;
     const ovulationDay = Math.max(periodLength + 1, length - 14);
-    let phase = 'luteal';
-    if (day <= periodLength) phase = 'period';
-    else if (cycle.ovulationEnabled === true && Math.abs(day - ovulationDay) <= 1) phase = 'ovulation';
-    else if (day < ovulationDay) phase = 'follicular';
+    const phaseAt=(cycleDay,cycleLength)=>{
+        const days=integer(cycle.periodLength,5,1,cycleLength-1), ovulation=Math.max(days+1,cycleLength-14);
+        if(cycleDay<=days)return 'period';
+        if(cycle.ovulationEnabled===true&&Math.abs(cycleDay-ovulation)<=1)return 'ovulation';
+        return cycleDay<ovulation?'follicular':'luteal';
+    };
+    const phase=phaseAt(day,length);
     const phaseName = cleanText(cycle.phaseNames?.[phase]) || DEFAULT_NAMES[phase];
+    let nextPhaseName=null,nextPhaseDate=null,nextIndex=index,futureStart=periodStart,futureEnd=periodStart+length;
+    for(let offset=1;offset<=length+1;offset++){
+        const future=today+offset;
+        while(future>=futureEnd){futureStart=futureEnd;nextIndex++;futureEnd=start(nextIndex+1);}
+        const next=phaseAt(future-futureStart+1,futureEnd-futureStart);
+        if(next!==phase){const nextDate=formatDate(future);if(nextDate){nextPhaseName=cleanText(cycle.phaseNames?.[next])||DEFAULT_NAMES[next];nextPhaseDate=nextDate;}break;}
+    }
     const description = cleanText(cycle.phaseDescriptions?.[phase]) || DEFAULT_DESCRIPTIONS[phase];
     const reactions = Array.isArray(cycle.reactions) ? cycle.reactions.flatMap((reaction, i) => {
         const name = cleanText(reaction?.name);
@@ -114,7 +124,7 @@ export function getCycleInfo(cycle, storyDate) {
         nextPeriodDate: formatDate(periodStart + length),
         daysUntilNextPeriod: periodStart + length - today,
         ovulationDate: cycle.ovulationEnabled === true ? formatDate(periodStart + ovulationDay - 1) : null,
-        reactions, pregnancy: null,
+        nextPhaseName, nextPhaseDate, reactions, pregnancy: null,
     };
 }
 

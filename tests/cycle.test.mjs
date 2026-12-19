@@ -356,3 +356,22 @@ test('legacy fixed pregnancy probability, including zero, remains unchanged', ()
     c.pregnancy.enabled = false;
     assert.equal(evaluatePregnancy(c, { date: '2024-01-01', id: 'a' }).reason, 'disabled');
 });
+
+
+test('下一个阶段日期与名称遵循当前周期，包括隐藏排卵和跨年',()=>{
+ const c=cycle();let info=getCycleInfo(c,'2024-01-01');assert.equal(info.nextPhaseName,'卵泡期');assert.equal(info.nextPhaseDate,'2024-01-06');
+ info=getCycleInfo(c,'2024-01-12');assert.equal(info.nextPhaseName,'排卵期');assert.equal(info.nextPhaseDate,'2024-01-13');
+ info=getCycleInfo(c,'2024-01-13');assert.equal(info.nextPhaseName,'黄体期');assert.equal(info.nextPhaseDate,'2024-01-16');
+ info=getCycleInfo({...c,ovulationEnabled:false},'2024-01-12');assert.equal(info.nextPhaseName,'黄体期');assert.equal(info.nextPhaseDate,'2024-01-14');
+ info=getCycleInfo({...c,anchorDate:'2024-12-28',phaseNames:{follicular:'晨光'}},'2024-12-31');assert.equal(info.nextPhaseName,'晨光');assert.equal(info.nextPhaseDate,'2025-01-02');
+});
+
+test('波动周期的下阶段与实际阶段边界一致，孕期无下一阶段',()=>{
+ const c={...cycle(),regularity:'irregular',phaseNames:{period:'月潮',luteal:'夜色'}};
+ for(const date of ['2024-01-08','2024-01-29','2024-12-30']){
+  const now=getCycleInfo(c,date),next=getCycleInfo(c,now.nextPhaseDate);
+  const previous=new Date(Date.parse(`${now.nextPhaseDate}T00:00:00Z`)-86400000).toISOString().slice(0,10);
+  assert.equal(getCycleInfo(c,previous).phase,now.phase);assert.equal(next.phase===now.phase,false);assert.equal(next.phaseName,now.nextPhaseName);
+ }
+ const pregnancy=getCycleInfo({...c,pregnancy:{enabled:true,conceivedDate:'2024-01-01'}},'2024-01-14');assert.equal(pregnancy.nextPhaseName,null);assert.equal(pregnancy.nextPhaseDate,null);
+});

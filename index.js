@@ -4,30 +4,31 @@ import * as stScript from '/script.js';
 import * as stGroup from '/scripts/group-chats.js';
 import * as stExtensions from '/scripts/extensions.js';
 import * as stOpenAI from '/scripts/openai.js';
-import * as uiModule from './ui.js?v=0.1.11';
-import { getCycleInfo, buildInjection, getPromptView } from './cycle.js?v=0.1.11';
-import { deriveTimeline, messagesHash, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.11';
-import { settings, globalData, chatData, cycleData } from './storage.js?v=0.1.11';
-import { recognize, CUSTOM_PREFIX } from './smart.js?v=0.1.11';
-import { createCustomConnections } from './custom-connections.js?v=0.1.11';
-import { currentConception, resetPregnancy, considerPregnancy, tryManualPregnancy } from './pregnancy.js?v=0.1.11';
-import { getDatePromptView } from './date-prompt.js?v=0.1.11';
-import { createUpdateReloadGuard } from './update-reload.js?v=0.1.11';
-import { expectedLines, checkAssembled } from './request-check.js?v=0.1.11';
-import { createUpdateChecker } from './update-check.js?v=0.1.11';
-import { listModels, getSavedProfile } from './models.js?v=0.1.11';
-import { deriveWeatherEngine, getWeatherPromptView } from './weather-context.js?v=0.1.11';
+import * as uiModule from './ui.js?v=0.1.12';
+import { getCycleInfo, buildInjection, getPromptView } from './cycle.js?v=0.1.12';
+import { deriveTimeline, messagesHash, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.12';
+import { settings, globalData, chatData, cycleData } from './storage.js?v=0.1.12';
+import { recognize, CUSTOM_PREFIX } from './smart.js?v=0.1.12';
+import { createCustomConnections } from './custom-connections.js?v=0.1.12';
+import { currentConception, resetPregnancy, considerPregnancy, tryManualPregnancy } from './pregnancy.js?v=0.1.12';
+import { getDatePromptView } from './date-prompt.js?v=0.1.12';
+import { createUpdateReloadGuard } from './update-reload.js?v=0.1.12';
+import { expectedLines, checkAssembled } from './request-check.js?v=0.1.12';
+import { createUpdateChecker } from './update-check.js?v=0.1.12';
+import { listModels, getSavedProfile } from './models.js?v=0.1.12';
+import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames } from './weather-context.js?v=0.1.12';
 
 const context = () => SillyTavern.getContext();
 const customConnections=createCustomConnections(context,()=>stUser.accountsEnabled && !stUser.currentUser ? null : (stUser.getCurrentUserHandle?.() || stUser.currentUser?.handle || 'default-user'));
 const hashMessages = c => messagesHash(c.chat);
 const chatKey = c => JSON.stringify([c.groupId ?? null,c.characterId ?? null,c.chatId ?? null]);
-const validWeatherId = id => typeof id==='string' && (id==='user'||id==='character'||/^person:.{1,80}$/u.test(id));
+function storyCardMessageId(chat) {if(!Array.isArray(chat))return null;for(let i=chat.length-1;i>=0;i--){const m=chat[i];if(m&&!m.is_user&&!m.is_system&&typeof m.mes==='string'&&m.mes.trim())return i;}return null;}
+const validWeatherId = id => typeof id==='string' && (id==='user'||id==='character'||(/^person:.{1,80}$/u.test(id)&&!!context().chatId&&state().weather.people.some(p=>p.id===id)));
 let view, cachedKey='', cachedTimeline, weatherKey='', weatherEngine=null, weatherMonths=new Map(), seenChat=null, seenEvents=new Set(), observedChat=null, observedCount=0, recognizing=0, reloadGuard, updateChecker, requestCheck=null, requestCheckChat=null, activeRequest=null;
 export function onExtensionUpdate() { updateChecker?.invalidate(); reloadGuard?.onUpdate(); }
 function state() {
     const c=context(), opts=settings(c);
-    if (!c.chatId) {weatherKey='';weatherEngine=null;weatherMonths.clear();return {settings:opts,weatherChatKey:'',storyDate:null,storyYear:null,dateSource:'none',dateMode:'auto',events:[],cycle:{},cycleInfo:null,weather:{date:null,time:null,people:[]},preview:'',requestCheck:null,updateStatus:reloadGuard?.getStatus() ?? null};}
+    if (!c.chatId) {weatherKey='';weatherEngine=null;weatherMonths.clear();return {settings:opts,weatherChatKey:'',storyCardMessageId:null,storyDate:null,storyYear:null,dateSource:'none',dateMode:'auto',events:[],cycle:{},cycleInfo:null,weather:{date:null,time:null,people:[]},preview:'',requestCheck:null,updateStatus:reloadGuard?.getStatus() ?? null};}
     const data=chatData(c), baseCycle=cycleData(c,user_avatar), cal=data.calibration;
     const hashes=messagesHashPrefixes(c.chat,[c.chat.length,cal?.index,...(data.smart||[]).map(x=>x.index)]), hash=hashes.get(c.chat.length);
     const cycle={...baseCycle,pregnancy:{...baseCycle.pregnancy,conceivedDate:currentConception(data,c.chat,chatKey(c),user_avatar,baseCycle.pregnancy?.conceivedDate)}};
@@ -48,7 +49,7 @@ function state() {
     const result=cachedTimeline;
     const events=[...new Map([...result.events,...smart.flatMap(x=>x.events||[])].map(e=>[e.id,e])).values()].filter(e=>!(data.tombstones||[]).includes(e.id)).map(e=>({...e,...(data.overrides?.[e.id]||{})}));
     events.push(...(data.events||[]));
-    const model={settings:opts,weatherChatKey:chatKey(c),storyDate:result.storyDate,storyYear:result.storyYear,dateSource:result.dateSource,dateMode,events,cycle};
+    const model={settings:opts,weatherChatKey:chatKey(c),storyCardMessageId:storyCardMessageId(c.chat),storyDate:result.storyDate,storyYear:result.storyYear,dateSource:result.dateSource,dateMode,events,cycle};
     const character=c.characters?.[c.characterId], card=[character?.description,character?.personality,character?.scenario,character?.data?.description,character?.data?.scenario].filter(Boolean).join('\n');
     const names={user:c.name1||c.userName||'玩家',character:c.name2||character?.name||'角色'};
     const wk=JSON.stringify([chatKey(c),hash,model.storyDate,names,card,data.weatherManual,data.weatherDays,smart,dateMode,opts.enabled,opts.weatherEnabled,opts.weatherAuto,opts.weatherRegion,opts.weatherPlace,opts.weatherCondition,opts.weatherTemperature,opts.weatherIndoor]);
@@ -74,6 +75,7 @@ function publishState(s) {
     view?.refresh();
     return s;
 }
+function refreshStoryCard() {try{view?.refreshStoryCard?.();}catch{/* 卡片挂载失败不能影响聊天与生成 */}}
 function requireChat() { const c=context(); if (!c.chatId) throw new Error('请先打开聊天'); return c; }
 const api={
     getState:state,
@@ -82,7 +84,7 @@ const api={
     getWeatherMonth(month) {if(!/^\d{4}-(?:0[1-9]|1[0-2])$/.test(month))throw new Error('月份无效');state();if(!weatherEngine)return {};if(weatherMonths.has(month))return weatherMonths.get(month);const result={};for(let day=1;day<=31;day++){const date=`${month}-${String(day).padStart(2,'0')}`;if(validDate(date))result[date]=weatherEngine.forDate(date);}if(weatherMonths.size>=12)weatherMonths.delete(weatherMonths.keys().next().value);weatherMonths.set(month,result);return result;},
     getWeatherForDate(date) {if(!validDate(date))throw new Error('日期无效');return api.getWeatherMonth(date.slice(0,7))[date] || {date,time:null,people:[]};},
     setWeatherPerson(id,patch) {const c=requireChat(), d=chatData(c);if(!validWeatherId(id)||!patch||typeof patch!=='object')throw new Error('人物或天候无效');const startDate=(Object.hasOwn(patch,'weather')||Object.hasOwn(patch,'temperature'))?state().storyDate:null;d.weatherManual??={};const item=d.weatherManual[id]??={};
-        if(['region','place','room'].some(k=>Object.hasOwn(patch,k))) {const location=Object.fromEntries(['region','place','room'].map(k=>[k,typeof patch[k]==='string'?patch[k].trim().slice(0,80):'']));if(Object.values(location).some(Boolean))item.location=location;else delete item.location;}
+        if(['region','place','room'].some(k=>Object.hasOwn(patch,k))) {const previous=item.location||{},location=Object.fromEntries(['region','place','room'].map(k=>{const value=Object.hasOwn(patch,k)?patch[k]:previous[k];return [k,typeof value==='string'?value.trim().slice(0,80):''];}));if(Object.values(location).some(Boolean))item.location=location;else delete item.location;}
         if(Object.hasOwn(patch,'weather')){const value=typeof patch.weather==='string'?patch.weather.trim().slice(0,80):'';if(value)item.weather={value,startDate:validDate(startDate)?startDate:null};else delete item.weather;}
         if(Object.hasOwn(patch,'temperature')){const value=patch.temperature;if(value===null||value==='')delete item.temperature;else if(typeof value==='number'&&Number.isFinite(value)&&value>=-90&&value<=60)item.temperature={value,startDate:validDate(startDate)?startDate:null};else throw new Error('室外温度无效');}
         if(Object.hasOwn(patch,'indoorTemperature')){const value=patch.indoorTemperature;if(value===null||value==='')delete item.indoorTemperature;else if(typeof value==='number'&&Number.isFinite(value)&&value>=-90&&value<=60){state();item.indoorTemperature={value,scene:weatherEngine?.sceneKey(id)};}else throw new Error('室内温度无效');}
@@ -112,7 +114,7 @@ const api={
     listCustomConnections() { return customConnections.list(); },
     saveCustomConnection(data) { const id=customConnections.save(data); refresh(); return id; },
     deleteCustomConnection(id) { customConnections.delete(id); refresh(); },
-    async recognizeOnce() { const c=requireChat(), id=chatKey(c), hash=hashMessages(c), index=c.chat.length, opts=settings(c); const custom=opts.smartProfileId?.startsWith(CUSTOM_PREFIX) ? customConnections.resolve(opts.smartProfileId) : null; const saved=opts.smartProfileId && !custom ? getSavedProfile(c,opts.smartProfileId,stOpenAI) : null; recognizing++; try { const result=await recognize(c,opts,c.chat,custom,stOpenAI,saved); const now=context(); if (chatKey(now)!==id || hashMessages(now)!==hash) throw new Error('聊天已变化，识别结果未保存'); const d=chatData(now); d.smart ??=[]; d.smart=d.smart.filter(x=>x.prefix!==hash); d.smart.push({...result,index,prefix:hash}); now.saveMetadataDebounced(); refresh(); return result; } finally { recognizing--; } },
+    async recognizeOnce() { const c=requireChat(), id=chatKey(c), hash=hashMessages(c), index=c.chat.length, opts=settings(c); const custom=opts.smartProfileId?.startsWith(CUSTOM_PREFIX) ? customConnections.resolve(opts.smartProfileId) : null; const saved=opts.smartProfileId && !custom ? getSavedProfile(c,opts.smartProfileId,stOpenAI) : null; recognizing++; try { const character=c.characters?.[c.characterId], card=[character?.description,character?.personality,character?.scenario,character?.data?.description,character?.data?.scenario].filter(Boolean).join('\n'), names={user:c.name1||c.userName||'玩家',character:c.name2||character?.name||'角色'};const allowed=principalWeatherNames(names,card);const result=await recognize(c,opts,c.chat,custom,stOpenAI,saved,{names:allowed,allowCharacterAlias:allowed.includes(names.character)}); const now=context(); if (chatKey(now)!==id || hashMessages(now)!==hash) throw new Error('聊天已变化，识别结果未保存'); const d=chatData(now); d.smart ??=[]; d.smart=d.smart.filter(x=>x.prefix!==hash); d.smart.push({...result,index,prefix:hash}); now.saveMetadataDebounced(); refresh(); return result; } finally { recognizing--; } },
     tryPregnancy() {const c=requireChat(),s=state(),result=tryManualPregnancy(chatData(c),c.chat,chatKey(c),user_avatar,s.cycle,s.settings,s.storyDate);if(result.conceived){c.saveMetadataDebounced();refresh();}return result;},
 };
 
@@ -178,7 +180,8 @@ function init() {
     if (c.eventTypes.MESSAGE_DELETED) c.eventSource.on(c.eventTypes.MESSAGE_DELETED,()=>{ const now=context();observedCount=now.chat.length;if(now.chatId){const d=chatData(now);if(d.dateMode==='manual' && Number.isInteger(d.manualSince) && d.manualSince>now.chat.length){d.manualSince=now.chat.length;now.saveMetadataDebounced();}}refresh(); });
     if (c.eventTypes.PERSONA_CHANGED) c.eventSource.on(c.eventTypes.PERSONA_CHANGED,()=>{requestCheck=null;requestCheckChat=null;activeRequest=null;refresh();});
     if (c.eventTypes.GENERATION_STARTED) c.eventSource.on(c.eventTypes.GENERATION_STARTED,onGenerationStarted);
-    for(const key of ['GENERATION_ENDED','GENERATION_STOPPED']) if(c.eventTypes[key]) c.eventSource.on(c.eventTypes[key],()=>{activeRequest=null;});
+    for(const key of ['GENERATION_ENDED','GENERATION_STOPPED']) if(c.eventTypes[key]) c.eventSource.on(c.eventTypes[key],()=>{activeRequest=null;refreshStoryCard();});
+    for(const key of ['CHARACTER_MESSAGE_RENDERED','USER_MESSAGE_RENDERED','MORE_MESSAGES_LOADED']) if(c.eventTypes[key]) c.eventSource.on(c.eventTypes[key],refreshStoryCard);
     for(const key of ['MESSAGE_EDITED','MESSAGE_SWIPED','MESSAGE_UPDATED']) {
         if(c.eventTypes[key]) c.eventSource.on(c.eventTypes[key],refresh);
     }

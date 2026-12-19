@@ -1,4 +1,4 @@
-import { CUSTOM_PREFIX, customEndpoint } from './smart.js?v=0.1.11';
+import { CUSTOM_PREFIX, customEndpoint } from './smart.js?v=0.1.12';
 
 const SOURCES=new Set(['openai','openrouter','custom','mistralai','groq','deepseek','xai','chutes','electronhub','nanogpt','aimlapi','moonshot']);
 const PROXY_SOURCES=new Set(['openai','mistralai','deepseek','xai','moonshot']);

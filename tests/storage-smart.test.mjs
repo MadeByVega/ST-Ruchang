@@ -140,3 +140,24 @@ test('来源专属选项读取及状态响应 models 包装不串连接',async()
  const saved=await listModels(ctx,'p',null,{model_list:[{id:'current-only'}],proxies:[]},async()=>({ok:true,json:async()=>({models:[{id:'saved-alt'}],has_more:false})}));
  assert.equal(saved.models.includes('saved-alt'),true);assert.equal(saved.models.includes('current-only'),false);assert.equal(saved.partial,false);
 });
+
+
+test('场所默认关闭，已保存的开关值原样保留',()=>{
+ const c=makeContext();assert.equal(settings(c).weatherRegion,true);assert.equal(settings(c).weatherPlace,false);assert.equal(settings(c).weatherCondition,true);assert.equal(settings(c).weatherTemperature,true);
+ globalData(c).settings.weatherPlace=true;assert.equal(settings(c).weatherPlace,true);globalData(c).settings.weatherPlace=false;assert.equal(settings(c).weatherPlace,false);
+});
+
+
+test('智能天气只请求并保留明确主角，不把配角结果写回',async()=>{
+ let prompt='';const c={generateRaw:async request=>{prompt=request.prompt;return JSON.stringify({storyDate:'2026-01-10',events:[],weatherPeople:[{name:'林乔',region:'东京'},{name:'霖',region:'北京'},{name:'王晴',region:'伦敦'},{name:'角色',region:'伦敦'}]});}};
+ const scope={names:['小满','林乔','霖'],allowCharacterAlias:false};
+ const result=await recognize(c,{enabled:true,smartEnabled:true},[{mes:'剧情'}],null,null,null,scope);
+ assert.equal(prompt.includes('林乔'),true);assert.equal(prompt.includes('霖'),true);assert.equal(prompt.includes('配角或路人'),true);
+ assert.equal(result.weatherPeople.some(x=>x.name==='林乔'),true);assert.equal(result.weatherPeople.some(x=>x.name==='霖'),true);assert.equal(result.weatherPeople.some(x=>x.name==='王晴'),false);assert.equal(result.weatherPeople.some(x=>x.name==='角色'),false);
+});
+
+
+test('故事卡默认关闭且与细栏开关独立',()=>{
+ const c=makeContext();assert.equal(settings(c).storyCardEnabled,false);assert.equal(settings(c).barEnabled,true);
+ globalData(c).settings.storyCardEnabled=true;globalData(c).settings.barEnabled=false;assert.equal(settings(c).storyCardEnabled,true);assert.equal(settings(c).barEnabled,false);
+});

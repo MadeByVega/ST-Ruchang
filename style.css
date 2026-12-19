@@ -277,10 +277,15 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 .rc-card .rc-fold > .rc-fold-body, .rc-fold .rc-fold > .rc-fold-body { padding-left: 0; padding-right: 0; }
 .rc-fold-body { display: flex; flex-direction: column; gap: 8px; padding: 0 10px 10px; }
 
-/* 提示词查看与编辑：默认收起，不另加边框 */
-.rc-fold.rc-prompt > summary { padding: 6px 0; font-size: 0.9em; }
-.rc-fold.rc-prompt > .rc-fold-body { padding: 0 0 6px; }
-.rc-prompt .rc-pre.rc-none { color: var(--rc-muted); font-style: italic; }
+/* 提示词模板：选项下方原位一份，直接可改，不另加边框 */
+.rc-prompt { display: flex; flex-direction: column; gap: 4px; }
+.rc-root textarea.rc-input.rc-tpl { min-height: 52px; line-height: 1.35; }
+.rc-root .rc-btn[hidden] { display: none; }
+/* 周期页与日历页的“怎么告诉角色” */
+.rc-tell { gap: 6px; }
+.rc-ann-tell { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid var(--rc-line); }
+/* 设置顶部：发给角色的开关与功能开关分开一组 */
+.rc-toggles.rc-send { padding-top: 4px; border-top: 1px solid var(--rc-line); }
 
 /* 月历 */
 .rc-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; text-align: center; }
@@ -424,18 +429,41 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 .rc-inject-check { grid-column: 3; font-size: 0.9em; color: var(--rc-muted); }
 .rc-check-present { color: inherit; }
 .rc-check-missing { color: var(--rc-period); }
-/* 告诉角色的内容：易读档案，正常字重，标签淡色，一项一组、一事一行 */
-.rc-profile { display: flex; flex-direction: column; gap: 8px; }
-.rc-profile-sec { display: grid; grid-template-columns: 3.6em 1fr; column-gap: 8px; align-items: baseline; }
-.rc-profile-bare .rc-profile-sec { display: block; }
+/* 会发给角色的内容：标签淡色，一项一行 */
+.rc-profile { display: flex; flex-direction: column; gap: 6px; }
+.rc-profile-sec { display: grid; grid-template-columns: 4.4em 1fr; column-gap: 8px; align-items: baseline; }
 .rc-profile-k { font-size: 0.85em; color: var(--rc-muted); }
-.rc-profile-v { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.rc-profile-v { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
 .rc-profile-line { font-weight: normal; line-height: 1.45; overflow-wrap: anywhere; }
 .rc-profile-sub { padding-left: 1em; font-size: 0.92em; color: var(--rc-muted); }
 .rc-root .rc-hint.rc-none { font-style: normal; }
-/* 天候：同地同天候合并一组，组内每人一行，保留各自校正 */
-.rc-wx-group > .rc-grow { display: flex; flex-direction: column; gap: 2px; }
-.rc-root .rc-wx-member { border-top: 0; padding: 2px 0 0 1em; }
+.rc-date-tpl { display: flex; flex-direction: column; gap: 4px; }
+/* 天候：一个场景一块，地点与室外天气只写一次，人名小按钮并排换行 */
+.rc-wx-scene > .rc-grow, .rc-wx-unknown > .rc-grow { display: flex; flex-direction: column; gap: 3px; }
+.rc-wx-scene .rc-hint { overflow-wrap: anywhere; }
+.rc-wx-names { gap: 4px; }
+.rc-root .rc-wx-names .rc-chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.rc-wx-climate-box { display: flex; flex-direction: column; gap: 6px; }
+/* 小锁：纯 CSS 画的单色锁，跟随文字颜色；只出现在真正手动固定的字段旁 */
+.rc-root .rc-lock {
+    position: relative; display: inline-block; flex: 0 0 auto;
+    width: 0.62em; height: 0.5em; margin: 0.38em 0.25em 0; padding: 0;
+    border: 1.5px solid currentColor; border-radius: 2px;
+    background: none; color: var(--rc-muted); vertical-align: baseline; font: inherit; box-sizing: content-box;
+}
+.rc-root .rc-lock::before {
+    content: ''; position: absolute; left: 50%; bottom: 100%; transform: translateX(-50%);
+    width: 0.36em; height: 0.34em; border: 1.5px solid currentColor; border-bottom: 0; border-radius: 0.3em 0.3em 0 0;
+}
+.rc-root button.rc-lock-btn { cursor: pointer; min-height: 0; min-width: 0; }
+.rc-root button.rc-lock-btn:hover { color: var(--rc-accent); }
+.rc-root button.rc-lock-btn:focus-visible { outline: 2px solid var(--rc-accent); outline-offset: 3px; }
+.rc-lock-row { display: inline-flex; align-items: flex-start; gap: 2px; }
+/* 设置顶部控制区下半部：会发给角色的内容，随开关变化 */
+.rc-sendview { display: flex; flex-direction: column; gap: 4px; padding-top: 6px; border-top: 1px solid var(--rc-line); }
+.rc-sendview > .rc-sub { margin-top: 0; }
+/* 阶段描述同一块底部的随机反应 */
+.rc-phases .rc-reacts { display: flex; flex-direction: column; gap: 2px; padding-top: 4px; }
 .rc-cycle-detail { display: block; }
 .rc-confirm { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 10px; border: 1px solid var(--rc-accent); }
 .rc-root .rc-warn { color: var(--rc-period); }
@@ -555,10 +583,6 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 .rc-wx-brief { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--rc-muted); }
 .rc-wx-head { flex-wrap: nowrap; }
 .rc-wx-head > .rc-sub { margin-top: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* 人物一行：名字后的标签可换行；地点 · 天气 · 室温长文本在手机上折行 */
-.rc-wx-person .rc-item-title { flex-wrap: wrap; gap: 4px 6px; }
-.rc-wx-person .rc-hint { overflow-wrap: anywhere; }
-.rc-wx-person > .rc-btn { flex: 0 0 auto; align-self: center; }
 /* 人物校正：地区/场所/房间与天气/温度在窄屏上三列尽量同排，太窄时自然换行 */
 .rc-wx-edit { gap: 6px; border-top: 1px solid var(--rc-line); padding-top: 8px; }
 .rc-wx-edit .rc-row > .rc-field, .rc-wx-day .rc-row > .rc-field { flex: 1 1 88px; min-width: 0; }
@@ -573,3 +597,24 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
     .rc-wx-edit .rc-row > .rc-field, .rc-wx-day .rc-row > .rc-field { flex-basis: 76px; }
     .rc-root .rc-wx-climate .rc-seg .rc-btn { padding: 2px 5px; font-size: 0.92em; }
 }
+
+/* 剧情状态栏：最新角色消息正文下方的轻巧小卡，颜色全部跟随主题，窄屏自动换行 */
+.rc-story-card {
+    display: flex; flex-direction: column; gap: 1px;
+    margin: 6px 0 2px; padding: 4px 0 0;
+    border-top: 1px solid color-mix(in srgb, var(--rc-line) 70%, transparent);
+    font-size: calc(var(--mainFontSize, 15px) * 0.84);
+    line-height: 1.35; max-width: 100%; min-width: 0;
+}
+.rc-sc-main, .rc-sc-extra { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 0; row-gap: 1px; min-width: 0; }
+.rc-root .rc-sc-chip {
+    font: inherit; color: inherit; background: none; border: 0; border-radius: 6px;
+    padding: 1px 4px; margin: 0; min-height: 0; cursor: pointer; white-space: nowrap;
+    max-width: 100%; overflow: hidden; text-overflow: ellipsis;
+}
+.rc-root .rc-sc-chip:hover { background: var(--rc-soft); }
+.rc-root .rc-sc-chip:focus-visible { outline: 2px solid var(--rc-accent); outline-offset: 0; }
+.rc-sc-main .rc-sc-chip { font-weight: 600; letter-spacing: 0.02em; }
+.rc-sc-main .rc-sc-chip + .rc-sc-chip::before { content: '·'; margin-right: 6px; color: var(--rc-muted); font-weight: normal; }
+.rc-root .rc-sc-chip.rc-period { color: var(--rc-period); }
+.rc-sc-extra .rc-sc-chip { color: var(--rc-muted); }

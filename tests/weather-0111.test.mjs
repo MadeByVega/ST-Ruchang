@@ -10,7 +10,7 @@ test('叙事短句不会成为人物，实际人物和异地仍然保留',()=>{
  const engine=deriveWeatherEngine({messages,storyDate:'2026-07-10',names,seed:'chat',smart});
  const people=engine.current.people;
  assert.equal(people.some(p=>p.name==='他必须留'),false);assert.equal(people.some(p=>p.name==='天气'),false);assert.equal(people.some(p=>p.name==='今天仍'),false);
- assert.equal(people.find(p=>p.id==='person:林乔')?.region,'东京');assert.equal(people.find(p=>p.id==='user')?.region,'上海');assert.equal(people.find(p=>p.id==='character')?.region,'首尔');
+ assert.equal(people.some(p=>p.id==='person:林乔'),false);assert.equal(people.find(p=>p.id==='user')?.region,'上海');assert.equal(people.find(p=>p.id==='character')?.region,'首尔');
 });
 
 test('日温范围随室外温度开关过滤，不增加到提示词',()=>{
@@ -54,7 +54,7 @@ test('相同地点天气的提示合并人名，不串异地或隐藏内容',()=
 
 
 test('多人卡按实际人物而非卡名归档，明确多人不会组成伪名字',()=>{
- const card='林乔在东京的公寓。王晴在北京的办公室。';
+ const card='主角：林乔、王晴\n林乔在东京的公寓。王晴在北京的办公室。';
  const e=deriveWeatherEngine({messages:[{mes:'2026-07-10。林乔和王晴在上海。'}],storyDate:'2026-07-10',names:{user:'小满',character:'群像合集'},card,seed:'chat'});
  const people=e.current.people;assert.equal(people.find(p=>p.id==='character').hasFacts,false);
  assert.equal(people.find(p=>p.id==='person:林乔')?.region,'上海');assert.equal(people.find(p=>p.id==='person:王晴')?.region,'上海');
