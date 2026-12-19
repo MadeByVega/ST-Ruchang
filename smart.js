@@ -1,4 +1,4 @@
-import { validDate, fingerprint } from './timeline.js?v=0.1.8';
+import { validDate, fingerprint } from './timeline.js?v=0.1.9';
 export const CUSTOM_PREFIX = 'ruchang-custom:';
 const OVERRIDE_CHAT_SOURCES=new Set(['openai','openrouter','custom','mistralai','groq','deepseek','xai','chutes','electronhub','nanogpt','aimlapi','moonshot','claude','makersuite']);
 const OVERRIDE_TEXT_TYPES=new Set(['generic','vllm','ollama','openrouter','featherless','togetherai','infermaticai','aphrodite','huggingface','dreamgen','mancer']);
@@ -41,7 +41,7 @@ export function parseSmartResult(raw) {
     const json=String(text || '').match(/\{[\s\S]*\}/)?.[0];
     if (!json) throw new Error('识别结果格式不正确');
     const data=JSON.parse(json);
-    return { storyDate:validDate(data.storyDate)?data.storyDate:null, events:Array.isArray(data.events)?data.events.filter(e=>validDate(e.date)&&typeof e.title==='string'&&e.title.trim()).slice(0,10).map(e=>({id:`smart-${fingerprint(`${e.type}|${e.title}|${e.date}`)}`,title:e.title.slice(0,60),date:e.date,type:['first_meet','first_date','relationship','birthday','anniversary','other'].includes(e.type)?e.type:'other',source:'auto'})):[] };
+    return { storyDate:validDate(data.storyDate)?data.storyDate:null, events:Array.isArray(data.events)?data.events.filter(e=>validDate(e.date)&&typeof e.title==='string'&&e.title.trim()).slice(0,10).map(e=>({id:`smart-${fingerprint(`${e.type}|${e.title}|${e.date}`)}`,title:e.title.slice(0,60),date:e.date,type:['first_meet','first_date','relationship','birthday','anniversary','other'].includes(e.type)?e.type:'other',source:'auto'})):[], weatherPeople:Array.isArray(data.weatherPeople)?data.weatherPeople.filter(p=>p&&typeof p.name==='string').slice(0,12).map(p=>({name:p.name.slice(0,80),region:typeof p.region==='string'?p.region.slice(0,80):'',place:typeof p.place==='string'?p.place.slice(0,80):'',room:typeof p.room==='string'?p.room.slice(0,80):'',weather:typeof p.weather==='string'?p.weather.slice(0,80):null,temperature:typeof p.temperature==='number'&&Number.isFinite(p.temperature)&&p.temperature>=-90&&p.temperature<=60?p.temperature:null})):[] };
 }
 let pending=false;
 export async function recognize(context, settings, messages, customConnection = null, openai = null, saved = null) {
@@ -49,7 +49,8 @@ export async function recognize(context, settings, messages, customConnection = 
     if (pending) throw new Error('识别正在进行');
     const excerpt=messages.filter(m=>!m.is_system && typeof m.mes==='string').slice(-4).map(m=>m.mes.slice(0,2000)).join('\n---\n').slice(-6000);
     if (!excerpt) throw new Error('没有可识别的聊天内容');
-    const prompt='只从以下剧情提取明确的当前剧情日期和已经发生的初见、初次约会、交往、生日等事件。忽略回忆和猜测。不足则填 null 或空数组。只返回 JSON：{"storyDate":"YYYY-MM-DD或null","events":[{"title":"名称","date":"YYYY-MM-DD","type":"first_meet|first_date|relationship|birthday|anniversary|other"}]}。剧情：\n'+excerpt;
+    const weatherInstruction=settings.weatherEnabled!==false&&settings.weatherAuto!==false?' 同时按人物提取明确的当前地点和天候，不混淆异地人物；忽略回忆、梦、计划、电话对面的地点，不足填空。weatherPeople 为 [{"name":"人物名或玩家或角色","region":"城市地区","place":"场所","room":"房间","weather":"天气或null","temperature":"室外摄氏数值或null"}]。':'';
+    const prompt='只从以下剧情提取明确的当前剧情日期和已经发生的初见、初次约会、交往、生日等事件。忽略回忆和猜测。不足则填 null 或空数组。只返回 JSON：{"storyDate":"YYYY-MM-DD或null","events":[{"title":"名称","date":"YYYY-MM-DD","type":"first_meet|first_date|relationship|birthday|anniversary|other"}]}。'+weatherInstruction+'剧情：\n'+excerpt;
     pending=true;
     try {
         const id=settings.smartProfileId || '', selected=typeof settings.smartModels?.[id]==='string' ? settings.smartModels[id].trim() : '';

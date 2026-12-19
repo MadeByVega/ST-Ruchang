@@ -1,3 +1,4 @@
+import '../scripts/require-test-launcher.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mountUI, describeEvent, monthGrid, addDays, diffDays, toDays, resolveAnchor, defaultStoryYear, notifyUpdate, UPDATE_HINTS } from '../ui.js';
@@ -8,9 +9,13 @@ import { getDatePromptView } from '../date-prompt.js';
 class Node {
     constructor(tag, doc) {
         this.tagName = tag.toUpperCase();
-        this.ownerDocument = doc;
-        this.childNodes = [];
-        this.parentNode = null;
+        // Node's assertion formatter ignores custom inspect hooks and traverses deeply.
+        // Keep DOM graph links out of diagnostics while retaining normal access and identity.
+        Object.defineProperties(this, {
+            ownerDocument: { value: doc, writable: true, configurable: true },
+            childNodes: { value: [], writable: true, configurable: true },
+            parentNode: { value: null, writable: true, configurable: true },
+        });
         this.attributes = {};
         this.listeners = {};
         this.className = '';
@@ -835,7 +840,9 @@ test('extension settings buttons open the full panel inline, keep button nodes a
     assert.equal(byText(drawer, '收起如常'), main, 'button node kept, only text changes');
     assert.equal(main.getAttribute('aria-expanded'), 'true');
     assert.equal(doc.activeElement, main, 'focus stays on the button');
-    assert.deepEqual(doc.scrolls.at(-1), [slot, { block: 'start', inline: 'nearest' }], 'panel scrolled into view');
+    assert.equal(doc.scrolls.at(-1).length, 2, 'scroll record has node and options');
+    assert.equal(doc.scrolls.at(-1)[0], slot, 'panel scrolled into view');
+    assert.deepEqual(doc.scrolls.at(-1)[1], { block: 'start', inline: 'nearest' }, 'scroll options');
     // 面板里的操作照常工作，抽屉按钮不重建
     byText(slot, '周期').dispatch('click');
     assert.match(slot.textContent, /上次经期开始/);
@@ -1257,7 +1264,12 @@ test('missing old profile and keyless custom API block sending; hosts without cu
 });
 
 // ---------- 查看和编辑提示词（宿主 getPromptView 真实实现） ----------
-const promptBox = doc => overlays(doc)[0].findAll(n => hasCls(n, 'rc-prompt'))[0];
+const dateFold = doc => overlays(doc)[0].findAll(n => n.tagName === 'SUMMARY' && n.textContent === '告诉角色今天的日期')[0]?.parentNode;
+const promptBox = doc => {
+    const overlay = overlays(doc)[0];
+    // Settings can contain both date and weather editors; these tests target date.
+    return (dateFold(doc) || overlay).findAll(n => hasCls(n, 'rc-prompt'))[0];
+};
 function openPrompt(doc) {
     const d = promptBox(doc);
     d.open = true; d.dispatch('toggle');
@@ -1397,13 +1409,13 @@ test('date prompt in settings: off/notice only, default notice, save/clear dateT
     assert.deepEqual(api.calls.at(-1), ['updateSettings', { dateMode: 'off' }]);
     ov = overlays(doc)[0];
     assert.equal(promptBox(doc), undefined, 'off hides the template editor');
-    assert.ok(hasCls(byText(ov, '关闭'), 'rc-on'));
-    assert.doesNotMatch(ov.findAll(n => hasCls(n, 'rc-mode'))[0].textContent, /不把剧情日期发给角色/, 'off: no explanation under the modes');
+    assert.ok(hasCls(byText(dateFold(doc), '关闭'), 'rc-on'));
+    assert.doesNotMatch(dateFold(doc).findAll(n => hasCls(n, 'rc-mode'))[0].textContent, /不把剧情日期发给角色/, 'off: no explanation under the modes');
     assert.equal(injRow(ov, 'date').textContent, '剧情日不写入：已关闭，不告诉角色日期');
     assert.equal(api.getState().preview.includes('当前剧情日期'), false, 'off sends no date');
     assert.equal(api.getState().storyDate, '2025-03-10', 'story calendar unaffected');
     assert.match(injRow(ov, 'cycle').textContent, /^周期准备写入：/, 'cycle unaffected');
-    byText(ov, '仅告知').dispatch('click');
+    byText(dateFold(doc), '仅告知').dispatch('click');
     await tick();
     assert.deepEqual(api.calls.at(-1), ['updateSettings', { dateMode: 'notice' }]);
     assert.equal(actualOf(promptBox(doc)), '当前剧情日期：2025-03-10。');
@@ -1413,9 +1425,9 @@ test('date mode: legacy player shows as off without rewriting; clicking off agai
     const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; s.settings.dateMode = 'player'; });
     ui.open('settings');
     const ov = overlays(doc)[0];
-    const off = byText(ov, '关闭');
+    const off = byText(dateFold(doc), '关闭');
     assert.equal(off.getAttribute('aria-checked'), 'true');
-    assert.equal(byText(ov, '仅用户'), undefined, 'date has no separate player option');
+    assert.equal(byText(dateFold(doc), '仅用户'), undefined, 'date has no separate player option');
     assert.equal(promptBox(doc), undefined);
     off.dispatch('click');
     await tick();
@@ -1500,11 +1512,11 @@ test('injection preview separates prepared content from last assembly check', ()
     t3.ui.destroy();
 });
 
-test('ui.js imports cycle.js with the 0.1.8 cache key', async () => {
+test('ui.js imports cycle.js with the 0.1.9 cache key', async () => {
     const { readFile } = await import('node:fs/promises');
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
-    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.8'/);
-    assert.doesNotMatch(src, /\?v=0\.1\.[67]/);
+    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.9'/);
+    assert.doesNotMatch(src, /\?v=0\.1\.[678]/);
 });
 
 test('prompt editor degrades when host lacks getPromptView', () => {
@@ -1669,10 +1681,15 @@ test('smart recognition: one plain sentence on scope, manual and cost, not pregn
     const { doc, ui } = setup(s => { s.settings.onboardingDone = true; });
     ui.open('settings');
     const t = overlays(doc)[0].textContent;
-    assert.match(t, /只提取剧情日期和纪念日/);
+    assert.match(t, /只提取剧情日期、纪念日、天气和地点/);
     assert.match(t, /不影响怀孕/);
     assert.match(t, /手动/);
     assert.match(t, /可能收费/);
+    ui.destroy();
+    const disabled = setup(s => { s.settings.onboardingDone = true; s.settings.weatherAuto = false; });
+    disabled.ui.open('settings');
+    assert.match(overlays(disabled.doc)[0].textContent, /只提取剧情日期和纪念日/);
+    disabled.ui.destroy();
 });
 
 // ---------- 0.1.5：自定义空模板 → 仅告知，注入预览分行（真实 cycle.js / date-prompt.js） ----------
@@ -2412,7 +2429,7 @@ test('0.1.8: calendar, cycle and settings show no fictional samples or example t
 test('0.1.8: prompt editors start collapsed on all three pages; settings keeps one injection preview with last-assembly check', () => {
     const { doc, ui, api } = setup(s => { s.settings.onboardingDone = true; });
     const get = api.getState;
-    api.getState = () => ({ ...get(), requestCheck: { date: 'present', cycle: 'present', anniversaries: 'off' } });
+    api.getState = () => ({ ...get(), requestCheck: { date: 'present', cycle: 'present', anniversaries: 'off', weather: 'missing' } });
     for (const tab of ['calendar', 'cycle', 'settings']) {
         ui.open(tab);
         const ov = overlays(doc)[0];
@@ -2425,7 +2442,11 @@ test('0.1.8: prompt editors start collapsed on all three pages; settings keeps o
     assert.equal(preview.length, 1, 'one folded injection preview');
     assert.ok(preview[0].parentNode.tagName === 'DETAILS' && !('open' in preview[0].parentNode.attributes), 'folded by default');
     assert.equal(ov.findAll(n => hasCls(n, 'rc-inject')).length, 1);
-    assert.equal(ov.findAll(n => hasCls(n, 'rc-inject-check')).length, 3, 'last assembly once per row');
+    assert.equal(ov.findAll(n => hasCls(n, 'rc-inject-check')).length, 4, 'last assembly once per row');
+    for (const kind of ['date', 'cycle', 'anniversaries', 'weather']) {
+        assert.equal(injRow(ov, kind).findAll(n => hasCls(n, 'rc-inject-check')).length, 1, kind + ': one assembly check');
+    }
+    assert.equal(injRow(ov, 'weather').textContent, '天候不写入：暂无天候内容上次组装：未找到');
     ui.destroy();
 });
 
@@ -2674,4 +2695,126 @@ test('0.1.8: default phase descriptions are short and concrete; custom text stil
     assert.match(DEFAULT_DESCRIPTIONS.luteal, /胸部发胀/);
     const info = getCycleInfo({ seed: 's', anchorDate: '2025-03-08', length: 28, periodLength: 5, phaseDescriptions: { period: '自定义' } }, '2025-03-10');
     assert.equal(info.description, '自定义');
+});
+
+
+// ---------- 天候：换角色不串草稿（追加） ----------
+test('weather draft is dropped when the current character changes', async () => {
+    const wx = (name) => ({ date: '2025-03-10', time: null, people: [
+        { id: 'user', name: '我', region: '上海', place: '', room: '', weather: '晴', temperature: 12, simulated: { weather: false, temperature: false }, locks: {} },
+        { id: 'character', name, region: '上海', place: '', room: '', weather: '晴', temperature: 12, simulated: { weather: false, temperature: false }, locks: {} },
+    ] });
+    const { doc, form, api, ui } = setup(s => { s.settings.onboardingDone = true; s.weather = wx('甲'); });
+    api.setWeatherPerson = async (id, patch) => { api.calls.push(['setWeatherPerson', id, JSON.stringify(patch)]); };
+    const chip = form.findAll(n => n.tagName === 'BUTTON' && n.attributes['data-rc-focus'] === 'weather')[0];
+    assert.ok(chip, 'bar has a weather chip');
+    assert.equal(chip.textContent, '上海 晴 12°');
+    chip.dispatch('click');
+    let ov = overlays(doc)[0];
+    assert.equal(ov.findAll(n => hasCls(n, 'rc-weather')).length, 1, 'chip opens the weather fold');
+    byText(ov, '校正').dispatch('click');
+    ov = overlays(doc)[0];
+    const regionInputs = root => root.findAll(n => n.tagName === 'INPUT' && n.attributes['aria-label'] === '地区');
+    assert.equal(regionInputs(ov).length, 1);
+    const region = regionInputs(ov)[0];
+    region.value = '北京';
+    region.dispatch('input');
+    ui.refresh();
+    ov = overlays(doc)[0];
+    assert.equal(regionInputs(ov).length, 1, 'draft survives a plain refresh');
+    assert.equal(regionInputs(ov)[0].value, '北京');
+    api.raw.weather = wx('乙');
+    ui.refresh();
+    ov = overlays(doc)[0];
+    assert.equal(regionInputs(ov).length, 0, 'switching character closes the editor');
+    assert.equal(api.calls.filter(c => c[0] === 'setWeatherPerson').length, 0, 'nothing was saved');
+});
+
+
+// ---------- 天候：单日只提交改动字段、恢复整日、同名跨聊天清草稿（追加） ----------
+function wxPeople(name, extra = {}) {
+    return [
+        { id: 'user', name: '我', region: '上海', place: '', room: '', weather: '晴', temperature: 20, simulated: { weather: true, temperature: true }, locks: {}, ...extra },
+        { id: 'character', name, region: '上海', place: '', room: '', weather: '晴', temperature: 20, simulated: { weather: true, temperature: true }, locks: {}, ...extra },
+    ];
+}
+function setupWxDay() {
+    const env = setup(s => { s.settings.onboardingDone = true; s.weather = { date: '2025-03-10', time: null, people: wxPeople('甲') }; s.weatherChatKey = 'chat-a'; });
+    const { api, ui } = env;
+    const days = { '2025-03-14': { date: '2025-03-14', time: null, people: wxPeople('甲') } };
+    api.getWeatherMonth = ym => (ym === '2025-03' ? structuredClone(days) : {});
+    api.setWeatherDay = async (id, date, patch) => {
+        api.calls.push(['setWeatherDay', id, date, JSON.stringify(patch)]);
+        for (const p of days[date].people) if (p.id === id) p.dayOverride = patch !== null;
+        ui.refresh();
+    };
+    return env;
+}
+const wxDayBox = doc => overlays(doc)[0].findAll(n => hasCls(n, 'rc-wx-day'))[0];
+const wxDayInput = (doc, label) => wxDayBox(doc).findAll(n => n.tagName === 'INPUT' && n.attributes['aria-label'] === label)[0];
+function openWxDay(doc) {
+    overlays(doc)[0].findAll(n => n.attributes['aria-label'] === '2025-03-14')[0].dispatch('click');
+    byText(overlays(doc)[0], '改天气').dispatch('click');
+    assert.ok(wxDayBox(doc), 'day editor open');
+}
+const dayCalls = api => api.calls.filter(c => c[0] === 'setWeatherDay');
+
+test('weather day save sends only edited fields and restore clears the day', async () => {
+    const { doc, api, ui } = setupWxDay();
+    ui.open('calendar');
+    openWxDay(doc);
+    assert.equal(wxDayInput(doc, '天气').value, '晴');
+    assert.equal(wxDayInput(doc, '室外°C').value, '20');
+    // 没改直接保存：不调用，不锁模拟值
+    byText(wxDayBox(doc), '保存').dispatch('click');
+    await tick();
+    assert.equal(dayCalls(api).length, 0, 'unchanged save makes no call');
+    assert.equal(overlays(doc)[0].findAll(n => hasCls(n, 'rc-wx-day')).length, 0);
+    // 晴改雪：只带天气，不带模拟温度
+    byText(overlays(doc)[0], '改天气').dispatch('click');
+    const wxIn = wxDayInput(doc, '天气');
+    wxIn.value = '雪'; wxIn.dispatch('input');
+    byText(wxDayBox(doc), '保存').dispatch('click');
+    await tick(); await tick();
+    assert.equal(dayCalls(api).length, 1);
+    assert.equal(dayCalls(api)[0][1], 'user');
+    assert.equal(dayCalls(api)[0][2], '2025-03-14');
+    assert.equal(dayCalls(api)[0][3], '{"weather":"雪"}');
+    // 清空温度：只传 temperature:null
+    byText(overlays(doc)[0], '改天气').dispatch('click');
+    const tIn = wxDayInput(doc, '室外°C');
+    tIn.value = ''; tIn.dispatch('input');
+    byText(wxDayBox(doc), '保存').dispatch('click');
+    await tick(); await tick();
+    assert.equal(dayCalls(api).length, 2);
+    assert.equal(dayCalls(api)[1][3], '{"temperature":null}');
+    // 有当日覆盖时可恢复：整日传 null
+    byText(overlays(doc)[0], '改天气').dispatch('click');
+    const restore = byText(wxDayBox(doc), '恢复');
+    assert.ok(restore, 'restore shown when day override exists');
+    restore.dispatch('click');
+    await tick(); await tick();
+    assert.equal(dayCalls(api).length, 3);
+    assert.equal(dayCalls(api)[2][3], 'null');
+});
+
+test('weather drafts clear across chats with the same names and survive same-chat refresh', () => {
+    const { doc, api, ui } = setupWxDay();
+    ui.open('calendar');
+    openWxDay(doc);
+    const wxIn = wxDayInput(doc, '天气');
+    wxIn.value = '雨'; wxIn.dispatch('input');
+    ui.refresh();
+    assert.equal(wxDayInput(doc, '天气').value, '雨', 'same chat refresh keeps draft');
+    api.raw.weatherChatKey = 'chat-b'; // 人名不变，换了聊天
+    ui.refresh();
+    assert.equal(overlays(doc)[0].findAll(n => hasCls(n, 'rc-wx-day')).length, 0, 'other chat drops day draft');
+    byText(overlays(doc)[0], '改天气').dispatch('click'); // 所选日期仍在，直接重新打开
+    assert.equal(wxDayInput(doc, '天气').value, '晴', 'fresh value, no leaked draft');
+    const again = wxDayInput(doc, '天气');
+    again.value = '雾'; again.dispatch('input');
+    api.raw.weatherChatKey = null; // 关闭聊天
+    ui.refresh();
+    assert.equal(overlays(doc)[0].findAll(n => hasCls(n, 'rc-wx-day')).length, 0, 'no open chat drops day draft');
+    assert.equal(dayCalls(api).length, 0, 'nothing was saved');
 });

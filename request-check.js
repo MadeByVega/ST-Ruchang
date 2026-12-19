@@ -6,6 +6,7 @@ export function expectedLines(state, getView) {
         date:{off:offAll || s.timeEnabled===false || ['off','player'].includes(s.dateMode),mode:s.dateMode || 'notice'},
         cycle:{off:offAll || s.cycleEnabled===false || c.enabled===false || c.mode==='player',mode:c.mode || 'notice'},
         anniversaries:{off:offAll || s.calendarEnabled===false || a.enabled===false || a.mode==='player',mode:a.mode || 'notice'},
+        weather:{off:offAll || s.weatherEnabled===false || s.weatherInject===false || s.weatherMode==='player',mode:s.weatherMode || 'notice'},
     };
     return Object.fromEntries(Object.entries(specs).map(([kind,item])=>{
         const actual=item.off ? '' : (getView(kind,item.mode)?.actual || '');

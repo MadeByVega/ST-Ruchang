@@ -490,3 +490,53 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 }
 /* 原生 Popup 只在一个引导卡片里使用时按内容高度 */
 .rc-popup > .rc-sheet.rc-onboard { height: auto; max-height: none; }
+
+
+/* 三页同高之外，滚动条出现或消失时内容宽度不变，切页与展开折叠不左右跳动 */
+.rc-body { scrollbar-gutter: stable; }
+
+/* ---------- 天候 ---------- */
+/* 细栏天候：一个地名 + 天气温度，过长时截断，不把其他小标签挤出细栏 */
+.rc-root .rc-chip.rc-sky { max-width: 14em; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; }
+/* 月历格子里的天气小图标：绝对定位在右上角，不改变格子大小，与纪念日圆点互不遮挡 */
+.rc-root .rc-cell .rc-wx-ico {
+    position: absolute;
+    top: 2px;
+    right: 3px;
+    font-size: 0.62em;
+    font-style: normal;
+    line-height: 1;
+    color: var(--rc-muted);
+    pointer-events: none;
+}
+.rc-root .rc-cell.rc-sel .rc-wx-ico, .rc-root .rc-cell.rc-today .rc-wx-ico { color: var(--rc-fg); }
+/* 月历“看谁的天气”：标签与分段同一行 */
+.rc-wx-who { flex-wrap: nowrap; }
+.rc-wx-who > .rc-seg { flex: 1 1 auto; min-width: 0; }
+.rc-root .rc-wx-who .rc-seg .rc-btn, .rc-root .rc-wx-day .rc-seg .rc-btn { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* 单日天气编辑：月历卡片内，用分隔线与月历区分 */
+.rc-wx-day { border-top: 1px solid var(--rc-line); padding-top: 8px; gap: 6px; }
+/* 天候折叠：收起时标题后附简要，单行截断 */
+.rc-fold.rc-weather > summary { display: flex; align-items: baseline; white-space: nowrap; min-width: 0; }
+.rc-fold.rc-weather > summary::before { flex: 0 0 auto; }
+.rc-wx-brief { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--rc-muted); }
+.rc-wx-head { flex-wrap: nowrap; }
+.rc-wx-head > .rc-sub { margin-top: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 人物一行：名字后的标签可换行；地点 · 天气 · 室温长文本在手机上折行 */
+.rc-wx-person .rc-item-title { flex-wrap: wrap; gap: 4px 6px; }
+.rc-wx-person .rc-hint { overflow-wrap: anywhere; }
+.rc-wx-person > .rc-btn { flex: 0 0 auto; align-self: center; }
+/* 人物校正：地区/场所/房间与天气/温度在窄屏上三列尽量同排，太窄时自然换行 */
+.rc-wx-edit { gap: 6px; border-top: 1px solid var(--rc-line); padding-top: 8px; }
+.rc-wx-edit .rc-row > .rc-field, .rc-wx-day .rc-row > .rc-field { flex: 1 1 88px; min-width: 0; }
+.rc-wx-edit .rc-row.rc-end, .rc-wx-day .rc-row.rc-end { align-items: center; row-gap: 4px; }
+/* 气候：类型按钮较多，压缩内边距；自定义温度范围一行两格 */
+.rc-root .rc-wx-climate .rc-seg .rc-btn { padding: 3px 6px; }
+.rc-wx-range { gap: 12px; }
+/* 天候设置：分项开关在窄屏两列 */
+.rc-wx-toggles { grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); }
+@media (max-width: 380px) {
+    .rc-root .rc-chip.rc-sky { max-width: 11em; }
+    .rc-wx-edit .rc-row > .rc-field, .rc-wx-day .rc-row > .rc-field { flex-basis: 76px; }
+    .rc-root .rc-wx-climate .rc-seg .rc-btn { padding: 2px 5px; font-size: 0.92em; }
+}

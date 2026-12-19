@@ -1,5 +1,5 @@
 // 如常 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, pregnancyChance } from './cycle.js?v=0.1.8';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, pregnancyChance } from './cycle.js?v=0.1.9';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -39,6 +39,30 @@ const MODULES = [
     ['injectEnabled', '写入提示词'],
     ['barEnabled', '细栏'],
 ];
+// 天候：注入方式沿用四种模式，“主动关心”在天候里叫“参与剧情”
+const WEATHER_MODE_LABELS = { player: '仅用户', notice: '仅告知', care: '参与剧情', custom: '自定义' };
+// 天候各项显示/识别开关（宿主 settings 字段，默认开）
+const WEATHER_SWITCHES = [
+    ['weatherRegion', '地区'],
+    ['weatherPlace', '场所'],
+    ['weatherCondition', '天气'],
+    ['weatherTemperature', '室外温度'],
+    ['weatherIndoor', '室内温度'],
+    ['weatherAuto', '自动识别'],
+    ['weatherInject', '写入'],
+];
+const LOCK_LABELS = { location: '位置', weather: '天气', temperature: '室外温度', indoorTemperature: '室温' };
+// 人物气候（宿主 people[].climate）；auto 即清除
+const CLIMATE_LABELS = { auto: '自动', temperate: '温和', hot: '炎热', cold: '寒冷', wet: '湿润', dry: '干燥', custom: '自定义' };
+const CLIMATE_WEATHER = { clear: '晴', cloudy: '多云', overcast: '阴', rain: '雨', snow: '雪', storm: '雷雨', fog: '雾' };
+// 月历小图标：单色文字符号（\uFE0E 取文字样式），颜色跟随主题
+const WX_ICONS = [[/雷|storm|thunder/i, '⚡'], [/雪|snow|sleet/i, '❄'], [/雨|rain|shower/i, '☂'], [/雾|霾|沙|fog|haze/i, '≋'], [/晴|sun|clear/i, '☀'], [/云|阴|cloud|overcast/i, '☁']];
+export function weatherIcon(text) {
+    const s = typeof text === 'string' ? text.trim() : '';
+    if (!s) return '';
+    const hit = WX_ICONS.find(([re]) => re.test(s));
+    return (hit ? hit[1] : '•') + '\uFE0E';
+}
 const WEEK = ['日', '一', '二', '三', '四', '五', '六'];
 const DAY_MS = 86400000;
 const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -204,6 +228,49 @@ export function resolveAnchor({ month, day, year, yearTouched }, storyDate) {
 }
 function hostOf(url) {
     try { return new URL(String(url)).host || String(url || ''); } catch { return String(url || ''); }
+}
+
+// ---------- 天候显示（只用宿主已按开关过滤的 state.weather，不读聊天、不猜测） ----------
+const str = v => (typeof v === 'string' ? v.trim() : '');
+const tempOf = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+/** 摄氏度短写：18°；没有值为空串。 */
+export function tempText(v) {
+    const t = tempOf(v);
+    return t == null ? '' : `${Math.round(t * 10) / 10}°`;
+}
+/** 天气 + 室外温度，如“小雨 12°”。 */
+export function skyText(p) {
+    return [str(p?.weather), tempText(p?.temperature)].filter(Boolean).join(' ');
+}
+/** 位置：地区 · 场所 · 房间（房间仅在明确时有值）。 */
+export function placeText(p) {
+    return [str(p?.region), str(p?.place), str(p?.room)].filter(Boolean).join(' · ');
+}
+// 细栏只用一个地名：场所优先，其次地区
+const spotOf = p => str(p?.place) || str(p?.region);
+const hasAny = p => !!(spotOf(p) || skyText(p));
+/**
+ * 细栏天候：只看用户与当前角色。同处（地点相同或都没有地点且天气不冲突）合并成一项不带名字；
+ * 异地或天气不同时各自一项并带名字。没有任何内容时返回空数组。
+ */
+export function barWeather(weather) {
+    const people = Array.isArray(weather?.people) ? weather.people : [];
+    const pick = id => people.find(p => p && p.id === id) || null;
+    const two = [pick('user'), pick('character')].filter(p => p && hasAny(p));
+    if (!two.length) return [];
+    const one = p => [spotOf(p), skyText(p)].filter(Boolean).join(' ');
+    const named = p => [str(p.name) || (p.id === 'user' ? '我' : '角色'), one(p)].join(' ');
+    // 只有一人有内容：有地名时带上是谁，只有天气时不带
+    if (two.length === 1) return [{ id: two[0].id, text: spotOf(two[0]) ? named(two[0]) : one(two[0]) }];
+    const [a, b] = two;
+    const ka = `${str(a.region)}|${str(a.place)}`, kb = `${str(b.region)}|${str(b.place)}`;
+    const clash = k => { const x = a[k], y = b[k]; return x != null && x !== '' && y != null && y !== '' && x !== y; };
+    const together = ka === kb && !clash('weather') && !clash('temperature');
+    if (together) {
+        const m = { region: a.region || b.region, place: a.place || b.place, weather: str(a.weather) || str(b.weather), temperature: tempOf(a.temperature) ?? tempOf(b.temperature) };
+        return [{ id: 'both', text: one(m) }];
+    }
+    return two.map(p => ({ id: p.id, text: named(p) }));
 }
 
 // ---------- 更新提示（检查与刷新逻辑由主线负责；这里只负责告诉用户） ----------
@@ -446,6 +513,7 @@ export function mountUI(api) {
     const C = () => state?.cycle || {};
     const setS = patch => act(() => api.updateSettings(patch), '', { queue: true });
     const setC = patch => act(() => api.updateCycle(patch), '', { queue: true });
+    const weatherOn = () => S().enabled !== false && S().weatherEnabled !== false;
 
     // 提示词视图：只读宿主真实结果，失败返回 null
     function promptView(kind, mode) {
@@ -456,6 +524,7 @@ export function mountUI(api) {
         date: { read: st => st?.settings?.dateMode || 'notice', write: m => api.updateSettings({ dateMode: m }) },
         cycle: { read: st => st?.cycle?.mode ?? 'notice', write: m => api.updateCycle({ mode: m }) },
         anniversaries: { read: st => st?.settings?.anniversaries?.mode ?? 'notice', write: m => api.updateSettings({ anniversaries: { ...(S().anniversaries || {}), mode: m } }) },
+        weather: { read: st => st?.settings?.weatherMode || 'notice', write: m => api.updateSettings({ weatherMode: m }) },
     };
     function switchMode(kind, m, label) {
         return act(async () => {
@@ -482,6 +551,7 @@ export function mountUI(api) {
         ui.editing = null; ui.confirmDel = null; ui.smartAsk = false;
         ui.conn = null; ui.confirmConn = null; ui.modelDrafts = {}; // 关闭面板即丢弃未保存的密钥与模型草稿
         ui.anchor = null; ui.storyPick = null; ui.pregResult = null; // 收起小月历；试算结果不跨次保留
+        ui.wEdit = null; ui.wDay = null; ui.wHist = null; ui.focusWeather = false;
         refresh();
         // 内嵌面板收起后把焦点交还给抽屉按钮，不滚动页面
         if (inlineFocus) { try { q(drawer, 'rc-open-main')?.focus?.({ preventScroll: true }); } catch { /* 忽略 */ } }
@@ -648,6 +718,14 @@ export function mountUI(api) {
                 : actBtn('设定剧情日', 'popup', 'calendar', 'rc-chip rc-dim', '设定剧情日'));
         }
         const info = state?.cycleInfo;
+        if (weatherOn()) {
+            for (const w of barWeather(state?.weather)) {
+                if (!w.text) continue;
+                const b = actBtn(w.text, 'popup', 'calendar', 'rc-chip rc-sky', '天候');
+                b.setAttribute('data-rc-focus', 'weather');
+                chips.push(b);
+            }
+        }
         if (s.cycleEnabled !== false && info) {
             const p = info.pregnancy;
             const text = p ? `孕${p.weeks}周${p.days ? '+' + p.days : ''}` : cycleChipText(info);
@@ -731,6 +809,218 @@ export function mountUI(api) {
             row,
             note ? el('small', { class: 'rc-hint rc-story-note', text: note }) : null);
     }
+    // ---------- 天候（日历页里的折叠入口，不另开页） ----------
+    // 月历一次取整月（宿主按聊天与月份缓存）；没有该接口时退回逐日读取
+    function monthWeather(ym) {
+        if (!ym || typeof api.getWeatherMonth !== 'function') return null;
+        try {
+            const m = api.getWeatherMonth(ym);
+            return m && typeof m === 'object' && typeof m.then !== 'function' ? m : null;
+        } catch (err) { globalThis.console?.warn?.('[如常] 读取月天候失败', err); return null; }
+    }
+    function weatherFor(date, month) {
+        if (month && Object.hasOwn(month, date)) return { status: 'ok', data: month[date] };
+        if (typeof api.getWeatherForDate !== 'function') return { status: 'none' };
+        ui.wHist ??= {};
+        if (ui.wHist[date]) return ui.wHist[date];
+        let r;
+        try { r = api.getWeatherForDate(date); } catch (err) { return { status: 'error', error: errText(err) }; }
+        if (r && typeof r.then === 'function') {
+            const rec = ui.wHist[date] = { status: 'loading' };
+            r.then(v => { if (ui.wHist?.[date] === rec) ui.wHist[date] = { status: 'ok', data: v }; },
+                err => { if (ui.wHist?.[date] === rec) ui.wHist[date] = { status: 'error', error: errText(err) }; })
+                .finally(() => { if (!ui.destroyed) refresh(); });
+            return rec;
+        }
+        return { status: 'ok', data: r };
+    }
+    const personName = p => str(p?.name) || (p?.id === 'user' ? '我' : p?.id === 'character' ? '角色' : String(p?.id || '').replace(/^person:/, '') || '未命名');
+    const tagEl = text => el('span', { class: 'rc-tag', text });
+    const pick = (data, id) => (Array.isArray(data?.people) ? data.people.find(p => p && p.id === id) : null) || null;
+    // 月历看谁的天气：只在用户与当前角色之间切换
+    const wxWho = () => (ui.wxWho === 'character' ? 'character' : 'user');
+    const whoName = id => personName(pick(state?.weather, id) || { id });
+    const indoorOn = () => S().weatherIndoor !== false;
+    // 温度输入：空串为 null；无效返回 undefined
+    function tempInput(v) {
+        const t = String(v ?? '').trim();
+        if (!t) return null;
+        const n = Number(t);
+        return Number.isFinite(n) && n >= -90 && n <= 60 ? n : undefined;
+    }
+    const climateOf = p => {
+        const c = p?.climate;
+        if (!c || typeof c !== 'object' || !Object.hasOwn(CLIMATE_LABELS, c.type)) return { type: 'auto', min: '', max: '', weatherTypes: [] };
+        return { type: c.type, min: tempOf(c.min) ?? '', max: tempOf(c.max) ?? '', weatherTypes: Array.isArray(c.weatherTypes) ? c.weatherTypes.filter(k => Object.hasOwn(CLIMATE_WEATHER, k)) : [] };
+    };
+    function climateBlock(d) {
+        const c = d.climate;
+        const num = (k, label) => field(label, el('input', { class: 'rc-input rc-num', type: 'number', min: '-90', max: '60', step: '1', inputmode: 'decimal', 'aria-label': label, value: c[k] ?? '',
+            oninput: e => { c[k] = e.target.value; } }), 'rc-preg-prob');
+        return fold('气候',
+            optRow('类型', c.type, CLIMATE_LABELS, k => { c.type = k; refresh(); }, 'rc-wx-climate'),
+            c.type === 'custom' ? [
+                el('div', { class: 'rc-row rc-center rc-wx-range' }, num('min', '最低°C'), num('max', '最高°C')),
+                el('div', { class: 'rc-seg rc-react-phases', role: 'group', 'aria-label': '天气类型' },
+                    Object.entries(CLIMATE_WEATHER).map(([k, t]) => pressBtn(t, c.weatherTypes.includes(k), () => {
+                        c.weatherTypes = c.weatherTypes.includes(k) ? c.weatherTypes.filter(x => x !== k) : [...c.weatherTypes, k];
+                        refresh();
+                    }, t))),
+                el('small', { class: 'rc-hint', text: '不选天气类型即不限。' }),
+            ] : null);
+    }
+    function weatherEditor(p) {
+        const s = S(), d = ui.wEdit;
+        const locOk = s.weatherRegion !== false && s.weatherPlace !== false;
+        const wxOk = s.weatherCondition !== false, tOk = s.weatherTemperature !== false, inOk = indoorOn();
+        const input = (k, label, attrs = {}) => field(label, el('input', { class: 'rc-input', type: 'text', maxlength: '40', autocomplete: 'off', 'aria-label': label, value: d.vals[k] ?? '',
+            oninput: e => { d.vals[k] = e.target.value; }, ...attrs }));
+        const numAttrs = { type: 'number', inputmode: 'decimal', step: '0.1', min: '-90', max: '60', maxlength: null };
+        const locks = Object.keys(LOCK_LABELS).filter(k => p.locks?.[k]);
+        const changed = k => String(d.vals[k] ?? '').trim() !== String(d.orig[k] ?? '').trim();
+        const save = () => {
+            const patch = {};
+            // 位置三项共同构成位置锁：改了任一项就一起提交
+            if (locOk && ['region', 'place', 'room'].some(changed)) for (const k of ['region', 'place', 'room']) patch[k] = String(d.vals[k] ?? '').trim();
+            if (wxOk && changed('weather')) patch.weather = String(d.vals.weather ?? '').trim();
+            for (const [k, ok] of [['temperature', tOk], ['indoorTemperature', inOk]]) {
+                if (!ok || !changed(k)) continue;
+                const n = tempInput(d.vals[k]);
+                if (n === undefined) { ui.msg = '温度请填 -90 到 60 的数字'; refresh(); return; }
+                patch[k] = n;
+            }
+            const c = d.climate;
+            if (JSON.stringify(c) !== JSON.stringify(d.origClimate)) {
+                if (c.type === 'auto') patch.climate = null;
+                else if (c.type === 'custom') {
+                    const lo = tempInput(c.min), hi = tempInput(c.max);
+                    if (lo == null || hi == null || lo > hi) { ui.msg = '自定义气候请填最低、最高温度（-90 到 60，最低不高于最高）'; refresh(); return; }
+                    patch.climate = { type: 'custom', min: lo, max: hi, weatherTypes: [...c.weatherTypes] };
+                } else patch.climate = { type: c.type };
+            }
+            if (!Object.keys(patch).length) { ui.wEdit = null; refresh(); return; }
+            act(async () => { await api.setWeatherPerson(p.id, patch); ui.wEdit = null; }, '已校正');
+        };
+        return el('div', { class: 'rc-card rc-edit rc-wx-edit', 'data-person': p.id },
+            el('b', { text: personName(p) }),
+            locOk ? el('div', { class: 'rc-row' }, input('region', '地区'), input('place', '场所', { placeholder: '如 公寓' }), input('room', '房间', { placeholder: '明确时再填' }))
+                : el('small', { class: 'rc-hint', text: '地区或场所已关闭，位置暂不可校正。' }),
+            wxOk || tOk || inOk ? el('div', { class: 'rc-row' },
+                wxOk ? input('weather', '天气', { maxlength: '20', placeholder: '如 小雨' }) : null,
+                tOk ? input('temperature', '室外°C', numAttrs) : null,
+                inOk ? input('indoorTemperature', '室内°C', { ...numAttrs, placeholder: '仅当前场景' }) : null) : null,
+            el('small', { class: 'rc-hint', text: '保存即持续锁定；留空清除。室温换地点或换日即失效。' }),
+            climateBlock(d),
+            el('div', { class: 'rc-row rc-end' },
+                typeof api.unlockWeatherPerson === 'function' ? locks.map(k => btn('解锁' + LOCK_LABELS[k], () => act(() => api.unlockWeatherPerson(p.id, k), `已解锁${LOCK_LABELS[k]}`), 'rc-link')) : null,
+                btn('取消', () => { ui.wEdit = null; refresh(); }, 'rc-ghost'),
+                btn('保存', save, 'rc-primary')));
+    }
+    // 人物一行：地点 · 天气 室外温度 · 室温（仅明确提供时）
+    function personLine(p) {
+        const t = tempText(p.temperature), it = indoorOn() ? tempText(p.indoorTemperature) : '';
+        const sky = [str(p.weather), t ? `室外${p.simulated?.temperature ? '约' : ''}${t}` : ''].filter(Boolean).join(' ');
+        return [placeText(p), sky, it ? `室内${it}` : ''].filter(Boolean).join(' · ');
+    }
+    function weatherRow(p, editable) {
+        if (editable && ui.wEdit?.id === p.id) return weatherEditor(p);
+        const line = personLine(p);
+        const locks = Object.keys(LOCK_LABELS).filter(k => p.locks?.[k]);
+        const sim = !!(p.simulated?.weather || p.simulated?.temperature);
+        const climate = climateOf(p).type;
+        return el('div', { class: 'rc-item rc-wx-person', 'data-person': p.id },
+            el('div', { class: 'rc-grow' },
+                el('div', { class: 'rc-item-title' }, el('span', { text: personName(p) }),
+                    p.dayOverride ? tagEl('当日') : null,
+                    sim ? tagEl('模拟') : null,
+                    climate !== 'auto' ? tagEl(CLIMATE_LABELS[climate]) : null,
+                    locks.length ? tagEl('锁 ' + locks.map(k => LOCK_LABELS[k]).join('、')) : null),
+                el('small', { class: 'rc-hint', text: line || '未识别' })),
+            editable ? btn('校正', () => {
+                const v = k => str(p[k]);
+                const n = k => (tempOf(p[k]) == null ? '' : String(tempOf(p[k])));
+                const vals = { region: v('region'), place: v('place'), room: v('room'), weather: v('weather'), temperature: n('temperature'), indoorTemperature: n('indoorTemperature') };
+                const climate = climateOf(p);
+                ui.wEdit = { id: p.id, vals: { ...vals }, orig: vals, climate: { ...climate, weatherTypes: [...climate.weatherTypes] }, origClimate: climate };
+                refresh();
+            }, 'rc-ghost', `校正${personName(p)}`) : null);
+    }
+    // 单日天气：默认只改这一天，不改剧情日；恢复即清除当日覆盖
+    function dayEditor(month) {
+        const w = ui.wDay;
+        const s = S();
+        const p = pick(weatherFor(w.date, month).data, w.id) || { id: w.id };
+        const wxOk = s.weatherCondition !== false, tOk = s.weatherTemperature !== false;
+        const input = (k, label, attrs) => field(label, el('input', { class: 'rc-input', type: 'text', autocomplete: 'off', 'aria-label': label, value: w.vals[k] ?? '', oninput: e => { w.vals[k] = e.target.value; }, ...attrs }));
+        // 只提交用户真的改了、且开关开启的字段；没改的字段不带上，避免把当天的模拟值锁死（如晴改雪时不锁温度）
+        const save = () => {
+            const changed = k => String(w.vals[k] ?? '').trim() !== String(w.orig[k] ?? '').trim();
+            const patch = {};
+            if (wxOk && changed('weather')) patch.weather = String(w.vals.weather ?? '').trim() || null;
+            if (tOk && changed('temperature')) {
+                const t = tempInput(w.vals.temperature);
+                if (t === undefined) { ui.msg = '温度请填 -90 到 60 的数字'; refresh(); return; }
+                patch.temperature = t;
+            }
+            if (!Object.keys(patch).length) { ui.wDay = null; refresh(); return; }
+            act(async () => { await api.setWeatherDay(w.id, w.date, patch); ui.wDay = null; ui.wHist = null; }, '已改这一天');
+        };
+        return el('div', { class: 'rc-card rc-edit rc-wx-day' },
+            segPick(w.id, [['user', whoName('user')], ['character', whoName('character')]], k => {
+                const q2 = pick(weatherFor(w.date, month).data, k) || {};
+                const vals = { weather: str(q2.weather), temperature: tempOf(q2.temperature) == null ? '' : String(tempOf(q2.temperature)) };
+                ui.wDay = { date: w.date, id: k, vals: { ...vals }, orig: vals }; refresh();
+            }, '改谁的天气'),
+            el('div', { class: 'rc-row' },
+                wxOk ? input('weather', '天气', { maxlength: '20', placeholder: '如 小雨' }) : null,
+                tOk ? input('temperature', '室外°C', { type: 'number', inputmode: 'decimal', step: '0.1', min: '-90', max: '60' }) : null),
+            el('small', { class: 'rc-hint', text: `只改 ${shortDate(w.date)} 这一天，不改剧情日。` }),
+            el('div', { class: 'rc-row rc-end' },
+                p.dayOverride ? btn('恢复', () => act(async () => { await api.setWeatherDay(w.id, w.date, null); ui.wDay = null; ui.wHist = null; }, '已恢复'), 'rc-link', '恢复这一天') : null,
+                btn('取消', () => { ui.wDay = null; refresh(); }, 'rc-ghost'),
+                btn('保存', save, 'rc-primary')));
+    }
+    function weatherFold(story, month) {
+        const date = ui.selected && ui.selected !== story ? ui.selected : null;
+        const open = ui.folds.has('weather');
+        const cur = state?.weather && typeof state.weather === 'object' ? state.weather : null;
+        const brief = barWeather(cur).map(w => w.text).join('；');
+        const d = el('details', { class: 'rc-fold rc-weather', open }, el('summary', {}, '天候', brief && !open ? el('span', { class: 'rc-wx-brief', text: ' · ' + brief }) : null));
+        d.addEventListener('toggle', () => {
+            if (d.open === open) return;
+            if (d.open) ui.folds.add('weather'); else ui.folds.delete('weather');
+            refresh();
+        });
+        if (!open) return d;
+        let data = cur, note = '';
+        if (date) {
+            const h = weatherFor(date, month);
+            data = h.status === 'ok' ? h.data : null;
+            note = h.status === 'none' ? '当前版本不能查看其他日期的天候。'
+                : h.status === 'loading' ? '读取中…'
+                    : h.status === 'error' ? '读取失败：' + h.error : '';
+        }
+        const people = (Array.isArray(data?.people) ? data.people : []).filter(p => p && p.id);
+        const editable = !date && typeof api.setWeatherPerson === 'function';
+        // 当天：用户与当前角色始终可校正；没识别时只显示“未识别”，不编造内容
+        if (editable) {
+            const names = { user: '我', character: '角色' };
+            for (const id of ['character', 'user']) if (!people.some(p => p.id === id)) people.unshift({ id, name: names[id] });
+            people.sort((a, b) => (a.id === 'user' ? -2 : a.id === 'character' ? -1 : 0) - (b.id === 'user' ? -2 : b.id === 'character' ? -1 : 0));
+        }
+        const day = date || (toDays(data?.date) != null ? data.date : story);
+        const head = [day ? `${shortDate(day)} ${weekday(day)}` : '', str(data?.time)].filter(Boolean).join(' ') || '当前';
+        const empty = !note && !people.some(p => hasAny(p) || tempOf(p.indoorTemperature) != null);
+        d.appendChild(el('div', { class: 'rc-fold-body' },
+            el('div', { class: 'rc-row rc-center rc-between rc-wx-head' },
+                el('span', { class: 'rc-sub', text: date ? head : `${head}${day ? ' · 剧情今天' : ''}` }),
+                date ? btn('回到今天', () => { ui.selected = null; refresh(); }, 'rc-link') : null),
+            note ? el('small', { class: 'rc-hint' + (note.startsWith('读取失败') ? ' rc-warn' : ''), text: note }) : null,
+            empty ? el('small', { class: 'rc-hint', text: date ? '这天没有可靠记录。' : S().weatherAuto === false ? '自动识别已关闭，可手动校正。' : '还没识别到天候和地点。' }) : null,
+            people.filter(p => editable || hasAny(p) || tempOf(p.indoorTemperature) != null).map(p => weatherRow(p, editable))));
+        return d;
+    }
+
     function renderCalendar() {
         const s = S();
         const story = state?.storyDate || null;
@@ -740,6 +1030,9 @@ export function mountUI(api) {
         const events = (state?.events || []).slice().sort((a, b) => String(a.date).localeCompare(String(b.date)));
         if (!ui.view) ui.view = (story || events[0]?.date || C().anchorDate || '').slice(0, 7) || null;
         if (!ui.view && picking && defaultStoryYear(state)) ui.view = `${defaultStoryYear(state)}-01`;
+        const wxOn = weatherOn();
+        const month = wxOn ? monthWeather(ui.view) : null;
+        const who = wxWho();
         if (ui.view) {
             const marks = s.cycleEnabled !== false ? cycleMarks(state?.cycleInfo, C()) : new Map();
             const viewYear = +ui.view.slice(0, 4);
@@ -766,9 +1059,20 @@ export function mountUI(api) {
                     const onclick = picking
                         ? () => act(async () => { await api.setStoryDate(d); ui.storyPick = null; ui.selected = null; }, '已设为剧情今天')
                         : () => { ui.selected = ui.selected === d ? null : d; refresh(); };
-                    return el('button', { type: 'button', class: cls.join(' '), 'aria-label': d, onclick },
-                        String(+d.slice(8)), evDays.has(d) ? el('i', { class: 'rc-dot' }) : null);
+                    const wx = month ? str(pick(month[d], who)?.weather) : '';
+                    return el('button', { type: 'button', class: cls.join(' '), 'aria-label': d, title: wx || null, onclick },
+                        String(+d.slice(8)), evDays.has(d) ? el('i', { class: 'rc-dot' }) : null,
+                        wx ? el('i', { class: 'rc-wx-ico', 'aria-hidden': 'true', text: weatherIcon(wx) }) : null);
                 }));
+            const hasWx = !!month && Object.values(month).some(v => str(pick(v, 'user')?.weather) || str(pick(v, 'character')?.weather));
+            const canDay = wxOn && typeof api.setWeatherDay === 'function' && (s.weatherCondition !== false || s.weatherTemperature !== false);
+            if (ui.wDay && ui.wDay.date !== ui.selected) ui.wDay = null;
+            const openDay = () => {
+                const p = pick(weatherFor(ui.selected, month).data, who) || {};
+                const vals = { weather: str(p.weather), temperature: tempOf(p.temperature) == null ? '' : String(tempOf(p.temperature)) };
+                ui.wDay = { date: ui.selected, id: who, vals: { ...vals }, orig: vals };
+                refresh();
+            };
             out.push(el('div', { class: 'rc-card rc-month-card' + (picking ? ' rc-picking' : '') },
                 el('div', { class: 'rc-row rc-center rc-between' },
                     btn('‹', () => { ui.view = shiftMonth(ui.view, -1); refresh(); }, 'rc-icon', '上个月'),
@@ -778,11 +1082,17 @@ export function mountUI(api) {
                 s.cycleEnabled !== false && state?.cycleInfo ? el('div', { class: 'rc-legend' },
                     el('span', { class: 'rc-lg rc-period', text: '经期' }), el('span', { class: 'rc-lg rc-pred', text: '预计' }),
                     C().ovulationEnabled ? el('span', { class: 'rc-lg rc-ovu', text: '排卵' }) : null) : null,
+                hasWx ? el('div', { class: 'rc-row rc-center rc-wx-who' },
+                    el('span', { class: 'rc-field-label', text: '天气' }),
+                    segPick(who, [['user', whoName('user')], ['character', whoName('character')]], k => { if (k !== who) { ui.wxWho = k; refresh(); } }, '看谁的天气')) : null,
                 ui.selected && !picking ? el('div', { class: 'rc-row rc-center' },
                     el('span', { class: 'rc-grow', text: `${shortDate(ui.selected)} ${weekday(ui.selected)}` }),
                     s.timeEnabled !== false && ui.selected !== story ? btn('设为剧情今天', () => act(async () => { await api.setStoryDate(ui.selected); ui.selected = null; }, '已设为剧情今天'), 'rc-ghost') : null,
-                    s.calendarEnabled !== false ? btn('记一笔', () => { ui.editing = { date: ui.selected, type: 'anniversary', title: '' }; refresh(); }, 'rc-ghost') : null) : null));
+                    canDay && !ui.wDay ? btn('改天气', openDay, 'rc-ghost', '改这一天的天气') : null,
+                    s.calendarEnabled !== false ? btn('记一笔', () => { ui.editing = { date: ui.selected, type: 'anniversary', title: '' }; refresh(); }, 'rc-ghost') : null) : null,
+                ui.selected && !picking && canDay && ui.wDay ? dayEditor(month) : null));
         }
+        if (wxOn) out.push(weatherFold(story, month));
         if (s.calendarEnabled !== false) {
             const list = el('div', { class: 'rc-card' },
                 el('div', { class: 'rc-row rc-center rc-between' }, el('b', { text: '纪念日' }),
@@ -1164,6 +1474,8 @@ export function mountUI(api) {
                 s.cycleEnabled === false || c.enabled === false ? '周期已关闭' : null, '暂无可发送内容'],
             ['anniversaries', '纪念日', ann.mode ?? 'notice',
                 s.calendarEnabled === false ? '纪念日已关闭' : ann.enabled !== true ? '纪念日提醒已关闭' : null, '今天没有纪念日或里程碑'],
+            ['weather', '天候', s.weatherMode || 'notice',
+                s.weatherEnabled === false ? '天候已关闭' : s.weatherInject === false ? '天候写入已关闭' : null, '暂无天候内容'],
         ];
         const check = state?.requestCheck && typeof state.requestCheck === 'object' ? state.requestCheck : null;
         const list = el('div', { class: 'rc-inject' }, rows.map(([kind, label, mode, off, empty]) => {
@@ -1171,7 +1483,7 @@ export function mountUI(api) {
             let reason = off;
             if (!reason && mode === 'off') reason = '已关闭，不告诉角色日期';
             if (!reason && mode === 'player') reason = '仅用户，不发送';
-            if (!reason && noDate) reason = '无剧情日期';
+            if (!reason && noDate && kind !== 'weather') reason = '无剧情日期'; // 天候不依赖日期
             if (!reason && mode === 'custom' && !view?.template) reason = '自定义模板未填写';
             const actual = reason ? '' : String(view?.actual || '');
             let text = reason || (actual ? actual : empty);
@@ -1184,6 +1496,21 @@ export function mountUI(api) {
         }));
         return el('div', { class: 'rc-inject-wrap' }, list,
             el('small', { class: 'rc-hint rc-inject-note', text: check ? '“上次组装”只表示酒馆组装请求时是否包含，不代表角色已读。' : '上次组装：尚未核对。' }));
+    }
+    // 天候设置：入口始终在；关闭时只剩总开关。各项分别可关，模拟与提示词各自折叠
+    function weatherSettings() {
+        const s = S();
+        const on = s.weatherEnabled !== false;
+        const mode = Object.hasOwn(WEATHER_MODE_LABELS, s.weatherMode) ? s.weatherMode : 'notice';
+        return fold('天候与地点',
+            toggle('启用天候', on, v => setS({ weatherEnabled: v })),
+            on ? [
+                el('div', { class: 'rc-toggles rc-wx-toggles' }, WEATHER_SWITCHES.map(([k, t]) => toggle(t, s[k] !== false, v => setS({ [k]: v })))),
+                el('small', { class: 'rc-hint', text: '没识别到的不编造；在日历“天候”里可按人校正、锁定和设气候。' }),
+                s.weatherInject !== false
+                    ? modeBlock('weather', mode, t => api.updateSettings({ weatherTemplate: t }), WEATHER_MODE_LABELS, '怎么告诉角色')
+                    : null,
+            ] : null);
     }
     function renderSettings() {
         const s = S();
@@ -1199,10 +1526,13 @@ export function mountUI(api) {
                 modeBlock('date', dateModeOf(s), t => api.updateSettings({ dateTemplate: t }), DATE_MODE_LABELS)));
         }
         out.push(fold('注入预览', injectPreview()));
+        out.push(weatherSettings());
 
         const smart = smartParts(s);
+        const wxSmart = weatherOn() && s.weatherAuto !== false;
+        const smartWhat = wxSmart ? '剧情日期、纪念日、天气和地点' : '剧情日期和纪念日';
         out.push(fold('智能识别（可选）',
-            el('small', { class: 'rc-hint', text: '只提取剧情日期和纪念日，不影响怀孕判定；开启后仅在你手动点“识别一次”时调用模型，可能收费。' }),
+            el('small', { class: 'rc-hint', text: `只提取${smartWhat}，不影响怀孕判定；开启后仅在你手动点“识别一次”时调用模型，可能收费。` }),
             toggle('允许智能识别', !!s.smartEnabled, v => { ui.smartAsk = false; setS({ smartEnabled: v }); }),
             smart.listErr ? el('small', { class: 'rc-hint rc-warn', role: 'alert', text: smart.listErr }) : null,
             s.smartEnabled ? [
@@ -1211,7 +1541,7 @@ export function mountUI(api) {
                 smart.blocked ? null : modelBlock(smart, s),
                 ui.smartAsk && !smart.blocked
                     ? el('div', { class: 'rc-confirm' },
-                        el('small', { text: `仅在你确认后，把最近 4 条聊天（合计最多 6000 字）发给 ${smart.target} 一次，识别剧情日期与纪念日。可能按该连接计费；失败时保留本地结果。` }),
+                        el('small', { text: `仅在你确认后，把最近 4 条聊天（合计最多 6000 字）发给 ${smart.target} 一次，识别${smartWhat}。可能按该连接计费；失败时保留本地结果。` }),
                         el('div', { class: 'rc-row rc-end' },
                             btn('取消', () => { ui.smartAsk = false; refresh(); }, 'rc-ghost'),
                             btn('确认发送', () => act(async () => { ui.smartAsk = false; await api.recognizeOnce(); }, '识别完成'), 'rc-primary')))
@@ -1270,6 +1600,16 @@ export function mountUI(api) {
         return true;
     }
     function renderPanel() {
+        renderPanelInner();
+        // 细栏天候点开后，把天候折叠滚到面板可见处（只滚面板内部）
+        if (ui.focusWeather && ui.open) {
+            ui.focusWeather = false;
+            const root = ui.where === 'inline' ? q(drawer, 'rc-inline') : (popup && !popup.closing ? popup.host : overlay);
+            const target = q(root, 'rc-weather');
+            try { target?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); } catch { /* 旧 WebView 忽略 */ }
+        }
+    }
+    function renderPanelInner() {
         const want = ui.open ? ui.where : null;
         if (want !== 'inline') clear(q(drawer, 'rc-inline'));
         if (want !== 'popup') closeFloating();
@@ -1521,11 +1861,16 @@ export function mountUI(api) {
         if (ui.destroyed) return false;
         if (pending > 0 || reloading) return true;
         for (const n of dirtyFields) { if (connected(n)) return true; dirtyFields.delete(n); }
-        return eventDirty(ui.editing) || connDirty(ui.conn) || draftsDirty() || onboardDirty() || modelDraftsDirty()
+        return eventDirty(ui.editing) || connDirty(ui.conn) || draftsDirty() || onboardDirty() || modelDraftsDirty() || weatherDirty()
             || !!ui.anchor?.touched || !!ui.storyPick?.touched; // 已输入但未保存的年月日
     }
     function modelDraftsDirty() {
         return Object.entries(ui.modelDrafts || {}).some(([id, v]) => String(v ?? '').trim() !== smartModelOf(S(), id));
+    }
+    function weatherDirty() {
+        const changed = d => !!d && Object.keys(d.vals).some(k => String(d.vals[k] ?? '').trim() !== String(d.orig[k] ?? '').trim());
+        const d = ui.wEdit;
+        return changed(d) || (!!d && JSON.stringify(d.climate) !== JSON.stringify(d.origClimate)) || changed(ui.wDay);
     }
     function renderStatus() {
         renderUpdateBox();
@@ -1569,8 +1914,19 @@ export function mountUI(api) {
             globalThis.console?.error?.('[如常] 备用面板也无法显示', err);
         }
     }
+    // 天候草稿按聊天归属：宿主提供 weatherChatKey 时以它为准（同名不同聊天、或未打开聊天也会清空）；
+    // 旧宿主没有该字段时退回“玩家 + 当前角色”名字。归属变化即丢弃未保存的校正、单日修改与历史缓存
+    const wxScope = st => {
+        if (Object.hasOwn(st, 'weatherChatKey')) return JSON.stringify(['chat', typeof st.weatherChatKey === 'string' ? st.weatherChatKey : null]);
+        const people = Array.isArray(st?.weather?.people) ? st.weather.people : [];
+        const nameOf = id => str(people.find(p => p && p.id === id)?.name);
+        return JSON.stringify([nameOf('user'), nameOf('character')]);
+    };
     function readState(v) {
         state = v && typeof v === 'object' ? v : state;
+        const scope = v && typeof v === 'object' ? wxScope(v) : ui.wxScope;
+        if (ui.wxScope !== undefined && scope !== ui.wxScope) { ui.wEdit = null; ui.wDay = null; ui.wHist = null; ui.wxWho = null; }
+        ui.wxScope = scope;
         ui.hostError = v && typeof v === 'object' ? '' : report('读取状态', new Error('宿主返回了空状态'));
     }
     // 指针按在面板内时推迟重绘：输入框 blur→change 写入引起的重建不会换掉正被点的按钮而吞掉点击
@@ -1627,6 +1983,10 @@ export function mountUI(api) {
             if (inline && (tab === 'settings' ? ui.tab === 'settings' : !tab)) closePanel();
             else openPanel(tab, 'inline');
         } else if (name === 'popup') {
+            if (node.getAttribute('data-rc-focus') === 'weather') {
+                // 细栏天候直达日历里的天候折叠，看剧情今天
+                ui.folds.add('weather'); ui.selected = null; ui.focusWeather = true;
+            }
             openPanel(tab, 'popup');
         } else if (name === 'hide-bar') {
             act(() => api.updateSettings({ barEnabled: false }), '细栏已隐藏，可从魔法棒或扩展设置打开');

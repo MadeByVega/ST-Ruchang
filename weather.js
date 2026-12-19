@@ -1,0 +1,219 @@
+// Story weather only. All variation comes from the supplied seed and story date.
+const DAY = 86400000;
+const TAU = Math.PI * 2;
+const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
+
+// id, latitude, January mean, July mean, wetness, wet season peak (day of year), aliases.
+const places = [
+    ['seoul', 37.6, -2, 25, .48, 205, '首尔|汉城|Seoul'],
+    ['beijing', 39.9, -3, 27, .34, 205, '北京|Beijing|Peking'],
+    ['shanghai', 31.2, 5, 28, .53, 175, '上海|Shanghai'],
+    ['tokyo', 35.7, 5, 26, .51, 250, '东京|東京|Tokyo'],
+    ['london', 51.5, 5, 19, .59, 345, '伦敦|倫敦|London'],
+    ['bangkok', 13.8, 27, 29, .65, 255, '曼谷|Bangkok'],
+    ['guangzhou', 23.1, 14, 29, .56, 165, '广州|廣州|Guangzhou|Canton'],
+    ['shenzhen', 22.5, 15, 29, .59, 175, '深圳|Shenzhen'],
+    ['hongkong', 22.3, 16, 29, .58, 185, '香港|Hong Kong|Hongkong'],
+    ['taipei', 25, 16, 30, .62, 210, '台北|臺北|Taipei'],
+    ['chengdu', 30.7, 6, 26, .56, 210, '成都|Chengdu'],
+    ['chongqing', 29.6, 8, 29, .56, 185, '重庆|重慶|Chongqing'],
+    ['hangzhou', 30.3, 5, 29, .55, 175, '杭州|Hangzhou'],
+    ['nanjing', 32.1, 3, 28, .49, 185, '南京|Nanjing'],
+    ['wuhan', 30.6, 4, 29, .50, 180, '武汉|武漢|Wuhan'],
+    ['xian', 34.3, 0, 27, .38, 245, '西安|Xi’an|Xi\'an|Xian'],
+    ['harbin', 45.8, -18, 23, .36, 205, '哈尔滨|哈爾濱|Harbin'],
+    ['shenyang', 41.8, -11, 24, .39, 205, '沈阳|瀋陽|Shenyang'],
+    ['kunming', 25, 9, 20, .49, 205, '昆明|Kunming'],
+    ['lhasa', 29.7, -1, 16, .31, 205, '拉萨|拉薩|Lhasa'],
+    ['sapporo', 43.1, -3, 22, .48, 245, '札幌|Sapporo'],
+    ['osaka', 34.7, 6, 28, .50, 180, '大阪|Osaka'],
+    ['singapore', 1.3, 27, 28, .75, 340, '新加坡|Singapore'],
+    ['hanoi', 21, 17, 30, .58, 220, '河内|河內|Hanoi'],
+    ['mumbai', 19.1, 24, 28, .57, 190, '孟买|孟買|Mumbai'],
+    ['delhi', 28.6, 14, 33, .37, 220, '新德里|德里|New Delhi|Delhi'],
+    ['dubai', 25.2, 19, 36, .12, 35, '迪拜|Dubai'],
+    ['paris', 48.9, 5, 20, .53, 330, '巴黎|Paris'],
+    ['berlin', 52.5, 1, 19, .48, 220, '柏林|Berlin'],
+    ['moscow', 55.8, -7, 19, .49, 225, '莫斯科|Moscow'],
+    ['rome', 41.9, 8, 25, .40, 310, '罗马|羅馬|Rome'],
+    ['newyork', 40.7, 0, 26, .52, 200, '纽约|紐約|New York|NYC'],
+    ['losangeles', 34, 14, 23, .24, 35, '洛杉矶|洛杉磯|Los Angeles'],
+    ['sanfrancisco', 37.8, 11, 17, .36, 30, '旧金山|舊金山|San Francisco'],
+    ['vancouver', 49.3, 4, 19, .60, 340, '温哥华|溫哥華|Vancouver'],
+    ['toronto', 43.7, -4, 23, .48, 225, '多伦多|多倫多|Toronto'],
+    ['sydney', -33.9, 23, 13, .52, 75, '悉尼|雪梨|Sydney'],
+    ['melbourne', -37.8, 20, 9, .48, 220, '墨尔本|墨爾本|Melbourne'],
+    ['auckland', -36.9, 20, 12, .55, 190, '奥克兰|奧克蘭|Auckland'],
+    ['capetown', -33.9, 21, 13, .39, 200, '开普敦|開普敦|Cape Town'],
+    ['buenosaires', -34.6, 25, 12, .49, 65, '布宜诺斯艾利斯|Buenos Aires'],
+    ['saopaulo', -23.6, 23, 17, .60, 30, '圣保罗|聖保羅|São Paulo|Sao Paulo'],
+    // Broad regions for stories without a named modern city.
+    ['jiangnan', 30, 5, 28, .54, 175, '江南|长江下游|長江下游'],
+    ['northeast-cn', 44, -15, 23, .37, 205, '中国东北|东北地区|東北地區|关外|關外|满洲|滿洲'],
+    ['south-cn', 23, 15, 29, .57, 175, '华南|華南|岭南|嶺南'],
+    ['north-cn', 39, -3, 27, .35, 205, '华北|華北|塞北'],
+    ['plateau', 31, -5, 13, .27, 205, '青藏高原|西藏|Tibet|雪域高原'],
+    ['desert', 35, -2, 28, .13, 200, '戈壁|塔克拉玛干|沙漠|Gobi|Sahara|撒哈拉'],
+    ['tropical', 5, 27, 28, .69, 195, '赤道雨林|热带雨林|熱帶雨林|equatorial rainforest'],
+    ['arctic', 70, -24, 7, .32, 205, '北极圈|北極圈|Arctic Circle'],
+    ['antarctic', -75, -15, -40, .20, 15, '南极|南極|Antarctica'],
+    ['southern-temperate', -35, 23, 12, .49, 65, '南半球温带|南半球溫帶|southern temperate'],
+    ['northern-temperate', 40, 1, 26, .45, 205, '北半球温带|北半球溫帶|northern temperate'],
+];
+
+const aliases = places.flatMap(p => p[6].split('|').map(name => ({name: name.toLowerCase(), profile: p})))
+    .sort((a, b) => b.name.length - a.name.length);
+
+function findPlace(location) {
+    // A room does not establish the outdoor climate. Prefer the specific place over its region.
+    for (const value of [location?.place, location?.region]) {
+        if (typeof value !== 'string') continue;
+        const s = value.toLowerCase();
+        for (const {name, profile} of aliases) {
+            const i = s.indexOf(name);
+            if (i < 0) continue;
+            // Avoid matching English names inside unrelated words.
+            if (/^[a-z]/i.test(name) && ((i > 0 && /[a-z]/i.test(s[i - 1])) || /[a-z]/i.test(s[i + name.length] || ''))) continue;
+            return profile;
+        }
+    }
+    return null;
+}
+
+function hash(s) {
+    let h = 2166136261;
+    for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+    h ^= h >>> 16; h = Math.imul(h, 0x7feb352d); h ^= h >>> 15;
+    h = Math.imul(h, 0x846ca68b); h ^= h >>> 16;
+    return (h >>> 0) / 4294967296;
+}
+
+// Smooth interpolation gives weather systems several days of continuity.
+function noise(seed, x, span, stream) {
+    const at = x / span, n = Math.floor(at), t = at - n;
+    const w = t * t * (3 - 2 * t);
+    return hash(`${seed}|${stream}|${n}`) * (1 - w) + hash(`${seed}|${stream}|${n + 1}`) * w;
+}
+
+function parseDay(date) {
+    if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+    const ms = Date.parse(`${date}T00:00:00Z`);
+    return Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 10) === date ? ms / DAY : null;
+}
+
+function hourOf(time) {
+    if (typeof time !== 'string') return null;
+    const s = time.trim();
+    const clock = s.match(/^(\d{1,2}):(\d{2})$/);
+    if (clock && +clock[1] < 24 && +clock[2] < 60) return +clock[1] + +clock[2] / 60;
+    for (const [pattern, hour] of [
+        [/凌晨|黎明|dawn/i, 5], [/清晨|早晨|早上|morning/i, 8], [/上午|forenoon/i, 10],
+        [/中午|正午|noon/i, 12], [/下午|afternoon/i, 15], [/傍晚|黄昏|黃昏|dusk|sunset/i, 18],
+        [/午夜|midnight/i, 0], [/晚上|夜晚|夜间|夜間|evening|night/i, 21],
+    ]) if (pattern.test(s)) return hour;
+    return null;
+}
+
+const labels = {clear:'晴', cloudy:'多云', overcast:'阴', rain:'雨', snow:'雪', storm:'雷雨', fog:'雾'};
+const types = Object.keys(labels);
+const presets = {
+    temperate: [-3, 27, .45, 205], hot: [25, 34, .42, 205], cold: [-23, -3, .43, 205],
+    wet: [18, 29, .78, 190], dry: [10, 36, .14, 205],
+};
+function weatherType(value) {
+    if (typeof value !== 'string') return null;
+    const s = value.trim().toLowerCase();
+    if (s in labels) return s;
+    if (/雷|thunder|storm/.test(s)) return 'storm';
+    if (/雪|snow/.test(s)) return 'snow';
+    if (/雨|rain|drizzle/.test(s)) return 'rain';
+    if (/雾|霧|fog|mist/.test(s)) return 'fog';
+    if (/多云|多雲|cloudy|partly cloudy/.test(s)) return 'cloudy';
+    if (/阴|陰|overcast/.test(s)) return 'overcast';
+    if (/晴|sunny|clear/.test(s)) return 'clear';
+    return null;
+}
+function bounds(type) {
+    if (type === 'snow') return [-90, 0];
+    if (type === 'rain') return [0.1, 60];
+    if (type === 'storm') return [5.1, 60];
+    return [-90, 60];
+}
+function intersect(a, b) { return [Math.max(a[0], b[0]), Math.min(a[1], b[1])]; }
+function possible(b) { return b[0] <= b[1]; }
+
+// Temperature and weather are local to the city, not the person, room or specific venue.
+// A manually selected climate also works for a fictional or unknown location.
+export function simulateWeather({date=null, time=null, location=null, seed='', weather=null, temperature=null, climate=null} = {}) {
+    const explicitWeather = typeof weather === 'string' && weather.trim() ? weather : null;
+    const explicitTemp = typeof temperature === 'number' && Number.isFinite(temperature) ? temperature : null;
+    const result = {weather:explicitWeather, temperature:explicitTemp, simulated:{weather:false, temperature:false}};
+    const day = parseDay(date);
+    if (day === null) return result;
+    const place = findPlace(location);
+    const kind = climate?.type || 'auto';
+    const preset = presets[kind];
+    const custom = kind === 'custom' && Number.isFinite(climate?.min) && Number.isFinite(climate?.max)
+        && climate.min >= -90 && climate.max <= 60 && climate.min <= climate.max;
+    if (!place && !preset && !custom) return result;
+    if (kind !== 'auto' && !preset && !custom) return result;
+
+    const profile = preset || (place && [place[2], place[3], place[4], place[5]]);
+    const min = custom ? climate.min : -90, max = custom ? climate.max : 60;
+    // Custom limits describe the full outdoor temperature range, including the daily cycle.
+    const southern = Boolean(place && place[1] < 0);
+    const jan = custom ? min + (max-min)*(southern ? .88 : .12) : preset && southern ? profile[1] : profile[0];
+    const jul = custom ? min + (max-min)*(southern ? .12 : .88) : preset && southern ? profile[0] : profile[1];
+    const wet = custom ? .48 : profile[2];
+    const peak = custom ? (southern ? 23 : 205) : preset && southern ? 23 : profile[3];
+    const cityKey = place?.[0] || String(location?.region || location?.place || 'fictional').trim().toLowerCase();
+    const key = `${String(seed)}|${cityKey}|${kind}`;
+    const hour = hourOf(time);
+    const x = day + (hour === null ? .5 : hour / 24);
+    const year = new Date(day * DAY).getUTCFullYear();
+    const yearStart = Date.parse(`${String(year).padStart(4,'0')}-01-01T00:00:00Z`) / DAY;
+    const doy = x - yearStart + 1;
+    const seasonal = Math.cos(TAU * (doy - 202) / 365.2425);
+    const mean = (jan + jul)/2 + (jul - jan)/2 * seasonal;
+    const diurnal = hour === null ? 0 : 3.2 * Math.cos(TAU * (hour - 15) / 24);
+    const variation = (noise(key, x, 4, 'temp')-.5)*7 + (noise(key, x, 1.4, 'short-temp')-.5)*2;
+    let temp = explicitTemp ?? clamp(mean + diurnal + variation, min, max);
+    const explicitType = weatherType(explicitWeather);
+    const allowed = custom && Array.isArray(climate.weatherTypes) && climate.weatherTypes.length
+        ? types.filter(t => climate.weatherTypes.includes(t)) : types;
+    if (explicitTemp === null && explicitType) {
+        const b = intersect([min,max], bounds(explicitType));
+        if (!possible(b)) return result;
+        temp = clamp(temp, ...b);
+    } else if (explicitTemp === null && !explicitWeather && allowed.length) {
+        // Keep custom weather choices feasible even at the edges of the range.
+        const feasible = allowed.map(t => intersect([min,max], bounds(t))).filter(possible);
+        if (feasible.length && !feasible.some(b => temp >= b[0] && temp <= b[1])) {
+            temp = feasible.map(b => clamp(temp, ...b)).sort((a,b) => Math.abs(a-temp)-Math.abs(b-temp))[0];
+        }
+    }
+    if (explicitTemp === null) {
+        temp = clamp(Math.round(temp * 10) / 10, min, max);
+        result.temperature = temp;
+        result.simulated.temperature = true;
+    }
+    if (explicitWeather) return result;
+
+    const compatible = allowed.filter(t => { const b = bounds(t); return temp >= b[0] && temp <= b[1]; });
+    if (!compatible.length) return result;
+    const wetSeason = clamp(wet + .15 * Math.cos(TAU * (doy - peak) / 365.2425), .05, .92);
+    const cloud = .68 * noise(key, x, 3.8, 'cloud') + .32 * noise(key, x, 1.3, 'cloud-short');
+    const damp = cloud + (wetSeason - .5) * .48;
+    let chosen = damp < .40 ? 'clear' : damp < .59 ? 'cloudy' : damp < .69 ? 'overcast' : temp <= 0 ? 'snow' : 'rain';
+    if (damp >= .75 && temp > 5 && noise(key, x, 2.1, 'storm') > .63) chosen = 'storm';
+    if (damp >= .57 && damp < .69 && hour !== null && (hour < 9 || hour >= 21)
+        && noise(key, x, 2.5, 'fog') > .62) chosen = 'fog';
+    if (!compatible.includes(chosen)) {
+        // Select the closest available condition in increasing cloud/precipitation order.
+        const order = ['clear','cloudy','overcast','fog','rain','snow','storm'];
+        chosen = [...compatible].sort((a,b) => Math.abs(order.indexOf(a)-order.indexOf(chosen)) - Math.abs(order.indexOf(b)-order.indexOf(chosen)))[0];
+    }
+    result.weather = labels[chosen];
+    result.simulated.weather = true;
+    return result;
+}
