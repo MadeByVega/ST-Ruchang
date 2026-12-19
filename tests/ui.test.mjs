@@ -1512,10 +1512,10 @@ test('injection preview separates prepared content from last assembly check', ()
     t3.ui.destroy();
 });
 
-test('ui.js imports cycle.js with the 0.1.9 cache key', async () => {
+test('ui.js imports cycle.js with the 0.1.10 cache key', async () => {
     const { readFile } = await import('node:fs/promises');
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
-    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.9'/);
+    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.10'/);
     assert.doesNotMatch(src, /\?v=0\.1\.[678]/);
 });
 

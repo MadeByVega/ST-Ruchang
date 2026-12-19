@@ -1,5 +1,5 @@
 // 如常 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, pregnancyChance } from './cycle.js?v=0.1.9';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, pregnancyChance } from './cycle.js?v=0.1.10';
 
 const TYPE_LABELS = {
     first_meet: '初遇',

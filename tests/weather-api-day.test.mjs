@@ -24,7 +24,7 @@ test('天气日期补丁只更新指定字段且聊天键隔离草稿',async()=>
   .replace("'/script.js'",`'data:text/javascript,export%20function%20isGenerating()%7Breturn%20false%7D'`)
   .replace("'/scripts/group-chats.js'",`'data:text/javascript,export%20const%20is_group_generating%3Dfalse'`)
   .replace(/'\.\/ui\.js\?v=[^']+'/,`'data:text/javascript,export%20function%20mountUI(api)%7BglobalThis.__weatherApi%3Dapi%3Breturn%20%7Brefresh()%7B%7D%7D%7D'`);
- for(const name of ['cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.9'`,`'${new URL('../'+name+'?v=0.1.9',import.meta.url).href}'`);
+ for(const name of ['cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.10'`,`'${new URL('../'+name+'?v=0.1.10',import.meta.url).href}'`);
  await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
  const api=globalThis.__weatherApi,person=()=>api.getState().weather.people.find(p=>p.id==='character');
  const keyA=api.getState().weatherChatKey;assert.equal(typeof keyA,'string');assert.equal(keyA.length>0,true);assert.equal(api.getState().preview.includes(keyA),false);

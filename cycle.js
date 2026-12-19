@@ -1,4 +1,4 @@
-import { discoveryInstruction } from './discovery.js?v=0.1.9';
+import { discoveryInstruction } from './discovery.js?v=0.1.10';
 
 // Fictional story simulation. All dates are story dates in UTC day units.
 const DAY = 86400000;

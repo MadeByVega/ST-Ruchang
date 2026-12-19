@@ -40,10 +40,20 @@ export function parseDate(text, base = null) {
 }
 export function fingerprint(text) { let h=2166136261; for(const c of String(text)) { h^=c.charCodeAt(0); h=Math.imul(h,16777619); } return (h>>>0).toString(36); }
 export function messagesHash(messages) { return fingerprint(JSON.stringify(messages.map(m=>[m.mes,m.is_system,m.send_date]))); }
+// Hash all requested prefixes in one pass while retaining the existing JSON/FNV format.
+export function messagesHashPrefixes(messages, indices) {
+    const wanted=new Set(indices.filter(i=>Number.isInteger(i)&&i>=0&&i<=messages.length)), result=new Map();
+    let h=2166136261;
+    const feed=text=>{for(const c of text){h^=c.charCodeAt(0);h=Math.imul(h,16777619);}};
+    const record=i=>{if(wanted.has(i)){const end=Math.imul(h^']'.charCodeAt(0),16777619);result.set(i,(end>>>0).toString(36));}};
+    feed('[');record(0);
+    for(let i=0;i<messages.length;i++){if(i)feed(',');const m=messages[i];feed(JSON.stringify([m.mes,m.is_system,m.send_date]));record(i+1);}
+    return result;
+}
 const eventPatterns = [ ['first_meet','初见',/初次见面|第一次见面|初遇|first met|met for the first time/i], ['first_date','第一次约会',/第一次约会|首次约会|first date/i], ['relationship','开始交往',/开始交往|正式交往|确定关系|成为恋人|became a couple|started dating/i], ['birthday','生日',/今天(?:是|为).{0,12}生日|(?:my|your|his|her) birthday is today|today is .{0,20}birthday/i] ];
-export function deriveTimeline(messages, calibration = null, anchorSource = 'manual', manualLock = null) {
+export function deriveTimeline(messages, calibration = null, anchorSource = 'manual', manualLock = null, anchorValidated = false) {
     let date = null, year=null, source='none'; const events=[];
-    const anchored = calibration && Number.isInteger(calibration.index) && calibration.index>=0 && calibration.index<=messages.length && validDate(calibration.date) && calibration.prefix === messagesHash(messages.slice(0, calibration.index));
+    const anchored = calibration && Number.isInteger(calibration.index) && calibration.index>=0 && calibration.index<=messages.length && validDate(calibration.date) && (anchorValidated || calibration.prefix === messagesHash(messages.slice(0, calibration.index)));
     const locked=manualLock && Number.isInteger(manualLock.index) && manualLock.index>=0;
     const lockAt=locked ? Math.min(manualLock.index,messages.length) : null;
     const lockDate=locked && validDate(manualLock.date) ? manualLock.date : null;

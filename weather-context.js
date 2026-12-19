@@ -1,11 +1,25 @@
-import {parseDate, messagesHash} from './timeline.js?v=0.1.9';
-import {simulateWeather} from './weather.js?v=0.1.9';
+import {parseDate, messagesHash, validDate} from './timeline.js?v=0.1.10';
+import {simulateWeather} from './weather.js?v=0.1.10';
 
 const clean=v=>typeof v==='string' ? v.trim().slice(0,80) : '';
 const absent=/回忆|回想|想起|曾经|当年|往事|梦见|梦中|做梦|计划|打算|想去|将来|天气预报|预报|预计|预测|明天(?:去|到|会|要|见)|电话|视频通话|短信|出生|原籍|remembered|recalled|flashback|dream(?:ed|ing)?|planned|want to|born in|next (?:day|week)|tomorrow|phone|called|texted/i;
+const futureMarker=/明天|明日|后天|大后天|下周|下星期|下个月|下月|明年|以后(?=会|将|要|可能|也许|预计|大概|有可能)|^以后|未来|将来|tomorrow|the day after tomorrow|next (?:week|month|year)|in the future/i;
+function currentClauses(text) {
+    const output=[];let forecast=false;
+    for(const part of String(text).split(/([。！？!?\n；;，,])/)) {
+        if(/^[。！？!?\n；;]$/.test(part)){forecast=false;continue;}
+        if(/^[，,]$/.test(part))continue;
+        if(forecast&&/(?:现在|此刻|目前|今天|当下|次日|翌日|第二天|the next day)/i.test(part))forecast=false;
+        if(forecast)continue;
+        const at=part.search(futureMarker);const current=at<0?part:part.slice(0,at);
+        if(current.trim()&&!absent.test(current))output.push(current);
+        if(at>=0)forecast=true;
+    }
+    return output;
+}
 const weatherPattern=/暴风雪|暴雨|雷阵雨|雷雨|阵雨|小雨|中雨|大雨|细雨|下雨|雨天|晴朗|晴天|多云|阴天|阴沉|大雪|小雪|下雪|雪天|雾天|起雾|大雾|沙尘暴|雨夹雪|(?:thunderstorms?|heavy rain|light rain|showers?|rain(?:y|ing)?|sunny|clear skies|cloudy|overcast|snow(?:y|ing)?|fog(?:gy)?|sleet)\b/i;
 const cityPattern=/(北京|上海|广州|深圳|杭州|南京|苏州|成都|重庆|武汉|西安|天津|长沙|青岛|厦门|哈尔滨|香港|澳门|台北|东京|京都|大阪|首尔|曼谷|伦敦|巴黎|纽约|洛杉矶|悉尼|新加坡|Singapore|Beijing|Shanghai|Guangzhou|Shenzhen|Hangzhou|Chengdu|Chongqing|Tokyo|Kyoto|Osaka|Seoul|Bangkok|London|Paris|New York|Los Angeles|Sydney)/gi;
-const placePattern=/(?:在|到了|来到|进入|身处|位于|抵达|at|in|inside|arrived at)\s*(?:了|the\s+)?([\u4e00-\u9fa5A-Za-z0-9·' -]{0,22}?(?:咖啡馆|咖啡店|餐厅|饭店|客栈|酒馆|茶馆|书店|医院|学校|学院|皇宫|宫殿|府邸|庭院|花园|公园|街道|车站|机场|旅馆|酒店|公寓|房子|家中|家里|公司|办公室|图书馆|森林|山庄|客厅|卧室|厨房|书房|房间|寝殿|寝宫|厢房|大殿|cafe|restaurant|hotel|apartment|house|home|office|park|school|palace|library|forest|bedroom|kitchen|living room|room))(?:里|内)?(?=$|[\s，,。；;！!、])/i;
+const placePattern=/(?:在|到了|来到|进入|走进|走入|身处|位于|抵达|at|in|inside|arrived at)\s*(?:了|the\s+)?([\u4e00-\u9fa5A-Za-z0-9·' -]{0,22}?(?:咖啡馆|咖啡店|餐厅|饭店|客栈|酒馆|茶馆|书店|医院|学校|学院|皇宫|宫殿|府邸|庭院|花园|公园|街道|车站|机场|旅馆|酒店|公寓|房子|家中|家里|公司|办公室|图书馆|森林|山庄|客厅|卧室|厨房|书房|房间|寝殿|寝宫|厢房|大殿|cafe|restaurant|hotel|apartment|house|home|office|park|school|palace|library|forest|bedroom|kitchen|living room|room))(?:里|内)?(?=$|[\s，,。；;！!、])/i;
 const roomPattern=/^(?:客厅|卧室|厨房|书房|房间|寝殿|寝宫|厢房|大殿|bedroom|kitchen|living room|room)$/i;
 const timePattern=/凌晨|清晨|早晨|早上|上午|中午|午后|下午|傍晚|黄昏|晚上|夜晚|深夜|morning|noon|afternoon|evening|night|dawn|dusk/i;
 function tempOf(s) {
@@ -19,7 +33,7 @@ function person(id,name) {return {id,name:name||id,region:'',place:'',room:'',sc
 function clonePeople(map) {return [...map.values()].map(p=>({...p}));}
 function applyFact(p, fact, date) {
     if (fact.region && fact.region!==p.region) {p.region=fact.region;p.place='';p.room='';p.weather=null;p.temperature=null;p.weatherDate=null;p.temperatureDate=null;p.indoorTemperature=null;p.sceneRevision++;}
-    if (fact.departure) {p.place='';p.room='';p.indoorTemperature=null;p.sceneRevision++;}
+    if (fact.departure) {if(!fact.leaveRoom)p.place='';p.room='';p.indoorTemperature=null;p.sceneRevision++;}
     if (fact.place && fact.place!==p.place) {p.place=fact.place;p.room='';p.indoorTemperature=null;p.sceneRevision++;}
     if (fact.room && fact.room!==p.room) {p.room=fact.room;p.indoorTemperature=null;p.sceneRevision++;}
     if (fact.weather) {p.weather=fact.weather;p.weatherDate=date;}
@@ -35,38 +49,47 @@ function factOf(s) {
     if(city && place.startsWith(city))place=place.slice(city.length).replace(/^的/,'');
     const status=s.split(/[｜|]/).map(x=>x.trim());
     const roomMatch=(place||status.find(x=>/卧室|客厅|厨房|书房|房间|寝殿|厢房|bedroom|kitchen|living room/i.test(x))||'').match(/(卧室|客厅|厨房|书房|房间|寝殿|厢房|bedroom|kitchen|living room)$/i);
-    const room=roomMatch?.[1]||'';
+    let room=roomMatch?.[1]||'';
     if(room&&place.endsWith(room))place=place.slice(0,-room.length).replace(/[·的]$/,'');
-    if(!place&&room)place=(status.find(x=>x.endsWith(room))||'').slice(0,-room.length).replace(/[·的]$/,'');
+    if(!place&&room){const segment=status.find(x=>x.endsWith(room))||'';if(/^[^｜|]+[·的]$/.test(segment.slice(0,-room.length)))place=segment.slice(0,-room.length).replace(/[·的]$/,'');}
+    const leaveRoom=/(?:离开|走出)(?:了)?(?:卧室|客厅|厨房|书房|房间|寝殿|厢房|bedroom|kitchen|living room|room)/i.test(s);
+    if(leaveRoom)room='';
     const noRain=/雨停|停止下雨|不再下雨|(?:没|没有|未|不)(?:有)?(?:下|在下)?雨|not (?:raining|snowing)/i.test(s);
     const weather=/雨过天晴|转晴|放晴/i.test(s)?'晴':noRain?null:/(?:下起了?雨|下雨了|突如其来的雨|(?:雨点|雨滴).{0,12}(?:砸|落|打|拍|敲))/.test(s)?'雨':s.match(weatherPattern)?.[0]||null;
-    return {region:city,place:roomPattern.test(place)?'':place,room,departure:/离开|走出|离去|left\b/i.test(s),weather,noRain,temperature:tempOf(s),indoorTemperature:indoorOf(s)};
+    return {region:city,place:roomPattern.test(place)?'':place,room,leaveRoom,departure:/离开|走出|离去|left\b/i.test(s),weather,noRain,temperature:tempOf(s),indoorTemperature:indoorOf(s)};
 }
 function normalizeSmart(entry, idFor) {
     if(!Array.isArray(entry?.weatherPeople))return [];
     return entry.weatherPeople.slice(0,12).map(x=>({id:idFor(clean(x?.name)), name:clean(x?.name), region:clean(x?.region),place:clean(x?.place),room:clean(x?.room),weather:clean(x?.weather)||null,temperature:Number.isFinite(x?.temperature)&&x.temperature>=-80&&x.temperature<=60?x.temperature:null})).filter(x=>x.id);
 }
-export function deriveWeatherEngine({messages=[],storyDate=null, names={}, card='', smart=[], manual={}, days={}, seed='', options={}}) {
+export function deriveWeatherEngine({messages=[],storyDate=null, names={}, card='', smart=[], smartValidated=false, manual={}, days={}, seed='', options={}}) {
     const user=clean(names.user)||'玩家', character=clean(names.character)||'角色';
     const people=new Map([['user',person('user',user)],['character',person('character',character)]]);
     const idFor=name=>!name?null:name===user||/^(?:玩家|user|我)$/i.test(name)?'user':name===character||/^(?:角色|character)$/i.test(name)?'character':`person:${name}`;
     // Bound extra characters and historical snapshots even for very long chats.
     const ensure=(id,name)=>{if(!people.has(id)){if(people.size>=32)return null;people.set(id,person(id,name));}return people.get(id);};
     let date=null,time=null; const history=new Map();
-    const cardFact=factOf(options.weatherAuto===false?'':String(card||'').split(/[\n。！？]/).filter(s=>!absent.test(s)).join('。'));
+    const cardFact=factOf(options.weatherAuto===false?'':currentClauses(card||'').join('。'));
     applyFact(people.get('character'),cardFact,null);
-    const acceptedSmart=options.weatherAuto===false?[]:smart.filter(x=>Number.isInteger(x.index)&&x.index>=0&&x.index<=messages.length&&x.prefix===messagesHash(messages.slice(0,x.index)));
+    const acceptedSmart=options.weatherAuto===false?[]:smart.filter(x=>Number.isInteger(x.index)&&x.index>=0&&x.index<=messages.length&&(smartValidated||x.prefix===messagesHash(messages.slice(0,x.index))));
+    const byIndex=new Map();for(const item of acceptedSmart){const list=byIndex.get(item.index)||[];list.push(item);byIndex.set(item.index,list);}
+    const saveHistory=()=>{if(date){if(!history.has(date)&&history.size>=3660)history.delete(history.keys().next().value);history.set(date,{time,people:clonePeople(people)});}};
     for(let i=0;i<messages.length;i++) {
         const msg=messages[i]; if(msg?.is_system||typeof msg?.mes!=='string')continue;
-        const currentText=msg.mes.split(/[。！？!?\n；;，,]/).filter(s=>!absent.test(s)).join('。');
-        const nextDate=options.weatherAuto===false?date:parseDate(currentText,date);
+        const clauses=options.weatherAuto===false?[]:currentClauses(msg.mes);
+        const currentText=clauses.join('。');
+        const snapshots=byIndex.get(i+1)||[];
+        // The last valid smart date belongs to this whole message, including its text facts.
+        const smartDate=[...snapshots].reverse().find(x=>validDate(x.storyDate))?.storyDate;
+        const nextDate=smartDate||(options.weatherAuto===false?date:parseDate(currentText,date));
         if(nextDate && date!==nextDate) {
+            saveHistory();
             if(!date)for(const p of people.values()){if(p.weather&&p.weatherDate===null)p.weatherDate=nextDate;if(p.temperature!=null&&p.temperatureDate===null)p.temperatureDate=nextDate;if(p.indoorTemperature!=null&&p.indoorDate===null)p.indoorDate=nextDate;}
             date=nextDate;time=null;
         }
         let activeIds=null;
-        for(const raw of (options.weatherAuto===false?'':msg.mes).split(/[。！？!?\n；;，,]/)) {
-            const clause=raw.trim(); if(!clause||absent.test(clause))continue;
+        for(const raw of clauses) {
+            const clause=raw.trim(); if(!clause)continue;
             const t=clause.match(timePattern);if(t)time=t[0];
             let ids=[];
             const fact=factOf(clause);
@@ -100,10 +123,10 @@ export function deriveWeatherEngine({messages=[],storyDate=null, names={}, card=
                 }
             }
         }
-        for(const snapshot of acceptedSmart.filter(x=>x.index===i+1)) {if(snapshot.storyDate)date=snapshot.storyDate;for(const fact of normalizeSmart(snapshot,idFor)){if(!(fact.region||fact.place||fact.room||fact.weather||fact.temperature!=null))continue;const p=ensure(fact.id,fact.name);if(p)applyFact(p,fact,date);}}
-        if(date){if(!history.has(date)&&history.size>=3660)history.delete(history.keys().next().value);history.set(date,{time,people:clonePeople(people)});}
+        for(const snapshot of snapshots)for(const fact of normalizeSmart(snapshot,idFor)){if(!(fact.region||fact.place||fact.room||fact.weather||fact.temperature!=null))continue;const p=ensure(fact.id,fact.name);if(p)applyFact(p,fact,date);}
     }
-    if(!date&&storyDate)for(const p of people.values()){if(p.weather&&p.weatherDate===null)p.weatherDate=storyDate;if(p.temperature!=null&&p.temperatureDate===null)p.temperatureDate=storyDate;if(p.indoorTemperature!=null&&p.indoorDate===null)p.indoorDate=storyDate;}
+    saveHistory();
+    if(!date&&storyDate)for(const p of people.values()){if(p.weather&&p.weatherDate===null)p.weatherDate=storyDate;if(p.noRainDate===null)p.noRainDate=storyDate;if(p.temperature!=null&&p.temperatureDate===null)p.temperatureDate=storyDate;if(p.indoorTemperature!=null&&p.indoorDate===null)p.indoorDate=storyDate;}
     const current=clonePeople(people);
     const sceneKey=(p,target)=>JSON.stringify([target,p.region,p.place,p.room,p.sceneRevision]);
     const forDate=(target, useCurrent=false)=>{
@@ -116,14 +139,15 @@ export function deriveWeatherEngine({messages=[],storyDate=null, names={}, card=
         const day=days?.[target]?.[p.id]||null;
         const sameRegion=!loc||clean(loc.region)===source.region;
         const sameScene=sameRegion&&(!loc||(clean(loc.place)===source.place&&clean(loc.room)===source.room));
-        const observedDate=currentView&&options.weatherManualDate?date:target;
-        const explicitWeather=day?.weather ?? saved.weather?.value ?? (sameRegion&&p.weatherDate===observedDate?p.weather:null);
-        const explicitTemperature=day?.temperature ?? saved.temperature?.value ?? (sameRegion&&p.temperatureDate===observedDate?p.temperature:null);
+        const observedDate=currentView&&options.weatherManualDate?(date??target):target;
+        const lockApplies=lock=>lock&&(!validDate(lock.startDate)||!validDate(target)||target>=lock.startDate);
+        const explicitWeather=day?.weather ?? (lockApplies(saved.weather)?saved.weather.value:null) ?? (sameRegion&&p.weatherDate===observedDate?p.weather:null);
+        const explicitTemperature=day?.temperature ?? (lockApplies(saved.temperature)?saved.temperature.value:null) ?? (sameRegion&&p.temperatureDate===observedDate?p.temperature:null);
         const climate=saved.climate && typeof saved.climate==='object' ? saved.climate : null;
         const simulation=simulateWeather({date:target,time:selectedTime,location:{region:p.region,place:p.place,room:p.room},seed,weather:explicitWeather,temperature:explicitTemperature,climate});
         if(!explicitWeather && sameRegion && p.noRainDate===observedDate && /雨|rain|storm/i.test(simulation.weather||'')){simulation.weather=null;simulation.simulated.weather=false;}
         const indoorLocked=!!saved.indoorTemperature && saved.indoorTemperature.scene===sceneKey(p,target);
-        const indoorTemperature=indoorLocked?saved.indoorTemperature.value:(sameScene&&p.indoorDate===target?p.indoorTemperature:null);
+        const indoorTemperature=indoorLocked?saved.indoorTemperature.value:(sameScene&&p.indoorDate===observedDate?p.indoorTemperature:null);
         const hideRegion=value=>options.weatherRegion===false&&p.region?String(value||'').split(p.region).join(''):value;
         return {id:p.id,name:p.name,region:options.weatherRegion===false?'':p.region,place:options.weatherPlace===false?'':hideRegion(p.place),room:options.weatherPlace===false?'':hideRegion(p.room),
             weather:options.weatherCondition===false?null:simulation.weather,temperature:options.weatherTemperature===false?null:simulation.temperature,simulated:simulation.simulated,climate,dayOverride:!!day,
