@@ -1,4 +1,4 @@
-import { CUSTOM_PREFIX, customEndpoint } from './smart.js?v=0.1.10';
+import { CUSTOM_PREFIX, customEndpoint } from './smart.js?v=0.1.11';
 
 const SOURCES=new Set(['openai','openrouter','custom','mistralai','groq','deepseek','xai','chutes','electronhub','nanogpt','aimlapi','moonshot']);
 const PROXY_SOURCES=new Set(['openai','mistralai','deepseek','xai','moonshot']);
@@ -38,6 +38,30 @@ function statusBodyForProfile(profile,route,openai) {
     return {endpoint:'/api/backends/chat-completions/status',body,partial:false};
 }
 
+// These are the release host's own source-specific selectors; never inspect another profile.
+const CHAT_SELECTS={openai:'model_openai_select',custom:'model_custom_select',openrouter:'model_openrouter_select',claude:'model_claude_select',makersuite:'model_google_select',vertexai:'model_vertexai_select',mistralai:'model_mistralai_select',groq:'model_groq_select',deepseek:'model_deepseek_select',xai:'model_xai_select',chutes:'model_chutes_select',electronhub:'model_electronhub_select',nanogpt:'model_nanogpt_select',aimlapi:'model_aimlapi_select',moonshot:'model_moonshot_select'};
+const TEXT_SELECTS={generic:'generic_model_select',vllm:'vllm_model',ollama:'ollama_model',togetherai:'model_togetherai_select',infermaticai:'model_infermaticai_select',dreamgen:'model_dreamgen_select'};
+function modelIds(list) {return unique((Array.isArray(list)?list:[]).map(m=>typeof m==='string'?m:m?.id??m?.name??m?.model));}
+function currentModels(ctx,openai) {
+    const chat=ctx.mainApi==='openai', text=ctx.mainApi==='textgenerationwebui';
+    const selector=chat?CHAT_SELECTS[ctx.chatCompletionSettings?.chat_completion_source]:text?TEXT_SELECTS[ctx.textCompletionSettings?.type]:null;
+    let options=[];
+    if(selector){try{const element=globalThis.document?.getElementById?.(selector);options=Array.from(element?.options||[]).filter(option=>!option.disabled).map(option=>option.value);}catch{/* host UI not mounted */}}
+    return unique([...(chat?modelIds(openai?.model_list):[]),...options]);
+}
+function currentFallback(ctx,openai) {
+    try {
+        if(ctx.mainApi==='openai')return unique([ctx.getChatCompletionModel?.()||openai?.getChatCompletionModel?.()]);
+        if(ctx.mainApi==='textgenerationwebui'){const settings=ctx.textCompletionSettings||{},type=settings.type;return unique([ctx.getTextGenModel?.(),settings[`${type}_model`],type==='ooba'?settings.custom_model:null]);}
+    }catch{/* current host model unavailable */}
+    return [];
+}
+function responseModels(data) {
+    if(data?.error)throw new Error('连接模型列表不可用');
+    const list=Array.isArray(data)?data:Array.isArray(data?.data)?data.data:Array.isArray(data?.models)?data.models:null;
+    if(!list)throw new Error('连接模型列表不可用');
+    return modelIds(list);
+}
 function statusBodyForCurrent(ctx) {
     if(ctx.mainApi==='textgenerationwebui') {const s=ctx.textCompletionSettings;if(!s?.type || typeof ctx.getTextGenServer!=='function')return null;return {endpoint:'/api/backends/text-completions/status',body:{api_type:s.type,api_server:safeUrl(ctx.getTextGenServer(s.type))},partial:true};}
     if(ctx.mainApi!=='openai')return null;
@@ -53,8 +77,7 @@ async function serverModels(ctx,spec,fetcher) {
     const response=await fetcher(spec.endpoint,{method:'POST',headers:ctx.getRequestHeaders(),body:JSON.stringify(spec.body),cache:'no-store'});
     if(!response.ok)throw new Error('连接模型列表不可用');
     const data=await response.json();
-    if(data?.error || !Array.isArray(data?.data))throw new Error('连接模型列表不可用');
-    return {models:unique(data.data.map(m=>typeof m==='string'?m:m?.id)),partial:spec.partial || data.has_more!==false};
+    return {models:responseModels(data),partial:spec.partial || data.has_more!==false};
 }
 
 async function customModels(conn,fetcher) {
@@ -62,8 +85,8 @@ async function customModels(conn,fetcher) {
     if(!conn.key)throw new Error('请先填写独立接口密钥');
     const response=await fetcher(url.href,{method:'GET',mode:'cors',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',cache:'no-store',headers:{Authorization:`Bearer ${conn.key}`}});
     if(!response.ok)throw new Error('独立接口模型列表不可用');
-    const data=await response.json();if(!Array.isArray(data?.data))throw new Error('独立接口模型列表不可用');
-    return {models:unique(data.data.map(m=>typeof m==='string'?m:m?.id)),partial:data.has_more!==false};
+    const data=await response.json();
+    return {models:responseModels(data),partial:data.has_more!==false};
 }
 
 export async function listModels(ctx,id,customs,openai,fetcher=globalThis.fetch) {
@@ -74,7 +97,9 @@ export async function listModels(ctx,id,customs,openai,fetcher=globalThis.fetch)
         const {profile,route}=getSavedProfile(ctx,id,openai);fallback=unique([profile.model]);
         const body=statusBodyForProfile(profile,route,openai);if(body)load=()=>serverModels(ctx,body,fetcher);
     } else {
-        if(ctx.mainApi==='openai')fallback=unique([ctx.getChatCompletionModel?.()]);
+        fallback=currentFallback(ctx,openai);
+        const available=currentModels(ctx,openai);
+        if(available.length)return {models:unique([...fallback,...available]),partial:true};
         const body=statusBodyForCurrent(ctx);if(body)load=()=>serverModels(ctx,body,fetcher);
     }
     if(!load)return {models:fallback,partial:true};

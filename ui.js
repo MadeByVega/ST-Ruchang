@@ -1,5 +1,5 @@
 // 如常 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, pregnancyChance } from './cycle.js?v=0.1.10';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, pregnancyChance } from './cycle.js?v=0.1.11';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -22,7 +22,6 @@ const dateModeOf = s => (s?.dateMode === 'off' || s?.dateMode === 'player' ? 'of
 const CHECK_LABELS = { present: '已找到', missing: '未找到', off: '当时未写入', unknown: '无法核对' };
 const DEFAULT_PHASES = { period: '经期', follicular: '卵泡期', ovulation: '排卵期', luteal: '黄体期' };
 const MILESTONES = [100, 200, 300, 365, 520, 666, 777, 999, 1000, 1314];
-const PREG_REASONS = { disabled: '未开启允许怀孕', 'invalid-opportunity': '缺少剧情日', 'already-conceived': '已受孕', 'no-date': '缺少剧情日期，无法按阶段计算' };
 // 剧情日期的自动/手动（宿主 state.dateMode，区别于 settings.dateMode 注入方式）
 const STORY_MODE_LABELS = { auto: '自动', manual: '手动' };
 // 谁先发现怀孕（cycle.discovery）
@@ -242,35 +241,76 @@ export function tempText(v) {
 export function skyText(p) {
     return [str(p?.weather), tempText(p?.temperature)].filter(Boolean).join(' ');
 }
+/** 日内温度范围“低温至高温”，如“3°至12°”；缺一端或低温不低于高温时为空串。 */
+export function rangeText(p) {
+    const lo = tempOf(p?.temperatureMin), hi = tempOf(p?.temperatureMax);
+    return lo == null || hi == null || !(lo < hi) ? '' : `${tempText(lo)}至${tempText(hi)}`;
+}
 /** 位置：地区 · 场所 · 房间（房间仅在明确时有值）。 */
 export function placeText(p) {
     return [str(p?.region), str(p?.place), str(p?.room)].filter(Boolean).join(' · ');
 }
-// 细栏只用一个地名：场所优先，其次地区
-const spotOf = p => str(p?.place) || str(p?.region);
-const hasAny = p => !!(spotOf(p) || skyText(p));
+// 细栏只用一个地名：场所优先，其次地区（见 barWeather）
+/** 人物是否有可显示的天候事实：主线给 hasFacts:false 时隐藏；其余看实际字段。 */
+export function hasWeatherFacts(p) {
+    if (!p || !p.id || p.hasFacts === false) return false;
+    return !!(placeText(p) || skyText(p) || tempOf(p.indoorTemperature) != null);
+}
+const ORDER = id => (id === 'user' ? 0 : id === 'character' ? 1 : 2);
+/** 用户在前、当前角色其次，其余按主线顺序。 */
+export function sortPeople(list) {
+    return list.map((p, i) => [p, i]).sort((a, b) => ORDER(a[0].id) - ORDER(b[0].id) || a[1] - b[1]).map(x => x[0]);
+}
+/** 只取有事实的人物（含 person:名字 配角）。 */
+export function factPeople(weather) {
+    return sortPeople((Array.isArray(weather?.people) ? weather.people : []).filter(hasWeatherFacts));
+}
 /**
- * 细栏天候：只看用户与当前角色。同处（地点相同或都没有地点且天气不冲突）合并成一项不带名字；
- * 异地或天气不同时各自一项并带名字。没有任何内容时返回空数组。
+ * 按室外天候分组：同一地区（室外天气按城市）且天气/室外温度/日内范围不冲突的人看同一份室外天气，
+ * 场所可以不同，各人场所保留在 g.loc 之外的成员差异里；没有地区时按场所比较；
+ * 没有任何地点的人只有天气与温度完全相同才合并；不同地区（含异地同温）一律分开。
+ * g.loc = [地区, 全组共同的场所或空]。
+ */
+export function outdoorGroups(people) {
+    const groups = [];
+    const val = v => (v == null || v === '' ? null : v);
+    for (const p of people) {
+        const region = str(p.region), place = str(p.place);
+        const sky = { weather: val(str(p.weather)), temperature: tempOf(p.temperature), temperatureMin: tempOf(p.temperatureMin), temperatureMax: tempOf(p.temperatureMax) };
+        const located = !!(region || place);
+        const hasSky = sky.weather != null || sky.temperature != null;
+        const fits = g => {
+            if (g.region !== region) return false;
+            if (!region && g.places[0] !== place) return false;
+            const keys = ['weather', 'temperature', 'temperatureMin', 'temperatureMax'];
+            if (!located) return hasSky && g.hasSky && keys.every(k => g.sky[k] === sky[k]);
+            return keys.every(k => g.sky[k] == null || sky[k] == null || g.sky[k] === sky[k]);
+        };
+        const g = groups.find(fits);
+        if (!g) { groups.push({ region, places: [place], sky, hasSky, list: [p] }); continue; }
+        g.list.push(p);
+        g.places.push(place);
+        for (const k of Object.keys(sky)) if (g.sky[k] == null) g.sky[k] = sky[k];
+        g.hasSky ||= hasSky;
+    }
+    for (const g of groups) {
+        const common = g.places.every(x => x === g.places[0]) ? g.places[0] : '';
+        g.loc = [g.region, common];
+        g.commonPlace = !!common || g.places.every(x => !x);
+    }
+    return groups;
+}
+const groupSpot = g => g.loc.filter(Boolean).join(' · ');
+/**
+ * 细栏天候：所有有事实的人按室外天候合并。只有一组时不带名字；多组时每组带上人名。
+ * 没有任何内容时返回空数组。
  */
 export function barWeather(weather) {
-    const people = Array.isArray(weather?.people) ? weather.people : [];
-    const pick = id => people.find(p => p && p.id === id) || null;
-    const two = [pick('user'), pick('character')].filter(p => p && hasAny(p));
-    if (!two.length) return [];
-    const one = p => [spotOf(p), skyText(p)].filter(Boolean).join(' ');
-    const named = p => [str(p.name) || (p.id === 'user' ? '我' : '角色'), one(p)].join(' ');
-    // 只有一人有内容：有地名时带上是谁，只有天气时不带
-    if (two.length === 1) return [{ id: two[0].id, text: spotOf(two[0]) ? named(two[0]) : one(two[0]) }];
-    const [a, b] = two;
-    const ka = `${str(a.region)}|${str(a.place)}`, kb = `${str(b.region)}|${str(b.place)}`;
-    const clash = k => { const x = a[k], y = b[k]; return x != null && x !== '' && y != null && y !== '' && x !== y; };
-    const together = ka === kb && !clash('weather') && !clash('temperature');
-    if (together) {
-        const m = { region: a.region || b.region, place: a.place || b.place, weather: str(a.weather) || str(b.weather), temperature: tempOf(a.temperature) ?? tempOf(b.temperature) };
-        return [{ id: 'both', text: one(m) }];
-    }
-    return two.map(p => ({ id: p.id, text: named(p) }));
+    const groups = outdoorGroups(factPeople(weather));
+    const items = groups.map(g => ({ g, text: [g.loc[1] || g.loc[0], skyText(g.sky)].filter(Boolean).join(' ') })).filter(x => x.text);
+    if (items.length <= 1) return items.map(({ g, text }) => ({ id: g.list.map(p => p.id).join(','), text }));
+    const name = p => str(p.name) || (p.id === 'user' ? '我' : String(p.id).startsWith('person:') ? String(p.id).slice(7) : '角色');
+    return items.map(({ g, text }) => ({ id: g.list.map(p => p.id).join(','), text: `${g.list.map(name).join('、')} ${text}` }));
 }
 
 // ---------- 更新提示（检查与刷新逻辑由主线负责；这里只负责告诉用户） ----------
@@ -550,7 +590,7 @@ export function mountUI(api) {
         ui.msg = '';
         ui.editing = null; ui.confirmDel = null; ui.smartAsk = false;
         ui.conn = null; ui.confirmConn = null; ui.modelDrafts = {}; // 关闭面板即丢弃未保存的密钥与模型草稿
-        ui.anchor = null; ui.storyPick = null; ui.pregResult = null; // 收起小月历；试算结果不跨次保留
+        ui.anchor = null; ui.storyPick = null; ui.pregResult = null; // 收起小月历；验孕棒结果不跨次保留
         ui.wEdit = null; ui.wDay = null; ui.wHist = null; ui.focusWeather = false;
         refresh();
         // 内嵌面板收起后把焦点交还给抽屉按钮，不滚动页面
@@ -616,11 +656,65 @@ export function mountUI(api) {
     function actBtn(text, actName, tab, cls = '', title) {
         return el('button', { type: 'button', class: 'rc-btn ' + cls, text, title, 'aria-label': title, 'data-rc-act': actName, 'data-rc-tab': tab });
     }
-    function fold(title, ...body) {
-        const d = el('details', { class: 'rc-fold', open: ui.folds.has(title) }, el('summary', { text: title }), el('div', { class: 'rc-fold-body' }, body));
-        // 刷新重建面板时保留展开状态
-        d.addEventListener('toggle', () => { if (d.open) ui.folds.add(title); else ui.folds.delete(title); });
+    function fold(title, ...body) { return foldAs(title, title, ...body); }
+    // key 区分同名折叠（如各处的“原文”），刷新重建面板时保留各自展开状态
+    function foldAs(key, title, ...body) {
+        const d = el('details', { class: 'rc-fold', open: ui.folds.has(key) }, el('summary', { text: title }), el('div', { class: 'rc-fold-body' }, body));
+        d.addEventListener('toggle', () => { if (d.open) ui.folds.add(key); else ui.folds.delete(key); });
         return d;
+    }
+    // ---------- 告诉角色的内容：易读档案（只取实际会发送的原文，不臆造） ----------
+    const PROFILE_LABELS = { date: '剧情日', cycle: '周期', anniversaries: '纪念日', weather: '天候' };
+    const NOTHING_TO_SEND = '现在没有要告诉角色的内容。';
+    // 从实际原文取出剧情事实：只认模板里 {内容} 前后的文字；对不上（含无占位符的自定义）时返回 null，照原文显示
+    function factsOf(view) {
+        const actual = String(view?.actual || '').trim();
+        const tpl = String(view?.template || '').trim();
+        const i = tpl.indexOf('{内容}');
+        if (!actual || i < 0) return null;
+        const pre = tpl.slice(0, i).trim(), post = tpl.slice(i + 4).split('{内容}').join('').trim();
+        if (actual.length < pre.length + post.length || !actual.startsWith(pre) || !actual.endsWith(post)) return null;
+        return actual.slice(pre.length, actual.length - post.length).trim() || null;
+    }
+    // 一组的成员差异：所有成员房间与室温相同时并入组行，否则各人有差异的另起一行
+    function groupExtras(g, indoorText) {
+        const extra = p => [g.loc[1] ? '' : str(p.place), str(p.room), indoorText(p)].filter(Boolean).join(' · ');
+        const all = g.list.map(extra);
+        const same = all.every(x => x === all[0]);
+        return { common: same ? all[0] : '', each: same ? g.list.map(() => '') : all };
+    }
+    // 天候档案：同地同天候的人合并一行，各人房间与室温有差异时另起一行；异地分行
+    function weatherProfile(w) {
+        const indoor = p => (tempOf(p.indoorTemperature) != null ? `室内${tempText(p.indoorTemperature)}` : '');
+        const lines = [];
+        for (const g of outdoorGroups(factPeople(w))) {
+            const { common, each } = groupExtras(g, indoor);
+            const spot = groupSpot(g);
+            if (g.list.length === 1) {
+                const p = g.list[0];
+                lines.push(`${personName(p)}：${[spot, str(p.room), skyText(g.sky), indoor(p)].filter(Boolean).join(' · ')}`);
+                continue;
+            }
+            lines.push(`${g.list.map(personName).join('、')}：${[spot, skyText(g.sky), common].filter(Boolean).join(' · ')}`);
+            g.list.forEach((p, i) => { if (each[i]) lines.push({ text: `${personName(p)}：${each[i]}`, sub: true }); });
+        }
+        return lines;
+    }
+    // 某项实际发送内容的易读行；没有发送内容时为空数组
+    function profileLines(kind, view) {
+        const actual = String(view?.actual || '').trim();
+        if (!actual) return [];
+        if (kind === 'weather') { const w = weatherProfile(state?.weather); return w.length ? w : [actual]; }
+        const facts = factsOf(view);
+        if (facts == null) return [actual];
+        if (kind === 'date') return [toDays(facts) != null ? `${+facts.slice(0, 4)}年${shortDate(facts)} ${weekday(facts)}` : facts];
+        const lines = facts.split(/[；;]/).map(t => t.trim()).filter(Boolean);
+        return lines.length ? lines : [actual];
+    }
+    function profileView(items, withLabels) {
+        return el('div', { class: 'rc-profile' + (withLabels ? '' : ' rc-profile-bare') }, items.map(({ kind, lines }) => el('div', { class: 'rc-profile-sec', 'data-profile': kind },
+            withLabels ? el('span', { class: 'rc-profile-k', text: PROFILE_LABELS[kind] || kind }) : null,
+            el('div', { class: 'rc-profile-v' }, lines.map(l => el('div', { class: 'rc-profile-line' + (l?.sub ? ' rc-profile-sub' : ''), text: typeof l === 'string' ? l : l.text }))))));
     }
     // 模板按模式独立保存：留空即删除该模式的键（恢复默认），保留其他模式
     function withTemplate(templates, mode, text) {
@@ -655,9 +749,12 @@ export function mountUI(api) {
         const forced = mode === 'custom' && !view.template;
         const editing = forced || ui.promptEdit.has(dk) || dk in ui.drafts;
         if (!editing) {
-            const sending = !!view.actual;
-            body.appendChild(el('div', { class: 'rc-sub', text: '实际发送' }));
-            body.appendChild(el('div', { class: 'rc-pre rc-actual' + (sending ? '' : ' rc-none'), text: sending ? view.actual : '现在没有可发送的剧情内容，本项暂不发送。' }));
+            // 先看易读档案；完整原文收在“原文”里按需核对
+            const lines = profileLines(kind, view);
+            if (lines.length) {
+                body.appendChild(profileView([{ kind, lines }], false));
+                body.appendChild(foldAs(`raw:${kind}`, '原文', el('div', { class: 'rc-pre rc-actual', text: view.actual })));
+            } else body.appendChild(el('small', { class: 'rc-hint rc-none', text: NOTHING_TO_SEND }));
             body.appendChild(el('div', { class: 'rc-row rc-end' },
                 btn('编辑', () => { ui.promptEdit.add(dk); refresh(); }, 'rc-ghost', '编辑提示词')));
             return d;
@@ -837,9 +934,32 @@ export function mountUI(api) {
     const personName = p => str(p?.name) || (p?.id === 'user' ? '我' : p?.id === 'character' ? '角色' : String(p?.id || '').replace(/^person:/, '') || '未命名');
     const tagEl = text => el('span', { class: 'rc-tag', text });
     const pick = (data, id) => (Array.isArray(data?.people) ? data.people.find(p => p && p.id === id) : null) || null;
-    // 月历看谁的天气：只在用户与当前角色之间切换
-    const wxWho = () => (ui.wxWho === 'character' ? 'character' : 'user');
-    const whoName = id => personName(pick(state?.weather, id) || { id });
+    // 月历看谁的天气：按室外天候分组，只列有事实的人；今天没有事实时取本月出现过的人。
+    // 所选的人在新日期不再出现时回退到第一组
+    function viewerGroups(month) {
+        let list = factPeople(state?.weather);
+        if (!list.length && month) {
+            const seen = new Map();
+            for (const v of Object.values(month)) for (const p of factPeople(v)) if (!seen.has(p.id)) seen.set(p.id, p);
+            list = sortPeople([...seen.values()]);
+        }
+        return outdoorGroups(list);
+    }
+    const groupOf = (groups, id) => groups.find(g => g.list.some(p => p.id === id)) || groups[0] || null;
+    // 某组在某天的天气：组内第一个当天有天气的人
+    const groupWeather = (data, g) => {
+        for (const m of g?.list || []) { const w = str(pick(data, m.id)?.weather); if (w) return w; }
+        return '';
+    };
+    // 可按人校正的人物：当天与今天有事实的真实人物（含 person: 配角）；用户始终可校正；
+    // 除用户外一个都没有时（如空聊天）留当前角色，保留手动校准
+    function editPeople(data) {
+        const map = new Map();
+        for (const p of [...factPeople(data), ...factPeople(state?.weather)]) if (!map.has(p.id)) map.set(p.id, p);
+        if (!map.has('user')) map.set('user', pick(data, 'user') || pick(state?.weather, 'user') || { id: 'user' });
+        if (![...map.keys()].some(id => id !== 'user')) map.set('character', pick(data, 'character') || pick(state?.weather, 'character') || { id: 'character' });
+        return sortPeople([...map.values()]);
+    }
     const indoorOn = () => S().weatherIndoor !== false;
     // 温度输入：空串为 null；无效返回 undefined
     function tempInput(v) {
@@ -916,26 +1036,45 @@ export function mountUI(api) {
                 btn('取消', () => { ui.wEdit = null; refresh(); }, 'rc-ghost'),
                 btn('保存', save, 'rc-primary')));
     }
-    // 人物一行：地点 · 天气 室外温度 · 室温（仅明确提供时）
+    // 人物一行：地点 · 天气 室外温度 · 日内低温至高温 · 室温（仅明确提供时）；温度写法与细栏一致
     function personLine(p) {
         const t = tempText(p.temperature), it = indoorOn() ? tempText(p.indoorTemperature) : '';
-        const sky = [str(p.weather), t ? `室外${p.simulated?.temperature ? '约' : ''}${t}` : ''].filter(Boolean).join(' ');
-        return [placeText(p), sky, it ? `室内${it}` : ''].filter(Boolean).join(' · ');
+        const indoor = it ? `室内${it}` : '';
+        const sky = [str(p.weather), t ? `室外${t}` : ''].filter(Boolean).join(' ');
+        return [placeText(p), sky, rangeText(p), indoor].filter(Boolean).join(' · ');
     }
-    function weatherRow(p, editable) {
+    // 天候栏：有事实的人按室外天候合并（同地一份室外天气，异地分开，异地同温不合并）；
+    // 每人仍有自己的行与校正入口，房间/室温有差异时各自保留
+    function weatherGroups(people, editable) {
+        const known = people.filter(hasWeatherFacts);
+        const out = outdoorGroups(known).map(g => {
+            if (g.list.length === 1) return weatherRow(g.list[0], editable);
+            const sky = g.sky;
+            const shared = [groupSpot(g),
+                [str(sky.weather), tempText(sky.temperature) ? `室外${tempText(sky.temperature)}` : ''].filter(Boolean).join(' '),
+                rangeText(sky)].filter(Boolean).join(' · ');
+            const { common, each } = groupExtras(g, p => (indoorOn() && tempOf(p.indoorTemperature) != null ? `室内${tempText(p.indoorTemperature)}` : ''));
+            return el('div', { class: 'rc-item rc-wx-group' },
+                el('div', { class: 'rc-grow' },
+                    el('div', { class: 'rc-item-title' }, el('span', { text: g.list.map(personName).join('、') })),
+                    el('small', { class: 'rc-hint', text: [shared, common].filter(Boolean).join(' · ') }),
+                    g.list.map((p, i) => weatherRow(p, editable, true, each[i]))));
+        });
+        // 没有事实但可校正的人（如空聊天里的用户）：单独一行“未识别”
+        return [...out, ...people.filter(p => !hasWeatherFacts(p)).map(p => weatherRow(p, editable))];
+    }
+    function weatherRow(p, editable, inGroup = false, groupLine = '') {
         if (editable && ui.wEdit?.id === p.id) return weatherEditor(p);
-        const line = personLine(p);
+        const line = inGroup ? groupLine : personLine(p);
         const locks = Object.keys(LOCK_LABELS).filter(k => p.locks?.[k]);
-        const sim = !!(p.simulated?.weather || p.simulated?.temperature);
         const climate = climateOf(p).type;
-        return el('div', { class: 'rc-item rc-wx-person', 'data-person': p.id },
+        return el('div', { class: 'rc-item rc-wx-person' + (inGroup ? ' rc-wx-member' : ''), 'data-person': p.id },
             el('div', { class: 'rc-grow' },
                 el('div', { class: 'rc-item-title' }, el('span', { text: personName(p) }),
                     p.dayOverride ? tagEl('当日') : null,
-                    sim ? tagEl('模拟') : null,
                     climate !== 'auto' ? tagEl(CLIMATE_LABELS[climate]) : null,
                     locks.length ? tagEl('锁 ' + locks.map(k => LOCK_LABELS[k]).join('、')) : null),
-                el('small', { class: 'rc-hint', text: line || '未识别' })),
+                line || !inGroup ? el('small', { class: 'rc-hint', text: line || '未识别' }) : null),
             editable ? btn('校正', () => {
                 const v = k => str(p[k]);
                 const n = k => (tempOf(p[k]) == null ? '' : String(tempOf(p[k])));
@@ -949,7 +1088,9 @@ export function mountUI(api) {
     function dayEditor(month) {
         const w = ui.wDay;
         const s = S();
-        const p = pick(weatherFor(w.date, month).data, w.id) || { id: w.id };
+        const dayData = weatherFor(w.date, month).data;
+        const choices = editPeople(dayData);
+        const p = pick(dayData, w.id) || choices.find(x => x.id === w.id) || { id: w.id };
         const wxOk = s.weatherCondition !== false, tOk = s.weatherTemperature !== false;
         const input = (k, label, attrs) => field(label, el('input', { class: 'rc-input', type: 'text', autocomplete: 'off', 'aria-label': label, value: w.vals[k] ?? '', oninput: e => { w.vals[k] = e.target.value; }, ...attrs }));
         // 只提交用户真的改了、且开关开启的字段；没改的字段不带上，避免把当天的模拟值锁死（如晴改雪时不锁温度）
@@ -966,11 +1107,12 @@ export function mountUI(api) {
             act(async () => { await api.setWeatherDay(w.id, w.date, patch); ui.wDay = null; ui.wHist = null; }, '已改这一天');
         };
         return el('div', { class: 'rc-card rc-edit rc-wx-day' },
-            segPick(w.id, [['user', whoName('user')], ['character', whoName('character')]], k => {
-                const q2 = pick(weatherFor(w.date, month).data, k) || {};
+            // 改天气时按真实人物区分（含已识别的配角）
+            choices.length > 1 ? segPick(w.id, choices.map(x => [x.id, personName(x)]), k => {
+                const q2 = pick(dayData, k) || {};
                 const vals = { weather: str(q2.weather), temperature: tempOf(q2.temperature) == null ? '' : String(tempOf(q2.temperature)) };
                 ui.wDay = { date: w.date, id: k, vals: { ...vals }, orig: vals }; refresh();
-            }, '改谁的天气'),
+            }, '改谁的天气') : el('b', { text: personName(choices[0] || p) }),
             el('div', { class: 'rc-row' },
                 wxOk ? input('weather', '天气', { maxlength: '20', placeholder: '如 小雨' }) : null,
                 tOk ? input('temperature', '室外°C', { type: 'number', inputmode: 'decimal', step: '0.1', min: '-90', max: '60' }) : null),
@@ -1000,24 +1142,21 @@ export function mountUI(api) {
                 : h.status === 'loading' ? '读取中…'
                     : h.status === 'error' ? '读取失败：' + h.error : '';
         }
-        const people = (Array.isArray(data?.people) ? data.people : []).filter(p => p && p.id);
         const editable = !date && typeof api.setWeatherPerson === 'function';
-        // 当天：用户与当前角色始终可校正；没识别时只显示“未识别”，不编造内容
-        if (editable) {
-            const names = { user: '我', character: '角色' };
-            for (const id of ['character', 'user']) if (!people.some(p => p.id === id)) people.unshift({ id, name: names[id] });
-            people.sort((a, b) => (a.id === 'user' ? -2 : a.id === 'character' ? -1 : 0) - (b.id === 'user' ? -2 : b.id === 'character' ? -1 : 0));
-        }
+        // 只列有事实的人；当天可校正时另补用户（空聊天里留当前角色），没识别时只显示“未识别”，不编造内容
+        const people = editable ? editPeople(data) : factPeople(data);
         const day = date || (toDays(data?.date) != null ? data.date : story);
-        const head = [day ? `${shortDate(day)} ${weekday(day)}` : '', str(data?.time)].filter(Boolean).join(' ') || '当前';
-        const empty = !note && !people.some(p => hasAny(p) || tempOf(p.indoorTemperature) != null);
+        const when = [day ? `${shortDate(day)} ${weekday(day)}` : '', str(data?.time)].filter(Boolean).join(' ');
+        // 明确标出是哪一天：剧情今天与月历上另选的日子是两个日期
+        const head = date ? `所选日期 · ${when}` : when ? `剧情今天 · ${when}` : '剧情今天';
+        const empty = !note && !people.some(hasWeatherFacts);
         d.appendChild(el('div', { class: 'rc-fold-body' },
             el('div', { class: 'rc-row rc-center rc-between rc-wx-head' },
-                el('span', { class: 'rc-sub', text: date ? head : `${head}${day ? ' · 剧情今天' : ''}` }),
+                el('span', { class: 'rc-sub', text: head }),
                 date ? btn('回到今天', () => { ui.selected = null; refresh(); }, 'rc-link') : null),
             note ? el('small', { class: 'rc-hint' + (note.startsWith('读取失败') ? ' rc-warn' : ''), text: note }) : null,
             empty ? el('small', { class: 'rc-hint', text: date ? '这天没有可靠记录。' : S().weatherAuto === false ? '自动识别已关闭，可手动校正。' : '还没识别到天候和地点。' }) : null,
-            people.filter(p => editable || hasAny(p) || tempOf(p.indoorTemperature) != null).map(p => weatherRow(p, editable))));
+            weatherGroups(people, editable)));
         return d;
     }
 
@@ -1032,7 +1171,9 @@ export function mountUI(api) {
         if (!ui.view && picking && defaultStoryYear(state)) ui.view = `${defaultStoryYear(state)}-01`;
         const wxOn = weatherOn();
         const month = wxOn ? monthWeather(ui.view) : null;
-        const who = wxWho();
+        const viewers = wxOn ? viewerGroups(month) : [];
+        const viewer = groupOf(viewers, ui.wxWho);
+        const who = viewer?.list[0]?.id || null;
         if (ui.view) {
             const marks = s.cycleEnabled !== false ? cycleMarks(state?.cycleInfo, C()) : new Map();
             const viewYear = +ui.view.slice(0, 4);
@@ -1059,18 +1200,22 @@ export function mountUI(api) {
                     const onclick = picking
                         ? () => act(async () => { await api.setStoryDate(d); ui.storyPick = null; ui.selected = null; }, '已设为剧情今天')
                         : () => { ui.selected = ui.selected === d ? null : d; refresh(); };
-                    const wx = month ? str(pick(month[d], who)?.weather) : '';
+                    const wx = month && viewer ? groupWeather(month[d], viewer) : '';
                     return el('button', { type: 'button', class: cls.join(' '), 'aria-label': d, title: wx || null, onclick },
                         String(+d.slice(8)), evDays.has(d) ? el('i', { class: 'rc-dot' }) : null,
                         wx ? el('i', { class: 'rc-wx-ico', 'aria-hidden': 'true', text: weatherIcon(wx) }) : null);
                 }));
-            const hasWx = !!month && Object.values(month).some(v => str(pick(v, 'user')?.weather) || str(pick(v, 'character')?.weather));
+            // 只有一组时不必显示“看谁”
+            const hasWx = !!month && viewers.length > 1 && Object.values(month).some(v => viewers.some(g => groupWeather(v, g)));
             const canDay = wxOn && typeof api.setWeatherDay === 'function' && (s.weatherCondition !== false || s.weatherTemperature !== false);
             if (ui.wDay && ui.wDay.date !== ui.selected) ui.wDay = null;
             const openDay = () => {
-                const p = pick(weatherFor(ui.selected, month).data, who) || {};
+                const data = weatherFor(ui.selected, month).data;
+                const choices = editPeople(data);
+                const id = (who && choices.some(x => x.id === who) ? who : choices[0]?.id) || 'user';
+                const p = pick(data, id) || {};
                 const vals = { weather: str(p.weather), temperature: tempOf(p.temperature) == null ? '' : String(tempOf(p.temperature)) };
-                ui.wDay = { date: ui.selected, id: who, vals: { ...vals }, orig: vals };
+                ui.wDay = { date: ui.selected, id, vals: { ...vals }, orig: vals };
                 refresh();
             };
             out.push(el('div', { class: 'rc-card rc-month-card' + (picking ? ' rc-picking' : '') },
@@ -1084,12 +1229,12 @@ export function mountUI(api) {
                     C().ovulationEnabled ? el('span', { class: 'rc-lg rc-ovu', text: '排卵' }) : null) : null,
                 hasWx ? el('div', { class: 'rc-row rc-center rc-wx-who' },
                     el('span', { class: 'rc-field-label', text: '天气' }),
-                    segPick(who, [['user', whoName('user')], ['character', whoName('character')]], k => { if (k !== who) { ui.wxWho = k; refresh(); } }, '看谁的天气')) : null,
+                    segPick(who, viewers.map(g => [g.list[0].id, g.list.map(personName).join('、')]), k => { if (k !== who) { ui.wxWho = k; refresh(); } }, '看谁的天气')) : null,
                 ui.selected && !picking ? el('div', { class: 'rc-row rc-center' },
                     el('span', { class: 'rc-grow', text: `${shortDate(ui.selected)} ${weekday(ui.selected)}` }),
                     s.timeEnabled !== false && ui.selected !== story ? btn('设为剧情今天', () => act(async () => { await api.setStoryDate(ui.selected); ui.selected = null; }, '已设为剧情今天'), 'rc-ghost') : null,
                     canDay && !ui.wDay ? btn('改天气', openDay, 'rc-ghost', '改这一天的天气') : null,
-                    s.calendarEnabled !== false ? btn('记一笔', () => { ui.editing = { date: ui.selected, type: 'anniversary', title: '' }; refresh(); }, 'rc-ghost') : null) : null,
+                    s.calendarEnabled !== false ? btn('添加纪念日', () => { ui.editing = { date: ui.selected, type: 'anniversary', title: '' }; refresh(); }, 'rc-ghost') : null) : null,
                 ui.selected && !picking && canDay && ui.wDay ? dayEditor(month) : null));
         }
         if (wxOn) out.push(weatherFold(story, month));
@@ -1167,11 +1312,11 @@ export function mountUI(api) {
     // 怀孕判定方式：按阶段（四阶段概率可改）或固定概率。旧数据缺 mode 视为固定，原概率（含 0）不变
     const pct1 = p => Math.round(Math.min(1, Math.max(0, Number(p) || 0)) * 1000) / 10;
     const phaseNameOf = k => (typeof C().phaseNames?.[k] === 'string' && C().phaseNames[k].trim()) || DEFAULT_PHASES[k];
-    // 当前模拟概率的一行文字
+    // 当前概率的一行文字
     function pregNow(preg, pProb) {
         const mode = preg.mode === 'phase' ? 'phase' : 'fixed';
         let chance = null;
-        try { chance = pregnancyChance({ ...C(), pregnancy: { ...preg, probability: pProb } }, state?.storyDate ?? null); } catch (err) { report('计算模拟概率', err); }
+        try { chance = pregnancyChance({ ...C(), pregnancy: { ...preg, probability: pProb } }, state?.storyDate ?? null); } catch (err) { report('计算当前概率', err); }
         if (!chance || chance.probability == null) return mode === 'phase' ? '当前概率：缺少剧情日期，无法按阶段计算' : '';
         return `当前概率 ${pct1(chance.probability)}%${mode === 'phase' && chance.phase ? `（${phaseNameOf(chance.phase)}）` : ''} · ${PREG_MODE_LABELS[mode]}`;
     }
@@ -1199,7 +1344,6 @@ export function mountUI(api) {
                     onchange: e => setPhase(k, e.target.value) }), 'rc-preg-prob'))));
             out.push(el('div', { class: 'rc-row rc-end' }, btn('恢复默认', reset, 'rc-ghost', '恢复默认阶段概率', !custom)));
         }
-        out.push(el('small', { class: 'rc-hint', text: '概率只是剧情参数，不是医学数值。' }));
         return el('div', { class: 'rc-preg-mode' }, out);
     }
     function renderCycle() {
@@ -1279,30 +1423,39 @@ export function mountUI(api) {
             reactions.map(reactionRow),
             btn('＋ 反应', () => saveReactions([...reactions, { name: '', probability: 0.3 }]), 'rc-ghost')));
 
-        // 怀孕：关闭时只有开关；开启后一句规则、当前概率、试算与“谁先发现”，概率细调收起
+        // 怀孕：关闭时只有开关；开启后一句规则、当前概率、验孕棒与“谁先发现”，概率细调收起
         const preg = c.pregnancy || { enabled: false, probability: DEFAULT_PREG_P, conceivedDate: null };
         const pProb = pregProb(preg);
-        const pr = ui.pregResult;
+        // 验孕棒结果只属于点击时的聊天与剧情日；换日、换聊天、改设置或重置后不再显示
+        const pr = ui.pregResult && ui.pregResult.scope === ui.wxScope && ui.pregResult.date === (state?.storyDate ?? null) ? ui.pregResult : null;
         const setPreg = patch => { ui.pregResult = null; setC({ pregnancy: { ...preg, probability: pProb, ...patch } }); };
+        // 命中由宿主当场登记为孕期，卡片直接显示“已怀孕”与孕期；缺剧情日期时提示先设日期；其余只说“暂未怀孕”
         let prText = '';
-        if (pr) {
-            prText = pr.eligible
-                ? `试算：${pr.conceived ? '怀上了' : '没怀上'} · 不写入剧情`
-                : `试算：无法判定（${PREG_REASONS[pr.reason] || pr.reason || '条件不足'}）`;
+        if (pr && !preg.conceivedDate) {
+            prText = pr.eligible && pr.conceived ? ''
+                : !pr.eligible && (pr.reason === 'no-date' || pr.reason === 'invalid-opportunity') ? '先设剧情日期' : '暂未怀孕';
         }
+        const hit = !!(pr?.eligible && pr.conceived && preg.conceivedDate && preg.conceivedDate === pr.date);
+        const tryPreg = () => act(async () => {
+            const date = state?.storyDate ?? null, scope = ui.wxScope;
+            ui.pregResult = null;
+            const r = await api.tryPregnancy();
+            ui.pregResult = r && typeof r === 'object' ? { eligible: !!r.eligible, conceived: !!r.conceived, reason: r.reason, date, scope } : null;
+        });
         const now = preg.enabled && !preg.conceivedDate ? pregNow(preg, pProb) : '';
         out.push(el('div', { class: 'rc-card rc-preg' },
             toggle('允许怀孕情节', !!preg.enabled, v => setPreg({ enabled: v })),
             preg.enabled ? [
                 preg.conceivedDate
-                    ? el('div', { class: 'rc-row rc-center' },
+                    ? el('div', { class: 'rc-row rc-center rc-preg-on' },
+                        hit ? el('span', { class: 'rc-preg-result', role: 'status', text: '已怀孕' }) : null,
                         el('span', { class: 'rc-grow', text: `受孕 ${preg.conceivedDate}${info?.pregnancy ? ` · 预产期 ${info.pregnancy.dueDate}` : ''}` }),
-                        btn('重置', () => act(async () => { await api.updateCycle({ pregnancy: { ...preg, conceivedDate: null } }); ui.pregResult = null; }, '已重置'), 'rc-danger'))
+                        btn('重置', () => act(async () => { ui.pregResult = null; await api.updateCycle({ pregnancy: { ...preg, conceivedDate: null } }); ui.pregResult = null; }, '已重置'), 'rc-danger'))
                     : [
                         el('small', { class: 'rc-hint rc-preg-rule', text: '识别到相关情节才判定，同一剧情日不叠加。' }),
                         now ? el('div', { class: 'rc-preg-now', role: 'status', text: now }) : null,
                         el('div', { class: 'rc-row rc-center rc-preg-try' },
-                            btn('试算一下', () => act(async () => { ui.pregResult = await api.tryPregnancy(); }), 'rc-ghost'),
+                            btn('验孕棒', tryPreg, 'rc-ghost'),
                             prText ? el('span', { class: 'rc-preg-result', role: 'status', text: prText }) : null),
                     ],
                 discoveryBlock(c),
@@ -1360,21 +1513,57 @@ export function mountUI(api) {
     }
     // 获取模型列表：结果按连接 id 存放，只显示当前所选连接的结果；旧请求晚到不会覆盖新请求
     let modelSeq = 0;
+    const MODEL_TIMEOUT = 20000;
     function fetchModels(id) {
         if (typeof api.listModels !== 'function') return;
         const req = ++modelSeq;
         ui.models ??= {};
-        ui.models[id] = { status: 'loading', models: [], partial: false, error: '', req };
+        ui.models[id] = { status: 'loading', models: [], partial: false, error: '', req, open: true, filter: '' };
         refresh();
+        const mine = () => !ui.destroyed && ui.models?.[id]?.req === req && ui.models[id].status === 'loading';
+        // 超时：显示可重试；晚到的结果按同一 req 仍可覆盖（只要用户没重新获取）
+        let timer = setTimeout(() => {
+            timer = null;
+            if (!mine()) return;
+            ui.models[id] = { ...ui.models[id], status: 'error', error: '等待超时' };
+            refresh();
+        }, MODEL_TIMEOUT);
+        timer?.unref?.();
         Promise.resolve().then(() => api.listModels(id)).then(res => {
             if (ui.destroyed || ui.models?.[id]?.req !== req) return;
             const list = Array.isArray(res?.models) ? [...new Set(res.models.filter(m => typeof m === 'string' && m.trim()).map(m => m.trim()))] : [];
-            ui.models[id] = { status: 'ok', models: list, partial: res?.partial === true, error: '', req };
+            ui.models[id] = { status: 'ok', models: list, partial: res?.partial === true, error: '', req, open: true, filter: '' };
         }, err => {
             if (ui.destroyed || ui.models?.[id]?.req !== req) return;
             globalThis.console?.warn?.('[如常] 获取模型失败', err);
-            ui.models[id] = { status: 'error', models: [], partial: false, error: errText(err), req };
-        }).finally(() => { if (!ui.destroyed && ui.models?.[id]?.req === req) refresh(); });
+            ui.models[id] = { status: 'error', models: [], partial: false, error: errText(err), req, open: false, filter: '' };
+        }).finally(() => {
+            if (timer) clearTimeout(timer);
+            if (!ui.destroyed && ui.models?.[id]?.req === req) refresh();
+        });
+    }
+    // 获取到的模型：按钮下方直接展开的可点列表（不用原生下拉），当前选中明显，限高滚动，多时可筛选
+    function modelList(id, info, saved, fallback) {
+        const names = [...info.models];
+        if (saved && !names.includes(saved)) names.push(saved);
+        const opts = [['', `沿用${fallback}`], ...names.map(m => [m, info.models.includes(m) ? m : `${m}（手填）`])];
+        const choose = v => { delete ui.modelDrafts[id]; info.open = false; info.filter = ''; saveSmartModel(id, v); };
+        const box = el('div', { class: 'rc-model-list', role: 'listbox', 'aria-label': '从列表选择模型' },
+            opts.map(([v, t]) => {
+                const on = v === saved;
+                const b = el('button', { type: 'button', class: 'rc-btn rc-model-opt' + (on ? ' rc-on' : ''), role: 'option', 'aria-selected': String(on), value: v, title: t, text: (on ? '✓ ' : '') + t,
+                    onclick: () => choose(v) });
+                return b;
+            }));
+        // 筛选只隐藏不匹配项，不重建，输入框不丢焦点
+        const apply = q => {
+            const k = String(q || '').trim().toLowerCase();
+            for (const b of box.children) b.hidden = !!k && !!b.value && !String(b.value).toLowerCase().includes(k);
+        };
+        const filter = names.length > 8 ? labeled(el('input', { class: 'rc-input rc-model-filter', type: 'search', autocomplete: 'off', spellcheck: 'false', placeholder: '筛选模型', value: info.filter || '',
+            oninput: e => { info.filter = e.target.value; apply(info.filter); } }), '筛选模型') : null;
+        if (info.filter) apply(info.filter);
+        return el('div', { class: 'rc-model-pick' }, filter, box);
     }
     function modelBlock(smart, s) {
         const id = smart.sel;
@@ -1388,22 +1577,23 @@ export function mountUI(api) {
             placeholder: `留空沿用${fallback}`, value: draft,
             oninput: e => { ui.modelDrafts[id] = e.target.value; },
             onchange: e => { const v = e.target.value; ui.smartAsk = false; act(async () => { await api.updateSettings({ smartModels: nextModels(id, v) }); delete ui.modelDrafts[id]; }, '', { queue: true }); } });
+        const ok = info?.status === 'ok';
         let status = null;
         if (info?.status === 'loading') status = el('small', { class: 'rc-hint', role: 'status', text: '正在获取模型列表…' });
-        else if (info?.status === 'error') status = el('small', { class: 'rc-hint rc-warn', role: 'alert', text: `获取模型失败：${info.error}。可以直接手填模型名。` });
-        else if (info?.status === 'ok' && !info.models.length) status = el('small', { class: 'rc-hint', role: 'status', text: '这个连接没有列出模型，可以直接手填。' });
-        else if (info?.status === 'ok' && info.partial) status = el('small', { class: 'rc-hint', role: 'status', text: '这个连接只能列出部分模型，没列出的可以手填。' });
+        else if (info?.status === 'error') status = el('small', { class: 'rc-hint rc-warn', role: 'alert', text: `获取模型失败：${info.error}。可点“获取模型”重试，或直接手填模型名。` });
+        else if (ok && !info.models.length) status = el('small', { class: 'rc-hint', role: 'status', text: '没有获取到更多模型。可点“获取模型”重试，或直接手填。' });
+        else if (ok && info.models.length === 1) status = el('small', { class: 'rc-hint', role: 'status', text: '只获取到 1 个模型，没有更多。可重试或直接手填。' });
+        else if (ok && info.partial) status = el('small', { class: 'rc-hint', role: 'status', text: '这个连接只能列出部分模型，没列出的可以手填。' });
         let list = null;
-        if (info?.status === 'ok' && info.models.length) {
-            const opts = [['', `沿用${fallback}`], ...info.models.map(m => [m, m])];
-            if (saved && !info.models.includes(saved)) opts.push([saved, `${saved}（手填）`]);
-            list = labeled(select(saved, opts, v => { delete ui.modelDrafts[id]; saveSmartModel(id, v); }, 'rc-model-select'), '从列表选择模型');
+        if (ok && info.models.length) {
+            list = info.open !== false ? modelList(id, info, saved, fallback)
+                : btn(`从 ${info.models.length} 个模型中选择`, () => { info.open = true; refresh(); }, 'rc-link rc-model-more');
         }
         return el('div', { class: 'rc-field rc-smart-model' },
             el('span', { class: 'rc-field-label', text: '识别模型' }),
             el('div', { class: 'rc-row rc-center' }, input,
                 canList ? btn(info?.status === 'loading' ? '获取中…' : '获取模型', () => fetchModels(id), 'rc-ghost', '获取该连接支持的模型', info?.status === 'loading') : null),
-            list, status,
+            status, list,
             el('small', { class: 'rc-hint', text: '只用于智能识别，不会更改酒馆主连接的模型。' }));
     }
     function nextModels(id, model) {
@@ -1460,25 +1650,26 @@ export function mountUI(api) {
             ui.conn && !ui.conn.id ? connEditor(ui.conn, null) : null,
             !ui.conn ? btn('＋ 添加', () => { ui.conn = { name: '', url: '', model: '', key: '', rememberKey: true, show: false }; refresh(); }, 'rc-ghost') : null);
     }
-    // 注入预览：逐项显示宿主真实的实际发送内容；未注入时给出原因
+    // 注入预览：先显示角色会知道的易读档案（只取宿主真实的实际发送内容）；
+    // 每项原文、未写入原因与上次组装核对收在“原文与核对”里
     function injectPreview() {
         const s = S(), c = C(), ann = s.anniversaries || {};
         if (s.enabled === false) return el('small', { class: 'rc-hint', text: '如常已停用，不写入。' });
         if (s.injectEnabled === false) return el('small', { class: 'rc-hint', text: '写入提示词已关闭，不写入。' });
         const preview = String(state?.preview || '');
         const noDate = toDays(state?.storyDate) == null;
-        const rows = [
-            ['date', '剧情日', dateModeOf(s),
+        const defs = [
+            ['date', dateModeOf(s),
                 s.timeEnabled === false ? '剧情日已关闭' : null, '无剧情日期'],
-            ['cycle', '周期', c.mode ?? 'notice',
+            ['cycle', c.mode ?? 'notice',
                 s.cycleEnabled === false || c.enabled === false ? '周期已关闭' : null, '暂无可发送内容'],
-            ['anniversaries', '纪念日', ann.mode ?? 'notice',
+            ['anniversaries', ann.mode ?? 'notice',
                 s.calendarEnabled === false ? '纪念日已关闭' : ann.enabled !== true ? '纪念日提醒已关闭' : null, '今天没有纪念日或里程碑'],
-            ['weather', '天候', s.weatherMode || 'notice',
+            ['weather', s.weatherMode || 'notice',
                 s.weatherEnabled === false ? '天候已关闭' : s.weatherInject === false ? '天候写入已关闭' : null, '暂无天候内容'],
         ];
         const check = state?.requestCheck && typeof state.requestCheck === 'object' ? state.requestCheck : null;
-        const list = el('div', { class: 'rc-inject' }, rows.map(([kind, label, mode, off, empty]) => {
+        const rows = defs.map(([kind, mode, off, empty]) => {
             const view = off ? null : promptView(kind, mode);
             let reason = off;
             if (!reason && mode === 'off') reason = '已关闭，不告诉角色日期';
@@ -1486,16 +1677,25 @@ export function mountUI(api) {
             if (!reason && noDate && kind !== 'weather') reason = '无剧情日期'; // 天候不依赖日期
             if (!reason && mode === 'custom' && !view?.template) reason = '自定义模板未填写';
             const actual = reason ? '' : String(view?.actual || '');
-            let text = reason || (actual ? actual : empty);
-            if (actual && !preview.includes(actual)) text = actual + '（未出现在本次写入中，请重新打开面板）';
-            const last = check ? CHECK_LABELS[check[kind]] || CHECK_LABELS.unknown : null;
-            return el('div', { class: 'rc-inject-row' + (actual ? '' : ' rc-inject-off'), 'data-kind': kind },
-                el('span', { class: 'rc-inject-k', text: label }),
-                el('span', { class: 'rc-inject-v', text: actual ? `准备写入：${text}` : `不写入：${text}` }),
-                last ? el('span', { class: 'rc-inject-check rc-check-' + (CHECK_LABELS[check[kind]] ? check[kind] : 'unknown'), text: `上次组装：${last}` }) : null);
-        }));
-        return el('div', { class: 'rc-inject-wrap' }, list,
-            el('small', { class: 'rc-hint rc-inject-note', text: check ? '“上次组装”只表示酒馆组装请求时是否包含，不代表角色已读。' : '上次组装：尚未核对。' }));
+            // 原文没出现在本次写入里：不算写入，档案里不显示
+            const stale = !!actual && !preview.includes(actual);
+            return { kind, view, actual, stale, reason: reason || (actual ? '' : empty) };
+        });
+        const shown = rows.filter(r => r.actual && !r.stale).map(r => ({ kind: r.kind, lines: profileLines(r.kind, r.view) })).filter(r => r.lines.length);
+        const detail = rows.map(({ kind, actual, stale, reason }) => {
+            const key = check ? (CHECK_LABELS[check[kind]] ? check[kind] : 'unknown') : null;
+            const on = !!actual && !stale;
+            return el('div', { class: 'rc-inject-row ' + (on ? 'rc-inject-on' : 'rc-inject-off'), 'data-kind': kind },
+                el('span', { class: 'rc-inject-k', text: PROFILE_LABELS[kind] }),
+                el('span', { class: 'rc-inject-s', text: on ? '写入' : stale ? '待刷新' : '未写入' }),
+                el('span', { class: 'rc-inject-v', text: stale ? `${actual}（未出现在本次写入中，请重新打开面板）` : actual || reason }),
+                key ? el('span', { class: 'rc-inject-check rc-check-' + key, text: `上次组装：${CHECK_LABELS[key]}` }) : null);
+        });
+        return el('div', { class: 'rc-inject-wrap' },
+            shown.length ? profileView(shown, true) : el('small', { class: 'rc-hint rc-none', text: NOTHING_TO_SEND }),
+            foldAs('inject:raw', '原文与核对',
+                el('div', { class: 'rc-inject' }, detail),
+                el('small', { class: 'rc-hint rc-inject-note', text: check ? '“上次组装”只表示酒馆组装请求时是否包含，不代表角色已读。' : '上次组装：尚未核对。' })));
     }
     // 天候设置：入口始终在；关闭时只剩总开关。各项分别可关，模拟与提示词各自折叠
     function weatherSettings() {
@@ -1506,7 +1706,7 @@ export function mountUI(api) {
             toggle('启用天候', on, v => setS({ weatherEnabled: v })),
             on ? [
                 el('div', { class: 'rc-toggles rc-wx-toggles' }, WEATHER_SWITCHES.map(([k, t]) => toggle(t, s[k] !== false, v => setS({ [k]: v })))),
-                el('small', { class: 'rc-hint', text: '没识别到的不编造；在日历“天候”里可按人校正、锁定和设气候。' }),
+                el('small', { class: 'rc-hint', text: '在日历“天候”里可按人校正、锁定和设气候。' }),
                 s.weatherInject !== false
                     ? modeBlock('weather', mode, t => api.updateSettings({ weatherTemplate: t }), WEATHER_MODE_LABELS, '怎么告诉角色')
                     : null,
@@ -1925,8 +2125,10 @@ export function mountUI(api) {
     function readState(v) {
         state = v && typeof v === 'object' ? v : state;
         const scope = v && typeof v === 'object' ? wxScope(v) : ui.wxScope;
-        if (ui.wxScope !== undefined && scope !== ui.wxScope) { ui.wEdit = null; ui.wDay = null; ui.wHist = null; ui.wxWho = null; }
+        if (ui.wxScope !== undefined && scope !== ui.wxScope) { ui.wEdit = null; ui.wDay = null; ui.wHist = null; ui.wxWho = null; ui.pregResult = null; }
         ui.wxScope = scope;
+        // 验孕棒结果只属于当时的剧情日：日期一变即丢弃，日期再回来也不复现
+        if (ui.pregResult && (state?.storyDate ?? null) !== ui.pregResult.date) ui.pregResult = null;
         ui.hostError = v && typeof v === 'object' ? '' : report('读取状态', new Error('宿主返回了空状态'));
     }
     // 指针按在面板内时推迟重绘：输入框 blur→change 写入引起的重建不会换掉正被点的按钮而吞掉点击

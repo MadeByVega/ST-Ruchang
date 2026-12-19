@@ -58,10 +58,10 @@ test('pregnancy preview and injection share the discovery plan and custom templa
     const example = getPromptView(state, 'cycle', 'custom').example;
     assert.equal(actual, buildInjection(state));
     assert.equal(example, actual);
-    assert.match(actual, /^场景提示：虚构孕期：2周0天；发现安排：由朋友在整理照片时察觉/);
+    assert.match(actual, /^场景提示：孕期：2周0天；发现安排：由朋友在整理照片时察觉/);
     state.storyDate = '2024-01-21';
     assert.ok(buildInjection(state).includes(discoveryInstruction(c)));
-    assert.match(buildInjection(state), /虚构孕期：3周0天/);
+    assert.match(buildInjection(state), /孕期：3周0天/);
     c.mode = 'player';
     assert.equal(buildInjection(state), '');
     assert.equal(getPromptView(state, 'cycle', 'player').actual, '');
@@ -70,7 +70,7 @@ test('pregnancy preview and injection share the discovery plan and custom templa
     assert.equal(buildInjection(state), '');
     state.settings.injectEnabled = true;
     state.storyDate = '2024-01-13';
-    assert.doesNotMatch(buildInjection(state), /发现安排|整理照片|虚构孕期/);
+    assert.doesNotMatch(buildInjection(state), /发现安排|整理照片|孕期/);
     state.storyDate = null;
     assert.equal(buildInjection(state), '');
 });

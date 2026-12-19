@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getCycleInfo, buildInjection, evaluatePregnancy, previewPregnancy, isPregnancyOpportunity, getPromptView, pregnancyChance, DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES } from '../cycle.js';
+import { getCycleInfo, buildInjection, evaluatePregnancy, isPregnancyOpportunity, getPromptView, pregnancyChance, DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES } from '../cycle.js';
 
 const cycle = () => ({
     seed: 'story-a', enabled: true, mode: 'notice', anchorDate: '2024-01-01',
@@ -88,7 +88,7 @@ test('injection honors independent permissions and never exposes private configu
     assert.equal(buildInjection(state), '');
     state.cycle.mode = 'notice';
     state.cycle.phaseDescriptions = { [getCycleInfo(state.cycle, state.storyDate).phase]: '自定义阶段' };
-    assert.match(buildInjection(state), /剧情生理阶段/);
+    assert.match(buildInjection(state), /当前阶段/);
     assert.match(buildInjection(state), /自定义阶段/);
     state.settings.cycleEnabled = false;
     assert.equal(buildInjection(state), '');
@@ -132,19 +132,14 @@ test('local opportunity recognition requires a completed first-person event', ()
     ]) assert.equal(isPregnancyOpportunity(text), false, String(text));
 });
 
-test('preview is independent of the story seed, date, and persisted record', () => {
+test('pregnancy evaluation is deterministic and does not modify the cycle', () => {
     const c = { ...cycle(), pregnancy: { enabled: true, probability: 0.5, conceivedDate: null } };
-    const original = structuredClone(c);
-    const actual = evaluatePregnancy(c, { date: '2024-01-14', id: 'message-1' });
-    assert.deepEqual(previewPregnancy(c, () => 0.2), { eligible: true, conceived: true, reason: 'evaluated' });
-    assert.equal(previewPregnancy(c, () => 0.8).conceived, false);
-    assert.equal(previewPregnancy(c, () => NaN).conceived, false);
-    assert.deepEqual(c, original);
-    assert.deepEqual(evaluatePregnancy(c, { date: '2024-01-14', id: 'message-1' }), actual);
-    assert.deepEqual(previewPregnancy(cycle(), () => { throw Error('must not roll'); }),
-        { eligible: false, conceived: false, reason: 'disabled' });
-    c.pregnancy.conceivedDate = '2024-01-14';
-    assert.equal(previewPregnancy(c, () => { throw Error('must not roll'); }).reason, 'already-conceived');
+    const original = structuredClone(c), opportunity={date:'2024-01-14',id:'message-1'};
+    const result=evaluatePregnancy(c,opportunity);
+    assert.deepEqual(evaluatePregnancy(c,opportunity),result);assert.deepEqual(c,original);
+    assert.equal(evaluatePregnancy(cycle(),opportunity).reason,'disabled');
+    assert.equal(evaluatePregnancy(c,{date:null,id:'message-1'}).reason,'invalid-opportunity');
+    c.pregnancy.conceivedDate='2024-01-14';assert.equal(evaluatePregnancy(c,opportunity).reason,'already-conceived');
 });
 
 test('pregnancy replaces cycle phases and shares only permitted pregnancy information', () => {
@@ -160,7 +155,7 @@ test('pregnancy replaces cycle phases and shares only permitted pregnancy inform
     assert.equal(info.pregnancy.weeks, 3);
     assert.equal(getCycleInfo(c, '2024-01-13').phase, 'ovulation');
     const state = { storyDate: '2024-01-21', cycle: c, settings: {} };
-    assert.match(buildInjection(state), /^虚构孕期：3周0天；发现安排：/);
+    assert.match(buildInjection(state), /^孕期：3周0天；发现安排：/);
     assert.doesNotMatch(buildInjection(state), /私密描述|疲倦|下次预计|排卵期/);
     c.mode = 'player';
     assert.equal(buildInjection(state), '');
@@ -168,7 +163,7 @@ test('pregnancy replaces cycle phases and shares only permitted pregnancy inform
     assert.match(buildInjection(state), /3周0天.*关心/);
     c.mode = 'custom';
     c.customInstruction = '轻轻带过';
-    assert.match(buildInjection(state), /^虚构孕期：3周0天；发现安排：.*。轻轻带过$/);
+    assert.match(buildInjection(state), /^孕期：3周0天；发现安排：.*。轻轻带过$/);
     c.pregnancy.conceivedDate = null;
     assert.equal(getCycleInfo(c, '2024-01-21').phase, 'luteal');
 });
@@ -184,7 +179,7 @@ test('prompt views share the exact injection and keep templates independent', ()
     const anniversaryView = getPromptView(state, 'anniversaries', 'custom');
     assert.equal(cycleView.template, '先看{内容}，再回应{内容}');
     assert.equal(cycleView.defaultTemplate, '{内容}。可自然表达关心，避免生硬重复。');
-    assert.equal((cycleView.actual.match(/剧情生理阶段/g) ?? []).length, 1);
+    assert.equal((cycleView.actual.match(/当前阶段/g) ?? []).length, 1);
     assert.equal(anniversaryView.actual, '相遇：第100天里程碑。请记住这一天');
     assert.equal(buildInjection(state), `${cycleView.actual}\n${anniversaryView.actual}`);
     assert.equal(getPromptView(state, 'cycle', 'notice').actual, '');
@@ -228,7 +223,7 @@ test('phase descriptions fall back for missing or blank values in views and inje
     assert.equal(buildInjection(state), '');
     c.mode = 'notice';
     c.pregnancy = { enabled: true, conceivedDate: '2024-01-01' };
-    assert.match(buildInjection(state), /^虚构孕期：2周5天；发现安排：/);
+    assert.match(buildInjection(state), /^孕期：2周5天；发现安排：/);
     state.settings.injectEnabled = false;
     assert.equal(buildInjection(state), '');
 });
@@ -329,7 +324,7 @@ test('period preference is opt in and only shared during the period', () => {
     assert.equal(buildInjection(state), '');
     state.settings.cycleEnabled = true;
     c.pregnancy = { enabled: true, conceivedDate: '2024-01-01' };
-    assert.match(buildInjection(state), /^虚构孕期：2周0天；发现安排：/);
+    assert.match(buildInjection(state), /^孕期：2周0天；发现安排：/);
     state.storyDate = null;
     assert.equal(buildInjection(state), '');
 });
@@ -347,10 +342,6 @@ test('phase pregnancy weights use complete phases without changing display', () 
     assert.deepEqual(pregnancyChance(c, '2024-01-01'), { phase: 'period', probability: 0 });
     assert.equal(evaluatePregnancy(c, { date: '2024-01-01', id: 'a' }).conceived, false);
     assert.equal(evaluatePregnancy(c, { date: '2024-01-14', id: 'a' }).conceived, true);
-    assert.equal(previewPregnancy(c, () => 0, '2024-01-01').conceived, false);
-    assert.equal(previewPregnancy(c, () => 0.999, '2024-01-14').conceived, true);
-    assert.deepEqual(previewPregnancy(c, () => { throw Error('no draw'); }),
-        { eligible: false, conceived: false, reason: 'no-date' });
     assert.deepEqual(pregnancyChance(c, null), { phase: null, probability: null });
     assert.deepEqual(evaluatePregnancy(c, { date: '2024-01-10', id: 'a' }),
         evaluatePregnancy(c, { date: '2024-01-10', id: 'a' }));
@@ -359,10 +350,9 @@ test('phase pregnancy weights use complete phases without changing display', () 
 test('legacy fixed pregnancy probability, including zero, remains unchanged', () => {
     const c = { ...cycle(), pregnancy: { enabled: true, probability: 0 } };
     assert.equal(pregnancyChance(c, null).probability, 0);
-    assert.equal(previewPregnancy(c, () => 0).conceived, false);
+    assert.equal(evaluatePregnancy(c, { date: '2024-01-01', id: 'a' }).conceived, false);
     c.pregnancy.probability = 1;
-    assert.equal(previewPregnancy(c, () => 0.99).conceived, true);
     assert.equal(evaluatePregnancy(c, { date: '2024-01-01', id: 'a' }).conceived, true);
     c.pregnancy.enabled = false;
-    assert.equal(previewPregnancy(c, () => { throw Error('disabled'); }).reason, 'disabled');
+    assert.equal(evaluatePregnancy(c, { date: '2024-01-01', id: 'a' }).reason, 'disabled');
 });

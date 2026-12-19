@@ -118,3 +118,25 @@ test('独立连接缺失时不得悄悄调用主模型',async()=>{
  await assert.rejects(recognize(c,{enabled:true,smartEnabled:true,smartProfileId:'ruchang-custom:missing'},[{mes:'2025年'}]),/不存在/);
  assert.equal(called,false);
 });
+
+
+test('当前连接优先使用酒馆已加载模型且不绕过代理确认',async()=>{
+ let calls=0;const fetcher=async()=>{calls++;throw Error('must not request');};
+ const ctx={mainApi:'openai',chatCompletionSettings:{chat_completion_source:'openai',reverse_proxy:'https://proxy.test/v1'},getChatCompletionModel:()=> 'active'};
+ const result=await listModels(ctx,'',null,{model_list:[{id:'active'},{id:'second'},'third']},fetcher);
+ assert.equal(result.models.includes('active'),true);assert.equal(result.models.includes('second'),true);assert.equal(result.models.includes('third'),true);assert.equal(result.partial,true);assert.equal(calls,0);
+});
+
+test('来源专属选项读取及状态响应 models 包装不串连接',async()=>{
+ const previous=globalThis.document;let selected='';
+ try {
+  globalThis.document={getElementById:id=>{selected=id;return {options:[{value:''},{value:'model-a'},{value:'model-b',disabled:true},{value:'model-c'}]};}};
+  const ctx={mainApi:'textgenerationwebui',textCompletionSettings:{type:'vllm',vllm_model:'model-a'},getTextGenServer:()=> 'https://example.test/v1'};
+  const current=await listModels(ctx,'',null,{},async()=>{throw Error('must not request');});
+  assert.equal(selected,'vllm_model');assert.equal(current.models.includes('model-a'),true);assert.equal(current.models.includes('model-c'),true);assert.equal(current.models.includes('model-b'),false);
+ } finally {globalThis.document=previous;}
+ const profile={id:'p',api:'custom',model:'saved','api-url':'https://saved.test/v1','secret-id':'own'};
+ const ctx={ConnectionManagerRequestService:{getProfile:()=>profile,validateProfile:()=>({selected:'openai',source:'custom'})},chatCompletionSettings:{chat_completion_source:'openai'},getRequestHeaders:()=>({})};
+ const saved=await listModels(ctx,'p',null,{model_list:[{id:'current-only'}],proxies:[]},async()=>({ok:true,json:async()=>({models:[{id:'saved-alt'}],has_more:false})}));
+ assert.equal(saved.models.includes('saved-alt'),true);assert.equal(saved.models.includes('current-only'),false);assert.equal(saved.partial,false);
+});

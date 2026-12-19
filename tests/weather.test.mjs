@@ -37,12 +37,12 @@ test('城市别名、热带与温带、古风地域有合理差异', () => {
 });
 
 test('未知或非法日期和未知地点不编造；明确值保留', () => {
-    const empty = {weather:null, temperature:null, simulated:{weather:false, temperature:false}};
+    const empty = {weather:null, temperature:null, temperatureMin:null, temperatureMax:null, simulated:{weather:false, temperature:false}};
     for (const patch of [{date:null}, {date:'2026-02-30'}, {location:{place:'未命名城堡'}}, {location:{room:'首尔'}}]) {
         assert.deepEqual(sim(patch), empty);
     }
     assert.deepEqual(sim({date:null, weather:'小雪', temperature:-4}), {
-        weather:'小雪', temperature:-4, simulated:{weather:false, temperature:false}
+        weather:'小雪', temperature:-4, temperatureMin:null, temperatureMax:null, simulated:{weather:false, temperature:false}
     });
 });
 
@@ -62,7 +62,33 @@ test('明确值优先，模拟另一项遵循雨雪温度边界', () => {
         }
     }
     const both = sim({weather:'雪',temperature:30});
-    assert.deepEqual(both, {weather:'雪',temperature:30,simulated:{weather:false,temperature:false}});
+    assert.deepEqual(both, {weather:'雪',temperature:30,temperatureMin:null,temperatureMax:null,simulated:{weather:false,temperature:false}});
+});
+
+test('日内温差稳定覆盖当前温度，手动温度不推造范围', () => {
+    const samples = ['00:00','03:00','08:00','15:00','21:00'].map(time => sim({time}));
+    const {temperatureMin, temperatureMax} = samples[0];
+    assert.ok(temperatureMin < temperatureMax);
+    for (const r of samples) {
+        assert.equal(r.temperatureMin, temperatureMin);
+        assert.equal(r.temperatureMax, temperatureMax);
+        assert.ok(r.temperature >= temperatureMin && r.temperature <= temperatureMax);
+    }
+    assert.equal(sim({temperature:12}).temperatureMin, null);
+    assert.equal(sim({temperature:12}).temperatureMax, null);
+    assert.equal(sim({location:{place:'未知城'}}).temperatureMin, null);
+});
+
+test('自定义气候和明确天气限制日内范围', () => {
+    const climate = {type:'custom', min:-8, max:2};
+    for (const time of ['03:00','15:00']) {
+        const r = sim({time, climate, weather:'雪'});
+        assert.ok(r.temperatureMin >= -8 && r.temperatureMax <= 0);
+        assert.ok(r.temperature >= r.temperatureMin && r.temperature <= r.temperatureMax);
+    }
+    const impossible = sim({climate:{type:'custom', min:20, max:30}, weather:'雪'});
+    assert.equal(impossible.temperatureMin, null);
+    assert.equal(impossible.temperatureMax, null);
 });
 
 test('未知虚构地点可用气候预设或自定义范围和天气种类', () => {

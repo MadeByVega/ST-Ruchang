@@ -370,6 +370,25 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 /* 智能识别模型：手填框与“获取模型”同一行 */
 .rc-smart-model .rc-row { flex-wrap: nowrap; }
 .rc-root .rc-smart-model .rc-model-input { flex: 1 1 auto; width: auto; min-width: 0; }
+/* 获取到的模型：按钮下方直接展开，限高滚动，长名省略，小屏可见 */
+.rc-model-pick { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.rc-model-list {
+    display: flex; flex-direction: column; gap: 2px;
+    max-height: 40vh; max-height: min(40vh, 40dvh, 260px);
+    overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+    padding: 2px; border: 1px solid var(--rc-line); border-radius: 8px; background: var(--rc-soft);
+}
+.rc-root .rc-model-list .rc-model-opt {
+    display: block; width: 100%; min-width: 0; min-height: 32px; padding: 4px 8px; margin: 0;
+    border: 0; border-radius: 6px; background: none; color: var(--rc-fg);
+    text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.rc-root .rc-model-list .rc-model-opt.rc-on { background: color-mix(in srgb, var(--rc-accent) 24%, transparent); font-weight: 600; }
+@supports not (color: color-mix(in srgb, red 50%, transparent)) {
+    .rc-root .rc-model-list .rc-model-opt.rc-on { background: var(--rc-line); }
+}
+.rc-root .rc-model-list .rc-model-opt[hidden] { display: none; }
+.rc-root .rc-model-more { align-self: flex-start; }
 .rc-period-pref { display: flex; flex-direction: column; gap: 4px; }
 /* 怀孕：开启后首行显示当前概率，规则一行 */
 .rc-preg-now { font-weight: 600; }
@@ -393,16 +412,30 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 }
 /* 实际发送/示例改用 div，并压住主题对 pre/代码块的不换行与限高 */
 .rc-root .rc-pre { display: block; height: auto; white-space: pre-wrap; overflow-wrap: anywhere; text-overflow: clip; }
-/* 注入预览：剧情日/周期/纪念日分行 */
+/* 注入预览：原文与核对，每项一行（标签 · 状态 · 原文或原因） */
 .rc-inject { display: flex; flex-direction: column; gap: 6px; }
-.rc-inject-row { display: grid; grid-template-columns: 4em 1fr; column-gap: 8px; align-items: start; font-size: 0.88em; }
+.rc-inject-row { display: grid; grid-template-columns: 3.6em 3.6em 1fr; column-gap: 6px; align-items: start; font-size: 0.88em; }
 .rc-inject-k { color: var(--rc-muted); }
+.rc-inject-s { color: var(--rc-muted); }
+.rc-inject-on .rc-inject-s { color: var(--rc-fg); }
 .rc-inject-v { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.rc-inject-off .rc-inject-v { color: var(--rc-muted); font-style: italic; }
-.rc-inject-wrap { display: flex; flex-direction: column; gap: 6px; }
-.rc-inject-check { grid-column: 2; font-size: 0.9em; color: var(--rc-muted); }
+.rc-inject-off .rc-inject-v { color: var(--rc-muted); }
+.rc-inject-wrap { display: flex; flex-direction: column; gap: 8px; }
+.rc-inject-check { grid-column: 3; font-size: 0.9em; color: var(--rc-muted); }
 .rc-check-present { color: inherit; }
 .rc-check-missing { color: var(--rc-period); }
+/* 告诉角色的内容：易读档案，正常字重，标签淡色，一项一组、一事一行 */
+.rc-profile { display: flex; flex-direction: column; gap: 8px; }
+.rc-profile-sec { display: grid; grid-template-columns: 3.6em 1fr; column-gap: 8px; align-items: baseline; }
+.rc-profile-bare .rc-profile-sec { display: block; }
+.rc-profile-k { font-size: 0.85em; color: var(--rc-muted); }
+.rc-profile-v { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.rc-profile-line { font-weight: normal; line-height: 1.45; overflow-wrap: anywhere; }
+.rc-profile-sub { padding-left: 1em; font-size: 0.92em; color: var(--rc-muted); }
+.rc-root .rc-hint.rc-none { font-style: normal; }
+/* 天候：同地同天候合并一组，组内每人一行，保留各自校正 */
+.rc-wx-group > .rc-grow { display: flex; flex-direction: column; gap: 2px; }
+.rc-root .rc-wx-member { border-top: 0; padding: 2px 0 0 1em; }
 .rc-cycle-detail { display: block; }
 .rc-confirm { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 10px; border: 1px solid var(--rc-accent); }
 .rc-root .rc-warn { color: var(--rc-period); }

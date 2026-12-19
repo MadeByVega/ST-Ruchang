@@ -4,19 +4,19 @@ import * as stScript from '/script.js';
 import * as stGroup from '/scripts/group-chats.js';
 import * as stExtensions from '/scripts/extensions.js';
 import * as stOpenAI from '/scripts/openai.js';
-import * as uiModule from './ui.js?v=0.1.10';
-import { getCycleInfo, buildInjection, previewPregnancy, getPromptView } from './cycle.js?v=0.1.10';
-import { deriveTimeline, messagesHash, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.10';
-import { settings, globalData, chatData, cycleData } from './storage.js?v=0.1.10';
-import { recognize, CUSTOM_PREFIX } from './smart.js?v=0.1.10';
-import { createCustomConnections } from './custom-connections.js?v=0.1.10';
-import { currentConception, resetPregnancy, considerPregnancy } from './pregnancy.js?v=0.1.10';
-import { getDatePromptView } from './date-prompt.js?v=0.1.10';
-import { createUpdateReloadGuard } from './update-reload.js?v=0.1.10';
-import { expectedLines, checkAssembled } from './request-check.js?v=0.1.10';
-import { createUpdateChecker } from './update-check.js?v=0.1.10';
-import { listModels, getSavedProfile } from './models.js?v=0.1.10';
-import { deriveWeatherEngine, getWeatherPromptView } from './weather-context.js?v=0.1.10';
+import * as uiModule from './ui.js?v=0.1.11';
+import { getCycleInfo, buildInjection, getPromptView } from './cycle.js?v=0.1.11';
+import { deriveTimeline, messagesHash, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.11';
+import { settings, globalData, chatData, cycleData } from './storage.js?v=0.1.11';
+import { recognize, CUSTOM_PREFIX } from './smart.js?v=0.1.11';
+import { createCustomConnections } from './custom-connections.js?v=0.1.11';
+import { currentConception, resetPregnancy, considerPregnancy, tryManualPregnancy } from './pregnancy.js?v=0.1.11';
+import { getDatePromptView } from './date-prompt.js?v=0.1.11';
+import { createUpdateReloadGuard } from './update-reload.js?v=0.1.11';
+import { expectedLines, checkAssembled } from './request-check.js?v=0.1.11';
+import { createUpdateChecker } from './update-check.js?v=0.1.11';
+import { listModels, getSavedProfile } from './models.js?v=0.1.11';
+import { deriveWeatherEngine, getWeatherPromptView } from './weather-context.js?v=0.1.11';
 
 const context = () => SillyTavern.getContext();
 const customConnections=createCustomConnections(context,()=>stUser.accountsEnabled && !stUser.currentUser ? null : (stUser.getCurrentUserHandle?.() || stUser.currentUser?.handle || 'default-user'));
@@ -113,7 +113,7 @@ const api={
     saveCustomConnection(data) { const id=customConnections.save(data); refresh(); return id; },
     deleteCustomConnection(id) { customConnections.delete(id); refresh(); },
     async recognizeOnce() { const c=requireChat(), id=chatKey(c), hash=hashMessages(c), index=c.chat.length, opts=settings(c); const custom=opts.smartProfileId?.startsWith(CUSTOM_PREFIX) ? customConnections.resolve(opts.smartProfileId) : null; const saved=opts.smartProfileId && !custom ? getSavedProfile(c,opts.smartProfileId,stOpenAI) : null; recognizing++; try { const result=await recognize(c,opts,c.chat,custom,stOpenAI,saved); const now=context(); if (chatKey(now)!==id || hashMessages(now)!==hash) throw new Error('聊天已变化，识别结果未保存'); const d=chatData(now); d.smart ??=[]; d.smart=d.smart.filter(x=>x.prefix!==hash); d.smart.push({...result,index,prefix:hash}); now.saveMetadataDebounced(); refresh(); return result; } finally { recognizing--; } },
-    tryPregnancy() { const s=state(); return previewPregnancy(s.cycle,Math.random,s.storyDate); },
+    tryPregnancy() {const c=requireChat(),s=state(),result=tryManualPregnancy(chatData(c),c.chat,chatKey(c),user_avatar,s.cycle,s.settings,s.storyDate);if(result.conceived){c.saveMetadataDebounced();refresh();}return result;},
 };
 
 function onChatChanged() { const c=context(); observedChat=chatKey(c); observedCount=c.chat.length; requestCheck=null; requestCheckChat=null; activeRequest=null; refresh(); }

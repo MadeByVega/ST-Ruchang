@@ -1,4 +1,4 @@
-import { discoveryInstruction } from './discovery.js?v=0.1.10';
+import { discoveryInstruction } from './discovery.js?v=0.1.11';
 
 // Fictional story simulation. All dates are story dates in UTC day units.
 const DAY = 86400000;
@@ -147,21 +147,6 @@ export function evaluatePregnancy(cycle, opportunity) {
     return { eligible: true, conceived: roll < pregnancyChance(cycle, opportunity.date).probability, reason: 'evaluated' };
 }
 
-/** A disposable preview. The supplied random source never enters the story seed. */
-export function previewPregnancy(cycle, random = Math.random, storyDate = null) {
-    if (cycle?.enabled === false || cycle?.pregnancy?.enabled !== true) {
-        return { eligible: false, conceived: false, reason: 'disabled' };
-    }
-    if (parseDate(cycle.pregnancy.conceivedDate) !== null) {
-        return { eligible: false, conceived: false, reason: 'already-conceived' };
-    }
-    const chance = pregnancyChance(cycle, storyDate);
-    if (chance.probability === null) return { eligible: false, conceived: false, reason: 'no-date' };
-    const roll = random();
-    return { eligible: true, conceived: Number.isFinite(roll) && roll >= 0 && roll < 1
-        && roll < chance.probability, reason: 'evaluated' };
-}
-
 /** Conservative local recognition of an already occurring, first-person story event. */
 export function isPregnancyOpportunity(text) {
     if (typeof text !== 'string' || !text.trim() || text.length > 8000) return false;
@@ -217,16 +202,16 @@ function sharedFacts(state) {
 function cycleFacts(info, cycle) {
     if (info.pregnancy) {
         const discovery = discoveryInstruction(cycle);
-        return [`虚构孕期：${info.pregnancy.weeks}周${info.pregnancy.days}天`, discovery].filter(Boolean).join('；');
+        return [`孕期：${info.pregnancy.weeks}周${info.pregnancy.days}天`, discovery].filter(Boolean).join('；');
     }
-    const details = [`剧情生理阶段：${info.phaseName}`];
+    const details = [];
     const periodName = cleanText(cycle?.phaseNames?.period) || DEFAULT_NAMES.period;
     if (info.phase === 'period') {
         const start = info.periodStart ? `，本次开始于${info.periodStart}` : '';
         details.push(`${periodName}第${info.day}天${start}`);
         if (cycle?.periodPreference === 'avoid') details.push(`${periodName}期间避免插入式情节，尊重当下意愿`);
         if (cycle?.periodPreference === 'allow') details.push(`${periodName}期间可接受插入式情节，仍以当下意愿为准`);
-    }
+    } else details.push(`当前阶段：${info.phaseName}`);
     if (info.nextPeriodDate) {
         details.push(`下次预计${periodName}：${info.nextPeriodDate}（还有${info.daysUntilNextPeriod}天）`);
     }

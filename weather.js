@@ -95,6 +95,31 @@ function noise(seed, x, span, stream) {
     return hash(`${seed}|${stream}|${n}`) * (1 - w) + hash(`${seed}|${stream}|${n + 1}`) * w;
 }
 
+// Interpolated noise is monotone between knots. Its daily bounds therefore
+// occur at the endpoints or at the (at most one) knot inside this day.
+function dailyNoiseBounds(seed, day, span, stream) {
+    const values = [noise(seed, day, span, stream), noise(seed, day + 1, span, stream)];
+    const knot = Math.ceil(day / span) * span;
+    if (knot > day && knot < day + 1) values.push(noise(seed, knot, span, stream));
+    return [Math.min(...values), Math.max(...values)];
+}
+
+function dailyTemperatureBounds(key, day, yearStart, jan, jul) {
+    const period = 365.2425;
+    const start = day - yearStart + 1;
+    const seasonal = doy => (jan + jul)/2 + (jul - jan)/2 * Math.cos(TAU * (doy - 202) / period);
+    const means = [seasonal(start), seasonal(start + 1)];
+    // Include a seasonal turning point if it falls within this day.
+    const turn = 202 + Math.ceil((start - 202) / (period / 2)) * (period / 2);
+    if (turn > start && turn < start + 1) means.push(seasonal(turn));
+    const long = dailyNoiseBounds(key, day, 4, 'temp');
+    const short = dailyNoiseBounds(key, day, 1.4, 'short-temp');
+    // The daily cycle reaches its low at 03:00 and high at 15:00. Bound the
+    // slowly changing background too, so the range is stable for the whole day.
+    return [Math.min(...means) - 3.2 + (long[0]-.5)*7 + (short[0]-.5)*2,
+        Math.max(...means) + 3.2 + (long[1]-.5)*7 + (short[1]-.5)*2];
+}
+
 function parseDay(date) {
     if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
     const ms = Date.parse(`${date}T00:00:00Z`);
@@ -147,7 +172,8 @@ function possible(b) { return b[0] <= b[1]; }
 export function simulateWeather({date=null, time=null, location=null, seed='', weather=null, temperature=null, climate=null} = {}) {
     const explicitWeather = typeof weather === 'string' && weather.trim() ? weather : null;
     const explicitTemp = typeof temperature === 'number' && Number.isFinite(temperature) ? temperature : null;
-    const result = {weather:explicitWeather, temperature:explicitTemp, simulated:{weather:false, temperature:false}};
+    const result = {weather:explicitWeather, temperature:explicitTemp, temperatureMin:null, temperatureMax:null,
+        simulated:{weather:false, temperature:false}};
     const day = parseDay(date);
     if (day === null) return result;
     const place = findPlace(location);
@@ -181,20 +207,25 @@ export function simulateWeather({date=null, time=null, location=null, seed='', w
     const explicitType = weatherType(explicitWeather);
     const allowed = custom && Array.isArray(climate.weatherTypes) && climate.weatherTypes.length
         ? types.filter(t => climate.weatherTypes.includes(t)) : types;
-    if (explicitTemp === null && explicitType) {
-        const b = intersect([min,max], bounds(explicitType));
-        if (!possible(b)) return result;
-        temp = clamp(temp, ...b);
-    } else if (explicitTemp === null && !explicitWeather && allowed.length) {
+    const explicitBounds = explicitType && intersect([min,max], bounds(explicitType));
+    if (explicitTemp === null && explicitBounds && !possible(explicitBounds)) return result;
+    const feasible = !explicitWeather && allowed.length
+        ? allowed.map(t => intersect([min,max], bounds(t))).filter(possible) : [];
+    const constrain = value => {
+        if (explicitBounds) return clamp(value, ...explicitBounds);
         // Keep custom weather choices feasible even at the edges of the range.
-        const feasible = allowed.map(t => intersect([min,max], bounds(t))).filter(possible);
-        if (feasible.length && !feasible.some(b => temp >= b[0] && temp <= b[1])) {
-            temp = feasible.map(b => clamp(temp, ...b)).sort((a,b) => Math.abs(a-temp)-Math.abs(b-temp))[0];
+        if (feasible.length && !feasible.some(b => value >= b[0] && value <= b[1])) {
+            return feasible.map(b => clamp(value, ...b)).sort((a,b) => Math.abs(a-value)-Math.abs(b-value))[0];
         }
-    }
+        return value;
+    };
+    const rounded = value => clamp(Math.round(value * 10) / 10, min, max);
     if (explicitTemp === null) {
-        temp = clamp(Math.round(temp * 10) / 10, min, max);
+        temp = rounded(constrain(temp));
         result.temperature = temp;
+        const [low, high] = dailyTemperatureBounds(key, day, yearStart, jan, jul);
+        result.temperatureMin = rounded(constrain(low));
+        result.temperatureMax = rounded(constrain(high));
         result.simulated.temperature = true;
     }
     if (explicitWeather) return result;
