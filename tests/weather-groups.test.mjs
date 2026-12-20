@@ -34,15 +34,16 @@ test('一人无位置不猜同地，不从另一人复制天气',()=>{
  assert.doesNotMatch(prompt(e),/沈知远|首尔|g\d+/);
 });
 
-test('同城分组不会合并有冲突的手动天气或单日校正',()=>{
+test('同城手动天气统一副本，同级玩家优先，原校正保留',()=>{
  const manual={user:{weather:{value:'晴'},temperature:{value:8}},character:{weather:{value:'雨'},temperature:{value:12}}};
  const e=make(['2026-01-10。小满在首尔。沈知远在首尔。'],{manual});
  const a=by(e,'user'),b=by(e,'character'),view=sceneWeatherPeople(e.current.people),text=prompt(e);
- assert.equal(a.outdoorGroupId,b.outdoorGroupId);assert.equal(view[0].weather,'晴');assert.equal(view[1].weather,'雨');
- assert.match(text,/室外8℃/);assert.match(text,/室外12℃/);assert.doesNotMatch(text,/室外信息相同|g\d+/);
+ assert.equal(a.outdoorGroupId,b.outdoorGroupId);assert.equal(view[0].weather,'晴');assert.equal(view[1].weather,'晴');
+ assert.equal(view[1].temperature,8);assert.equal(b.weather,'雨');assert.equal(b.temperature,12);
+ assert.equal((text.match(/室外8℃/g)||[]).length,1);assert.doesNotMatch(text,/室外12℃|g\d+/);
  const dayView=sceneWeatherPeople([{id:'a',outdoorGroupId:'g1',weather:'晴',temperature:7},
   {id:'b',outdoorGroupId:'g1',weather:null,temperature:null,dayOverride:true}]);
- assert.equal(dayView[1].weather,null);assert.equal(dayView[1].temperature,null);
+ assert.equal(dayView[1].weather,'晴');assert.equal(dayView[1].temperature,7);
 });
 
 test('手动位置校正参与实际分组，不沿用自动识别的旧城市',()=>{

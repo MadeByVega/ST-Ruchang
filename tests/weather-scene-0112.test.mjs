@@ -17,12 +17,12 @@ test('单一已知地区和相容天气共享展示值，不改原人物或假�
  view[0].locks.location=false;view[0].climate.weatherTypes.push('rain');assert.equal(input[0].locks.location,true);assert.equal(input[0].climate.weatherTypes.length,1);
 });
 
-test('不同地区、冲突天气和个人当日覆盖不被合并或传播',()=>{
+test('明确异地不合并，同场冲突与当日校正只统一展示副本',()=>{
  const diverse=[...sameScene(),{id:'other',name:'林乔',region:'东京',weather:'晴',temperature:12}];
  let view=sceneWeatherPeople(diverse);assert.equal(view[1].sceneRegion,'');assert.equal(view[1].temperature,null);assert.equal(view[2].region,'东京');
- const conflict=sameScene();conflict[1].weather='雨';view=sceneWeatherPeople(conflict);assert.equal(view[1].sceneRegion,'');assert.equal(view[1].weather,'雨');
- const override=sameScene();override[0].dayOverride=true;view=sceneWeatherPeople(override);assert.equal(view[1].sceneRegion,'');assert.equal(view[1].temperature,null);assert.equal(view[0].dayOverride,true);
- const personal=sameScene();personal[1].dayOverride=true;view=sceneWeatherPeople(personal);assert.equal(view[1].sceneRegion,'');assert.equal(view[1].temperature,null);
+ const conflict=sameScene();conflict[1].weather='雨';view=sceneWeatherPeople(conflict);assert.equal(view[1].weather,'晴');assert.equal(conflict[1].weather,'雨');
+ const override=sameScene();override[0].dayOverride=true;view=sceneWeatherPeople(override);assert.equal(view[1].temperature,7.2);assert.equal(view[0].dayOverride,true);
+ const personal=sameScene();personal[1].dayOverride=true;view=sceneWeatherPeople(personal);assert.equal(view[1].temperature,7.2);assert.equal(personal[1].temperature,null);
 });
 
 test('同城室外相容可补温度，零值有效，室内及房间从不共享',()=>{

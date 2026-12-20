@@ -471,6 +471,10 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 .rc-wx-line { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; row-gap: 2px; padding: 6px 10px 2px; }
 .rc-wx-spot { display: inline-flex; align-items: baseline; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
 .rc-wx-sky { color: var(--rc-fg); overflow-wrap: anywhere; }
+/* 共同场景：日期时刻后紧跟天气与室外温度；窄屏时天气整体换到下一行，不拆开 */
+.rc-wx-when { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; row-gap: 2px; min-width: 0; flex: 1 1 auto; }
+.rc-wx-now { display: inline-flex; align-items: baseline; gap: 2px; font-weight: 600; white-space: nowrap; }
+.rc-wx-today { color: var(--rc-muted); font-size: 0.9em; white-space: nowrap; }
 .rc-wx-common, .rc-wx-extra { color: var(--rc-muted); font-size: 0.9em; overflow-wrap: anywhere; }
 .rc-wx-person { display: flex; flex-direction: column; gap: 6px; }
 .rc-wx-person + .rc-wx-person { border-top: 1px solid var(--rc-line); }

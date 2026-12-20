@@ -1,9 +1,9 @@
 // 潮汐月信 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.15';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.16';
 // 命名空间读取可选导出（如 DEFAULT_LACTATION_DESCRIPTION）：周期模块未提供时不影响加载
-import * as cycleModule from './cycle.js?v=0.1.15';
+import * as cycleModule from './cycle.js?v=0.1.16';
 // 命名空间导入：主线的 sceneWeatherPeople 只用于显示分组；缺失时按各人原地区分组
-import * as weatherContext from './weather-context.js?v=0.1.15';
+import * as weatherContext from './weather-context.js?v=0.1.16';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -317,9 +317,16 @@ const ORDER = id => (id === 'user' ? 0 : id === 'character' ? 1 : 2);
 export function sortPeople(list) {
     return list.map((p, i) => [p, i]).sort((a, b) => ORDER(a[0].id) - ORDER(b[0].id) || a[1] - b[1]).map(x => x[0]);
 }
-/** 只取有事实的人物（含 person:名字 配角）。 */
+/** 只取有事实的人物（含 person:名字 配角）：按完整名单取场景副本后判断，副本确认共同场景的玩家也算有事实。 */
 export function factPeople(weather) {
-    return sortPeople((Array.isArray(weather?.people) ? weather.people : []).filter(hasWeatherFacts));
+    const all = Array.isArray(weather?.people) ? weather.people : [];
+    const has = sceneFacts(all);
+    return sortPeople(all.filter(has));
+}
+/** 按完整名单取场景副本后的“有天候事实”判断；返回原人物对象的判断函数。 */
+export function sceneFacts(all) {
+    const view = sceneLookup(Array.isArray(all) ? all : []);
+    return p => !!p && hasWeatherFacts(view(p));
 }
 /**
  * 场景视图：主线 sceneWeatherPeople(people) 返回只用于显示的副本，sceneRegion 为分组用地区。
@@ -335,62 +342,63 @@ function sceneLookup(people) {
     if (Array.isArray(scene)) for (const s of scene) if (s && typeof s === 'object' && typeof s.id === 'string') byId.set(s.id, s);
     return p => byId.get(p.id) || p;
 }
+// 室外分组编号：读场景副本（主线归一后的分组字段），副本没有时读原人物；只用于判断，不显示
+const groupIdOf = (v, p) => {
+    const id = v && Object.hasOwn(v, 'outdoorGroupId') ? v.outdoorGroupId : p?.outdoorGroupId;
+    return (typeof id === 'string' && id) || (typeof id === 'number' && Number.isFinite(id)) ? String(id) : '';
+};
 /**
- * 按场景分组：同一地区（室外天气按城市）且天气/室外温度/日内范围不冲突的人看同一份室外天气，
- * 场所可以不同，各人场所保留在 g.loc 之外的成员差异里；没有地区时按场所比较；
- * 没有任何地点的人只有天气与温度完全相同才合并；不同地区（含异地同温）一律分开。
- * 温度按取整后的显示值比较。g.list 是原人物对象；g.loc = [地区, 全组共同的场所或空]。
+ * 按场景分组。场景副本（主线 sceneWeatherPeople，按完整名单 all 计算）已按来源把同组读数归一，这里不再改写：
+ * 有室外分组编号的人同号即同一场景，不同号或另一方没有编号一律分开（异地同温不误合）。
+ * 两边都没有编号时沿用旧规则：同一地区且读数不冲突才合并，没有地区时按场所比较，
+ * 没有任何地点的人只有天气与温度完全相同才合并，没有地点且单日改过的人单独一组。
+ * 温度按取整后的显示值比较。g.list 是原人物对象（校正用各人原值）；g.sky 取组内第一人（玩家优先）的副本读数；
+ * g.loc = [全组共同的地区或空, 全组共同的场所或空]，不把别人的地点算到玩家头上。
  */
-export function outdoorGroups(people) {
+export function outdoorGroups(people, all = people) {
     const groups = [];
     const val = v => (v == null || v === '' ? null : v);
-    const view = sceneLookup(people);
+    const view = sceneLookup(all);
     for (const p of people) {
         const v = view(p);
         const region = str(v.sceneRegion) || str(v.region) || str(p.region), place = str(v.place);
         const sky = { weather: val(str(v.weather)), temperature: roundTemp(v.temperature), temperatureMin: roundTemp(v.temperatureMin), temperatureMax: roundTemp(v.temperatureMax) };
         const located = !!(region || place);
         const hasSky = sky.weather != null || sky.temperature != null;
-        // 单日改过的人是单独的数据，与主线一致不和别人合并
-        const solo = !!(v.dayOverride || p.dayOverride);
-        // 宿主的室外分组编号（p.outdoorGroupId，只用于判断，不显示）：两边都有时以它为准，
-        // 同号即同一份室外天气（地区被屏蔽也能合），不同号必分开（异地同温不误合）；缺编号的沿用旧规则
-        const gid = typeof p.outdoorGroupId === 'string' || typeof p.outdoorGroupId === 'number' ? String(p.outdoorGroupId) : '';
+        const solo = !located && !!(v.dayOverride || p.dayOverride);
+        const gid = groupIdOf(v, p);
         const fits = g => {
+            if (gid || g.gid) return gid === g.gid;
             if (solo || g.solo) return false;
             const keys = ['weather', 'temperature', 'temperatureMin', 'temperatureMax'];
             const fitSky = () => keys.every(k => g.sky[k] == null || sky[k] == null || g.sky[k] === sky[k]);
-            if (gid && g.gid) return gid === g.gid && g.region === region && fitSky();
             if (g.region !== region) return false;
             if (!region && g.places[0] !== place) return false;
             if (!located) return hasSky && g.hasSky && keys.every(k => g.sky[k] === sky[k]);
             return fitSky();
         };
         const g = groups.find(fits);
-        if (!g) { groups.push({ region, places: [place], sky, hasSky, solo, gid, list: [p] }); continue; }
+        if (!g) { groups.push({ region, regions: [region], places: [place], sky, hasSky, solo, gid, list: [p] }); continue; }
         g.list.push(p);
+        g.regions.push(region);
         g.places.push(place);
-        for (const k of Object.keys(sky)) if (g.sky[k] == null) g.sky[k] = sky[k];
+        // 有编号的组读数已由副本归一（含取消的日内范围），不再从别人补
+        if (!gid) for (const k of Object.keys(sky)) if (g.sky[k] == null) g.sky[k] = sky[k];
         g.hasSky ||= hasSky;
     }
-    for (const g of groups) {
-        const common = g.places.every(x => x === g.places[0]) ? g.places[0] : '';
-        g.loc = [g.region, common];
-    }
+    const commonOf = list => (list.every(x => x === list[0]) ? list[0] : '');
+    for (const g of groups) g.loc = [commonOf(g.regions), commonOf(g.places)];
     return groups;
 }
 const groupSpot = g => g.loc.filter(Boolean).join(' · ');
 /**
- * 细栏天候：只放主要人物所在的场景（玩家优先，其次当前角色，再其次第一组），不带名字；
- * 其他场景只计数（more），在展开的天候里查看，不挤占细栏。没有内容时返回空数组。
+ * 细栏天候：只放玩家自己所在的场景（含确认与玩家同一场景的人补上的读数），不带名字、不计其他场景个数；
+ * 玩家没有天候事实时不借别人的天气来填，返回空数组。其他人的天气点开日历查看。
  */
 export function barWeather(weather) {
-    const groups = outdoorGroups(factPeople(weather))
-        .map(g => ({ g, text: [g.loc[1] || g.loc[0], skyText(g.sky)].filter(Boolean).join(' ') })).filter(x => x.text);
-    if (!groups.length) return [];
-    const main = groups.find(x => x.g.list.some(p => p.id === 'user')) || groups.find(x => x.g.list.some(p => p.id === 'character')) || groups[0];
-    const more = groups.length - 1;
-    return [{ id: main.g.list.map(p => p.id).join(','), text: main.text, more }];
+    const g = outdoorGroups(factPeople(weather), weather?.people).find(x => x.list.some(p => p.id === 'user'));
+    const text = g ? [g.loc[1] || g.loc[0], skyText(g.sky)].filter(Boolean).join(' ') : '';
+    return text ? [{ id: g.list.map(p => p.id).join(','), text }] : [];
 }
 
 // ---------- 更新提示（检查与刷新逻辑由主线负责；这里只负责告诉用户） ----------
@@ -781,7 +789,7 @@ export function mountUI(api) {
     const indoorText = p => (indoorOn() && tempOf(p.indoorTemperature) != null ? `室内${tempText(p.indoorTemperature)}` : '');
     // 天候档案：与细栏同一写法。只有一个场景时不带名字；多个场景各带人名；成员房间/室温差异另起一行
     function weatherProfile(w) {
-        const groups = outdoorGroups(factPeople(w));
+        const groups = outdoorGroups(factPeople(w), w?.people);
         const named = groups.length > 1;
         const lines = [];
         for (const g of groups) {
@@ -1002,9 +1010,8 @@ export function mountUI(api) {
         if (weatherOn()) {
             for (const w of barWeather(state?.weather)) {
                 if (!w.text) continue;
-                // 其他场景只给个数，点开天候查看
-                const title = w.more ? `天候（另有 ${w.more} 处，点开查看）` : '天候';
-                const b = actBtn(w.more ? `${w.text} +${w.more}` : w.text, 'popup', 'calendar', 'rc-chip rc-sky', title);
+                // 只放玩家自己的或与玩家同一场景的天气；其他人的点开日历查看，不计数
+                const b = actBtn(w.text, 'popup', 'calendar', 'rc-chip rc-sky', '天候');
                 b.setAttribute('data-rc-focus', 'weather');
                 chips.push(b);
             }
@@ -1044,7 +1051,7 @@ export function mountUI(api) {
         }
         if (weatherOn()) {
             const w = barWeather(state?.weather)[0];
-            if (w?.text) extra.push(['weather', w.more ? `${w.text} · 另有${w.more}处` : w.text, 'calendar', w.more ? `天候（另有 ${w.more} 处，点开查看）` : '天候']);
+            if (w?.text) extra.push(['weather', w.text, 'calendar', '天候']);
         }
         if (!main.length && !extra.length) return null;
         return { main, extra };
@@ -1201,18 +1208,22 @@ export function mountUI(api) {
     // 月历看谁的天气：按室外天候分组，只列有事实的人；今天没有事实时取本月出现过的人。
     // 所选的人在新日期不再出现时回退到第一组
     function viewerGroups(month) {
-        let list = factPeople(state?.weather);
+        let list = factPeople(state?.weather), all = state?.weather?.people;
         if (!list.length && month) {
             const seen = new Map();
             for (const v of Object.values(month)) for (const p of factPeople(v)) if (!seen.has(p.id)) seen.set(p.id, p);
             list = sortPeople([...seen.values()]);
+            all = list;
         }
-        return outdoorGroups(list);
+        return outdoorGroups(list, all);
     }
     const groupOf = (groups, id) => groups.find(g => g.list.some(p => p.id === id)) || groups[0] || null;
-    // 某组在某天的天气：组内第一个当天有天气的人
+    // 某组在某天的天气：用当天场景副本的归一天气，组内第一个当天有天气的人（玩家在前）
     const groupWeather = (data, g) => {
-        for (const m of g?.list || []) { const w = str(pick(data, m.id)?.weather); if (w) return w; }
+        const people = Array.isArray(data?.people) ? data.people : [];
+        if (!people.length) return '';
+        const view = sceneLookup(people);
+        for (const m of g?.list || []) { const q = pick(data, m.id); const w = q ? str(view(q).weather) : ''; if (w) return w; }
         return '';
     };
     // 可按人校正的人物：当天与今天有事实的真实人物（含 person: 配角）；用户始终可校正；
@@ -1344,28 +1355,42 @@ export function mountUI(api) {
                 fix),
             editing ? weatherEditor(p) : null);
     }
+    // 只有一个人时小锁可准确标在被固定的天气/温度旁；多人合并时只在校正页对应字段旁显示
+    const skyLocks = g => {
+        const solo = g.list.length === 1 ? g.list[0] : null;
+        return solo ? ['weather', 'temperature'].filter(k => solo.locks?.[k]).map(k => lockIcon(k)) : [];
+    };
+    // 共同场景：天气与现在室外温度紧接在日期时刻后，只写一次（如“晴 22°”）；没有读数时不占位
+    function nowSky(g) {
+        const text = skyText(g.sky);
+        if (!text) return null;
+        const t = tempText(g.sky.temperature);
+        return el('span', { class: 'rc-wx-sky rc-wx-now', title: [str(g.sky.weather), t ? `室外${t}` : ''].filter(Boolean).join(' · ') }, text, skyLocks(g));
+    }
     // 场景这一行：地点（有才写，不写“地点未知”等占位）旁边是共同的室外天气。
-    // 只有一个人时小锁可准确标在被固定的地点/天气旁；多人合并时只在校正页对应字段旁显示
-    function sceneParts(g, common) {
-        const sky = skyLine(g.sky);
+    // shared 时天气与室外温度已在日期时刻后，这一行只留今日低高温、地点与共同差异
+    function sceneParts(g, common, shared = false) {
+        const r = rangeText(g.sky);
+        const sky = shared ? '' : skyLine(g.sky);
         const solo = g.list.length === 1 ? g.list[0] : null;
         const spot = groupSpot(g);
         const locLock = solo?.locks?.location && spot ? lockIcon('location') : null;
-        const skyLocks = solo ? ['weather', 'temperature'].filter(k => solo.locks?.[k]).map(k => lockIcon(k)) : [];
         return [
             spot ? el('span', { class: 'rc-wx-spot rc-item-title' }, el('b', { text: spot }), locLock) : null,
-            sky ? el('span', { class: 'rc-wx-sky' }, sky, skyLocks) : null,
+            shared && r ? el('span', { class: 'rc-wx-today', text: `今日${r}` }) : null,
+            sky ? el('span', { class: 'rc-wx-sky' }, sky, skyLocks(g)) : null,
             common ? el('span', { class: 'rc-wx-common', text: common }) : null,
         ].filter(Boolean);
     }
-    // 一个场景一块。shared：全场只有这一份室外天气，场景行放在最上面，不归到某个人名下；
+    // 一个场景一块。shared：全场只有这一份室外天气，天气与室外温度在日期时刻后（见 weatherFold），
+    // 场景行只留地点、今日低高温和共同差异，不归到某个人名下；
     // 多个场景时，单人场景把地点和天气直接放在名字旁，多人场景先写一行场景再列人
     function sceneBlock(g, editable, shared, rest = []) {
         const { common, each } = groupExtras(g, indoorText);
         const inline = !shared && g.list.length === 1;
         // 单人时房间与室温是这个人自己的，放在他的行上，不挂到场景行
         const personal = g.list.length === 1;
-        const parts = sceneParts(g, personal ? '' : common);
+        const parts = sceneParts(g, personal ? '' : common, shared);
         const extraOf = i => [personal ? common : '', each[i]].filter(Boolean).join(' · ');
         const rows = g.list.map((p, i) => [p, () => personRow(p,
             [inline ? parts : null, extraOf(i) ? el('span', { class: 'rc-wx-extra', text: extraOf(i) }) : null], editable)]);
@@ -1435,17 +1460,19 @@ export function mountUI(api) {
         const when = [day ? dayText(day) : '', str(data?.time)].filter(Boolean).join(' ');
         // 明确标出是哪一天：剧情今天与月历上另选的日子是两个日期
         const head = date ? `所选日期 · ${when}` : when ? `剧情今天 · ${when}` : '剧情今天';
-        const empty = !note && !people.some(hasWeatherFacts);
+        const has = sceneFacts(data?.people);
+        const empty = !note && !people.some(has);
         // 完全空但有场所被开关隐藏（只读 hasHiddenPlace）：不说“没识别到”，也不露出场所
         const hidden = empty && (Array.isArray(data?.people) ? data.people : []).some(p => p?.hasHiddenPlace === true);
         const emptyText = hidden ? '' : date ? '这天没有可靠记录。' : S().weatherAuto === false ? '自动识别已关闭，可手动校正。' : '还没识别到天候和地点。';
-        const groups = outdoorGroups(people.filter(hasWeatherFacts));
+        const groups = outdoorGroups(people.filter(has), data?.people);
         // 只有一份室外天气（含另一人没有记录）时按“当前场景”展示一次，不算作某人独享，也不给没记录的人补地点
         const shared = groups.length === 1;
-        const rest = editable ? people.filter(p => !hasWeatherFacts(p)) : [];
+        const rest = editable ? people.filter(p => !has(p)) : [];
         d.appendChild(el('div', { class: 'rc-wx-body' },
             el('div', { class: 'rc-row rc-center rc-between rc-wx-head' },
-                el('span', { class: 'rc-sub', text: head }),
+                // 共同场景的天气与现在室外温度紧接日期时刻，较窄时整体换行
+                el('span', { class: 'rc-wx-when' }, el('span', { class: 'rc-sub', text: head }), shared ? nowSky(groups[0]) : null),
                 date ? btn('回到今天', () => { ui.selected = null; if (story) { ui.view = story.slice(0, 7); ui.viewManual = false; } refresh(); }, 'rc-link') : null),
             note ? el('small', { class: 'rc-hint' + (note.startsWith('读取失败') ? ' rc-warn' : ''), text: note }) : null,
             empty && emptyText ? el('small', { class: 'rc-hint rc-wx-empty', text: emptyText }) : null,

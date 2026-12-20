@@ -1782,9 +1782,9 @@ test('current profile: weather merges people at the same place with the same wea
 test('ui.js imports cycle.js and weather-context.js with the 0.1.13 cache key', async () => {
     const { readFile } = await import('node:fs/promises');
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
-    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.15'/);
-    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.15'/);
-    assert.doesNotMatch(src, /\?v=0\.1\.(?:[6-9]|1[01234])'/);
+    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.16'/);
+    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.16'/);
+    assert.doesNotMatch(src, /\?v=0\.1\.(?:[6-9]|1[012345])'/);
 });
 
 test('prompt editor degrades when host lacks getPromptView', () => {
@@ -3194,8 +3194,9 @@ test('weather detail: same place and weather merged with separate edit entries; 
     const { doc, form, api, ui } = setup(s => { s.settings.onboardingDone = true; s.weather = { date: '2025-03-10', time: '18:00', people }; });
     api.setWeatherPerson = async (id, patch) => { api.calls.push(['setWeatherPerson', id, JSON.stringify(patch)]); };
     const barChips = form.findAll(n => n.tagName === 'BUTTON' && n.attributes['data-rc-focus'] === 'weather');
-    assert.deepEqual(barChips.map(n => n.textContent), ['首尔 晴 -2° +1'], 'bar: the main person\'s scene only, others counted');
-    assert.match(barChips[0].attributes.title, /另有 1 处/);
+    assert.deepEqual(barChips.map(n => n.textContent), ['首尔 晴 -2°'], 'bar: the player\'s own scene only, other places not counted');
+    assert.equal(barChips[0].attributes.title, '天候');
+    assert.doesNotMatch(barChips.map(n => n.textContent + (n.attributes.title || '')).join('|'), /另有|\+\d|釜山|小雨/, 'no count or other place in the bar chip or its title');
     const chip = barChips[0];
     chip.dispatch('click');
     const box = () => overlays(doc)[0].findAll(n => hasCls(n, 'rc-weather'))[0];
@@ -3276,20 +3277,22 @@ test('weather grouping helpers: same place one outdoor weather, different places
     const P = (id, name, region, weather, temperature, extra = {}) => ({ id, name, region, place: '', room: '', weather, temperature, ...extra });
     // 同城三人：一份室外天气，不带名字
     assert.deepEqual(barWeather({ people: [P('user', '甲', '首尔', '晴', 8), P('character', '乙', '首尔', '晴', 8), P('person:丙', '丙', '首尔', '晴', 8)] }).map(x => x.text), ['首尔 晴 8°']);
-    // 异地同温不合并：细栏只放主要人物（玩家）所在地，其他地方计数
-    assert.deepEqual(barWeather({ people: [P('user', '甲', '东京', '晴', 20), P('person:乙', '乙', '北京', '晴', 20)] }).map(x => [x.text, x.more]), [['东京 晴 20°', 1]]);
-    // 玩家没有天候时轮到当前角色，而不是先出现的配角
-    assert.deepEqual(barWeather({ people: [P('person:丙', '丙', '北京', '雪', 1), P('character', '乙', '首尔', '晴', 8)] }).map(x => x.text), ['首尔 晴 8°']);
+    // 异地同温不合并：细栏只放玩家所在地，不计其他地方个数
+    assert.deepEqual(barWeather({ people: [P('user', '甲', '东京', '晴', 20), P('person:乙', '乙', '北京', '晴', 20)] }).map(x => [x.text, x.more]), [['东京 晴 20°', undefined]]);
+    // 玩家没有天候时不借当前角色或配角的天气来填
+    assert.deepEqual(barWeather({ people: [P('person:丙', '丙', '北京', '雪', 1), P('character', '乙', '首尔', '晴', 8)] }), [], 'no one else\'s weather stands in for the player');
     assert.equal(outdoorGroups([P('user', '甲', '东京', '晴', 20), P('person:乙', '乙', '北京', '晴', 20)]).length, 2, 'different cities stay apart');
     // 同地一方缺天气：看同一份室外天气
     const g = outdoorGroups([P('user', '甲', '首尔', '晴', 8), P('character', '乙', '首尔', '', null, { room: '卧室' })]);
     assert.equal(g.length, 1);
     assert.deepEqual([g[0].sky.weather, g[0].sky.temperature], ['晴', 8]);
-    // 同地但天气冲突：分开
-    assert.equal(outdoorGroups([P('user', '甲', '首尔', '晴', 8), P('character', '乙', '首尔', '雨', 8)]).length, 2);
-    // 都没有地点：天气温度完全相同才合并
+    // 同地但读数冲突：仍是同一份室外天气，由副本按来源归一（同级时玩家优先）
+    const clash = outdoorGroups([P('user', '甲', '首尔', '晴', 8), P('character', '乙', '首尔', '雨', 8)]);
+    assert.equal(clash.length, 1);
+    assert.equal(clash[0].sky.weather, '晴', 'same source level: the player\'s reading');
+    // 都没有地点：没有异地证据，读数只差数值也合并
     assert.equal(outdoorGroups([P('user', '甲', '', '晴', 8), P('character', '乙', '', '晴', 8)]).length, 1);
-    assert.equal(outdoorGroups([P('user', '甲', '', '晴', 8), P('character', '乙', '', '晴', null)]).length, 2);
+    assert.equal(outdoorGroups([P('user', '甲', '', '晴', 8), P('character', '乙', '', '晴', null)]).length, 1);
     // hasFacts:false 隐藏，即使带着旧地点也不显示
     assert.equal(hasWeatherFacts(P('character', '群像合集', '东京', '', null, { hasFacts: false })), false);
     assert.equal(hasWeatherFacts({ id: 'character', name: '卡名' }), false, 'no facts at all');
@@ -3317,7 +3320,7 @@ test('multi-character card: bar, weather fold and profile list real people only;
     const people = MP();
     const { doc, form, api, ui } = setupMulti(people);
     const chips = form.findAll(n => n.tagName === 'BUTTON' && n.attributes['data-rc-focus'] === 'weather').map(n => n.textContent);
-    assert.deepEqual(chips, ['上海 晴 20° +2'], 'bar keeps the main person; other cities are counted, not crowded in');
+    assert.deepEqual(chips, ['上海 晴 20°'], 'bar keeps the player\'s own place; other cities are not counted');
     assert.doesNotMatch(form.textContent, /群像合集/);
     form.findAll(n => n.attributes['data-rc-focus'] === 'weather')[0].dispatch('click');
     const box = overlays(doc)[0].findAll(n => hasCls(n, 'rc-weather'))[0];
@@ -3463,7 +3466,10 @@ test('same region with different places shares one outdoor weather and keeps eac
     const grp = overlays(doc)[0].findAll(n => hasCls(n, 'rc-wx-scene'));
     assert.equal(grp.length, 1);
     assert.equal(grp[0].findAll(n => hasCls(n, 'rc-item-title'))[0].textContent, '首尔');
-    assert.equal(grp[0].findAll(n => hasCls(n, 'rc-wx-sky'))[0].textContent, '晴 · 室外8°', 'weather reported once');
+    const head = overlays(doc)[0].findAll(n => hasCls(n, 'rc-wx-head'))[0];
+    assert.equal(head.findAll(n => hasCls(n, 'rc-wx-now'))[0].textContent, '晴 8°', 'shared weather right after the date');
+    assert.equal(grp[0].findAll(n => hasCls(n, 'rc-wx-sky')).length, 0, 'not repeated in the scene');
+    assert.equal(overlays(doc)[0].findAll(n => hasCls(n, 'rc-weather'))[0].textContent.split('晴').length - 1, 1, 'weather reported once');
     const line = id => grp[0].findAll(n => hasCls(n, 'rc-wx-person') && n.attributes['data-person'] === id)[0]?.findAll(n => hasCls(n, 'rc-wx-extra'))[0]?.textContent;
     assert.deepEqual(['user', 'character', 'person:丙'].map(line), ['公寓', '咖啡馆', '公寓'], 'each place kept on the person row');
     ui.destroy();
@@ -3483,7 +3489,8 @@ test('0.1.12 scene weather: a person with no place but the same weather joins th
     const box = () => overlays(doc)[0].findAll(n => hasCls(n, 'rc-weather'))[0];
     const scenes = box().findAll(n => hasCls(n, 'rc-wx-scene'));
     assert.equal(scenes.length, 1, 'one scene instead of two weather lines');
-    assert.equal(scenes[0].findAll(n => hasCls(n, 'rc-wx-sky'))[0].textContent, '晴 · 室外7° · 今日1°至8°');
+    assert.equal(box().findAll(n => hasCls(n, 'rc-wx-head'))[0].findAll(n => hasCls(n, 'rc-wx-now'))[0].textContent, '晴 7°', 'shared weather and outdoor temperature after the date');
+    assert.equal(scenes[0].findAll(n => hasCls(n, 'rc-wx-line'))[0].textContent, '首尔今日1°至8°', 'place and today range on the next line');
     assert.doesNotMatch(box().textContent, /7\.2|0\.8|8\.2|-0°|晴朗/, 'no decimals squeezed together, one weather word');
     const personText = r => [r.findAll(n => hasCls(n, 'rc-wx-name'))[0].textContent, r.findAll(n => hasCls(n, 'rc-wx-extra'))[0]?.textContent].filter(Boolean).join(' · ');
     assert.deepEqual(scenes[0].findAll(n => hasCls(n, 'rc-wx-person')).map(personText), ['汤圆 · 室内22°', '阿九'], 'indoor kept apart from outdoor');
@@ -3537,7 +3544,7 @@ test('0.1.12 scene weather: different places or different weather stay apart; a 
     ];
     const { doc, form, ui } = setupMulti(people, { '2025-03-14': { date: '2025-03-14', time: null, people } });
     const barTexts = form.findAll(n => n.tagName === 'BUTTON' && n.attributes['data-rc-focus'] === 'weather').map(n => n.textContent);
-    assert.deepEqual(barTexts, ['首尔 晴 8° +2'], 'bar: main person first; unknown place with other weather is not pulled into a city');
+    assert.deepEqual(barTexts, ['首尔 晴 8°'], 'bar: the player only; unknown place with other weather is not pulled into a city, others not counted');
     ui.open('calendar');
     weatherShown(doc);
     const scenes = overlays(doc)[0].findAll(n => hasCls(n, 'rc-wx-scene'));
@@ -3555,11 +3562,12 @@ test('0.1.12 locks: a small lock sits beside each locked field only, with accura
     ui.open('calendar');
     weatherShown(doc);
     const box = () => overlays(doc)[0].findAll(n => hasCls(n, 'rc-weather'))[0];
-    // 只有一个人时可准确标：天气与室外温度旁各一把锁，地点没锁就没有
+    // 只有一个人时可准确标：天气与室外温度旁各一把锁（共同场景的天气在日期时刻后），地点没锁就没有
     const scene = box().findAll(n => hasCls(n, 'rc-wx-scene'))[0];
-    const shown = scene.findAll(n => hasCls(n, 'rc-lock'));
+    const now = box().findAll(n => hasCls(n, 'rc-wx-head'))[0].findAll(n => hasCls(n, 'rc-wx-now'))[0];
+    const shown = box().findAll(n => hasCls(n, 'rc-lock'));
     assert.deepEqual(shown.map(n => n.attributes['data-lock']), ['weather', 'temperature']);
-    assert.ok(shown.every(n => n.closest('rc-wx-sky')), 'beside the weather line');
+    assert.ok(shown.every(n => now.contains(n) && n.closest('rc-wx-sky')), 'beside the weather after the date');
     assert.deepEqual(shown.map(n => n.attributes['aria-label']), ['天气已手动固定', '室外温度已手动固定']);
     assert.ok(shown.every(n => n.attributes.role === 'img' && n.textContent === ''), 'icon, not text or emoji');
     assert.equal(scene.findAll(n => hasCls(n, 'rc-item-title'))[0].findAll(n => hasCls(n, 'rc-lock')).length, 0, 'location not locked: no lock');
@@ -3798,7 +3806,8 @@ test('story card: tapping date opens the calendar, phase opens cycle, weather op
     let bubbled = 0;
     rows[2].mes.addEventListener('click', () => { bubbled++; });
     const chip = t => scCards(doc)[0].findAll(n => hasCls(n, 'rc-sc-chip') && n.textContent === t)[0];
-    assert.ok(chip('上海 晴 20° · 另有1处'), 'other city counted, not crowded in');
+    assert.ok(chip('上海 晴 20°'), 'player\'s own weather only, other city not counted');
+    assert.doesNotMatch(scCards(doc)[0].textContent, /另有|东京|雨/, 'no other place and no count in the card');
     chip('3月10日 周一').dispatch('click');
     let ov = overlays(doc)[0];
     assert.equal(ov.findAll(n => hasCls(n, 'rc-tab') && hasCls(n, 'rc-on'))[0].textContent, '日历');
@@ -3807,7 +3816,7 @@ test('story card: tapping date opens the calendar, phase opens cycle, weather op
     ov = overlays(doc)[0];
     assert.equal(ov.findAll(n => hasCls(n, 'rc-tab') && hasCls(n, 'rc-on'))[0].textContent, '周期');
     byText(ov, '×').dispatch('click');
-    chip('上海 晴 20° · 另有1处').dispatch('click');
+    chip('上海 晴 20°').dispatch('click');
     ov = overlays(doc)[0];
     assert.ok(ov.findAll(n => hasCls(n, 'rc-weather'))[0].findAll(n => hasCls(n, 'rc-wx-scene')).length > 0, 'weather view shown');
     assert.equal(ov.findAll(n => hasCls(n, 'rc-wx-scene')).length, 2, 'both places viewable there');
@@ -5421,8 +5430,12 @@ test('0.1.15 weather screenshot: location off, one person has weather, the other
     assert.equal(scenes.length, 1);
     assert.ok(hasCls(scenes[0], 'rc-wx-shared'), 'shown as the current scene');
     const line = scenes[0].findAll(n => hasCls(n, 'rc-wx-line'))[0];
-    assert.ok(line && !line.closest('rc-wx-person'), 'scene weather on its own line, not owned by one name');
-    assert.equal(line.textContent, '雨 · 室外24° · 今日18°至25°', 'no place: the scene weather directly');
+    assert.ok(line && !line.closest('rc-wx-person'), 'scene line on its own, not owned by one name');
+    assert.equal(line.textContent, '今日18°至25°', 'no place: only the day range on the scene line');
+    const now = box.findAll(n => hasCls(n, 'rc-wx-head'))[0].findAll(n => hasCls(n, 'rc-wx-now'))[0];
+    assert.equal(now.textContent, '雨 24°', 'scene weather once, right after the date');
+    assert.equal(box.textContent.split('雨').length - 1, 1, 'weather written once');
+    assert.equal(t.form.findAll(n => n.attributes['data-rc-focus'] === 'weather').length, 0, 'bar: the player has no weather, the other person\'s is not borrowed');
     assert.deepEqual(wxRows(t.doc).map(rowName), ['小满', '沈知远'], 'both on full rows, player first');
     for (const id of ['user', 'character']) {
         const prow = rowOf(t.doc, id).findAll(n => hasCls(n, 'rc-wx-prow'))[0];
@@ -5457,7 +5470,13 @@ test('0.1.15 weather groups: same outdoorGroupId merges even with regions hidden
     const P = (id, gid, extra = {}) => ({ id, name: id, region: '', place: '', room: '', weather: '晴', temperature: 20, hasFacts: true, locks: {}, ...(gid ? { outdoorGroupId: gid } : {}), ...extra });
     assert.equal(outdoorGroups([P('user', 'a'), P('character', 'a')]).length, 1, 'same city, hidden region: one scene');
     assert.equal(outdoorGroups([P('user', 'a'), P('character', 'b')]).length, 2, 'two hidden cities with the same weather are not merged');
-    assert.equal(outdoorGroups([P('user', 'a'), P('character', 'a', { weather: '雨' })]).length, 2, 'same id but conflicting weather: apart');
+    const same = outdoorGroups([P('user', 'a'), P('character', 'a', { weather: '阴', temperature: 24 })]);
+    assert.equal(same.length, 1, 'same id: one scene even with different readings');
+    assert.deepEqual([same[0].sky.weather, same[0].sky.temperature], ['晴', 20], 'same source level: the player\'s reading first');
+    const day = outdoorGroups([P('user', 'a'), P('character', 'a', { weather: '阴', temperature: 24, dayOverride: true })]);
+    assert.equal(day.length, 1, 'a day correction does not split the scene');
+    assert.deepEqual([day[0].sky.weather, day[0].sky.temperature], ['阴', 24], 'the day correction outranks the player\'s ordinary reading');
+    assert.equal(outdoorGroups([P('user', 'a'), P('character', 'a'), { ...P('person:丙'), outdoorGroupId: null }]).length, 2, 'a third person without a known place is not pulled into the scene');
     assert.equal(outdoorGroups([P('user'), P('character')]).length, 1, 'legacy: same weather without place merges as before');
     assert.equal(outdoorGroups([P('user', '', { region: '东京' }), P('character', '', { region: '北京' })]).length, 2, 'legacy: different cities apart');
     // 界面：异地同温各自一行，名字旁是各自的地点和天气
@@ -5484,7 +5503,8 @@ test('0.1.15 weather: same city different places and rooms keep personal differe
     t.ui.open('calendar');
     let box = weatherShown(t.doc);
     const line = box.findAll(n => hasCls(n, 'rc-wx-line'))[0];
-    assert.equal(line.textContent, '首尔晴 · 室外8°', 'place and shared weather on one line');
+    assert.equal(line.textContent, '首尔', 'place on the scene line');
+    assert.equal(box.findAll(n => hasCls(n, 'rc-wx-head'))[0].findAll(n => hasCls(n, 'rc-wx-now'))[0].textContent, '晴 8°', 'shared weather right after the date');
     assert.equal(line.findAll(n => hasCls(n, 'rc-item-title'))[0].textContent, '首尔');
     const extra = id => rowOf(t.doc, id).findAll(n => hasCls(n, 'rc-wx-extra'))[0]?.textContent;
     assert.equal(extra('user'), '公寓 · 卧室 · 室内22°');
@@ -5743,4 +5763,101 @@ test('0.1.15 calibrating a half month: months box left empty with a hint to use 
     byText(reg(), '按周').dispatch('click');
     assert.ok(byAria(reg(), '孕周'), 'weeks entry available');
     t.ui.destroy();
+});
+
+// ---------- 0.1.16 真机反馈：共同场景天气紧接时刻、细栏只放玩家自己的天气 ----------
+// 截图同构（公开虚构名字）：地点全关，两人同一共同场景，读数不同
+const sameSceneWx = (charExtra = {}) => {
+    const people = [
+        { id: 'user', name: '小满', region: '', place: '', room: '', weather: '晴', temperature: 22, temperatureMin: 18, temperatureMax: 25, hasFacts: true, hasHiddenPlace: true, outdoorGroupId: 'g1', outdoorSources: { weather: 'story', temperature: 'story' }, locks: {} },
+        { id: 'character', name: '沈知远', region: '', place: '', room: '', weather: '阴', temperature: 24, indoorTemperature: 21, hasFacts: true, hasHiddenPlace: true, outdoorGroupId: 'g1', outdoorSources: { weather: 'story', temperature: 'story' }, locks: { indoorTemperature: true }, ...charExtra },
+    ];
+    const t = setupMulti(people);
+    Object.assign(t.api.raw.settings, { weatherRegion: false, weatherPlace: false });
+    t.api.raw.weather = { date: '2025-06-15', time: '戌时三刻', people };
+    t.ui.refresh();
+    return t;
+};
+const wxBarTexts = form => form.findAll(n => n.tagName === 'BUTTON' && n.attributes['data-rc-focus'] === 'weather').map(n => n.textContent);
+test('0.1.16 same scene with places hidden and different readings of the same level: the player\'s weather once right after the time; rows keep own corrections; bar the same', async () => {
+    const t = sameSceneWx();
+    const chips = t.form.findAll(n => n.tagName === 'BUTTON' && n.attributes['data-rc-focus'] === 'weather');
+    assert.deepEqual(chips.map(n => n.textContent), ['晴 22°'], 'bar: the player\'s reading at the same source level, no +1');
+    assert.equal(chips[0].attributes.title, '天候');
+    t.ui.open('calendar');
+    const box = weatherShown(t.doc);
+    const head = box.findAll(n => hasCls(n, 'rc-wx-head'))[0];
+    const when = head.findAll(n => hasCls(n, 'rc-wx-when'))[0];
+    assert.match(when.children[0].textContent, /^剧情今天 · 6月15日.*戌时三刻$/);
+    assert.equal(when.children[1].textContent, '晴 22°', 'shared weather and outdoor temperature right after the time');
+    assert.ok(hasCls(when.children[1], 'rc-wx-now'));
+    assert.equal(box.findAll(n => hasCls(n, 'rc-wx-scene')).length, 1, 'one scene');
+    assert.equal(box.findAll(n => hasCls(n, 'rc-wx-line'))[0].textContent, '今日18°至25°', 'day range on the next line');
+    assert.doesNotMatch(box.textContent, /阴|24°|g1/, 'the other reading is not shown as a second weather');
+    assert.equal(box.textContent.split('晴').length - 1, 1, 'weather written once');
+    assert.equal(box.findAll(n => hasCls(n, 'rc-lock')).length, 0, 'a merged scene carries no personal lock');
+    assert.deepEqual(wxRows(t.doc).map(rowName), ['小满', '沈知远'], 'player first');
+    for (const id of ['user', 'character']) assert.equal(rowOf(t.doc, id).findAll(n => hasCls(n, 'rc-wx-sky')).length, 0, id + ': no weather on the personal row');
+    assert.equal(rowOf(t.doc, 'character').findAll(n => hasCls(n, 'rc-wx-extra'))[0]?.textContent, '室内21°', 'own indoor temperature kept');
+    byAria(box, '校正沈知远').dispatch('click');
+    const ed = weatherShown(t.doc).findAll(n => hasCls(n, 'rc-wx-edit'))[0];
+    assert.equal(ed.attributes['data-person'], 'character');
+    assert.equal(byAria(ed, '天气').value, '阴', 'editor keeps the person\'s own value');
+    assert.equal(byAria(ed, '室外°C').value, '24');
+    assert.deepEqual(ed.findAll(n => hasCls(n, 'rc-lock')).map(n => n.attributes['data-lock']), ['indoorTemperature'], 'own lock in the editor');
+    assert.equal(byAria(ed, '地区'), undefined, 'hidden place never offered');
+    byAria(weatherShown(t.doc), '校正小满').dispatch('click');
+    const ed2 = weatherShown(t.doc).findAll(n => hasCls(n, 'rc-wx-edit'))[0];
+    assert.deepEqual([byAria(ed2, '天气').value, byAria(ed2, '室外°C').value], ['晴', '22']);
+    t.ui.destroy();
+});
+
+test('0.1.16 same scene: a manual lock outranks the player\'s story reading; the old range is dropped; bar and calendar show the same weather; editors keep own values', async () => {
+    const t = sameSceneWx({ outdoorSources: { weather: 'lock', temperature: 'lock' }, locks: { weather: true, temperature: true, indoorTemperature: true } });
+    assert.deepEqual(wxBarTexts(t.form), ['阴 24°'], 'bar shows the shared scene weather the character also sees');
+    t.ui.open('calendar');
+    const box = weatherShown(t.doc);
+    assert.equal(box.findAll(n => hasCls(n, 'rc-wx-now'))[0].textContent, '阴 24°');
+    assert.doesNotMatch(box.textContent, /晴|22°|今日|18°|25°/, 'the player\'s old reading and its range are gone');
+    assert.equal(box.findAll(n => hasCls(n, 'rc-wx-scene')).length, 1);
+    assert.equal(box.findAll(n => hasCls(n, 'rc-lock')).length, 0, 'merged scene: locks only in the editor');
+    byAria(box, '校正小满').dispatch('click');
+    let ed = weatherShown(t.doc).findAll(n => hasCls(n, 'rc-wx-edit'))[0];
+    assert.deepEqual([byAria(ed, '天气').value, byAria(ed, '室外°C').value], ['晴', '22'], 'player editor keeps own values');
+    byAria(weatherShown(t.doc), '校正沈知远').dispatch('click');
+    ed = weatherShown(t.doc).findAll(n => hasCls(n, 'rc-wx-edit'))[0];
+    assert.deepEqual([byAria(ed, '天气').value, byAria(ed, '室外°C').value], ['阴', '24']);
+    assert.deepEqual(ed.findAll(n => hasCls(n, 'rc-lock')).map(n => n.attributes['data-lock']), ['weather', 'temperature', 'indoorTemperature']);
+    t.ui.destroy();
+});
+
+test('0.1.16 bar and story card: player only; different cities at the same weather not counted; character-only facts not borrowed; shared scene without place shown', async () => {
+    const { barWeather } = await import('../ui.js');
+    const P = (id, gid, extra = {}) => ({ id, name: id, region: '', place: '', room: '', weather: '晴', temperature: 20, hasFacts: true, locks: {}, outdoorGroupId: gid, ...extra });
+    // 朋友在别的城市（同温）：只放玩家所在地
+    assert.deepEqual(barWeather({ people: [P('user', 'a', { region: '上海' }), P('person:林乔', 'b', { region: '东京' })] }), [{ id: 'user', text: '上海 晴 20°' }]);
+    // 只有角色有独立地点，玩家不明：不借
+    assert.deepEqual(barWeather({ people: [P('user', null, { weather: null, temperature: null, hasFacts: false }), P('character', 'a', { region: '东京', weather: '雨', temperature: 9 })] }), []);
+    assert.deepEqual(barWeather({ people: [P('character', 'a', { region: '东京' })] }), [], 'no user at all: nothing');
+    // 玩家地点不明、另一人有独立城市：显示玩家自己的读数，不带出对方的城市或天气
+    const own = barWeather({ people: [P('user', null, { weather: '晴', temperature: 18 }), P('character', 'a', { region: '东京', weather: '雨', temperature: 9 })] });
+    assert.deepEqual(own.map(x => x.text), ['晴 18°']);
+    assert.doesNotMatch(JSON.stringify(own.map(x => x.text)), /东京|雨|\+\d|另有/);
+    // 玩家本身没有事实，但主线标明是共同 NOW 场景：显示共同天气，不显示对方的地名
+    assert.deepEqual(barWeather({ people: [P('user', 'g1', { weather: null, temperature: null, hasFacts: false, sharedOutdoor: true }), P('character', 'g1', { region: '东京', weather: '雨', temperature: 9, sharedOutdoor: true })] }).map(x => x.text), ['雨 9°']);
+    // 只有共同场景（如 NOW）而没有地区：共同场景的天气照常显示
+    assert.deepEqual(barWeather({ people: [P('user', 'g1', { weather: null, temperature: null, room: '卧室' }), P('character', 'g1')] }).map(x => x.text), ['晴 20°']);
+    // 剧情卡同样只放玩家自己的
+    const { doc, ui } = setupCard(s => { s.weather = { date: '2025-03-10', time: null, people: [
+        P('user', 'a', { name: '我', region: '上海' }), P('character', 'b', { name: '他', region: '东京', weather: '雨', temperature: 9 }), P('person:丙', 'c', { name: '丙', region: '北京' })] }; });
+    const chip = scCards(doc)[0].findAll(n => hasCls(n, 'rc-sc-chip') && n.textContent.includes('晴'))[0];
+    assert.equal(chip.textContent, '上海 晴 20°');
+    assert.equal(chip.attributes.title, '天候');
+    assert.doesNotMatch(scCards(doc)[0].textContent, /另有|\+\d|东京|北京/);
+    ui.destroy();
+    // 窄屏：日期时刻与天气整体换行，天气本身不拆开
+    const css = await (await import('node:fs/promises')).readFile(new URL('../style.css', import.meta.url), 'utf8');
+    assert.match(/\.rc-wx-when\s*\{([^}]*)\}/.exec(css)?.[1] || '', /flex-wrap:\s*wrap/);
+    assert.match(/\.rc-wx-when\s*\{([^}]*)\}/.exec(css)?.[1] || '', /min-width:\s*0/);
+    assert.match(/\.rc-wx-now\s*\{([^}]*)\}/.exec(css)?.[1] || '', /white-space:\s*nowrap/);
 });
