@@ -1,5 +1,5 @@
-import {parseDate, parseSceneClock, messagesHash, validDate} from './timeline.js?v=0.1.14';
-import {simulateWeather} from './weather.js?v=0.1.14';
+import {parseDate, parseSceneClock, messagesHash, validDate} from './timeline.js?v=0.1.15';
+import {simulateWeather} from './weather.js?v=0.1.15';
 
 const clean=v=>typeof v==='string' ? v.trim().slice(0,80) : '';
 const absent=/回忆|回想|想起|曾经|曾在|曾去|曾到|以前|从前|早年|当年|往事|梦见|梦中|做梦|计划|打算|准备(?:去|到|在|前往)|想去|(?:没有|并未|不|未曾|尚未|如果|假如)(?:在|到达|来到|抵达|去|前往)|将来|天气预报|预报|预计|预测|明天(?:去|到|会|要|见)|电话|视频通话|短信|出生|原籍|remembered|recalled|flashback|dream(?:ed|ing)?|planned|want to|born in|next (?:day|week)|tomorrow|phone|called|texted/i;
@@ -139,6 +139,10 @@ export function worldClimateHints(entries) {
 }
 function person(id,name) {return {id,name:name||id,region:'',place:'',room:'',sceneRevision:0,weather:null,temperature:null,indoorTemperature:null,indoorDate:null,weatherDate:null,temperatureDate:null,climateHint:null,hasScene:false,sceneFallback:false,sceneFallbackRegion:'',sceneHiddenPlace:false};}
 function clonePeople(map) {return [...map.values()].map(p=>({...p}));}
+function specificOutdoorPlace(value) {
+    const place=cleanAutoLocation(value);
+    return place&&!/^(?:家|家里|家中|屋里|房子|房间|卧室|客厅|厨房|书房|办公室|公司|公寓|酒店|旅馆|客栈|餐厅|饭店|酒馆|茶馆|咖啡馆|商场|商店|学校|医院|王宫|皇宫|宫殿|寝宫|寝殿|大殿|庭院|花园|公园|街道|车站|机场|森林|山庄|图书馆|house|home|room|bedroom|kitchen|office|apartment|hotel|restaurant|cafe|park|school|palace|library|forest)$/i.test(place)?place:'';
+}
 function applyFact(p, fact, date) {
     if (fact.region && fact.region!==p.region) {p.region=fact.region;p.place='';p.room='';p.weather=null;p.temperature=null;p.weatherDate=null;p.temperatureDate=null;p.indoorTemperature=null;p.climateHint=null;p.sceneRevision++;}
     if (fact.departure) {if(!fact.leaveRoom)p.place='';p.room='';p.indoorTemperature=null;p.sceneRevision++;}
@@ -500,9 +504,14 @@ export function deriveWeatherEngine({messages=[],storyDate=null, names={}, card=
     if(options.enabled===false || options.weatherEnabled===false)return {date:target,time:null,people:[]};
     const currentView=useCurrent||(validDate(storyDate)&&target===storyDate);
     const snapshot=!currentView && history.get(target), selected=snapshot?.people||current, selectedTime=snapshot?.time ?? (currentView?time:null),selectedSeason=snapshot?.season ?? (currentView?season:null);
+    const outdoorGroups=new Map();
     const output=selected.map(source=>{const p={...source};
         const saved=manual[p.id]||{}, loc=saved.location;
         if(loc)Object.assign(p,{region:clean(loc.region),place:clean(loc.place),room:clean(loc.room)});
+        const knownRegion=clean(p.region),knownPlace=knownRegion?'':specificOutdoorPlace(p.place);
+        const groupKey=knownRegion?JSON.stringify(['region',knownRegion]):knownPlace?JSON.stringify(['place',knownPlace]):null;
+        if(groupKey&&!outdoorGroups.has(groupKey))outdoorGroups.set(groupKey,`g${outdoorGroups.size+1}`);
+        const outdoorGroupId=groupKey?outdoorGroups.get(groupKey):null;
         const day=days?.[target]?.[p.id]||null;
         const sameRegion=!loc||clean(loc.region)===source.region;
         const sameScene=sameRegion&&(!loc||(clean(loc.place)===source.place&&clean(loc.room)===source.room));
@@ -525,7 +534,7 @@ export function deriveWeatherEngine({messages=[],storyDate=null, names={}, card=
         const region=options.weatherRegion===false?'':p.region,place=options.weatherPlace===false?'':hideRegion(p.place),room=options.weatherPlace===false?'':hideRegion(p.room);
         const weather=options.weatherCondition===false?null:simulation.weather,temperature=options.weatherTemperature===false?null:simulation.temperature,indoor=options.weatherIndoor===false?null:indoorTemperature;
         const hasFacts=!!(region||place||room||weather||Number.isFinite(temperature)||Number.isFinite(indoor));
-        return {id:p.id,name:p.name,region,place,room,weather,temperature,hasFacts,hasHiddenPlace:options.weatherPlace===false&&!!(p.place||p.room||p.sceneHiddenPlace),
+        return {id:p.id,name:p.name,region,place,room,weather,temperature,hasFacts,outdoorGroupId,hasHiddenPlace:options.weatherPlace===false&&!!(p.place||p.room||p.sceneHiddenPlace),
             temperatureMin:options.weatherTemperature===false?null:(simulation.temperatureMin??null),temperatureMax:options.weatherTemperature===false?null:(simulation.temperatureMax??null),simulated:simulation.simulated,climate,dayOverride:!!day,
             indoorTemperature:indoor,
             locks:{location:!!loc,weather:!!saved.weather,temperature:!!saved.temperature,indoorTemperature:indoorLocked}};
@@ -560,15 +569,20 @@ export function sceneWeatherPeople(people) {
         return numeric.every(k=>!Number.isFinite(a[k])||!Number.isFinite(b[k])||a[k]===b[k]);
     };
     const regions=[...new Set(copies.map(p=>p.sceneRegion).filter(Boolean))];
-    if(regions.length===1){
+    // Legacy inputs without group ids retain their earlier presentation behavior.
+    // New inputs never infer a location for a person whose group is unknown.
+    if(regions.length===1&&!copies.some(p=>Object.hasOwn(p,'outdoorGroupId'))){
         const region=regions[0],known=copies.filter(p=>p.sceneRegion===region);
         for(const p of copies){
             if(p.sceneRegion||p.place||p.room||Number.isFinite(p.indoorTemperature)||p.dayOverride||!p.weather)continue;
             if(known.some(q=>q.weather&&q.weather===p.weather)&&known.every(q=>compatible(p,q)))p.sceneRegion=region;
         }
     }
-    for(const region of regions){
-        const peers=copies.filter(p=>p.sceneRegion===region&&!p.dayOverride);
+    const groupOf=p=>typeof p.outdoorGroupId==='string'&&p.outdoorGroupId?`group:${p.outdoorGroupId}`:
+        !Object.hasOwn(p,'outdoorGroupId')&&p.sceneRegion?`region:${p.sceneRegion}`:null;
+    const groups=[...new Set(copies.map(groupOf).filter(Boolean))];
+    for(const group of groups){
+        const peers=copies.filter(p=>groupOf(p)===group&&!p.dayOverride);
         if(peers.length<2||peers.some((p,i)=>peers.slice(i+1).some(q=>!compatible(p,q))))continue;
         for(const p of peers){
             if(!p.weather){const donor=peers.find(q=>q.weather);if(donor){p.weather=donor.weather;p.simulated={...p.simulated,weather:!!donor.simulated?.weather};}}
@@ -591,7 +605,9 @@ export function getWeatherPromptView(state,mode) {
         const outdoor=[p.weather,Number.isFinite(p.temperature)?`室外${p.temperature}℃`:''].filter(Boolean);
         const own=[cleanAutoLocation(p.region),cleanAutoLocation(p.place),cleanAutoLocation(p.room),Number.isFinite(p.indoorTemperature)?`室内${p.indoorTemperature}℃`:''].filter(Boolean);
         if(!outdoor.length&&!own.length)continue;
-        const key=JSON.stringify(p.sceneRegion&&outdoor.length&&!p.dayOverride?[p.sceneRegion,...outdoor]:[p.id||p.name,...outdoor]);
+        const group=typeof p.outdoorGroupId==='string'&&p.outdoorGroupId?`group:${p.outdoorGroupId}`:
+            !Object.hasOwn(p,'outdoorGroupId')&&p.sceneRegion?`region:${p.sceneRegion}`:null;
+        const key=JSON.stringify(group&&outdoor.length&&!p.dayOverride?[group,...outdoor]:[p.id||p.name,...outdoor]);
         if(!groups.has(key))groups.set(key,[]);groups.get(key).push({p,outdoor,own});
     }
     const facts=[...groups.values()].flatMap(group=>{

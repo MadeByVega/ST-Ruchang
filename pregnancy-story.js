@@ -1,8 +1,8 @@
 // Read explicit current-story pregnancy facts only; no model requests or writes.
-import { fingerprint, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.14';
+import { fingerprint, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.15';
 const NUM={零:0,〇:0,一:1,二:2,两:2,三:3,四:4,五:5,六:6,七:7,八:8,九:9,十:10};
 function number(s) {
-    if(/^\d+$/.test(s))return Number(s);
+    if(/^\d+(?:\.5)?$/.test(s))return Number(s);
     if(s==='十')return 10;
     if(s.includes('十')){const [a,b]=s.split('十');return (NUM[a]||1)*10+(NUM[b]||0);}
     return NUM[s]??NaN;
@@ -18,16 +18,18 @@ function clean(text) {
         .replace(/<[^>]*>/g,' ')
         .split('\n').filter(line=>!/^\s*(?:NEXT|CAL|GM笔记|GM暗线|GM调度|暗线|角色设定|人物设定|世界设定|示例|例子)\s*[|｜:：]/i.test(line)).join('\n');
 }
-const PREG=/怀孕|怀有身孕|怀着身孕|已有身孕|有了身孕|身怀六甲|有孕|(?:已有|已怀|怀有|有)[零〇一二两三四五六七八九十\d]{1,3}(?:个)?月身孕|孕[零〇一二两三四五六七八九十\d]{1,3}周/;
+const PREG=/怀孕|怀有身孕|怀着身孕|已有身孕|有了身孕|身怀六甲|有孕|(?:已有|已怀|怀有|有)(?:\d{1,2}(?:\.5)?|[零〇一二两三四五六七八九十]{1,3})(?:个半月|个月半|半月|(?:个)?月半?)身孕|孕[零〇一二两三四五六七八九十\d]{1,3}周/;
 const REJECT=/[？?]|回忆|回想|想起|曾经|当年|过去(?:曾|的|几年|多年|一段|我|你|她|他|玩家|怀孕|怀过)|以前|此前|那时|从前|已生|生下|生完|分娩|生产后|产后|流产|引产|堕胎|失去孩子|没有怀|没怀|未怀|并未怀|不曾怀|不会怀|不是怀|没有身孕|没了身孕|不再怀|假如|假使|如果|倘若|倘使|万一|要是|若有|若是|可能|也许|或许|疑似|怀疑|担心|猜测|听说|得知|打算|准备|计划|将来|以后|明天|想要怀|希望怀|想怀|是否|是不是|示例|例如|举例|假设/;
-const OTHER=/(?:她|他|她们|他们|母亲|妈妈|妹妹|姐姐|女儿|朋友|侍女|丫鬟|同伴|伴侣|妻子|夫人|妃子|女子|女人|别人|旁人)(?:已|正|也|又|还|已经|正在|的|有|有了)*\s*(?:怀孕|怀有身孕|怀着身孕|已有身孕|有了身孕|身怀六甲|有孕|孕[零〇一二两三四五六七八九十\d]{1,3}周|[零〇一二两三四五六七八九十\d]{1,3}(?:个)?月身孕)|(?:怀孕|怀有身孕|怀着身孕)(?:的)?(?:她|他|朋友|侍女|丫鬟|母亲|妈妈|妹妹|姐姐|女儿|妻子|夫人|妃子|女子|女人)/;
+const OTHER=/(?:她|他|她们|他们|母亲|妈妈|妹妹|姐姐|女儿|朋友|侍女|丫鬟|同伴|伴侣|妻子|夫人|妃子|女子|女人|别人|旁人)(?:已|正|也|又|还|已经|正在|的|有|有了)*\s*(?:怀孕|怀有身孕|怀着身孕|已有身孕|有了身孕|身怀六甲|有孕|孕[零〇一二两三四五六七八九十\d]{1,3}周|(?:\d{1,2}(?:\.5)?|[零〇一二两三四五六七八九十]{1,3})(?:个半月|个月半|半月|(?:个)?月半?)身孕)|(?:怀孕|怀有身孕|怀着身孕)(?:的)?(?:她|他|朋友|侍女|丫鬟|母亲|妈妈|妹妹|姐姐|女儿|妻子|夫人|妃子|女子|女人)/;
 function age(text) {
     const n='[0-9零〇一二两三四五六七八九十]{1,3}';
     const weeks=text.match(new RegExp(`(?:孕(?:期|龄|周)?\\s*[:：]?\\s*|怀孕(?:(?:已经|已|满|有|了)\\s*)*)(${n})\\s*周(?:\\s*(?:零|又)?\\s*(${n})\\s*天)?`));
     if(weeks){const w=number(weeks[1]),d=weeks[2]?number(weeks[2]):0;if(Number.isSafeInteger(w)&&w>=2&&w<=200&&Number.isInteger(d)&&d>=0&&d<=6)return {ageKind:'exact',days:w*7+d,months:null};}
-    const months=text.match(new RegExp(`(?:怀孕|怀有身孕|怀着身孕|已有身孕|有了身孕|孕期|有孕)(?:(?:已经|已|满|有|了|约|大约|近)\\s*)*(${n})\\s*(?:个)?月`))
-        || text.match(new RegExp(`(?:已有|已怀|怀有|有)\\s*(${n})\\s*(?:个)?月身孕`));
-    if(months){const m=number(months[1]);if(Number.isInteger(m)&&m>=1&&m<=20)return {ageKind:'approximate',days:null,months:m};}
+    const monthNumber='(?:\\d{1,2}(?:\\.5)?|[零〇一二两三四五六七八九十]{1,3})';
+    const suffix='(个半月|个月半|半月|(?:个)?月半?)';
+    const months=text.match(new RegExp(`(?:怀孕|怀有身孕|怀着身孕|已有身孕|有了身孕|孕期|有孕)(?:(?:已经|已|满|有|了|约|大约|近)\\s*)*(${monthNumber})\\s*${suffix}`))
+        || text.match(new RegExp(`(?:已有|已怀|怀有|有)\\s*(${monthNumber})\\s*${suffix}身孕`));
+    if(months){let m=number(months[1]);if(months[2].includes('半')){if(!Number.isInteger(m))return {ageKind:'unknown',days:null,months:null};m+=0.5;}if(Number.isFinite(m)&&Number.isInteger(m*2)&&m>=1&&m<=20)return {ageKind:'approximate',days:null,months:m};}
     return {ageKind:'unknown',days:null,months:null};
 }
 export function detectStoryPregnancy(chat,dates,chatId,persona,names={},blocked=[],blockedMessages=[]) {
@@ -58,7 +60,7 @@ export function detectStoryPregnancy(chat,dates,chatId,persona,names={},blocked=
             if(OTHER.test(sentence)){context=false;continue;}
             const namedAfter=sentence.match(/(?:怀孕|有孕)[^。！？!?]{0,24}?(?:的是|属于)(你|我|玩家|她|他|[\u4e00-\u9fff]{2,4})(?:[，,。！？!?]|$)/);
             if(namedAfter && !['你','我','玩家',player].includes(namedAfter[1])){context=false;continue;}
-            const other=sentence.match(/(?:^|[，,])\s*([\u4e00-\u9fff]{1,6}?)(?:已经|已|正|也|又|刚|有|有了)*(?:怀孕|怀有身孕|怀着身孕|有孕|孕[零〇一二两三四五六七八九十\d]{1,3}周|[零〇一二两三四五六七八九十\d]{1,3}(?:个)?月身孕)/);
+            const other=sentence.match(/(?:^|[，,])\s*([\u4e00-\u9fff]{1,6}?)(?:已经|已|正|也|又|刚|有|有了)*(?:怀孕|怀有身孕|怀着身孕|有孕|孕[零〇一二两三四五六七八九十\d]{1,3}周|(?:\d{1,2}(?:\.5)?|[零〇一二两三四五六七八九十]{1,3})(?:个半月|个月半|半月|(?:个)?月半?)身孕)/);
             if(other && !['你','我','玩家',player].includes(other[1])
                 && !(m.is_user ? /我$/.test(other[1]) : /你$/.test(other[1]))
                 && !(player && other[1].endsWith(player))){context=false;continue;}

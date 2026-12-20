@@ -52,7 +52,7 @@ test('阶段描述进入提示词，尊重发现方式、仅玩家和全局开�
  const cycle=withRegistration(data);cycle.pregnancy.stageDescriptions={middle:'按自己的节奏休息。'};
  const state={settings,cycle,storyDate:'2026-01-10',events:[]};
  const prompt=buildInjection(state);
- assert.match(prompt,/孕期：14周0天/);assert.match(prompt,/孕中期/);assert.match(prompt,/按自己的节奏休息/);assert.ok(prompt.includes(DEFAULT_DISCOVERY_TEXTS.partner));
+ assert.match(prompt,/孕期：14周0天/);assert.match(prompt,/孕中期/);assert.match(prompt,/按自己的节奏休息/);assert.ok(prompt.includes(`角色${DEFAULT_DISCOVERY_TEXTS.partner.slice(2)}`));
  assert.doesNotMatch(prompt,/经期|排卵|下次预计/);
  assert.match(getPromptView(state,'cycle','notice').example,/孕中期/);
  assert.equal(buildInjection({...state,cycle:{...cycle,mode:'player'}}),'');

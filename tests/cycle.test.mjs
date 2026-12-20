@@ -170,6 +170,20 @@ test('pregnancy replaces cycle phases and shares only permitted pregnancy inform
     assert.equal(getCycleInfo(c, '2024-01-21').phase, 'luteal');
 });
 
+test('默认和自定义孕期提示均保留精确孕周',()=>{
+ const c={...cycle(),mode:'notice',pregnancy:{enabled:true,registration:{date:'2024-01-01',days:16*7}}};
+ const state={storyDate:'2024-01-01',cycle:c,settings:{enabled:true,cycleEnabled:true,injectEnabled:true}};
+ assert.equal(getCycleInfo(c,state.storyDate).pregnancy.weeks,16);
+ assert.match(buildInjection(state),/孕期：16周0天/);
+ assert.equal(getPromptView(state,'cycle','notice').actual,buildInjection(state));
+ c.mode='care';assert.match(buildInjection(state),/孕期：16周0天/);
+ c.templates={care:'自定：{内容}'};assert.match(buildInjection(state),/孕期：16周0天/);
+ c.templates.care='{内容}';assert.match(buildInjection(state),/孕期：16周0天/);
+ c.templates.care='';assert.match(buildInjection(state),/孕期：16周0天/);
+ c.mode='custom';c.customInstruction='轻轻带过';assert.match(buildInjection(state),/孕期：16周0天/);
+ c.mode='notice';c.pregnancy.registration.days=4*7;assert.match(buildInjection(state),/^孕期：4周0天/);
+});
+
 test('prompt views share the exact injection and keep templates independent', () => {
     const state = {
         storyDate: '2024-04-09', cycle: { ...cycle(), mode: 'care', templates: { care: '先看{内容}，再回应{内容}' } },

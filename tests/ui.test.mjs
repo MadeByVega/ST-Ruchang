@@ -141,8 +141,8 @@ function makeApi(initial = defaultState()) {
     return api;
 }
 const tick = () => new Promise(r => setTimeout(r, 0));
-// 提示词模板编辑框（不含阶段描述的多行输入）
-const promptAreas = root => root.findAll(n => n.tagName === 'TEXTAREA' && n.attributes['aria-label'] !== '阶段描述');
+// 提示词模板编辑框（不含阶段描述与设置页那条共同叙事提示）
+const promptAreas = root => root.findAll(n => n.tagName === 'TEXTAREA' && n.attributes['aria-label'] !== '阶段描述' && n.attributes['aria-label'] !== '共同叙事提示');
 const byText = (root, text) => root.findAll(n => n.tagName === 'BUTTON' && n.textContent === text)[0];
 const hasCls = (n, c) => (' ' + n.className + ' ').includes(' ' + c + ' ');
 const overlays = doc => doc.body.children.filter(n => hasCls(n, 'rc-overlay'));
@@ -217,6 +217,16 @@ test('mounts bar before send_form, wand item, settings drawer and onboarding', (
     assert.match(bar.textContent, /经期 · 第3天/);
     assert.ok(doc.getElementById('rc_wand'));
     assert.equal(doc.getElementById('rc_wand').parentNode.id, 'extensionsMenu');
+    // 与原生魔法棒菜单项同构：i 图标带 extensionsMenuExtensionButton，外层不加 flexGap5，靠原生间距对齐
+    const wandEl = doc.getElementById('rc_wand');
+    assert.ok(!hasCls(wandEl, 'flexGap5'), 'native menu spacing, no flexGap5');
+    assert.ok(hasCls(wandEl, 'list-group-item') && hasCls(wandEl, 'flex-container'));
+    assert.equal(wandEl.attributes.tabindex, '0', 'keyboard reachable');
+    assert.equal(wandEl.attributes.role, 'button');
+    assert.equal(wandEl.children[0].tagName, 'I', 'icon is an <i> like native items');
+    assert.ok(hasCls(wandEl.children[0], 'extensionsMenuExtensionButton') && hasCls(wandEl.children[0], 'fa-calendar-days'), 'native 20px centred icon class');
+    assert.equal(wandEl.children[1].textContent, '潮汐月信');
+    assert.equal(wandEl.findAll(n => n.attributes.style).length + (wandEl.attributes.style ? 1 : 0), 0, 'no hand-tuned offsets');
     assert.equal(doc.getElementById('rc_settings').parentNode.id, 'extensions_settings2');
     assert.equal(overlays(doc).length, 0, 'onboarding never uses a self-built overlay');
     assert.ok(obCard(doc), 'onboarding is inline in extension settings');
@@ -657,7 +667,10 @@ test('works with real cycle.js shapes (phase keys, 0..1 probabilities, pregnancy
     ov = overlays(env.doc)[0];
     const cycleProfile = ov.findAll(n => n.attributes['data-profile'] === 'cycle')[0];
     assert.ok(cycleProfile, 'cycle shown in the profile');
-    assert.match(cycleProfile.textContent, /约孕 1 个月（孕 2 周 0 天） · 孕早期/, 'profile follows the conceived state with its stage');
+    // 发送档案按真实 actual：有孕周时默认提示始终给模型精确周天（不足一个月也一样）；档案页上面已核对精确周天
+    const sentCycle = api.getPromptView('cycle', 'notice').actual;
+    assert.match(sentCycle, /2\s*周\s*0\s*天/, 'default prompt sends the exact weeks and days');
+    assert.match(cycleProfile.textContent, /约孕 1 个月（孕 2 周 0 天） · 孕早期/, 'profile follows the conceived state as actually sent');
     assert.equal(profileOf(ov, 'next-period'), undefined, 'no period dates while pregnant');
     const info = getCycleInfo(api.raw.cycle, api.raw.storyDate);
     assert.deepEqual(profileText(ov, 'state'), [info.pregnancy.description.replace(/[。.]+$/, '')], 'state is the pregnancy stage description, not a cycle phase');
@@ -844,7 +857,7 @@ test('first getState failure and malformed state still open from real buttons', 
     assert.match(d.textContent, /这一页暂时无法显示/);
     assert.match(d.textContent, /渲染日历页失败/);
     byText(d, '设置').dispatch('click');
-    assert.match(topDialog(t2.doc).textContent, /启用潮汐有信/);
+    assert.match(topDialog(t2.doc).textContent, /启用潮汐月信/);
 });
 
 test('without showModal falls back to open fixed layer', () => {
@@ -931,7 +944,7 @@ function cloneDeep(n) {
 test('extension settings buttons open the full panel inline, keep button nodes and scroll it into view', async () => {
     const { doc, api } = setupReal(s => { s.settings.onboardingDone = true; });
     const drawer = drawerOf(doc);
-    const main = byText(drawer, '打开潮汐有信');
+    const main = byText(drawer, '打开潮汐月信');
     const settingsBtn = byText(drawer, '设置');
     main.focus();
     const ev = main.dispatch('click');
@@ -941,7 +954,7 @@ test('extension settings buttons open the full panel inline, keep button nodes a
     const slot = slotOf(doc);
     assert.ok(isPanel(slot), 'full panel rendered below the drawer buttons');
     assert.equal(slot.parentNode, main.parentNode.parentNode, 'inside the same drawer');
-    assert.equal(byText(drawer, '收起潮汐有信'), main, 'button node kept, only text changes');
+    assert.equal(byText(drawer, '收起潮汐月信'), main, 'button node kept, only text changes');
     assert.equal(main.getAttribute('aria-expanded'), 'true');
     assert.equal(doc.activeElement, main, 'focus stays on the button');
     assert.equal(doc.scrolls.at(-1).length, 2, 'scroll record has node and options');
@@ -958,20 +971,20 @@ test('extension settings buttons open the full panel inline, keep button nodes a
     await tick();
     assert.deepEqual(api.calls.at(-1), ['updateSettings', { injectEnabled: false }]);
     assert.ok(isPanel(slotOf(doc)), 'stays open after host refresh');
-    assert.equal(byText(drawer, '收起潮汐有信'), main);
+    assert.equal(byText(drawer, '收起潮汐月信'), main);
     // 关闭后焦点回到按钮；开关可反复进入
     slot.findAll(n => hasCls(n, 'rc-tab'))[0].focus();
     byText(slot, '×').dispatch('click');
     assert.equal(slot.childNodes.length, 0);
     assert.equal(doc.activeElement, main);
-    assert.equal(main.textContent, '打开潮汐有信');
+    assert.equal(main.textContent, '打开潮汐月信');
     for (let i = 0; i < 3; i++) {
         main.dispatch('click');
         assert.ok(isPanel(slotOf(doc)), 'reopen ' + i);
         main.dispatch('click');
         assert.equal(slotOf(doc).childNodes.length, 0, 'collapse ' + i);
     }
-    assert.equal(drawerOf(doc).findAll(n => n.tagName === 'BUTTON' && n.textContent === '打开潮汐有信')[0], main);
+    assert.equal(drawerOf(doc).findAll(n => n.tagName === 'BUTTON' && n.textContent === '打开潮汐月信')[0], main);
     // 抽屉开关通过委托写设置
     const en = drawer.querySelector('rc-set-enabled');
     assert.equal(en.checked, true);
@@ -990,10 +1003,10 @@ test('entries survive host DOM clone/replacement and theme handlers that stop pr
     // 宿主把抽屉替换成无监听的克隆
     const clone = cloneDeep(drawerOf(doc));
     host.replaceChildren(clone);
-    byText(clone, '打开潮汐有信').dispatch('click');
+    byText(clone, '打开潮汐月信').dispatch('click');
     assert.equal(hijacked, 0, 'delegated in capture phase before theme handler');
     assert.ok(isPanel(clone.querySelector('rc-inline')), 'panel renders inside the clone that was clicked');
-    assert.equal(byText(clone, '收起潮汐有信').tagName, 'BUTTON');
+    assert.equal(byText(clone, '收起潮汐月信').tagName, 'BUTTON');
     ui.refresh();
     assert.equal(doc.documentElement.findAll(n => n.id === 'rc_settings').length, 1, 'no duplicate drawer');
     // 宿主整体替换扩展设置容器：刷新后重新挂回
@@ -1002,7 +1015,7 @@ test('entries survive host DOM clone/replacement and theme handlers that stop pr
     ui.refresh();
     assert.equal(drawerOf(doc).parentNode, fresh);
     assert.ok(isPanel(slotOf(doc)), 'open inline panel kept after remount');
-    byText(drawerOf(doc), '收起潮汐有信').dispatch('click');
+    byText(drawerOf(doc), '收起潮汐月信').dispatch('click');
     assert.equal(slotOf(doc).childNodes.length, 0);
     // 魔法棒项被克隆替换后仍可打开
     const menu = doc.getElementById('extensionsMenu');
@@ -1037,7 +1050,7 @@ test('wand and bar use native SillyTavern Popup with HTMLElement content; reentr
     assert.equal(pops.created.length, 1);
     assert.match(p.dlg.textContent, /上次经期开始/);
     byText(p.dlg, '设置').dispatch('click');
-    assert.match(p.dlg.textContent, /启用潮汐有信/);
+    assert.match(p.dlg.textContent, /启用潮汐月信/);
     // Esc 由酒馆弹窗处理，我们的按键监听不重复关闭
     doc.fire('keydown', { key: 'Escape' });
     assert.equal(p.done, undefined);
@@ -1057,7 +1070,7 @@ test('wand and bar use native SillyTavern Popup with HTMLElement content; reentr
     assert.equal(pops.length, 1);
     assert.ok(isPanel(pops[0].dlg));
     // 从抽屉打开会让出原生弹窗，改为内嵌
-    byText(drawerOf(doc), '打开潮汐有信').dispatch('click');
+    byText(drawerOf(doc), '打开潮汐月信').dispatch('click');
     await tick();
     assert.equal(pops.length, 0);
     assert.ok(isPanel(slotOf(doc)));
@@ -1091,7 +1104,7 @@ test('native Popup failure falls back visibly; action errors are shown in extens
         assert.equal(msg.hidden, false);
         assert.match(msg.textContent, /出错了：保存失败/);
         // 下一次成功操作清掉提示
-        byText(drawerOf(doc), '打开潮汐有信').dispatch('click');
+        byText(drawerOf(doc), '打开潮汐月信').dispatch('click');
         assert.equal(msg.hidden, true);
     } finally { delete globalThis.toastr; }
 });
@@ -1275,6 +1288,8 @@ function setupCustom(stateMut, rows) {
     return { ...env, api, ui, ov: () => overlays(env.doc)[0] };
 }
 const leaks = (root, secret) => root.findAll(n => n.textContent.includes(secret) || Object.values(n.attributes).some(v => v.includes(secret)) || String(n.value).includes(secret));
+// 独立 API 编辑卡（含 名称 输入框的 rc-edit）
+const connEdit = root => root.findAll(n => hasCls(n, 'rc-edit') && n.findAll(x => x.tagName === 'LABEL' && x.textContent.startsWith('地址')).length)[0];
 
 test('custom API: add with hidden key and remember on by default, select, exact target before sending', async () => {
     const { api, ov } = setupCustom();
@@ -1293,7 +1308,8 @@ test('custom API: add with hidden key and remember on by default, select, exact 
     assert.equal(byAria(ov(), '密钥').value, 'sk-SECRET-123', 'draft survives refresh');
     byText(ov(), '隐藏').dispatch('click');
     assert.equal(byAria(ov(), '密钥').attributes.type, 'password');
-    byText(ov(), '保存').dispatch('click');
+    // 设置页还有共同叙事提示的“保存”：限定在连接编辑卡里点
+    byText(connEdit(ov()), '保存').dispatch('click');
     await tick();
     assert.deepEqual(api.calls.at(-1), ['saveCustomConnection', { name: '识别专用', url: 'https://api.example.com/v1', model: 'mini-1', rememberKey: true, key: 'sk-SECRET-123' }]);
     assert.equal(leaks(ov(), 'SECRET').length, 0, 'key never echoed after save');
@@ -1317,14 +1333,14 @@ test('custom API: edit keeps key on empty, changed address needs key, remember o
     assert.equal(byAria(ov(), '密钥').value, '', 'stored key not loaded into the form');
     assert.match(byAria(ov(), '密钥').attributes.placeholder, /留空沿用已存密钥/);
     pick(labelInput(ov(), '模型'), 'm2', 'input');
-    byText(ov(), '保存').dispatch('click');
+    byText(connEdit(ov()), '保存').dispatch('click');
     await tick();
     assert.deepEqual(api.calls.at(-1), ['saveCustomConnection', { name: '甲', url: 'https://a.example/v1', model: 'm2', rememberKey: true, id: 'c1' }], 'empty key not sent');
     assert.match(ov().textContent, /m2 · a\.example · 已存密钥/);
     // 换地址不填密钥：宿主拒绝，草稿保留
     byText(ov(), '改').dispatch('click');
     pick(labelInput(ov(), '地址'), 'https://b.example/v1', 'input');
-    byText(ov(), '保存').dispatch('click');
+    byText(connEdit(ov()), '保存').dispatch('click');
     await tick();
     assert.match(ov().textContent, /地址已更改，请重新填写密钥/);
     assert.equal(labelInput(ov(), '地址').value, 'https://b.example/v1');
@@ -1332,7 +1348,7 @@ test('custom API: edit keeps key on empty, changed address needs key, remember o
     rk.checked = false; rk.dispatch('change');
     assert.match(ov().textContent, /刷新后需重填/);
     pick(byAria(ov(), '密钥'), 'sk-NEW', 'input');
-    byText(ov(), '保存').dispatch('click');
+    byText(connEdit(ov()), '保存').dispatch('click');
     await tick();
     assert.deepEqual(api.calls.at(-1)[1], { name: '甲', url: 'https://b.example/v1', model: 'm2', rememberKey: false, id: 'c1', key: 'sk-NEW' });
     assert.equal(leaks(ov(), 'sk-').length, 0);
@@ -1766,9 +1782,9 @@ test('current profile: weather merges people at the same place with the same wea
 test('ui.js imports cycle.js and weather-context.js with the 0.1.13 cache key', async () => {
     const { readFile } = await import('node:fs/promises');
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
-    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.14'/);
-    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.14'/);
-    assert.doesNotMatch(src, /\?v=0\.1\.(?:[6-9]|1[0123])'/);
+    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.15'/);
+    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.15'/);
+    assert.doesNotMatch(src, /\?v=0\.1\.(?:[6-9]|1[01234])'/);
 });
 
 test('prompt editor degrades when host lacks getPromptView', () => {
@@ -2218,7 +2234,7 @@ test('update hint shows in drawer and settings page, pending button calls reload
     assert.equal(box.hidden, true, 'no status, no hint');
 
     // 打开内嵌纪念日编辑并输入草稿
-    byText(drawer, '打开潮汐有信').dispatch('click');
+    byText(drawer, '打开潮汐月信').dispatch('click');
     byText(slotOf(doc), '＋').dispatch('click');
     const title = () => slotOf(doc).findAll(n => n.tagName === 'INPUT' && n.attributes.placeholder === '纪念日名称')[0];
     title().value = '草稿'; title().dispatch('input');
@@ -2912,7 +2928,7 @@ test('0.1.8: discovery choice is inline, defaults to random, custom text editabl
     ui.open('cycle');
     const seg = () => byAria(overlays(doc)[0], '谁先发现');
     assert.equal(seg().attributes.role, 'radiogroup');
-    assert.deepEqual(seg().children.map(b => b.textContent), ['随机', '自己', '对方', '朋友', '意外', '自定义', '已经知道了']);
+    assert.deepEqual(seg().children.map(b => b.textContent), ['随机', '自己', '角色', '朋友', '意外', '自定义', '开场已知']);
     assert.equal(byText(seg(), '随机').getAttribute('aria-checked'), 'true', 'default random');
     assert.equal(nativeSelect(overlays(doc)[0]).length, 0);
     byText(seg(), '朋友').dispatch('click');
@@ -2929,10 +2945,19 @@ test('0.1.8: discovery choice is inline, defaults to random, custom text editabl
     await tick();
     assert.deepEqual(api.calls.at(-1), ['updateCycle', { discoveryText: '体检时医生说的' }]);
     assert.equal(byAria(overlays(doc)[0], '自定义发现方式').value, '体检时医生说的', 'custom text kept');
-    // 受孕后仍可改
+    // 受孕后仍可改：折成“谁先发现 [当前值]”，点开才是选项，选择与已写文字不变
     api.raw.cycle.pregnancy.conceivedDate = '2025-03-01';
     ui.refresh();
+    assert.equal(seg(), undefined, 'folded once pregnant');
+    const curBtn = byAria(overlays(doc)[0], '修改谁先发现');
+    assert.equal(curBtn.textContent, '自定义', 'current value shown');
+    curBtn.dispatch('click');
     assert.ok(seg(), 'discovery stays editable after conception');
+    assert.equal(byText(seg(), '自定义').getAttribute('aria-checked'), 'true', 'choice unchanged');
+    assert.equal(byAria(overlays(doc)[0], '自定义发现方式').value, '体检时医生说的', 'text kept');
+    byText(seg(), '朋友').dispatch('click');
+    await tick();
+    assert.deepEqual(api.calls.at(-1), ['updateCycle', { discovery: 'friend' }]);
     ui.destroy();
 });
 
@@ -3182,21 +3207,33 @@ test('weather detail: same place and weather merged with separate edit entries; 
     assert.equal(group[0].findAll(n => hasCls(n, 'rc-item-title'))[0].textContent, '首尔', 'place written once');
     assert.equal(group[0].findAll(n => hasCls(n, 'rc-wx-sky'))[0].textContent, '晴 · 室外-2° · 今日-5°至4°', 'current outdoor and today range apart');
     assert.equal(group[0].textContent.split('晴').length - 1, 1, 'weather written once');
-    const chips = group[0].findAll(n => hasCls(n, 'rc-wx-name'));
-    assert.deepEqual(chips.map(n => n.attributes['data-person']), ['user', 'character'], 'names side by side');
-    assert.deepEqual(chips.map(n => n.textContent), ['甲', '乙 · 卧室 · 室内21°'], 'room and indoor difference kept on the name');
-    assert.equal(box().findAll(n => hasCls(n, 'rc-wx-person') || hasCls(n, 'rc-wx-member')).length, 0, 'no full row per person');
-    for (const name of ['甲', '乙', '丙']) assert.ok(byAria(box(), '校正' + name), name + ' has its own edit entry');
-    // 异地的人单独一块；范围为空时不显示
+    // 多人场景：地点与天气在同一行，下面每人一整行，名字在左、差异在中、“校正”在最右
+    const line = group[0].findAll(n => hasCls(n, 'rc-wx-line'))[0];
+    assert.ok(line.contains(group[0].findAll(n => hasCls(n, 'rc-item-title'))[0]) && line.contains(group[0].findAll(n => hasCls(n, 'rc-wx-sky'))[0]), 'weather beside the place');
+    const rows = group[0].findAll(n => hasCls(n, 'rc-wx-person'));
+    assert.deepEqual(rows.map(n => n.attributes['data-person']), ['user', 'character'], 'one row per person');
+    assert.deepEqual(rows.map(r => r.findAll(n => hasCls(n, 'rc-wx-name'))[0].textContent), ['甲', '乙'], 'names alone, not buttons');
+    assert.ok(rows.every(r => r.findAll(n => hasCls(n, 'rc-wx-name'))[0].tagName === 'SPAN'));
+    assert.deepEqual(rows.map(r => (r.findAll(n => hasCls(n, 'rc-wx-extra'))[0]?.textContent || '')), ['', '卧室 · 室内21°'], 'room and indoor difference kept on the person');
+    for (const r of rows) {
+        const prow = r.findAll(n => hasCls(n, 'rc-wx-prow'))[0];
+        assert.equal(prow.children.at(-1).textContent, '校正', 'visible 校正 at the far right');
+    }
+    for (const name of ['甲', '乙', '丙']) assert.equal(byAria(box(), '校正' + name).textContent, '校正', name + ' has its own edit entry');
+    // 异地的人单独一块；单人场景把地点与天气直接放在名字旁；范围为空时不显示
     assert.equal(group[1].attributes['data-people'], 'person:丙');
-    assert.equal(group[1].findAll(n => hasCls(n, 'rc-item-title'))[0].textContent, '釜山');
-    assert.equal(group[1].findAll(n => hasCls(n, 'rc-wx-sky'))[0].textContent, '小雨 · 室外6°');
-    // 点名字校正：只打开这一人的编辑框，用他自己的原值
+    assert.equal(group[1].findAll(n => hasCls(n, 'rc-wx-line')).length, 0, 'single-person scene: no separate line');
+    const solo = group[1].findAll(n => hasCls(n, 'rc-wx-prow'))[0];
+    assert.equal(solo.findAll(n => hasCls(n, 'rc-item-title'))[0].textContent, '釜山');
+    assert.equal(solo.findAll(n => hasCls(n, 'rc-wx-sky'))[0].textContent, '小雨 · 室外6°');
+    // 点“校正”：只打开这一人的编辑框，用他自己的原值，编辑框不再重复姓名
     byAria(box(), '校正乙').dispatch('click');
     assert.equal(box().findAll(n => hasCls(n, 'rc-wx-edit')).length, 1);
     const ed = box().findAll(n => hasCls(n, 'rc-wx-edit'))[0];
     assert.equal(ed.attributes['data-person'], 'character');
-    assert.ok(box().findAll(n => hasCls(n, 'rc-wx-scene'))[0].contains(ed), 'editor opens inside its scene');
+    assert.ok(rows[1].attributes['data-person'] === 'character' && box().findAll(n => hasCls(n, 'rc-wx-person') && n.attributes['data-person'] === 'character')[0].contains(ed), 'editor opens under its own row');
+    assert.equal(ed.findAll(n => n.tagName === 'B' && n.textContent === '乙').length, 0, 'no repeated name in the editor');
+    assert.equal(byAria(box(), '校正乙').attributes['aria-expanded'], 'true');
     assert.equal(byAria(ed, '房间').value, '卧室');
     assert.equal(byAria(ed, '室内°C').value, '21');
     assert.ok(byAria(box(), '校正甲'), 'other member still editable');
@@ -3427,8 +3464,8 @@ test('same region with different places shares one outdoor weather and keeps eac
     assert.equal(grp.length, 1);
     assert.equal(grp[0].findAll(n => hasCls(n, 'rc-item-title'))[0].textContent, '首尔');
     assert.equal(grp[0].findAll(n => hasCls(n, 'rc-wx-sky'))[0].textContent, '晴 · 室外8°', 'weather reported once');
-    const line = id => grp[0].findAll(n => hasCls(n, 'rc-wx-name') && n.attributes['data-person'] === id)[0]?.textContent;
-    assert.deepEqual(['user', 'character', 'person:丙'].map(line), ['甲 · 公寓', '乙 · 咖啡馆', '丙 · 公寓'], 'each place kept on the name');
+    const line = id => grp[0].findAll(n => hasCls(n, 'rc-wx-person') && n.attributes['data-person'] === id)[0]?.findAll(n => hasCls(n, 'rc-wx-extra'))[0]?.textContent;
+    assert.deepEqual(['user', 'character', 'person:丙'].map(line), ['公寓', '咖啡馆', '公寓'], 'each place kept on the person row');
     ui.destroy();
 });
 
@@ -3448,7 +3485,8 @@ test('0.1.12 scene weather: a person with no place but the same weather joins th
     assert.equal(scenes.length, 1, 'one scene instead of two weather lines');
     assert.equal(scenes[0].findAll(n => hasCls(n, 'rc-wx-sky'))[0].textContent, '晴 · 室外7° · 今日1°至8°');
     assert.doesNotMatch(box().textContent, /7\.2|0\.8|8\.2|-0°|晴朗/, 'no decimals squeezed together, one weather word');
-    assert.deepEqual(scenes[0].findAll(n => hasCls(n, 'rc-wx-name')).map(n => n.textContent), ['汤圆 · 室内22°', '阿九'], 'indoor kept apart from outdoor');
+    const personText = r => [r.findAll(n => hasCls(n, 'rc-wx-name'))[0].textContent, r.findAll(n => hasCls(n, 'rc-wx-extra'))[0]?.textContent].filter(Boolean).join(' · ');
+    assert.deepEqual(scenes[0].findAll(n => hasCls(n, 'rc-wx-person')).map(personText), ['汤圆 · 室内22°', '阿九'], 'indoor kept apart from outdoor');
     assert.equal(byAria(overlays(doc)[0], '看谁的天气'), undefined, 'same scene: no month picker');
     // 同城合并时不在场景上挂锁，免得看成两人都被固定；只在校正页对应字段旁显示
     assert.equal(scenes[0].findAll(n => hasCls(n, 'rc-lock')).length, 0, 'no lock on a merged scene');
@@ -3503,7 +3541,9 @@ test('0.1.12 scene weather: different places or different weather stay apart; a 
     ui.open('calendar');
     weatherShown(doc);
     const scenes = overlays(doc)[0].findAll(n => hasCls(n, 'rc-wx-scene'));
-    assert.deepEqual(scenes.map(n => n.findAll(x => hasCls(x, 'rc-item-title'))[0].textContent), ['首尔', '地点未知', '釜山']);
+    assert.deepEqual(scenes.map(n => n.findAll(x => hasCls(x, 'rc-item-title'))[0]?.textContent ?? ''), ['首尔', '', '釜山'], 'no 地点未知 placeholder');
+    assert.doesNotMatch(overlays(doc)[0].findAll(n => hasCls(n, 'rc-weather'))[0].textContent, /地点未知|场所已隐藏/);
+    assert.equal(scenes[1].findAll(n => hasCls(n, 'rc-wx-sky'))[0].textContent, '雨', 'different weather beside 乙');
     assert.deepEqual(byAria(overlays(doc)[0], '看谁的天气').children.map(b => b.textContent), ['甲', '乙', '丙'], 'month picker lists real scenes');
     ui.destroy();
 });
@@ -3574,30 +3614,73 @@ test('0.1.12 weather editor: with 场所 off only 地区 is shown and saved; hid
     ui.destroy();
 });
 
-test('0.1.12 settings: basics up front, weather switch in the top area, details folded, key and cost notes kept', async () => {
+// 设置页“天候与地点”：普通卡片，标题常显，无折叠
+const wxSettings = doc => overlays(doc)[0].findAll(n => hasCls(n, 'rc-wx-settings'))[0];
+const inDetails = n => { for (let p = n; p; p = p.parentNode) if (p.tagName === 'DETAILS') return true; return false; };
+
+test('0.1.12 settings: basics up front, weather switch in the top area, details always shown, key and cost notes kept', async () => {
     const { doc, api, ui } = setupCustom();
     let ov = overlays(doc)[0];
     const top = ov.findAll(n => n.tagName === 'DIV' && n.className === 'rc-toggles')[0];
     assert.ok(top && !top.closest('rc-fold'), 'module switches are direct');
     assert.ok(labelInput(top, '天候'), 'weather switch with the other modules');
     assert.equal(ov.findAll(n => n.tagName === 'LABEL' && n.textContent.startsWith('启用天候')).length, 0, 'no second weather switch');
-    assert.equal(ov.findAll(n => n.tagName === 'SUMMARY' && n.textContent === '天候与地点').length, 1);
+    assert.equal(ov.findAll(n => n.tagName === 'SUMMARY' && n.textContent === '天候与地点').length, 0, 'weather settings not folded');
+    let card = wxSettings(doc);
+    assert.ok(card && hasCls(card, 'rc-card') && !card.closest('rc-fold') && !inDetails(card), 'plain card, not inside any fold');
+    assert.equal(card.findAll(n => n.tagName === 'B' && n.textContent === '天候与地点').length, 1, 'plain title');
     const sendLabel = ov.findAll(n => n.tagName === 'LABEL' && n.textContent === '告诉角色')[0];
-    assert.ok(sendLabel && sendLabel.closest('rc-fold'), 'weather detail switches live in the fold');
+    assert.ok(sendLabel && card.contains(sendLabel) && !inDetails(sendLabel), 'weather detail switches usable without expanding');
+    for (const t of ['地区', '场所', '天气', '室外温度', '室内温度', '自动识别']) assert.ok(labelInput(card, t), t + ' switch directly visible');
     assert.ok(promptBox(doc, 'weather:'), 'weather template under its choices');
+    assert.ok(card.contains(promptBox(doc, 'weather:')) && !inDetails(promptBox(doc, 'weather:')), 'template editable without expanding');
+    // 草稿：常显卡片里输入，切换其他细项开关后草稿仍在，保存写入天候模板
+    typeTpl(promptBox(doc, 'weather:'), '天候草稿{内容}');
+    const indoor = labelInput(wxSettings(doc), '室内温度');
+    indoor.checked = false; indoor.dispatch('change');
+    await tick(); await tick();
+    assert.deepEqual(api.calls.at(-1), ['updateSettings', { weatherIndoor: false }]);
+    assert.equal(tplArea(promptBox(doc, 'weather:'))[0].value, '天候草稿{内容}', 'draft kept across refresh');
+    assert.equal(ui.hasUnsavedWork(), true);
+    byText(promptBox(doc, 'weather:'), '保存模板').dispatch('click');
+    await tick(); await tick();
+    assert.deepEqual(api.calls.at(-1), ['updateSettings', { weatherTemplate: '天候草稿{内容}' }]);
+    assert.equal(byText(promptBox(doc, 'weather:'), '撤销').hidden, true, 'draft cleared after saving');
     // 天候不告诉角色：该模板消失，开关仍在
-    const inj = sendLabel.findAll(n => n.tagName === 'INPUT')[0];
+    const injLabel = () => wxSettings(doc).findAll(n => n.tagName === 'LABEL' && n.textContent === '告诉角色')[0];
+    const inj = injLabel().findAll(n => n.tagName === 'INPUT')[0];
     inj.checked = false; inj.dispatch('change');
     await tick();
     assert.deepEqual(api.calls.at(-1), ['updateSettings', { weatherInject: false }]);
     assert.equal(promptBox(doc, 'weather:'), undefined);
-    // 关掉天候：细项折叠也不再出现
-    const wx = labelInput(overlays(doc)[0].findAll(n => n.tagName === 'DIV' && n.className === 'rc-toggles')[0], '天候');
+    assert.ok(injLabel(), 'switch stays in the card');
+    // 关掉天候：整节不再出现
+    const topWx = () => labelInput(overlays(doc)[0].findAll(n => n.tagName === 'DIV' && n.className === 'rc-toggles')[0], '天候');
+    let wx = topWx();
     wx.checked = false; wx.dispatch('change');
     await tick();
     assert.deepEqual(api.calls.at(-1), ['updateSettings', { weatherEnabled: false }]);
     ov = overlays(doc)[0];
+    assert.equal(wxSettings(doc), undefined, 'weather off: whole section hidden');
+    assert.equal(ov.findAll(n => n.tagName === 'B' && n.textContent === '天候与地点').length, 0);
     assert.equal(ov.findAll(n => n.tagName === 'SUMMARY' && n.textContent === '天候与地点').length, 0);
+    // 再开：卡片直接回来，细项设置保持，仍无折叠
+    wx = topWx();
+    wx.checked = true; wx.dispatch('change');
+    await tick();
+    assert.deepEqual(api.calls.at(-1), ['updateSettings', { weatherEnabled: true }]);
+    card = wxSettings(doc);
+    assert.ok(card && !inDetails(card), 'back as a plain card');
+    assert.equal(overlays(doc)[0].findAll(n => n.tagName === 'SUMMARY' && n.textContent === '天候与地点').length, 0);
+    assert.equal(labelInput(card, '室内温度').checked, false, 'detail switch kept');
+    assert.equal(labelInput(card, '告诉角色').checked, false);
+    assert.equal(promptBox(doc, 'weather:'), undefined, 'still not told');
+    const inj2 = labelInput(card, '告诉角色');
+    inj2.checked = true; inj2.dispatch('change');
+    await tick();
+    assert.deepEqual(api.calls.at(-1), ['updateSettings', { weatherInject: true }]);
+    assert.ok(wxSettings(doc).contains(promptBox(doc, 'weather:')), 'template back in the card');
+    ov = overlays(doc)[0];
     // 智能识别仍提醒费用；独立接口仍说明密钥保存位置
     assert.match(ov.textContent, /可能收费/);
     byText(ov, '＋ 添加').dispatch('click');
@@ -3702,7 +3785,7 @@ test('story card: right after the latest character message text, outside it; tex
     const extra = cards[0].findAll(n => hasCls(n, 'rc-sc-extra'))[0];
     assert.deepEqual(scTexts(extra), ['上海 小雨 12°'], 'weather as the quieter second line');
     assert.equal(cards[0].attributes['aria-label'], '剧情状态');
-    assert.doesNotMatch(cards[0].textContent, /模拟|发送|提示词|潮汐有信/, 'no technical words');
+    assert.doesNotMatch(cards[0].textContent, /模拟|发送|提示词|潮汐月信/, 'no technical words');
     assert.ok(!api.calls.length, 'showing writes nothing');
     ui.destroy();
     assert.equal(scCards(doc).length, 0, 'destroy removes the card');
@@ -3895,10 +3978,14 @@ test('0.1.13: an already-pregnant start registers weeks+days on story today; arc
     for (const gone of ['验孕棒', '已经怀孕', '＋ 添加反应']) assert.equal(byText(ov, gone), undefined, gone);
     assert.doesNotMatch(ov.textContent, /当前概率|细调概率|判定方式|浴血奋战|显示排卵日|上次经期开始|周期\(天\)|随机反应|识别到相关情节才判定/);
     assert.equal(ov.findAll(n => n.attributes['aria-label'] === '阶段描述').length, 0, 'four cycle phases hidden');
-    // 保留：怎么告诉角色、谁先发现、开关
+    // 保留：怎么告诉角色、开关；谁先发现只在“怎么告诉角色”里露当前值，不占主操作区
     assert.match(ov.textContent, /怎么告诉角色/);
-    assert.ok(byAria(ov, '谁先发现'));
-    assert.ok(labelInput(ov, '允许怀孕情节').checked);
+    assert.equal(byAria(ov, '谁先发现'), undefined, 'discovery options not spread out once pregnant');
+    const tell = ov.findAll(n => hasCls(n, 'rc-tell'))[0];
+    assert.ok(byAria(tell, '修改谁先发现'), 'current discovery value inside 怎么告诉角色');
+    assert.equal(byAria(ov.findAll(n => hasCls(n, 'rc-preg'))[0], '修改谁先发现'), undefined, 'not in the main pregnancy card');
+    assert.ok(labelInput(ov, '孕期记录').checked);
+    assert.equal(ov.findAll(n => n.tagName === 'LABEL' && n.textContent === '允许怀孕情节').length, 0, 'no second permission switch once pregnant');
     assert.equal(promptAreas(ov).filter(n => !/状态$/.test(n.attributes['aria-label'] || '')).length, 1, 'one template editor');
 
     // 细栏、状态栏、月历
@@ -3954,9 +4041,13 @@ test('0.1.13: calendar marks only the due date while pregnant; profile and story
     assert.ok(hasCls(cell, 'rc-due'), 'due date marked');
     ui.open('settings');
     ov = openAdvanced(doc);
+    // 发送档案按真实 actual（默认按约月数，不写周天）；档案页的精确周天前面已核对
+    assert.match(api.getPromptView('cycle', 'notice').actual, /8\s*周\s*3\s*天/, 'default prompt sends exact weeks');
     assert.deepEqual(profileText(ov, 'cycle'), ['约孕 2 个月（孕 8 周 3 天） · 孕早期']);
     assert.deepEqual(profileText(ov, 'state'), ['early默认']);
     assert.equal(profileOf(ov, 'next-period'), undefined);
+    ui.open('cycle');
+    assert.equal(sumOf(doc).findAll(n => hasCls(n, 'rc-big'))[0].textContent, '约孕 2 个月（孕 8 周 3 天）', 'archive keeps exact weeks');
     ui.destroy();
 });
 
@@ -4249,7 +4340,7 @@ test('0.1.13 month follows story today across months, but not while the player b
     ui.destroy();
 });
 
-test('0.1.13 calendar weather is always shown, no fold; calibration still opens on tap; off hides it; settings fold untouched', async () => {
+test('0.1.13 calendar weather is always shown, no fold; calibration still opens on tap; off hides it; settings section always shown', async () => {
     const wx = { date: '2025-03-10', time: null, people: [{ id: 'user', name: '我', region: '上海', place: '', room: '', weather: '晴', temperature: 12, hasFacts: true, locks: {} }] };
     const { doc, form, api, ui } = setup(s => { s.settings.onboardingDone = true; s.weather = wx; });
     api.setWeatherPerson = async () => {};
@@ -4264,8 +4355,11 @@ test('0.1.13 calendar weather is always shown, no fold; calibration still opens 
     form.findAll(n => n.attributes['data-rc-focus'] === 'weather')[0].dispatch('click');
     assert.ok(doc.scrolls.some(([n]) => hasCls(n, 'rc-weather')), 'bar chip still scrolls to it');
     ui.open('settings');
-    assert.equal(overlays(doc)[0].findAll(n => n.tagName === 'SUMMARY' && n.textContent === '天候与地点').length, 1, 'settings fold kept');
+    assert.equal(overlays(doc)[0].findAll(n => n.tagName === 'SUMMARY' && n.textContent === '天候与地点').length, 0, 'settings section not folded');
+    assert.ok(wxSettings(doc) && !inDetails(wxSettings(doc)), 'settings section shown as a plain card');
+    assert.ok(labelInput(wxSettings(doc), '告诉角色'), 'detail switches visible without expanding');
     api.raw.settings.weatherEnabled = false; ui.refresh();
+    assert.equal(wxSettings(doc), undefined, 'off: settings section hidden');
     ui.open('calendar');
     assert.equal(overlays(doc)[0].findAll(n => hasCls(n, 'rc-weather')).length, 0, 'off: not shown');
     ui.destroy();
@@ -4292,10 +4386,10 @@ test('0.1.13 discovery: one editable line for the chosen way, clear restores def
     assert.equal(byAria(tune(), '谁先发现'), undefined, 'discovery not in the fold');
     assert.ok(!byAria(ov(), '谁先发现').closest('rc-fold'), 'discovery always visible');
     assert.equal(boxes().length, 0, 'random: no boxes');
-    byText(byAria(ov(), '谁先发现'), '对方').dispatch('click');
+    byText(byAria(ov(), '谁先发现'), '角色').dispatch('click');
     await tick();
     assert.deepEqual(api.calls.at(-1), ['updateCycle', { discovery: 'partner' }]);
-    assert.equal(byText(byAria(ov(), '谁先发现'), '对方').getAttribute('aria-checked'), 'true', 'current way shown');
+    assert.equal(byText(byAria(ov(), '谁先发现'), '角色').getAttribute('aria-checked'), 'true', 'current way shown');
     assert.ok(!boxes()[0].closest('rc-fold'), 'its line is visible');
     // 已经怀孕的登记表单展开在下一行，按钮行不变
     byText(ov(), '已经怀孕').dispatch('click');
@@ -4304,7 +4398,7 @@ test('0.1.13 discovery: one editable line for the chosen way, clear restores def
     assert.deepEqual(ov().findAll(n => hasCls(n, 'rc-preg-try'))[0].children.map(n => n.textContent), ['验孕棒', '已经怀孕']);
     byText(reg, '取消').dispatch('click');
     assert.equal(boxes().length, 1, 'only one line');
-    assert.equal(boxes()[0].value, DEFAULT_DISCOVERY_TEXTS.partner, 'default shown and editable');
+    assert.equal(boxes()[0].value, DEFAULT_DISCOVERY_TEXTS.partner.replace(/^(角色|对方)/, '角色'), 'default shown and editable, opening with 角色 when no name');
     pick(boxes()[0], '  端汤时手一抖，对方先察觉不对  ');
     await tick();
     assert.deepEqual(api.calls.at(-1), ['updateCycle', { discoveryTexts: { partner: '端汤时手一抖，对方先察觉不对' } }]);
@@ -4317,14 +4411,14 @@ test('0.1.13 discovery: one editable line for the chosen way, clear restores def
     await tick();
     assert.equal(boxes().length, 0);
     assert.deepEqual(api.raw.cycle.discoveryTexts, { partner: '端汤时手一抖，对方先察觉不对' }, 'edits kept');
-    byText(byAria(ov(), '谁先发现'), '对方').dispatch('click');
+    byText(byAria(ov(), '谁先发现'), '角色').dispatch('click');
     await tick();
     assert.equal(boxes()[0].value, '端汤时手一抖，对方先察觉不对');
     // 清空恢复默认
     pick(boxes()[0], '');
     await tick();
     assert.deepEqual(api.calls.at(-1), ['updateCycle', { discoveryTexts: {} }]);
-    assert.equal(boxes()[0].value, DEFAULT_DISCOVERY_TEXTS.partner);
+    assert.equal(boxes()[0].value, DEFAULT_DISCOVERY_TEXTS.partner.replace(/^(角色|对方)/, '角色'));
     // 自定义：仍是原来的一行
     byText(byAria(ov(), '谁先发现'), '自定义').dispatch('click');
     await tick();
@@ -4334,6 +4428,9 @@ test('0.1.13 discovery: one editable line for the chosen way, clear restores def
     api.raw.cycle.pregnancy.conceivedDate = '2025-03-01';
     api.raw.cycle.discovery = 'self';
     ui.refresh();
+    assert.equal(byAria(ov(), '谁先发现'), undefined, 'pregnant: folded into the current value');
+    assert.equal(byAria(ov(), '修改谁先发现').textContent, '自己', 'current value shown, choice unchanged');
+    byAria(ov(), '修改谁先发现').dispatch('click');
     assert.ok(byAria(ov(), '谁先发现'));
     assert.equal(boxes()[0].attributes['data-discovery'], 'self');
     assert.doesNotMatch(ov().textContent, /当前概率|判定方式|验孕棒|上次经期开始/);
@@ -4397,13 +4494,21 @@ test('0.1.13 baby with real cycle.js: summary matches the facts actually sent; a
 // ---------- 0.1.13：宝宝出生 / 撤销孕期、泌乳、产后（合成样例） ----------
 const lactBox = doc => byAria(overlays(doc)[0], '泌乳状态');
 const lactSwitch = doc => overlays(doc)[0].findAll(n => n.tagName === 'LABEL' && n.textContent === '泌乳')[0];
-// 与宿主一致：泌乳的 enabled/description 合并进已有对象，available/postpartum 由宿主保留
+// 与宿主一致：泌乳的 enabled/description/startMonth 合并进已有对象，available/postpartum 由宿主保留；
+// 未给 startMonth 时新记录为 4、旧的已开启记录为 0；active 按登记孕龄是否到开始月（每月按 28 天）
 function mergeLact(api, ui) {
     const raw = api.updateCycle;
     api.updateCycle = async p => {
         if (!p.lactation) return raw(p);
         api.calls.push(['updateCycle', p]);
-        api.raw.cycle.lactation = { ...(api.raw.cycle.lactation || {}), ...p.lactation };
+        const prev = api.raw.cycle.lactation || {};
+        const startMonth = Object.hasOwn(p.lactation, 'startMonth') ? p.lactation.startMonth
+            : Number.isInteger(prev.startMonth) ? prev.startMonth : prev.enabled === true ? 0 : 4;
+        const next = { ...prev, ...p.lactation, startMonth };
+        const r = api.raw.cycle.pregnancy?.registration;
+        const age = r && api.raw.storyDate ? r.days + diffDays(api.raw.storyDate, r.date) : null;
+        next.active = next.enabled === true && (next.postpartum === true || startMonth === 0 || (age != null && age >= startMonth * 28));
+        api.raw.cycle.lactation = next;
         ui.refresh();
     };
 }
@@ -4444,13 +4549,47 @@ test('0.1.13 lactation: switch only when the host says available; off shows just
     t = pregSetup(s => { s.cycle.pregnancy.registration = { date: '2025-03-10', days: 120 }; s.cycle.lactation = { available: true, postpartum: false, enabled: false, description: '' }; });
     mergeLact(t.api, t.ui);
     t.ui.open('cycle');
-    const card = () => overlays(t.doc)[0].findAll(n => hasCls(n, 'rc-lactation'))[0];
+    const ovL = () => overlays(t.doc)[0];
+    const pregCard = () => ovL().findAll(n => hasCls(n, 'rc-preg'))[0];
+    const row = () => pregCard().findAll(n => hasCls(n, 'rc-preg-switches'))[0];
     assert.ok(lactSwitch(t.doc), 'pregnant with available: shown');
-    assert.equal(labelInput(card(), '泌乳').checked, false, 'default off');
-    assert.equal(card().findAll(n => n.tagName === 'TEXTAREA' || hasCls(n, 'rc-hint')).length, 0, 'off: no extra text');
-    const cb = labelInput(card(), '泌乳'); cb.checked = true; cb.dispatch('change');
+    assert.ok(row() && labelInput(row(), '孕期记录') && labelInput(row(), '泌乳'), '孕期记录 and 泌乳 share one row in the archive card');
+    assert.equal(row().findAll(n => n.tagName === 'LABEL').length, 2);
+    assert.equal(labelInput(row(), '泌乳').checked, false, 'default off');
+    assert.equal(ovL().findAll(n => hasCls(n, 'rc-lactation')).length, 0, 'off: no settings');
+    assert.equal(byAria(ovL(), '开始孕月'), undefined);
+    assert.equal(lactBox(t.doc), undefined);
+    const cb = labelInput(row(), '泌乳'); cb.checked = true; cb.dispatch('change');
     await tick();
     assert.deepEqual(t.api.calls.at(-1), ['updateCycle', { lactation: { enabled: true, description: '' } }]);
+    const body = () => pregCard().findAll(n => hasCls(n, 'rc-lact-body'))[0];
+    const month = () => byAria(ovL(), '开始孕月');
+    assert.ok(body() && body().contains(month()), 'settings right under the switches');
+    assert.equal(month().value, '4', 'new record starts at month 4');
+    assert.equal(body().findAll(n => n.tagName === 'INPUT' && n.attributes.type !== 'checkbox').length, 1, 'one small number box, no month list');
+    assert.equal(body().findAll(n => n.tagName === 'DETAILS' || n.attributes.role === 'radiogroup').length, 0, 'no extra fold or options');
+    assert.match(body().textContent, /从孕/);
+    assert.match(body().textContent, /个月开始/);
+    assert.match(body().textContent, /0 表示立即生效/);
+    assert.doesNotMatch(body().textContent, /还没到开始月/, '120 days reached month 4');
+    // 输入不重建（焦点不丢）；无效值不写入，恢复原值并提示
+    const m0 = month(); m0.value = '1'; m0.dispatch('input');
+    assert.equal(month(), m0, 'typing does not rebuild');
+    const n0 = t.api.calls.length;
+    for (const bad of ['11', 'x', '-1', '']) { pick(month(), bad); await tick(); }
+    assert.equal(t.api.calls.length, n0, 'invalid start month writes nothing');
+    assert.equal(month().value, '4');
+    assert.match(ovL().textContent, /开始孕月请填 0 到 10 的整数，0 表示立即生效。/);
+    pick(month(), '6');
+    await tick();
+    assert.deepEqual(t.api.calls.at(-1), ['updateCycle', { lactation: { enabled: true, description: '', startMonth: 6 } }]);
+    assert.equal(month().value, '6');
+    assert.match(body().textContent, /还没到开始月，暂不生效/, 'not reached: still editable, host decides');
+    assert.ok(lactBox(t.doc), 'state editable before the start month');
+    pick(month(), '0');
+    await tick();
+    assert.deepEqual(t.api.calls.at(-1), ['updateCycle', { lactation: { enabled: true, description: '', startMonth: 0 } }]);
+    assert.doesNotMatch(body().textContent, /还没到开始月/);
     assert.equal(lactBox(t.doc).value, dflt, 'default from cycle.js, nothing invented');
     assert.equal(lactBox(t.doc).attributes.maxlength, '160');
     pick(lactBox(t.doc), '  晨起胸口发胀  ');
@@ -4467,6 +4606,92 @@ test('0.1.13 lactation: switch only when the host says available; off shows just
     t.ui.open('cycle');
     assert.equal(lactSwitch(t.doc), undefined);
     t.ui.destroy();
+});
+
+test('0.1.15 lactation: old enabled record without startMonth reads 0; postpartum has no month box and uses its own default; own text kept, blank restores the stage default', async () => {
+    const mod = await import('../cycle.js');
+    const preDflt = mod.DEFAULT_LACTATION_DESCRIPTION || '';
+    const ppDflt = mod.DEFAULT_POSTPARTUM_LACTATION_DESCRIPTION || preDflt;
+    // 旧的已开启记录：没有 startMonth，按 0 显示，不写入
+    let t = pregSetup(s => { s.cycle.pregnancy.registration = { date: '2025-03-10', days: 30 }; s.cycle.lactation = { available: true, postpartum: false, enabled: true, description: '' }; });
+    mergeLact(t.api, t.ui);
+    t.ui.open('cycle');
+    assert.equal(byAria(overlays(t.doc)[0], '开始孕月').value, '0', 'old enabled record: immediate');
+    assert.ok(!t.api.calls.some(c => c[0] === 'updateCycle'), 'reading writes nothing');
+    assert.equal(byAria(overlays(t.doc)[0], '泌乳状态').value, preDflt, 'pregnancy default');
+    t.ui.destroy();
+    // 宿主给出 startMonth：原样显示
+    t = pregSetup(s => { s.cycle.pregnancy.registration = { date: '2025-03-10', days: 30 }; s.cycle.lactation = { available: true, postpartum: false, enabled: true, description: '', startMonth: 7, active: false }; });
+    t.ui.open('cycle');
+    assert.equal(byAria(overlays(t.doc)[0], '开始孕月').value, '7');
+    assert.match(overlays(t.doc)[0].findAll(n => hasCls(n, 'rc-lact-body'))[0].textContent, /还没到开始月/);
+    t.ui.destroy();
+    // 产后：独立卡片，没有数字框；默认用产后文字，自改的不覆盖，清空恢复产后默认
+    const pp = { date: '2025-03-10', day: null, length: null, phase: null, phaseName: '产后', description: '', periodStart: null, nextPeriodDate: null, daysUntilNextPeriod: null, ovulationDate: null, nextPhaseName: null, nextPhaseDate: null, reactions: [], pregnancy: null, postpartum: true, lactation: '' };
+    t = setup(s => { s.settings.onboardingDone = true; s.cycle.lactation = { available: true, postpartum: true, enabled: true, description: '', startMonth: 4 }; });
+    const get = t.api.getState;
+    t.api.getState = () => { const m = get(); m.cycleInfo = pp; return m; };
+    mergeLact(t.api, t.ui);
+    t.ui.refresh();
+    t.ui.open('cycle');
+    let ov = overlays(t.doc)[0];
+    assert.ok(ov.findAll(n => hasCls(n, 'rc-card') && hasCls(n, 'rc-lactation')).length === 1, 'postpartum lactation card');
+    assert.equal(byAria(ov, '开始孕月'), undefined, 'no start month after birth');
+    assert.equal(byAria(ov, '泌乳状态').value, ppDflt, 'postpartum default');
+    pick(byAria(ov, '泌乳状态'), '夜里醒来胸口发胀');
+    await tick();
+    assert.deepEqual(t.api.calls.at(-1), ['updateCycle', { lactation: { enabled: true, description: '夜里醒来胸口发胀' } }]);
+    assert.equal(byAria(overlays(t.doc)[0], '泌乳状态').value, '夜里醒来胸口发胀', 'own text kept');
+    pick(byAria(overlays(t.doc)[0], '泌乳状态'), '  ');
+    await tick();
+    assert.deepEqual(t.api.calls.at(-1), ['updateCycle', { lactation: { enabled: true, description: '' } }]);
+    assert.equal(byAria(overlays(t.doc)[0], '泌乳状态').value, ppDflt, 'blank restores the postpartum default');
+    t.ui.destroy();
+    // 孕期里自己写的文字出生后保留
+    t = setup(s => { s.settings.onboardingDone = true; s.cycle.lactation = { available: true, postpartum: true, enabled: true, description: '孕期写的一句' }; });
+    t.api.getState = (g => () => { const m = g(); m.cycleInfo = pp; return m; })(t.api.getState);
+    t.ui.refresh();
+    t.ui.open('cycle');
+    assert.equal(byAria(overlays(t.doc)[0], '泌乳状态').value, '孕期写的一句');
+    t.ui.destroy();
+});
+
+test('0.1.15 pregnant discovery: current value inside 怎么告诉角色, tap to open and close, choices and texts kept, never changed by itself', async () => {
+    const { doc, api, ui } = pregSetup(s => { s.cycle.pregnancy.registration = { date: '2025-03-10', days: 59 }; s.cycle.discovery = 'partner'; s.cycle.discoveryTexts = { partner: '对方先看出来' }; });
+    ui.open('cycle');
+    const ov = () => overlays(doc)[0];
+    const cur = () => byAria(ov(), '修改谁先发现') || byAria(ov(), '收起谁先发现');
+    assert.equal(cur().textContent, '角色', 'no reliable name: 角色');
+    assert.equal(cur().getAttribute('aria-expanded'), 'false');
+    assert.equal(byAria(ov(), '谁先发现'), undefined);
+    assert.ok(ov().findAll(n => hasCls(n, 'rc-tell'))[0].contains(cur()));
+    cur().dispatch('click');
+    assert.ok(!api.calls.some(c => c[0] === 'updateCycle'), 'opening writes nothing');
+    assert.equal(cur().getAttribute('aria-expanded'), 'true');
+    const seg = () => byAria(ov(), '谁先发现');
+    for (const t of ['随机', '自己', '角色', '朋友', '意外', '自定义', '开场已知']) assert.ok(byText(seg(), t), t);
+    assert.equal(ov().findAll(n => n.attributes['data-discovery'] === 'partner')[0].value, '对方先看出来', 'edited text kept');
+    byText(seg(), '开场已知').dispatch('click');
+    await tick();
+    assert.deepEqual(api.calls.at(-1), ['updateCycle', { discovery: 'known' }]);
+    assert.equal(cur().textContent, '开场已知');
+    byText(seg(), '随机').dispatch('click');
+    await tick();
+    assert.deepEqual(api.calls.at(-1), ['updateCycle', { discovery: 'random' }]);
+    cur().dispatch('click');
+    assert.equal(seg(), undefined, 'closed again');
+    const n = api.calls.length;
+    ui.refresh(); ui.refresh();
+    assert.equal(api.calls.length, n, 'refresh never changes the choice');
+    assert.equal(cur().textContent, '随机');
+    ui.destroy();
+});
+
+test('0.1.15 style: pregnancy switches share one two-column row; discovery value ellipsizes on narrow phones', async () => {
+    const css = await (await import('node:fs/promises')).readFile(new URL('../style.css', import.meta.url), 'utf8');
+    assert.match(/\.rc-preg-switches\s*\{([^}]*)\}/.exec(css)?.[1] || '', /grid-template-columns:\s*repeat\(2, minmax\(0, 1fr\)\)/);
+    assert.match(/\.rc-lact-start\s*\{([^}]*)\}/.exec(css)?.[1] || '', /flex-wrap:\s*nowrap/);
+    assert.match(/\.rc-root \.rc-discovery-cur\s*\{([^}]*)\}/.exec(css)?.[1] || '', /text-overflow:\s*ellipsis/);
 });
 
 test('0.1.13 postpartum: no period countdown or empty phase lines, anchor entry kept with a hint, lactation shown even without a story date', async () => {
@@ -4550,25 +4775,27 @@ test('0.1.13 postpartum pause hides notice days, daily phases, ovulation and pro
     t.ui.destroy();
 });
 
-test('0.1.13 discovery 已经知道了: selectable, no box or explanation, title follows, switching back keeps edited text', async () => {
+test('0.1.13 discovery 开场已知: selectable, no box or explanation, title follows, switching back keeps edited text', async () => {
     const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; s.cycle.pregnancy = { enabled: true, probability: 0.2, conceivedDate: null }; s.cycle.discovery = 'partner'; s.cycle.discoveryTexts = { partner: '对方先看出来' }; });
     ui.open('cycle');
     const ov = () => overlays(doc)[0];
-    byText(byAria(ov(), '谁先发现'), '已经知道了').dispatch('click');
+    byText(byAria(ov(), '谁先发现'), '开场已知').dispatch('click');
     await tick();
     assert.deepEqual(api.calls.at(-1), ['updateCycle', { discovery: 'known' }]);
     const block = ov().findAll(n => hasCls(n, 'rc-discovery'))[0];
     assert.equal(block.findAll(n => n.tagName === 'TEXTAREA' || n.tagName === 'INPUT').length, 0, 'no edit box');
     assert.equal(block.findAll(n => hasCls(n, 'rc-hint')).length, 0, 'no explanation');
-    assert.equal(byText(byAria(ov(), '谁先发现'), '已经知道了').getAttribute('aria-checked'), 'true');
+    assert.equal(byText(byAria(ov(), '谁先发现'), '开场已知').getAttribute('aria-checked'), 'true');
     assert.ok(!block.closest('rc-fold'), 'discovery visible, not folded');
     assert.deepEqual(api.raw.cycle.discoveryTexts, { partner: '对方先看出来' }, 'edits kept');
-    byText(byAria(ov(), '谁先发现'), '对方').dispatch('click');
+    byText(byAria(ov(), '谁先发现'), '角色').dispatch('click');
     await tick();
     assert.equal(ov().findAll(n => n.attributes['data-discovery'] === 'partner')[0].value, '对方先看出来');
     // 已怀孕同样可选
     api.raw.cycle.pregnancy.conceivedDate = '2025-03-01'; api.raw.cycle.discovery = 'known'; ui.refresh();
-    assert.equal(byText(byAria(ov(), '谁先发现'), '已经知道了').getAttribute('aria-checked'), 'true');
+    assert.equal(byAria(ov(), '修改谁先发现').textContent, '开场已知');
+    byAria(ov(), '修改谁先发现').dispatch('click');
+    assert.equal(byText(byAria(ov(), '谁先发现'), '开场已知').getAttribute('aria-checked'), 'true');
     assert.match(ov().textContent, /孕 3 周 2 天/, 'pregnancy state unchanged');
     ui.destroy();
 });
@@ -4611,7 +4838,8 @@ test('0.1.13 story pregnancy: months only shows the original months and elapsed 
     assert.doesNotMatch(sum.textContent, FAKE_AGE);
     for (const gone of ['验孕棒', '已经怀孕']) assert.equal(byText(ov, gone), undefined, gone);
     assert.doesNotMatch(ov.textContent, /上次经期开始|浴血奋战|当前概率/);
-    assert.equal(byAria(ov, '谁先发现').findAll(n => n.attributes['aria-checked'] === 'true')[0].textContent, '已经知道了', 'known kept');
+    assert.equal(byAria(ov, '修改谁先发现').textContent, '开场已知', 'known kept');
+    assert.equal(byAria(ov, '谁先发现'), undefined, 'options closed until tapped');
     // 有剧情日可校准，但不预填虚构周数
     byText(ov, '校准孕期').dispatch('click');
     ov = overlays(doc)[0];
@@ -4790,7 +5018,10 @@ test('0.1.13 chat date off (memory off): calendar keeps story today, auto/manual
     const ov = openAdvanced(doc);
     const sw = ov.findAll(n => n.tagName === 'LABEL' && n.textContent.startsWith('聊天日期'))[0];
     assert.equal(sw.findAll(n => n.tagName === 'INPUT')[0].checked, false);
-    assert.match(sw.textContent, /日历照常；聊天不显示，不发给角色。/);
+    assert.equal(sw.textContent, '聊天日期', 'no note inside the switch: columns stay level');
+    const note = ov.findAll(n => hasCls(n, 'rc-row-note'))[0];
+    assert.match(note.textContent, /日历照常；聊天不显示，不发给角色。/);
+    assert.ok(hasCls(note.parentNode, 'rc-control') && !note.parentNode.findAll(n => hasCls(n, 'rc-toggles'))[0].contains(note), 'note is its own full row under the switches');
     assert.equal(ov.findAll(n => n.tagName === 'LABEL' && n.textContent.startsWith('告诉角色日期')).length, 0);
     assert.equal(profileOf(ov, 'date'), undefined, 'date not listed as sent');
     assert.deepEqual(injParts(injRow(ov, 'date')), ['日期', '不发送', '聊天日期已关闭']);
@@ -4831,10 +5062,11 @@ test('0.1.13 weather: a fully empty day whose place is hidden by the switches do
     let t = setupMulti(people);
     t.ui.open('calendar');
     let box = weatherShown(t.doc);
-    assert.match(box.textContent, /场所已按设置隐藏。/);
-    assert.doesNotMatch(box.textContent, /没识别|未识别/);
-    assert.equal(box.textContent.split('隐藏').length - 1, 1, 'said once');
-    assert.ok(byAria(box, '校正小满'), 'still correctable');
+    assert.doesNotMatch(box.textContent, /隐藏|地点未知/, 'no placeholder for a hidden place');
+    assert.doesNotMatch(box.textContent, /没识别|未识别|可补填/);
+    const rowU = box.findAll(n => hasCls(n, 'rc-wx-person') && n.attributes['data-person'] === 'user')[0];
+    assert.ok(rowU && rowU.findAll(n => hasCls(n, 'rc-wx-name'))[0].textContent === '小满', 'one full row for the person');
+    assert.equal(byAria(box, '校正小满').textContent, '校正', 'still correctable with a visible button');
     assert.ok(!t.api.calls.some(c => c[0] === 'updateSettings'), 'switches untouched');
     t.ui.destroy();
     t = setupMulti([{ ...people[0], hasHiddenPlace: false }]);
@@ -4847,14 +5079,17 @@ test('0.1.13 weather: a fully empty day whose place is hidden by the switches do
 
 // ---------- 0.1.14：孕期以月份为主、按月登记；真实天候引擎下隐藏场所；疑似孕期暂停周期发送 ----------
 test('0.1.14 months first: host displayMonths, old data estimate, under one month; weeks stay visible in the archive and profile only', () => {
-    let t = storyPregSetup({ ageKind: 'exact', months: null, elapsedDays: 0, weeks: 17, days: 3, dueDate: '2025-08-15', stage: 'middle', stageName: '孕中期' });
+    // 宿主 getPromptView 依据 cycle.pregnancy.story：给与 cycleInfo 一致的精确孕龄（17 周 3 天 = 122 天，记于当天剧情日）
+    let t = storyPregSetup({ ageKind: 'exact', months: null, elapsedDays: 0, weeks: 17, days: 3, dueDate: '2025-08-15', stage: 'middle', stageName: '孕中期' },
+        s => { s.cycle.pregnancy.story = { ...STORY_PREG, ageKind: 'exact', days: 122, months: null, date: s.storyDate }; });
     assert.equal(cycleChip(t.form).textContent, '约孕 4 个月', 'old data without displayMonths: (17w3d)/30.44 rounded');
     assert.deepEqual(scTexts(scCards(t.doc)[0]), ['3月10日 周一', '约孕 4 个月 · 孕中期']);
     t.ui.open('cycle');
     assert.equal(sumOf(t.doc).findAll(n => hasCls(n, 'rc-big'))[0].textContent, '约孕 4 个月（孕 17 周 3 天）');
     assert.match(sumOf(t.doc).textContent, /预产期 2025-08-15/);
     t.ui.open('settings');
-    assert.deepEqual(profileText(openAdvanced(t.doc), 'cycle'), ['约孕 4 个月（孕 17 周 3 天） · 孕中期']);
+    assert.match(t.api.getPromptView('cycle', 'notice').actual, /17\s*周\s*3\s*天/, 'default prompt sends exact weeks');
+    assert.deepEqual(profileText(openAdvanced(t.doc), 'cycle'), ['约孕 4 个月（孕 17 周 3 天） · 孕中期'], 'sent profile matches the actual exact text');
     t.ui.destroy();
 
     t = storyPregSetup({ ageKind: 'exact', months: null, elapsedDays: 0, weeks: 17, days: 3, dueDate: '2025-08-15', stage: 'middle', stageName: '孕中期', displayMonths: 5 });
@@ -4971,8 +5206,7 @@ test('0.1.14 real weather engine: place hidden, chat date and memory off; bar, s
     const ov = overlays(doc)[0];
     const box = weatherShown(doc);
     assert.ok(box.textContent.includes(temp));
-    assert.match(box.textContent, /场所已隐藏/);
-    assert.doesNotMatch(box.textContent, /没识别|地点未知/);
+    assert.doesNotMatch(box.textContent, /场所已隐藏|没识别|地点未知/, 'no placeholder: just the scene weather');
     assert.doesNotMatch(doc.documentElement.textContent, SECRET, 'hidden place never shown anywhere');
     assert.match(storyCard(ov).textContent, /天星历四百一十七年夏 酉时初刻/);
     ov.findAll(n => n.attributes['aria-label'] === '0417-06-20')[0].dispatch('click');
@@ -4999,4 +5233,514 @@ test('0.1.14 suspected pregnancy (cycleSharingSuppressed): the normal phase is n
     const ctl = setupCard();
     assert.ok(ctl.api.getPromptView('cycle', 'notice').actual, 'control: sent without the flag');
     ctl.ui.destroy();
+});
+
+// ---------- 0.1.15：谁先发现用角色名与“开场已知”；我的方案；设置顶部；天候场景一行 ----------
+test('0.1.15 discovery: partner shows the host partner name in options, title, aria and the default line only; own text and storage untouched; switching cards drops the old name', async () => {
+    const { DEFAULT_DISCOVERY_TEXTS } = await import('../cycle.js');
+    const long = '阿尔忒弥斯·月影·长长长长的名字';
+    const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; s.cycle.pregnancy = { enabled: true, probability: 0.2, conceivedDate: null }; s.discoveryPartnerName = '沈知远'; s.weatherChatKey = 'chat-a'; });
+    ui.open('cycle');
+    const ov = () => overlays(doc)[0];
+    const seg = () => byAria(ov(), '谁先发现');
+    assert.deepEqual(seg().children.map(b => b.textContent), ['随机', '自己', '沈知远', '朋友', '意外', '自定义', '开场已知']);
+    assert.match(ov().textContent, /从自己、沈知远、朋友、意外四种里选一种/);
+    byText(seg(), '沈知远').dispatch('click');
+    await tick();
+    assert.deepEqual(api.calls.at(-1), ['updateCycle', { discovery: 'partner' }], 'logic key unchanged');
+    const box = () => ov().findAll(n => n.attributes['data-discovery'] === 'partner')[0];
+    assert.equal(box().attributes['aria-label'], '沈知远发现的方式');
+    assert.ok(box().value.startsWith('沈知远'), 'default line opens with the name');
+    assert.equal(box().value, DEFAULT_DISCOVERY_TEXTS.partner.replace(/^(角色|对方)/, '沈知远'));
+    const n0 = api.calls.length;
+    pick(box(), box().value);
+    await tick();
+    assert.equal(api.calls.length, n0, 'unchanged default with the name is never saved');
+    assert.equal(api.raw.cycle.discoveryTexts, undefined, 'name not written into storage');
+    // 自己改过的原样保留，不替换名字
+    api.raw.cycle.discoveryTexts = { partner: '对方先看出来' }; ui.refresh();
+    assert.equal(box().value, '对方先看出来');
+    // 已孕：当前值同样显示名字；长名省略但完整名在 title
+    api.raw.cycle.pregnancy.conceivedDate = '2025-03-01'; api.raw.discoveryPartnerName = long; ui.refresh();
+    const cur = byAria(ov(), '修改谁先发现');
+    assert.equal(cur.textContent, long);
+    cur.dispatch('click');
+    assert.equal(byText(seg(), long).attributes.title, long, 'full name kept for narrow screens');
+    // 切卡：宿主没给可靠名字时只写“角色”，不沿用上一张卡
+    api.raw.weatherChatKey = 'chat-b'; api.raw.discoveryPartnerName = ''; ui.refresh();
+    assert.equal(byAria(ov(), '修改谁先发现').textContent, '角色', 'no stale name, folded again on a new chat');
+    assert.doesNotMatch(ov().textContent, /沈知远|阿尔忒弥斯/);
+    ui.destroy();
+});
+
+function schemeSetup(mut) {
+    const t = setup(s => { s.settings.onboardingDone = true; s.cycleSchemes = [{ id: 'k1', name: '温柔经期' }]; s.cycleSchemeShared = false; s.personaName = '小满'; mut?.(s); });
+    const { api, ui } = t;
+    api.saveCycleScheme = async (name, replaceId) => {
+        api.calls.push(replaceId == null ? ['saveCycleScheme', name] : ['saveCycleScheme', name, replaceId]);
+        if (replaceId == null) api.raw.cycleSchemes = [...api.raw.cycleSchemes, { id: 'k' + (api.raw.cycleSchemes.length + 1), name }];
+        ui.refresh();
+        return 'id';
+    };
+    api.applyCycleScheme = async id => { api.calls.push(['applyCycleScheme', id]); ui.refresh(); };
+    api.deleteCycleScheme = async id => { api.calls.push(['deleteCycleScheme', id]); api.raw.cycleSchemes = api.raw.cycleSchemes.filter(x => x.id !== id); ui.refresh(); };
+    ui.open('settings');
+    return t;
+}
+const schemeCalls = api => api.calls.filter(c => /CycleScheme$/.test(c[0]));
+
+test('0.1.15 schemes: one collapsed line after the share switch; open to save 1–40 chars, duplicate and empty rejected locally', async () => {
+    const { doc, api, ui } = schemeSetup();
+    const ov = () => overlays(doc)[0];
+    const share = ov().findAll(n => hasCls(n, 'rc-share'))[0];
+    assert.ok(share && labelInput(share, '同一玩家人设共享周期'), 'share switch in its own card');
+    const cards = ov().querySelector('rc-body').findAll(n => hasCls(n, 'rc-card'));
+    assert.ok(cards.indexOf(share) === cards.findIndex(n => hasCls(n, 'rc-control')) + 1, 'right after the send preview card');
+    const tg = () => byAria(ov(), '展开我的方案') || byAria(ov(), '收起我的方案');
+    assert.equal(tg().attributes['aria-expanded'], 'false');
+    assert.equal(byAria(ov(), '方案名称'), undefined, 'collapsed by default: no form');
+    assert.equal(ov().findAll(n => hasCls(n, 'rc-scheme-item')).length, 0);
+    tg().dispatch('click');
+    const name = () => byAria(ov(), '方案名称');
+    assert.equal(name().attributes.maxlength, '40');
+    for (const [v, msg] of [['  ', '请先填写方案名称。'], ['温柔经期', '已有同名方案，请换个名称，或选择更新原方案。']]) {
+        pick(name(), v, 'input');
+        byText(ov(), '保存当前').dispatch('click');
+        await tick();
+        assert.match(ov().textContent, new RegExp(msg.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+    }
+    assert.equal(schemeCalls(api).length, 0, 'invalid names never reach the host');
+    // 输入只改草稿，不重建（焦点不丢）
+    const box = name(); box.value = '日常'; box.dispatch('input');
+    assert.equal(name(), box);
+    assert.equal(ui.hasUnsavedWork(), true, 'typed name is a draft');
+    byText(ov(), '保存当前').dispatch('click');
+    await tick(); await tick();
+    assert.deepEqual(schemeCalls(api).at(-1), ['saveCycleScheme', '日常']);
+    assert.equal(name().value, '', 'cleared after saving');
+    assert.deepEqual(ov().findAll(n => hasCls(n, 'rc-scheme-name')).map(n => n.textContent), ['温柔经期', '日常']);
+    ui.destroy();
+});
+
+test('0.1.15 schemes: apply, update and delete each ask in place, cancel writes nothing; shared persona warned; switching persona drops drafts and confirms', async () => {
+    const { doc, api, ui } = schemeSetup(s => { s.cycleSchemeShared = true; });
+    const ov = () => overlays(doc)[0];
+    byAria(ov(), '展开我的方案').dispatch('click');
+    const item = () => ov().findAll(n => n.attributes['data-scheme'] === 'k1')[0];
+    for (const [btnText, label, ok, call] of [
+        ['套用', '确认套用', '套用', ['applyCycleScheme', 'k1']],
+        ['更新', '确认更新', '覆盖', ['saveCycleScheme', '温柔经期', 'k1']],
+        ['删除', '确认删除', '删除', ['deleteCycleScheme', 'k1']],
+    ]) {
+        byText(item(), btnText).dispatch('click');
+        assert.equal(schemeCalls(api).length, 0, btnText + ': first tap only asks');
+        const box = byAria(item(), label);
+        assert.ok(box, label + ' shown in place');
+        assert.equal(globalThis.confirm, undefined, 'no native dialog');
+        if (btnText === '套用') {
+            assert.match(box.textContent, /同一玩家人设的其他聊天也会跟着改/, 'shared range explained before applying');
+            assert.match(box.textContent, /日期和孕期记录不变/);
+        }
+        byText(box, '取消').dispatch('click');
+        assert.equal(byAria(item(), label), undefined);
+        assert.equal(schemeCalls(api).length, 0, 'cancel writes nothing');
+        byText(item(), btnText).dispatch('click');
+        byText(byAria(item(), label), ok).dispatch('click');
+        await tick(); await tick();
+        assert.deepEqual(schemeCalls(api).at(-1), call);
+        api.calls.length = 0;
+        if (btnText === '删除') break;
+    }
+    assert.equal(item(), undefined, 'deleted from the list');
+    // 不共享时套用不提共享范围
+    api.raw.cycleSchemes = [{ id: 'k2', name: '另一套' }]; api.raw.cycleSchemeShared = false; ui.refresh();
+    byText(ov().findAll(n => n.attributes['data-scheme'] === 'k2')[0], '套用').dispatch('click');
+    assert.doesNotMatch(byAria(ov(), '确认套用').textContent, /其他聊天/);
+    // 换玩家人设：方案草稿与确认都取消
+    pick(byAria(ov(), '方案名称'), '半截', 'input');
+    api.raw.personaName = '阿九'; ui.refresh();
+    assert.equal(byAria(ov(), '确认套用'), undefined, 'confirm dropped');
+    assert.equal(byAria(ov(), '方案名称'), undefined, 'collapsed again');
+    assert.equal(ui.hasUnsavedWork(), false, 'draft dropped');
+    assert.equal(schemeCalls(api).length, 0);
+    ui.destroy();
+});
+
+test('0.1.15 settings top: two level columns in a fixed order, bar and story card paired, date-off note on its own row, send switches then preview, share and schemes after', async () => {
+    const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; });
+    ui.open('settings');
+    let ctl = overlays(doc)[0].findAll(n => hasCls(n, 'rc-control'))[0];
+    const grid = () => ctl.children.find(n => n.className === 'rc-toggles');
+    const names = () => grid().children.map(n => n.textContent);
+    assert.deepEqual(names(), ['聊天日期', '天候', '纪念日', '提醒', '周期', '细栏', '剧情状态栏'], 'related switches together, bar and story card last as a pair');
+    assert.ok(hasCls(grid().children[5], 'rc-pair-start'), '细栏 starts its own row');
+    assert.ok(grid().children.every(n => n.findAll(x => hasCls(x, 'rc-hint')).length === 0), 'no notes inside switches');
+    assert.ok(hasCls(ctl.children[0], 'rc-master'), 'master switch first');
+    assert.ok(hasCls(ctl.children.at(-1), 'rc-sendview'), 'preview last in the card');
+    assert.ok(hasCls(ctl.children.at(-2), 'rc-send'), 'send switches right before the preview');
+    assert.equal(ctl.findAll(n => n.tagName === 'DETAILS').length, 0, 'nothing folded in between');
+    assert.equal(ctl.findAll(n => n.tagName === 'LABEL' && n.textContent.startsWith('同一玩家人设共享周期')).length, 0, 'share switch moved after the preview');
+    // 关闭聊天日期：说明另起整行，开关仍只有名字
+    const date = labelInput(grid(), '聊天日期'); date.checked = false; date.dispatch('change');
+    await tick();
+    assert.deepEqual(api.calls.at(-1), ['updateSettings', { timeEnabled: false }]);
+    ctl = overlays(doc)[0].findAll(n => hasCls(n, 'rc-control'))[0];
+    assert.equal(grid().children[0].textContent, '聊天日期');
+    const note = ctl.children.find(n => hasCls(n, 'rc-row-note'));
+    assert.ok(note && ctl.children.indexOf(note) === ctl.children.indexOf(grid()) + 1, 'note right under the switch grid');
+    assert.deepEqual(names(), ['聊天日期', '天候', '纪念日', '提醒', '周期', '细栏', '剧情状态栏'], 'order unchanged when off');
+    // 剧情状态栏仍只改自己的开关
+    const sc = labelInput(grid(), '剧情状态栏'); sc.checked = true; sc.dispatch('change');
+    await tick();
+    assert.deepEqual(api.calls.at(-1), ['updateSettings', { storyCardEnabled: true }]);
+    ui.destroy();
+    const css = await (await import('node:fs/promises')).readFile(new URL('../style.css', import.meta.url), 'utf8');
+    assert.match(/\.rc-control > \.rc-toggles\s*\{([^}]*)\}/.exec(css)?.[1] || '', /grid-template-columns:\s*repeat\(2, minmax\(0, 1fr\)\)/, 'two equal columns');
+    assert.match(/\.rc-control > \.rc-toggles\s*\{([^}]*)\}/.exec(css)?.[1] || '', /align-items:\s*center/);
+    assert.match(/\.rc-control > \.rc-toggles > \.rc-switch\s*\{([^}]*)\}/.exec(css)?.[1] || '', /min-height:\s*32px/, 'same row height, touchable');
+    assert.match(/\.rc-control > \.rc-toggles \.rc-switch-text\s*\{([^}]*)\}/.exec(css)?.[1] || '', /white-space:\s*nowrap/, 'labels on one baseline');
+    assert.match(/\.rc-control > \.rc-toggles > \.rc-pair-start\s*\{([^}]*)\}/.exec(css)?.[1] || '', /grid-column:\s*1/);
+});
+
+// 天候截图场景：地区和场所全关，只有角色有天气，玩家无记录
+const wxRows = doc => overlays(doc)[0].findAll(n => hasCls(n, 'rc-wx-person'));
+const rowOf = (doc, id) => wxRows(doc).find(n => n.attributes['data-person'] === id);
+const rowName = r => r.findAll(n => hasCls(n, 'rc-wx-name'))[0].textContent;
+test('0.1.15 weather screenshot: location off, one person has weather, the other none: one current scene, no placeholders, each person a full row with a visible 校正', async () => {
+    const people = [
+        { id: 'user', name: '小满', region: '', place: '', room: '', weather: null, temperature: null, hasFacts: false, hasHiddenPlace: true, locks: {} },
+        { id: 'character', name: '沈知远', region: '', place: '', room: '', weather: '雨', temperature: 24, temperatureMin: 18, temperatureMax: 25, hasFacts: true, hasHiddenPlace: true, outdoorGroupId: 'g1', locks: {} },
+    ];
+    const t = setupMulti(people);
+    Object.assign(t.api.raw.settings, { weatherRegion: false, weatherPlace: false });
+    t.ui.refresh();
+    t.ui.open('calendar');
+    const box = weatherShown(t.doc);
+    assert.doesNotMatch(box.textContent, /地点未知|场所已隐藏|已按设置隐藏|未识别|可补填|位置暂不可校正/, 'no fake placeholders or repeats');
+    const scenes = box.findAll(n => hasCls(n, 'rc-wx-scene'));
+    assert.equal(scenes.length, 1);
+    assert.ok(hasCls(scenes[0], 'rc-wx-shared'), 'shown as the current scene');
+    const line = scenes[0].findAll(n => hasCls(n, 'rc-wx-line'))[0];
+    assert.ok(line && !line.closest('rc-wx-person'), 'scene weather on its own line, not owned by one name');
+    assert.equal(line.textContent, '雨 · 室外24° · 今日18°至25°', 'no place: the scene weather directly');
+    assert.deepEqual(wxRows(t.doc).map(rowName), ['小满', '沈知远'], 'both on full rows, player first');
+    for (const id of ['user', 'character']) {
+        const prow = rowOf(t.doc, id).findAll(n => hasCls(n, 'rc-wx-prow'))[0];
+        assert.equal(prow.children[0].textContent, rowName(rowOf(t.doc, id)), 'name on the left');
+        assert.equal(prow.children.at(-1).tagName, 'BUTTON');
+        assert.equal(prow.children.at(-1).textContent, '校正', 'visible 校正 on the right');
+    }
+    assert.equal(rowOf(t.doc, 'user').findAll(n => hasCls(n, 'rc-item-title') || hasCls(n, 'rc-wx-sky')).length, 0, 'no place or weather invented for the player');
+    assert.doesNotMatch(box.textContent, /g1/, 'group id never shown');
+    // 名字本身不是按钮；点“校正”才编辑，编辑框不重复名字，可取消、可保存
+    assert.equal(rowOf(t.doc, 'user').findAll(n => hasCls(n, 'rc-wx-name'))[0].tagName, 'SPAN');
+    byAria(box, '校正小满').dispatch('click');
+    let ed = weatherShown(t.doc).findAll(n => hasCls(n, 'rc-wx-edit'))[0];
+    assert.ok(rowOf(t.doc, 'user').contains(ed));
+    assert.equal(ed.findAll(n => n.tagName === 'B').length, 0, 'no repeated name');
+    assert.equal(byAria(ed, '地区'), undefined); assert.equal(byAria(ed, '场所'), undefined);
+    assert.doesNotMatch(ed.textContent, /已关闭/, 'no long explanation when location is off');
+    assert.ok(byAria(ed, '天气') && byAria(ed, '室外°C') && byAria(ed, '室内°C') && byAria(ed, '气候'), 'weather, temperature, indoor and climate directly');
+    byText(ed, '取消').dispatch('click');
+    assert.equal(weatherShown(t.doc).findAll(n => hasCls(n, 'rc-wx-edit')).length, 0);
+    byAria(weatherShown(t.doc), '校正小满').dispatch('click');
+    ed = weatherShown(t.doc).findAll(n => hasCls(n, 'rc-wx-edit'))[0];
+    pick(byAria(ed, '天气'), '雨', 'input');
+    byText(ed, '保存').dispatch('click');
+    await tick(); await tick();
+    assert.deepEqual(t.api.calls.at(-1), ['setWeatherPerson', 'user', '{"weather":"雨"}'], 'only the changed field, own id');
+    t.ui.destroy();
+});
+
+test('0.1.15 weather groups: same outdoorGroupId merges even with regions hidden; different ids stay apart at the same weather; legacy without ids unchanged', async () => {
+    const { outdoorGroups } = await import('../ui.js');
+    const P = (id, gid, extra = {}) => ({ id, name: id, region: '', place: '', room: '', weather: '晴', temperature: 20, hasFacts: true, locks: {}, ...(gid ? { outdoorGroupId: gid } : {}), ...extra });
+    assert.equal(outdoorGroups([P('user', 'a'), P('character', 'a')]).length, 1, 'same city, hidden region: one scene');
+    assert.equal(outdoorGroups([P('user', 'a'), P('character', 'b')]).length, 2, 'two hidden cities with the same weather are not merged');
+    assert.equal(outdoorGroups([P('user', 'a'), P('character', 'a', { weather: '雨' })]).length, 2, 'same id but conflicting weather: apart');
+    assert.equal(outdoorGroups([P('user'), P('character')]).length, 1, 'legacy: same weather without place merges as before');
+    assert.equal(outdoorGroups([P('user', '', { region: '东京' }), P('character', '', { region: '北京' })]).length, 2, 'legacy: different cities apart');
+    // 界面：异地同温各自一行，名字旁是各自的地点和天气
+    const t = setupMulti([P('user', 'a', { name: '小满', region: '上海' }), P('person:林乔', 'b', { name: '林乔', region: '东京' })]);
+    t.ui.open('calendar');
+    const box = weatherShown(t.doc);
+    assert.equal(box.findAll(n => hasCls(n, 'rc-wx-scene')).length, 2);
+    assert.equal(box.findAll(n => hasCls(n, 'rc-wx-line')).length, 0, 'single-person scenes: details beside the name');
+    for (const [id, city] of [['user', '上海'], ['person:林乔', '东京']]) {
+        const r = rowOf(t.doc, id);
+        assert.equal(r.findAll(n => hasCls(n, 'rc-item-title'))[0].textContent, city);
+        assert.equal(r.findAll(n => hasCls(n, 'rc-wx-sky'))[0].textContent, '晴 · 室外20°');
+    }
+    t.ui.destroy();
+});
+
+test('0.1.15 weather: same city different places and rooms keep personal differences; long names stay readable; a solo lock sits beside its field', async () => {
+    const long = '阿尔忒弥斯·月影·长长长长的名字';
+    const people = [
+        { id: 'user', name: '小满', region: '首尔', place: '公寓', room: '卧室', weather: '晴', temperature: 8, indoorTemperature: 22, hasFacts: true, outdoorGroupId: 's', locks: {} },
+        { id: 'character', name: long, region: '首尔', place: '咖啡馆', room: '', weather: '晴', temperature: 8, hasFacts: true, outdoorGroupId: 's', locks: {} },
+    ];
+    let t = setupMulti(people);
+    t.ui.open('calendar');
+    let box = weatherShown(t.doc);
+    const line = box.findAll(n => hasCls(n, 'rc-wx-line'))[0];
+    assert.equal(line.textContent, '首尔晴 · 室外8°', 'place and shared weather on one line');
+    assert.equal(line.findAll(n => hasCls(n, 'rc-item-title'))[0].textContent, '首尔');
+    const extra = id => rowOf(t.doc, id).findAll(n => hasCls(n, 'rc-wx-extra'))[0]?.textContent;
+    assert.equal(extra('user'), '公寓 · 卧室 · 室内22°');
+    assert.equal(extra('character'), '咖啡馆');
+    const nm = rowOf(t.doc, 'character').findAll(n => hasCls(n, 'rc-wx-name'))[0];
+    assert.equal(nm.attributes.title, long, 'full long name kept');
+    assert.ok(byAria(box, '校正' + long), 'long name still has its 校正');
+    t.ui.destroy();
+    const css = await (await import('node:fs/promises')).readFile(new URL('../style.css', import.meta.url), 'utf8');
+    assert.match(/\.rc-wx-name\s*\{([^}]*)\}/.exec(css)?.[1] || '', /text-overflow:\s*ellipsis/);
+    const prow = /\.rc-wx-prow\s*\{([^}]*)\}/.exec(css)?.[1] || '';
+    assert.match(prow, /grid-template-columns:\s*minmax\(0, max-content\) minmax\(0, 1fr\) auto/, 'name left, info middle, 校正 right');
+    assert.match(/\.rc-wx-info\s*\{([^}]*)\}/.exec(css)?.[1] || '', /flex-wrap:\s*wrap/, 'info wraps on narrow phones instead of clipping');
+    // 一个人且锁了地点：锁在地点旁
+    t = setupMulti([{ ...people[0], locks: { location: true } }]);
+    t.ui.open('calendar');
+    box = weatherShown(t.doc);
+    assert.equal(box.findAll(n => hasCls(n, 'rc-item-title'))[0].findAll(n => n.attributes['data-lock'] === 'location').length, 1);
+    t.ui.destroy();
+});
+
+// ---------- 0.1.15 收尾：共同叙事提示、发送档案按实际原文写孕龄、方案提示、魔法棒 ----------
+test('0.1.15 guidance: one editable line at the end of the send preview; default, custom, restore and off; drafts kept without rebuilding', async () => {
+    const DF = '这些状态只作剧情背景。';
+    const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; s.defaultBackgroundGuidance = DF; s.backgroundGuidance = DF; });
+    ui.open('settings');
+    const ov = () => overlays(doc)[0];
+    const sendBox = () => ov().findAll(n => hasCls(n, 'rc-sendview'))[0];
+    const area = () => byAria(ov(), '共同叙事提示');
+    const guide = () => sendBox().findAll(n => hasCls(n, 'rc-guide'))[0];
+    assert.ok(guide() && sendBox().children.at(-1) === guide(), 'at the end of the preview');
+    assert.equal(ov().findAll(n => n.tagName === 'TEXTAREA' && n.attributes['aria-label'] === '共同叙事提示').length, 1, 'shown once');
+    assert.equal(guide().findAll(n => n.tagName === 'DETAILS').length, 0, 'no fold');
+    assert.equal(area().value, DF, 'null/missing: default text');
+    assert.equal(labelInput(guide(), '共同叙事提示').checked, true);
+    assert.match(guide().textContent, /附在发送内容末尾一次/);
+    assert.equal(sendBox().textContent.split(DF).length - 1, 0, 'not repeated as a preview row (only in the box value)');
+    // 草稿：输入不重建，刷新保留，可撤销
+    const a0 = area(); a0.value = '少报数字，多写感受。'; a0.dispatch('input');
+    assert.equal(area(), a0, 'typing does not rebuild');
+    assert.equal(ui.hasUnsavedWork(), true);
+    ui.refresh();
+    assert.equal(area().value, '少报数字，多写感受。', 'draft kept across refresh');
+    byText(guide(), '保存').dispatch('click');
+    await tick(); await tick();
+    assert.deepEqual(api.calls.at(-1), ['updateSettings', { backgroundGuidance: '少报数字，多写感受。' }]);
+    assert.equal(ui.hasUnsavedWork(), false);
+    // 自定义后可恢复默认（传 null）
+    byText(guide(), '恢复默认').dispatch('click');
+    await tick(); await tick();
+    assert.deepEqual(api.calls.at(-1), ['updateSettings', { backgroundGuidance: null }]);
+    assert.equal(area().value, DF);
+    assert.equal(byText(guide(), '恢复默认'), undefined, 'default: no restore button');
+    // 清空保存也恢复默认，不当作停用
+    pick(area(), '  ', 'input');
+    byText(guide(), '保存').dispatch('click');
+    await tick();
+    assert.ok(!api.calls.some(c => c[0] === 'updateSettings' && c[1].backgroundGuidance === ''), 'blank never disables');
+    // 停用：只留开关，明确写入 ''
+    const cb = labelInput(guide(), '共同叙事提示'); cb.checked = false; cb.dispatch('change');
+    await tick();
+    assert.deepEqual(api.calls.at(-1), ['updateSettings', { backgroundGuidance: '' }]);
+    assert.equal(area(), undefined, 'off: no editor');
+    assert.ok(labelInput(guide(), '共同叙事提示'));
+    const cb2 = labelInput(guide(), '共同叙事提示'); cb2.checked = true; cb2.dispatch('change');
+    await tick();
+    assert.deepEqual(api.calls.at(-1), ['updateSettings', { backgroundGuidance: null }]);
+    // 本次没附带：不说“附在末尾”
+    api.raw.backgroundGuidance = ''; ui.refresh();
+    assert.doesNotMatch(guide().textContent, /附在发送内容末尾/);
+    // 总发送关闭：不出现
+    api.raw.settings.injectEnabled = false; ui.refresh();
+    assert.equal(guide(), undefined, 'send off: hidden');
+    // 预览仍紧接发给角色开关
+    const ctl = ov().findAll(n => hasCls(n, 'rc-control'))[0];
+    assert.ok(hasCls(ctl.children.at(-2), 'rc-send') && hasCls(ctl.children.at(-1), 'rc-sendview'));
+    ui.destroy();
+});
+
+test('0.1.15 sent profile writes the pregnancy age as actually sent: months when the text has no weeks, weeks only when sent; archive keeps exact weeks', () => {
+    const P = { ageKind: 'exact', months: null, elapsedDays: 0, weeks: 16, days: 2, dueDate: '2025-08-20', stage: 'middle', stageName: '孕中期', displayMonths: 4 };
+    const run = sent => {
+        const t = storyPregSetup(P);
+        const view = t.api.getPromptView;
+        t.api.getPromptView = (k, mode) => (k === 'cycle' ? { ...view(k, mode), actual: mode === 'notice' ? sent : '' } : view(k, mode));
+        const get = t.api.getState;
+        t.api.getState = () => ({ ...get(), preview: sent });
+        t.ui.refresh();
+        t.ui.open('settings');
+        const out = profileText(overlays(t.doc)[0], 'cycle');
+        t.ui.open('cycle');
+        const big = sumOf(t.doc).findAll(n => hasCls(n, 'rc-big'))[0].textContent;
+        t.ui.destroy();
+        return [out, big];
+    };
+    let [out, big] = run('孕期：约4个月；孕中期');
+    assert.deepEqual(out, ['约孕 4 个月 · 孕中期'], 'default prompt: months only');
+    assert.doesNotMatch(out.join(), /16 ?周/, 'no weeks that were not sent');
+    assert.equal(big, '约孕 4 个月（孕 16 周 2 天）', 'archive keeps exact weeks');
+    [out] = run('孕期：16周2天；孕中期');
+    assert.deepEqual(out, ['约孕 4 个月（孕 16 周 2 天） · 孕中期'], 'custom template with weeks: shown as sent');
+    [out] = run('已怀孕；孕中期');
+    assert.deepEqual(out, ['已怀孕 · 孕中期'], 'under a month or unknown: only pregnant');
+});
+
+test('0.1.15 schemes: applying tells when the lactation start month waits for the next switch-on; null says nothing; switching chat drops the confirm', async () => {
+    const { doc, api, ui } = schemeSetup(s => { s.weatherChatKey = 'chat-a'; s.cycle.lactation = { available: true, enabled: true, nextStartMonth: null }; });
+    const ov = () => overlays(doc)[0];
+    api.applyCycleScheme = async id => { api.calls.push(['applyCycleScheme', id]); api.raw.cycle.lactation.nextStartMonth = api.nextMonth ?? null; ui.refresh(); };
+    byAria(ov(), '展开我的方案').dispatch('click');
+    const item = () => ov().findAll(n => n.attributes['data-scheme'] === 'k1')[0];
+    const apply = async () => { byText(item(), '套用').dispatch('click'); byText(byAria(item(), '确认套用'), '套用').dispatch('click'); await tick(); await tick(); };
+    await apply();
+    assert.equal(ov().findAll(n => hasCls(n, 'rc-scheme-note')).length, 0, 'null: no note');
+    api.nextMonth = 5;
+    await apply();
+    assert.equal(ov().findAll(n => hasCls(n, 'rc-scheme-note'))[0].textContent, '泌乳从孕 5 个月开始，下次开启泌乳时生效。');
+    // 切卡：旧确认与提示不带过去
+    byText(item(), '删除').dispatch('click');
+    assert.ok(byAria(item(), '确认删除'));
+    api.raw.weatherChatKey = 'chat-b'; ui.refresh();
+    assert.equal(byAria(ov(), '确认删除'), undefined, 'confirm dropped on chat switch');
+    assert.equal(ov().findAll(n => hasCls(n, 'rc-scheme-note')).length, 0);
+    assert.ok(!api.calls.some(c => c[0] === 'deleteCycleScheme'));
+    ui.destroy();
+});
+
+test('0.1.15 wand: an adopted old menu item loses flexGap5; still one item, click opens, destroy removes it', async () => {
+    const env = makeDocument();
+    globalThis.document = env.doc;
+    const menu = env.doc.getElementById('extensionsMenu');
+    const old = env.doc.createElement('div');
+    old.setAttribute('id', 'rc_wand'); old.className = 'list-group-item flex-container flexGap5 interactable';
+    menu.appendChild(old);
+    const s = defaultState(); s.settings.onboardingDone = true;
+    const api = makeApi(s);
+    const ui = mountUI(api); api.bind(ui);
+    const items = menu.findAll(n => n.attributes.id === 'rc_wand' || n.id === 'rc_wand');
+    assert.equal(items.length, 1, 'no duplicate');
+    assert.ok(!hasCls(env.doc.getElementById('rc_wand'), 'flexGap5'));
+    assert.equal(env.doc.getElementById('rc_wand').parentNode, menu, 'direct parent kept');
+    ui.destroy();
+    assert.equal(env.doc.getElementById('rc_wand'), null);
+});
+
+test('0.1.15 guidance: turning back on restores the custom text the host backed up; without a backup it is null; restore default sends null', async () => {
+    const DF = '这些状态只作剧情背景。';
+    const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; s.defaultBackgroundGuidance = DF; s.settings.backgroundGuidance = '少报数字。'; });
+    ui.open('settings');
+    const guide = () => overlays(doc)[0].findAll(n => hasCls(n, 'rc-guide'))[0];
+    const flip = async v => { const cb = labelInput(guide(), '共同叙事提示'); cb.checked = v; cb.dispatch('change'); await tick(); };
+    await flip(false);
+    assert.deepEqual(api.calls.at(-1), ['updateSettings', { backgroundGuidance: '' }]);
+    // 宿主在从非空自定义关闭时备份
+    api.raw.settings.backgroundGuidanceSaved = '少报数字。'; ui.refresh();
+    await flip(true);
+    assert.deepEqual(api.calls.at(-1), ['updateSettings', { backgroundGuidance: '少报数字。' }], 'custom text comes back');
+    assert.equal(byAria(overlays(doc)[0], '共同叙事提示').value, '少报数字。');
+    byText(guide(), '恢复默认').dispatch('click');
+    await tick(); await tick();
+    assert.deepEqual(api.calls.at(-1), ['updateSettings', { backgroundGuidance: null }]);
+    // 宿主在恢复默认时清空备份：再关再开即默认
+    delete api.raw.settings.backgroundGuidanceSaved; ui.refresh();
+    await flip(false);
+    await flip(true);
+    assert.deepEqual(api.calls.at(-1), ['updateSettings', { backgroundGuidance: null }], 'no backup: default');
+    ui.destroy();
+});
+
+test('0.1.15 schemes: confirm and draft follow host cycleSchemeScope; same persona name and no weather still drops them on a scope change; old hosts fall back', async () => {
+    const { doc, api, ui } = schemeSetup(s => { s.cycleSchemeScope = 'chat-a|avatar-1'; s.personaName = '小满'; delete s.weather; });
+    const ov = () => overlays(doc)[0];
+    byAria(ov(), '展开我的方案').dispatch('click');
+    const item = () => ov().findAll(n => n.attributes['data-scheme'] === 'k1')[0];
+    pick(byAria(ov(), '方案名称'), '草稿', 'input');
+    byText(item(), '套用').dispatch('click');
+    // 同一范围的刷新不丢
+    ui.refresh();
+    assert.ok(byAria(ov(), '确认套用') && byAria(ov(), '方案名称').value === '草稿', 'kept within the same scope');
+    // 人设名不变、也没有天候，只是宿主范围变了：确认与草稿都取消
+    api.raw.cycleSchemeScope = 'chat-b|avatar-1'; ui.refresh();
+    assert.equal(byAria(ov(), '确认套用'), undefined, 'confirm dropped on scope change');
+    assert.equal(byAria(ov(), '方案名称'), undefined);
+    assert.equal(ui.hasUnsavedWork(), false);
+    assert.ok(!api.calls.some(c => c[0] === 'applyCycleScheme'), 'never applied to the other chat');
+    // 范围为 null 也算一次变化
+    byAria(ov(), '展开我的方案').dispatch('click');
+    byText(item(), '删除').dispatch('click');
+    api.raw.cycleSchemeScope = null; ui.refresh();
+    assert.equal(byAria(ov(), '确认删除'), undefined);
+    ui.destroy();
+    // 旧宿主没有 cycleSchemeScope：仍按人设名回退
+    const old = schemeSetup();
+    byAria(overlays(old.doc)[0], '展开我的方案').dispatch('click');
+    byText(overlays(old.doc)[0].findAll(n => n.attributes['data-scheme'] === 'k1')[0], '套用').dispatch('click');
+    old.api.raw.personaName = '阿九'; old.ui.refresh();
+    assert.equal(byAria(overlays(old.doc)[0], '确认套用'), undefined, 'legacy fallback still works');
+    old.ui.destroy();
+});
+
+test('0.1.15 half months: 4.5 reads 孕 4 个半月 on the bar, story card, archive and sent profile, with no invented weeks or due date; exact ages keep whole months', () => {
+    const P = { ageKind: 'approximate', months: 4.5, elapsedDays: 0, weeks: null, days: null, dueDate: null, stage: 'middle', stageName: '孕中期', displayMonths: 4.5 };
+    let t = storyPregSetup(P);
+    const view = t.api.getPromptView;
+    t.api.getPromptView = (k, mode) => (k === 'cycle' ? { ...view(k, mode), actual: mode === 'notice' ? '孕期：约4个半月；孕中期' : '' } : view(k, mode));
+    const get = t.api.getState;
+    t.api.getState = () => ({ ...get(), preview: '孕期：约4个半月；孕中期' });
+    t.ui.refresh();
+    assert.equal(cycleChip(t.form).textContent, '孕 4 个半月', 'bar keeps the half month');
+    assert.deepEqual(scTexts(scCards(t.doc)[0]), ['3月10日 周一', '孕 4 个半月 · 孕中期']);
+    t.ui.open('cycle');
+    const sum = sumOf(t.doc);
+    assert.equal(sum.findAll(n => hasCls(n, 'rc-big'))[0].textContent, '孕 4 个半月');
+    assert.doesNotMatch(sum.textContent, /周|预产期|孕 5 个月|孕 4 个月/, 'not rounded, nothing invented');
+    t.ui.open('settings');
+    assert.deepEqual(profileText(openAdvanced(t.doc), 'cycle'), ['孕 4 个半月 · 孕中期']);
+    t.ui.destroy();
+    // 准确周天那档：约月数仍是整数，附真实周天
+    t = storyPregSetup({ ageKind: 'exact', months: null, elapsedDays: 0, weeks: 19, days: 4, dueDate: '2025-07-31', stage: 'middle', stageName: '孕中期', displayMonths: 4.6 });
+    assert.equal(cycleChip(t.form).textContent, '约孕 5 个月');
+    t.ui.destroy();
+});
+
+test('0.1.15 sent profile with a fake actual of only 已怀孕 or 约4个月 still shows the real text, archive keeps the exact weeks', () => {
+    const P = { ageKind: 'exact', months: null, elapsedDays: 0, weeks: 17, days: 3, dueDate: '2025-08-15', stage: 'middle', stageName: '孕中期', displayMonths: 4 };
+    for (const [sent, want] of [['已怀孕；孕中期', '已怀孕 · 孕中期'], ['孕期：约4个月；孕中期', '约孕 4 个月 · 孕中期']]) {
+        const t = storyPregSetup(P);
+        const view = t.api.getPromptView;
+        t.api.getPromptView = (k, mode) => (k === 'cycle' ? { ...view(k, mode), actual: mode === 'notice' ? sent : '' } : view(k, mode));
+        const get = t.api.getState;
+        t.api.getState = () => ({ ...get(), preview: sent });
+        t.ui.refresh();
+        t.ui.open('settings');
+        assert.deepEqual(profileText(openAdvanced(t.doc), 'cycle'), [want], sent);
+        t.ui.open('cycle');
+        assert.equal(sumOf(t.doc).findAll(n => hasCls(n, 'rc-big'))[0].textContent, '约孕 4 个月（孕 17 周 3 天）');
+        t.ui.destroy();
+    }
+});
+
+test('0.1.15 calibrating a half month: months box left empty with a hint to use weeks; 4.5 is rejected, never rounded or turned into 45', async () => {
+    const t = storyPregSetup({ ageKind: 'approximate', months: 4.5, elapsedDays: 0, weeks: null, days: null, dueDate: null, stage: 'middle', stageName: '孕中期', displayMonths: 4.5 });
+    t.api.registerPregnancyMonths = async m => { t.api.calls.push(['registerPregnancyMonths', m]); };
+    t.ui.open('cycle');
+    byText(overlays(t.doc)[0], '校准孕期').dispatch('click');
+    const reg = () => overlays(t.doc)[0].findAll(n => hasCls(n, 'rc-preg-reg'))[0];
+    assert.equal(reg().attributes['data-unit'], 'month');
+    assert.equal(byAria(reg(), '孕月').value, '', 'half month not prefilled as a whole number');
+    assert.match(reg().textContent, /现在是孕 4 个半月；按月只能填整数，可改按周/);
+    pick(byAria(reg(), '孕月'), '4.5', 'input');
+    assert.equal(byAria(reg(), '孕月').value, '4.5', 'not stripped to 45');
+    byText(reg(), '登记').dispatch('click');
+    await tick();
+    assert.ok(!t.api.calls.some(c => c[0] === 'registerPregnancyMonths'), 'not rounded and submitted');
+    assert.match(overlays(t.doc)[0].textContent, /半个月请改按周登记/);
+    byText(reg(), '按周').dispatch('click');
+    assert.ok(byAria(reg(), '孕周'), 'weeks entry available');
+    t.ui.destroy();
 });

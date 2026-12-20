@@ -22,6 +22,20 @@ test('明确玩家孕情识别周天、原月数和未知孕龄',()=>{
  const otherAge=detect(chat('你怀着身孕。怀孕四个月的是阿青。'),[date]);assert.equal(otherAge.ageKind,'unknown');
 });
 
+test('正文半月保留约数并按经过天数逐半月推进，不生成精确孕周或预产期',()=>{
+ for(const text of ['你已经怀孕四个半月。','你怀孕4个半月。','你怀孕四个月半。','你怀孕4.5个月。','你已有四个半月身孕。']) {
+  const story=detect(chat(text),[date]);assert.equal(story?.ageKind,'approximate',text);assert.equal(story.months,4.5,text);
+  const c=cycle(story),start=getCycleInfo(c,date).pregnancy;
+  assert.equal(start.displayMonths,4.5);assert.equal(start.weeks,null);assert.equal(start.days,null);assert.equal(start.dueDate,null);
+  assert.match(buildInjection({settings:{},cycle:c,storyDate:date}),/孕期：约4个半月/);
+  assert.equal(getCycleInfo(c,'2026-01-25').pregnancy.displayMonths,4.5);
+  assert.equal(getCycleInfo(c,'2026-01-26').pregnancy.displayMonths,5);
+  assert.equal(getCycleInfo(c,'2026-02-10').pregnancy.displayMonths,5.5);
+ }
+ assert.equal(detect(chat('你姐姐已有四个半月身孕。'),[date]),null);
+ assert.equal(detect([{mes:'我怀孕4.5个月，你要当爸爸了。',is_user:false}],[date]),null);
+});
+
 test('疑问、他人、隐含腹部和隐藏草稿不会认成玩家怀孕',()=>{
  for(const text of ['你怀孕了？','你坐下。阿青怀孕了。','你听说阿青怀孕了。','你看见阿青怀孕了。','你姐姐已有四个月身孕。','你的朋友孕8周3天。','你看着她，她孕8周3天。','你抱着肚子坐下。','你没有怀孕。','你以前怀孕了。','过去你怀孕了。','如果你怀孕了怎么办。','你若有了身孕，记得告诉我。','万一你怀孕了再说。','倘使你怀孕了再说。','假使你怀孕了再说。','你怀孕了。复查证实你没有怀孕。','你怀孕四个月。后来你生下了宝宝。','<character_description>你怀孕了。</character_description>你坐下。','<think>你怀孕四个月。</think>你坐下。','<!-- 你怀孕了。 -->你坐下。','<GM暗线>你怀孕了。</GM暗线>你坐下。'])
   assert.equal(detect(chat(text)),null,text);
@@ -59,7 +73,9 @@ test('只有玩家明确已完成孕期结局才移除剧情识别',()=>{
 test('没有剧情日或孕龄也仍是孕期，不试算受孕、不显示经期',()=>{
  const story=detect(chat('你怀着身孕。'));const c=cycle(story),info=getCycleInfo(c,null);
  assert.equal(info.pregnancy.ageKind,'unknown');assert.equal(info.pregnancy.weeks,null);assert.equal(info.pregnancy.dueDate,null);assert.equal(info.phase,null);
- assert.match(buildInjection({settings:{},cycle:c,storyDate:null}),/孕周未知/);
+ assert.match(buildInjection({settings:{},cycle:c,storyDate:null}),/已怀孕/);
+ const custom={...c,mode:'custom',customInstruction:'依照剧情回应'};
+ assert.match(buildInjection({settings:{},cycle:custom,storyDate:null}),/已怀孕/);assert.doesNotMatch(buildInjection({settings:{},cycle:custom,storyDate:null}),/孕周未知/);
  assert.equal(tryManualPregnancy({},chat('你怀着身孕。'),'a','p',c,{enabled:true,cycleEnabled:true},date).reason,'already-conceived');
 });
 

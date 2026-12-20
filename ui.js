@@ -1,9 +1,9 @@
-// 潮汐有信 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.14';
+// 潮汐月信 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.15';
 // 命名空间读取可选导出（如 DEFAULT_LACTATION_DESCRIPTION）：周期模块未提供时不影响加载
-import * as cycleModule from './cycle.js?v=0.1.14';
+import * as cycleModule from './cycle.js?v=0.1.15';
 // 命名空间导入：主线的 sceneWeatherPeople 只用于显示分组；缺失时按各人原地区分组
-import * as weatherContext from './weather-context.js?v=0.1.14';
+import * as weatherContext from './weather-context.js?v=0.1.15';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -31,8 +31,8 @@ const MILESTONES = [100, 200, 300, 365, 520, 666, 777, 999, 1000, 1314];
 // 剧情日期的自动/手动（宿主 state.dateMode，区别于 settings.dateMode 注入方式）
 const STORY_MODE_LABELS = { auto: '自动', manual: '手动' };
 // 谁先发现怀孕（cycle.discovery）
-// known：已经知道了，不再安排发现情节（后台不发送发现安排）
-const DISCOVERY_LABELS = { random: '随机', self: '自己', partner: '对方', friend: '朋友', accident: '意外', custom: '自定义', known: '已经知道了' };
+// known：开场已知，不再安排发现情节（后台不发送发现安排）；partner 显示宿主给的角色名，没有可靠名时写“角色”
+const DISCOVERY_LABELS = { random: '随机', self: '自己', partner: '角色', friend: '朋友', accident: '意外', custom: '自定义', known: '开场已知' };
 // 经期插入式情节偏好（“浴血奋战”），只影响经期时给角色的提示
 const PERIOD_PREF_LABELS = { unspecified: '不干预', avoid: '避免', allow: '允许' };
 const PREG_MODE_LABELS = { phase: '按阶段', fixed: '固定' };
@@ -45,7 +45,9 @@ const stageNameOf = p => (typeof p?.stageName === 'string' && p.stageName.trim()
 // exact：月份由确切周天估算，带“约”，档案另附周天；只有月数（原著/手动）直接“孕 N 个月”；只有孕周按周估月份、带“约”；未知只说已怀孕
 const posNum = v => typeof v === 'number' && Number.isFinite(v) && v > 0;
 const pregExact = p => (p?.ageKind == null || p.ageKind === 'exact') && posNum(p?.weeks);
-const hostMonths = p => (typeof p?.displayMonths === 'number' && Number.isFinite(p.displayMonths) && p.displayMonths >= 0 ? Math.round(p.displayMonths) : null);
+// 只有月数（原著/手动）时宿主可给半月（如 4.5），按 0.5 保留不取整；确切周天那档的约月数仍是整数
+const halfOf = v => Math.round(v * 2) / 2;
+const hostMonths = (p, half = false) => (typeof p?.displayMonths === 'number' && Number.isFinite(p.displayMonths) && p.displayMonths >= 0 ? (half ? halfOf(p.displayMonths) : Math.round(p.displayMonths)) : null);
 const estMonths = days => Math.max(1, Math.round(days / 30.44));
 function pregAge(p) {
     const days = typeof p?.days === 'number' && p.days >= 1 && p.days <= 6 ? Math.round(p.days) : 0;
@@ -53,11 +55,17 @@ function pregAge(p) {
         const weeks = Math.round(p.weeks);
         return { kind: 'exact', weeks, days, months: hostMonths(p) ?? estMonths(weeks * 7 + days), approx: true };
     }
-    if (p?.ageKind === 'approximate' && (posNum(p.months) || hostMonths(p) != null)) return { kind: 'months', months: hostMonths(p) ?? Math.round(p.months), approx: false };
+    if (p?.ageKind === 'approximate' && (posNum(p.months) || hostMonths(p) != null)) return { kind: 'months', months: hostMonths(p, true) ?? halfOf(p.months), approx: false };
     if (p?.ageKind === 'approximate' && posNum(p.weeks)) return { kind: 'weeks', weeks: Math.round(p.weeks), months: hostMonths(p) ?? estMonths(Math.round(p.weeks) * 7), approx: true };
     return { kind: 'unknown' };
 }
-const monthText = a => (a.months < 1 ? '孕不足 1 个月' : `${a.approx ? '约' : ''}孕 ${a.months} 个月`);
+// 4 → “孕 4 个月”；4.5 → “孕 4 个半月”；0.5 → “孕半个月”
+function monthText(a) {
+    const m = a.months, whole = Math.floor(m), half = m - whole === 0.5;
+    if (half && whole === 0) return `${a.approx ? '约' : ''}孕半个月`;
+    if (m < 1) return '孕不足 1 个月';
+    return `${a.approx ? '约' : ''}孕 ${whole} 个${half ? '半' : ''}月`;
+}
 // short：细栏、状态栏、阶段行，只给月份；full：孕期档案与发送档案，月份后附孕周
 function pregAgeText(p, form = 'full') {
     const a = pregAge(p);
@@ -321,7 +329,7 @@ function sceneLookup(people) {
     let scene = null;
     const fn = weatherContext.sceneWeatherPeople;
     if (typeof fn === 'function') {
-        try { scene = fn(people); } catch (err) { globalThis.console?.warn?.('[潮汐有信] 场景合并失败，按各人地区显示', err); }
+        try { scene = fn(people); } catch (err) { globalThis.console?.warn?.('[潮汐月信] 场景合并失败，按各人地区显示', err); }
     }
     const byId = new Map();
     if (Array.isArray(scene)) for (const s of scene) if (s && typeof s === 'object' && typeof s.id === 'string') byId.set(s.id, s);
@@ -345,16 +353,21 @@ export function outdoorGroups(people) {
         const hasSky = sky.weather != null || sky.temperature != null;
         // 单日改过的人是单独的数据，与主线一致不和别人合并
         const solo = !!(v.dayOverride || p.dayOverride);
+        // 宿主的室外分组编号（p.outdoorGroupId，只用于判断，不显示）：两边都有时以它为准，
+        // 同号即同一份室外天气（地区被屏蔽也能合），不同号必分开（异地同温不误合）；缺编号的沿用旧规则
+        const gid = typeof p.outdoorGroupId === 'string' || typeof p.outdoorGroupId === 'number' ? String(p.outdoorGroupId) : '';
         const fits = g => {
             if (solo || g.solo) return false;
+            const keys = ['weather', 'temperature', 'temperatureMin', 'temperatureMax'];
+            const fitSky = () => keys.every(k => g.sky[k] == null || sky[k] == null || g.sky[k] === sky[k]);
+            if (gid && g.gid) return gid === g.gid && g.region === region && fitSky();
             if (g.region !== region) return false;
             if (!region && g.places[0] !== place) return false;
-            const keys = ['weather', 'temperature', 'temperatureMin', 'temperatureMax'];
             if (!located) return hasSky && g.hasSky && keys.every(k => g.sky[k] === sky[k]);
-            return keys.every(k => g.sky[k] == null || sky[k] == null || g.sky[k] === sky[k]);
+            return fitSky();
         };
         const g = groups.find(fits);
-        if (!g) { groups.push({ region, places: [place], sky, hasSky, solo, list: [p] }); continue; }
+        if (!g) { groups.push({ region, places: [place], sky, hasSky, solo, gid, list: [p] }); continue; }
         g.list.push(p);
         g.places.push(place);
         for (const k of Object.keys(sky)) if (g.sky[k] == null) g.sky[k] = sky[k];
@@ -383,16 +396,16 @@ export function barWeather(weather) {
 // ---------- 更新提示（检查与刷新逻辑由主线负责；这里只负责告诉用户） ----------
 // 扩展抽屉与设置页共用的简短提示；未知状态不显示
 export const UPDATE_HINTS = {
-    available: '潮汐有信有新版本，可到酒馆“管理扩展”里更新。',
-    waiting: '潮汐有信已更新，生成结束后自动刷新。',
-    pending: '潮汐有信已更新，刷新后生效。',
+    available: '潮汐月信有新版本，可到酒馆“管理扩展”里更新。',
+    waiting: '潮汐月信已更新，生成结束后自动刷新。',
+    pending: '潮汐月信已更新，刷新后生效。',
 };
 function toast(kind, text, timeOut) {
     try {
         const t = globalThis.toastr;
-        if (typeof t?.[kind] === 'function') { t[kind](text, '潮汐有信', { timeOut, preventDuplicates: true }); return; }
+        if (typeof t?.[kind] === 'function') { t[kind](text, '潮汐月信', { timeOut, preventDuplicates: true }); return; }
     } catch { /* 提示失败不影响流程 */ }
-    globalThis.console?.info?.('[潮汐有信]', text);
+    globalThis.console?.info?.('[潮汐月信]', text);
 }
 // 同一时间只开一个确认弹窗；期间再次请求的回调挂到同一结果上，各自只执行一次
 let updateAsk = null;
@@ -410,7 +423,7 @@ export function notifyUpdate(status, onReload, onLater) {
         if (done) return choice;
         done = true;
         const fn = choice === 'reload' ? onReload : onLater;
-        try { if (typeof fn === 'function') fn(); } catch (err) { globalThis.console?.error?.('[潮汐有信] 更新回调失败', err); }
+        try { if (typeof fn === 'function') fn(); } catch (err) { globalThis.console?.error?.('[潮汐月信] 更新回调失败', err); }
         return choice;
     };
     if (!updateAsk) updateAsk = askReload().finally(() => { updateAsk = null; });
@@ -421,14 +434,14 @@ async function askReload() {
     try { ctx = globalThis.SillyTavern?.getContext?.() || null; } catch { ctx = null; }
     const doc = globalThis.document;
     if (!ctx || typeof ctx.Popup !== 'function' || !ctx.POPUP_TYPE || !doc?.createElement) {
-        toast('warning', '潮汐有信更新完成，刷新后生效。请保存好内容后手动刷新页面。', 8000);
+        toast('warning', '潮汐月信更新完成，刷新后生效。请保存好内容后手动刷新页面。', 8000);
         return 'later';
     }
     try {
         const box = doc.createElement('div');
         box.className = 'rc-root rc-update-ask';
         const title = doc.createElement('b');
-        title.textContent = '潮汐有信更新完成，刷新后生效';
+        title.textContent = '潮汐月信更新完成，刷新后生效';
         const p = doc.createElement('p');
         p.textContent = '现在有草稿或未完成的编辑，立即刷新可能丢失未保存的内容。';
         box.appendChild(title);
@@ -439,8 +452,8 @@ async function askReload() {
         const yes = ctx.POPUP_RESULT?.AFFIRMATIVE ?? 1;
         return result === yes ? 'reload' : 'later';
     } catch (err) {
-        globalThis.console?.warn?.('[潮汐有信] 刷新确认弹窗不可用，视作稍后刷新', err);
-        toast('warning', '潮汐有信更新完成，刷新后生效。请在方便时手动刷新页面。', 8000);
+        globalThis.console?.warn?.('[潮汐月信] 刷新确认弹窗不可用，视作稍后刷新', err);
+        toast('warning', '潮汐月信更新完成，刷新后生效。请在方便时手动刷新页面。', 8000);
         return 'later';
     }
 }
@@ -449,7 +462,7 @@ async function askReload() {
 
 export function mountUI(api) {
     const doc = globalThis.document;
-    if (!doc || !api) throw new Error('潮汐有信: mountUI 需要 document 与 api');
+    if (!doc || !api) throw new Error('潮汐月信: mountUI 需要 document 与 api');
 
     const ui = {
         open: false, tab: 'calendar', view: null, selected: null, editing: null, confirmDel: null,
@@ -489,10 +502,10 @@ export function mountUI(api) {
     const toasted = new Set();
     function report(where, err) {
         const text = `${where}失败：${errText(err)}`;
-        globalThis.console?.error?.('[潮汐有信]', where, err);
+        globalThis.console?.error?.('[潮汐月信]', where, err);
         if (!toasted.has(text)) {
             toasted.add(text);
-            try { globalThis.toastr?.error?.(text + '（详情见控制台 [潮汐有信]）', '潮汐有信', { preventDuplicates: true }); } catch { /* 提示失败不影响渲染 */ }
+            try { globalThis.toastr?.error?.(text + '（详情见控制台 [潮汐月信]）', '潮汐月信', { preventDuplicates: true }); } catch { /* 提示失败不影响渲染 */ }
         }
         return text;
     }
@@ -506,7 +519,7 @@ export function mountUI(api) {
         try {
             const ctx = globalThis.SillyTavern?.getContext?.();
             if (ctx && typeof ctx.Popup === 'function' && ctx.POPUP_TYPE) return ctx;
-        } catch (err) { globalThis.console?.warn?.('[潮汐有信] 读取酒馆弹窗接口失败', err); }
+        } catch (err) { globalThis.console?.warn?.('[潮汐月信] 读取酒馆弹窗接口失败', err); }
         return null;
     }
     // 把 HTMLElement 内容交给原生 Popup；关闭（含 Esc 与我们主动关闭）后调用 onClosed(rec)
@@ -561,7 +574,7 @@ export function mountUI(api) {
         doc.body.appendChild(node);
         let modal = false;
         if (typeof node.showModal === 'function') {
-            try { if (!node.open) node.showModal(); modal = true; } catch (err) { globalThis.console?.warn?.('[潮汐有信] showModal 不可用，改用普通弹层', err); }
+            try { if (!node.open) node.showModal(); modal = true; } catch (err) { globalThis.console?.warn?.('[潮汐月信] showModal 不可用，改用普通弹层', err); }
         }
         if (!modal) {
             node.setAttribute('open', '');
@@ -606,7 +619,7 @@ export function mountUI(api) {
             } catch (err) {
                 ui.msg = '出错了：' + (err?.message || String(err));
                 if (!ui.open) ui.notice = ui.msg; // 面板未打开时在扩展设置里就地显示
-                globalThis.console?.error?.('[潮汐有信]', err);
+                globalThis.console?.error?.('[潮汐月信]', err);
             } finally {
                 pending--;
                 ui.busy = pending > 0;
@@ -671,7 +684,7 @@ export function mountUI(api) {
         ui.msg = '';
         ui.editing = null; ui.confirmDel = null; ui.smartAsk = false;
         ui.conn = null; ui.confirmConn = null; ui.modelDrafts = {}; // 关闭面板即丢弃未保存的密钥与模型草稿
-        ui.anchor = null; ui.storyPick = null; ui.pregResult = null; ui.pregReg = null; ui.pregEnd = false; // 收起小月历；验孕棒结果与孕周草稿不跨次保留
+        ui.anchor = null; ui.storyPick = null; ui.pregResult = null; ui.pregReg = null; ui.pregEnd = false; ui.discOpen = false; ui.scheme = null; // 收起小月历；验孕棒结果与孕周草稿不跨次保留
         ui.wEdit = null; ui.wDay = null; ui.wHist = null; ui.focusWeather = false;
         refresh();
         // 内嵌面板收起后把焦点交还给抽屉按钮，不滚动页面
@@ -803,11 +816,20 @@ export function mountUI(api) {
         }
         return out;
     }
+    // 发送档案的孕龄按本次真实发送的原文写：原文带孕周才写周天，否则只写约月数；没写月份也没写周时只说已怀孕。
+    // 孕期档案页本身仍显示精确周天
+    function sentAge(p, actual) {
+        const a = String(actual || ''), age = pregAge(p);
+        if (!a) return pregAgeText(p);
+        if ((age.kind === 'exact' || age.kind === 'weeks') && new RegExp(`(^|[^\\d])${age.weeks}\\s*周`).test(a)) return pregAgeText(p);
+        if (age.kind === 'unknown' || (!/个半?月|半个月/.test(a) && /已怀孕|怀孕/.test(a))) return '已怀孕';
+        return pregAgeText(p, 'short');
+    }
     function cycleSent(info, actual = '') {
         const p = pregOf(info);
         if (p) {
             // 孕期：孕龄与阶段一行，状态一行；预产期不发给角色，这里也不列
-            const rows = [{ key: 'cycle', label: '周期', lines: [[pregAgeText(p), stageNameOf(p)].filter(Boolean).join(' · ')] }];
+            const rows = [{ key: 'cycle', label: '周期', lines: [[sentAge(p, actual), stageNameOf(p)].filter(Boolean).join(' · ')] }];
             const desc = dropTail(str(p.description));
             if (desc) rows.push({ key: 'state', label: '状态', lines: [desc] });
             const baby = dropTail(str(p.baby));
@@ -995,10 +1017,10 @@ export function mountUI(api) {
         const ne = s.remindersEnabled !== false ? nextEvent() : null;
         // 生日当天用真实标题（如“小林生日”），不把名字吞成“生日”
         if (ne) chips.push(actBtn(ne.in === 0 ? `今天 ${ne.label === TYPE_LABELS.birthday && str(ne.title) ? str(ne.title) : ne.label}` : `${ne.title || ne.label} ${ne.in}天`, 'popup', 'calendar', 'rc-chip rc-event', '纪念日'));
-        if (!chips.length) chips.push(actBtn('潮汐有信', 'popup', null, 'rc-chip', '打开潮汐有信'));
-        const node = el('div', { class: 'rc-root rc-bar', role: 'toolbar', 'aria-label': '潮汐有信' },
+        if (!chips.length) chips.push(actBtn('潮汐月信', 'popup', null, 'rc-chip', '打开潮汐月信'));
+        const node = el('div', { class: 'rc-root rc-bar', role: 'toolbar', 'aria-label': '潮汐月信' },
             el('div', { class: 'rc-bar-chips' }, chips),
-            actBtn('⋯', 'popup', null, 'rc-icon', '打开潮汐有信'),
+            actBtn('⋯', 'popup', null, 'rc-icon', '打开潮汐月信'),
             actBtn('×', 'hide-bar', null, 'rc-icon', '隐藏细栏'));
         if (bar) bar.remove();
         host.parentNode.insertBefore(node, host);
@@ -1156,7 +1178,7 @@ export function mountUI(api) {
         try {
             const m = api.getWeatherMonth(ym);
             return m && typeof m === 'object' && typeof m.then !== 'function' ? m : null;
-        } catch (err) { globalThis.console?.warn?.('[潮汐有信] 读取月天候失败', err); return null; }
+        } catch (err) { globalThis.console?.warn?.('[潮汐月信] 读取月天候失败', err); return null; }
     }
     function weatherFor(date, month) {
         if (month && Object.hasOwn(month, date)) return { status: 'ok', data: month[date] };
@@ -1279,13 +1301,12 @@ export function mountUI(api) {
             act(async () => { await api.setWeatherPerson(p.id, patch); ui.wEdit = null; }, '已校正');
         };
         const locLock = unlock('location');
-        return el('div', { class: 'rc-card rc-edit rc-wx-edit', 'data-person': p.id },
-            el('b', { text: personName(p) }),
+        return el('div', { class: 'rc-card rc-edit rc-wx-edit', 'data-person': p.id, role: 'group', 'aria-label': `校正${personName(p)}的天候` },
             locKeys.length ? el('div', { class: 'rc-row' },
                 regionOk ? input('region', '地区', {}, locLock) : null,
                 placeOk ? input('place', '场所', { placeholder: '如 公寓' }, regionOk ? null : locLock) : null,
                 placeOk ? input('room', '房间', { placeholder: '明确时再填' }) : null)
-                : el('small', { class: 'rc-hint', text: '地区和场所都已关闭，位置暂不可校正。' }),
+                : null,
             wxOk || tOk || inOk ? el('div', { class: 'rc-row' },
                 wxOk ? input('weather', '天气', { maxlength: '20', placeholder: '如 小雨' }, unlock('weather')) : null,
                 tOk ? input('temperature', '室外°C', numAttrs, unlock('temperature')) : null,
@@ -1310,42 +1331,51 @@ export function mountUI(api) {
         const t = tempText(sky.temperature), r = rangeText(sky);
         return [str(sky.weather), t ? `室外${t}` : '', r ? `今日${r}` : ''].filter(Boolean).join(' · ');
     }
-    // 人名小按钮：点名字校正此人；名字后附此人与同场景其他人不同的场所/房间/室温
-    function personChip(p, extra, editable) {
-        const text = [personName(p), extra].filter(Boolean).join(' · ');
-        if (!editable) return el('span', { class: 'rc-chip rc-wx-name', 'data-person': p.id, text });
-        const b = btn(text, () => openWeatherEdit(p), 'rc-chip rc-wx-name' + (ui.wEdit?.id === p.id ? ' rc-on' : ''), `校正${personName(p)}`);
-        b.setAttribute('data-person', p.id);
-        return b;
+    // 一个人一整行：名字在左，个人差异（场所/房间/室温，或异地时的地点与天气）在中间，最右是看得见的“校正”
+    function personRow(p, info, editable) {
+        const name = personName(p);
+        const editing = editable && ui.wEdit?.id === p.id;
+        const fix = editable ? btn('校正', () => openWeatherEdit(p), 'rc-ghost rc-wx-fix' + (editing ? ' rc-on' : ''), `校正${name}`) : null;
+        if (fix) fix.setAttribute('aria-expanded', String(!!editing));
+        return el('div', { class: 'rc-wx-person' + (editing ? ' rc-cur' : ''), 'data-person': p.id },
+            el('div', { class: 'rc-wx-prow' },
+                el('span', { class: 'rc-wx-name', 'data-person': p.id, title: name, text: name }),
+                el('span', { class: 'rc-wx-info' }, info),
+                fix),
+            editing ? weatherEditor(p) : null);
     }
-    // 一个场景一块：地点只写一次，室外天气只写一次，人名并排；异地或天气不同才分块。
-    // 只有一个人时，小锁可准确标在被固定的地点/天气旁；多人合并时只在校正页对应字段旁显示
-    function sceneBlock(g, editable) {
-        const { common, each } = groupExtras(g, indoorText);
+    // 场景这一行：地点（有才写，不写“地点未知”等占位）旁边是共同的室外天气。
+    // 只有一个人时小锁可准确标在被固定的地点/天气旁；多人合并时只在校正页对应字段旁显示
+    function sceneParts(g, common) {
         const sky = skyLine(g.sky);
-        const editing = editable ? g.list.find(p => ui.wEdit?.id === p.id) : null;
         const solo = g.list.length === 1 ? g.list[0] : null;
-        const locLock = solo?.locks?.location ? lockIcon('location') : null;
+        const spot = groupSpot(g);
+        const locLock = solo?.locks?.location && spot ? lockIcon('location') : null;
         const skyLocks = solo ? ['weather', 'temperature'].filter(k => solo.locks?.[k]).map(k => lockIcon(k)) : [];
-        return el('div', { class: 'rc-item rc-wx-scene', 'data-people': g.list.map(p => p.id).join(',') },
-            el('div', { class: 'rc-grow' },
-                el('div', { class: 'rc-item-title' }, el('b', { text: groupSpot(g) || (g.list.some(p => p.hasHiddenPlace === true) ? '场所已隐藏' : '地点未知') }), locLock),
-                sky ? el('small', { class: 'rc-hint rc-wx-sky' }, sky, skyLocks) : null,
-                common ? el('small', { class: 'rc-hint rc-wx-common', text: common }) : null,
-                el('div', { class: 'rc-row rc-center rc-wx-names' },
-                    editable ? el('span', { class: 'rc-field-label', text: '校正' }) : null,
-                    g.list.map((p, i) => personChip(p, each[i], editable))),
-                editing ? weatherEditor(editing) : null));
+        return [
+            spot ? el('span', { class: 'rc-wx-spot rc-item-title' }, el('b', { text: spot }), locLock) : null,
+            sky ? el('span', { class: 'rc-wx-sky' }, sky, skyLocks) : null,
+            common ? el('span', { class: 'rc-wx-common', text: common }) : null,
+        ].filter(Boolean);
     }
-    // 还没识别到任何事实但可以补填的人（如空聊天里的用户）
-    function unknownBlock(list, hidden = false) {
-        const editing = list.find(p => ui.wEdit?.id === p.id);
-        return el('div', { class: 'rc-item rc-wx-unknown' },
-            el('div', { class: 'rc-grow' },
-                el('div', { class: 'rc-row rc-center rc-wx-names' },
-                    el('span', { class: 'rc-field-label', text: hidden ? '可补填' : '未识别，可补填' }),
-                    list.map(p => personChip(p, '', true))),
-                editing ? weatherEditor(editing) : null));
+    // 一个场景一块。shared：全场只有这一份室外天气，场景行放在最上面，不归到某个人名下；
+    // 多个场景时，单人场景把地点和天气直接放在名字旁，多人场景先写一行场景再列人
+    function sceneBlock(g, editable, shared, rest = []) {
+        const { common, each } = groupExtras(g, indoorText);
+        const inline = !shared && g.list.length === 1;
+        // 单人时房间与室温是这个人自己的，放在他的行上，不挂到场景行
+        const personal = g.list.length === 1;
+        const parts = sceneParts(g, personal ? '' : common);
+        const extraOf = i => [personal ? common : '', each[i]].filter(Boolean).join(' · ');
+        const rows = g.list.map((p, i) => [p, () => personRow(p,
+            [inline ? parts : null, extraOf(i) ? el('span', { class: 'rc-wx-extra', text: extraOf(i) }) : null], editable)]);
+        for (const p of rest) rows.push([p, () => personRow(p, null, true)]);
+        // 同一场景里玩家始终第一、当前角色其次（没有天候记录的人也按这个顺序，不排到末尾）
+        const rank = p => (p?.id === 'user' ? 0 : p?.id === 'character' ? 1 : 2);
+        const order = rows.map((r, i) => [r, i]).sort((a, b) => rank(a[0][0]) - rank(b[0][0]) || a[1] - b[1]).map(x => x[0]);
+        return el('div', { class: 'rc-wx-scene' + (shared ? ' rc-wx-shared' : ''), 'data-people': g.list.map(p => p.id).join(',') },
+            !inline && parts.length ? el('div', { class: 'rc-wx-line' }, parts) : null,
+            order.map(r => r[1]()));
     }
     // 单日天气：默认只改这一天，不改剧情日；恢复即清除当日覆盖
     function dayEditor(month) {
@@ -1408,15 +1438,23 @@ export function mountUI(api) {
         const empty = !note && !people.some(hasWeatherFacts);
         // 完全空但有场所被开关隐藏（只读 hasHiddenPlace）：不说“没识别到”，也不露出场所
         const hidden = empty && (Array.isArray(data?.people) ? data.people : []).some(p => p?.hasHiddenPlace === true);
-        const emptyText = hidden ? '场所已按设置隐藏。' : date ? '这天没有可靠记录。' : S().weatherAuto === false ? '自动识别已关闭，可手动校正。' : '还没识别到天候和地点。';
+        const emptyText = hidden ? '' : date ? '这天没有可靠记录。' : S().weatherAuto === false ? '自动识别已关闭，可手动校正。' : '还没识别到天候和地点。';
+        const groups = outdoorGroups(people.filter(hasWeatherFacts));
+        // 只有一份室外天气（含另一人没有记录）时按“当前场景”展示一次，不算作某人独享，也不给没记录的人补地点
+        const shared = groups.length === 1;
+        const rest = editable ? people.filter(p => !hasWeatherFacts(p)) : [];
         d.appendChild(el('div', { class: 'rc-wx-body' },
             el('div', { class: 'rc-row rc-center rc-between rc-wx-head' },
                 el('span', { class: 'rc-sub', text: head }),
                 date ? btn('回到今天', () => { ui.selected = null; if (story) { ui.view = story.slice(0, 7); ui.viewManual = false; } refresh(); }, 'rc-link') : null),
             note ? el('small', { class: 'rc-hint' + (note.startsWith('读取失败') ? ' rc-warn' : ''), text: note }) : null,
-            empty ? el('small', { class: 'rc-hint rc-wx-empty', text: emptyText }) : null,
-            outdoorGroups(people.filter(hasWeatherFacts)).map(g => sceneBlock(g, editable)),
-            editable && people.some(p => !hasWeatherFacts(p)) ? unknownBlock(people.filter(p => !hasWeatherFacts(p)), hidden) : null));
+            empty && emptyText ? el('small', { class: 'rc-hint rc-wx-empty', text: emptyText }) : null,
+            el('div', { class: 'rc-wx-list' + (shared ? ' rc-wx-one' : '') },
+                // 只有一份室外天气：场景行在上，所有人（含没记录、可补填的人）按玩家在前排成整行，不给没记录的人补地点或天气
+                // 多个场景时没有记录的玩家仍排在最前，其他没有记录的人放最后
+                !shared && rest.some(p => p.id === 'user') ? el('div', { class: 'rc-wx-rest' }, rest.filter(p => p.id === 'user').map(p => personRow(p, null, true))) : null,
+                shared ? sceneBlock(groups[0], editable, true, rest) : groups.map(g => sceneBlock(g, editable, false)),
+                !shared && rest.some(p => p.id !== 'user') ? el('div', { class: 'rc-wx-rest' }, rest.filter(p => p.id !== 'user').map(p => personRow(p, null, true))) : null)));
         return d;
     }
 
@@ -1635,7 +1673,7 @@ export function mountUI(api) {
         // 孕期以宿主 info.pregnancy 为准；没有剧情日或剧情日回退到登记之前时，按已存的受孕/登记记录或剧情识别结果仍算孕期，只是暂不推算
         const pregnant = !!p || (preg.enabled === true && !!(preg.conceivedDate || preg.registration || preg.story));
         if (pregnant) return renderPregnancy(c, preg, p, story);
-        ui.pregEnd = false; // 不在孕期时不保留“确认结束”
+        ui.pregEnd = false; ui.discOpen = false; // 不在孕期时不保留“确认结束”与已孕时展开的发现方式
         // 无剧情日时 cycleInfo 为空，按宿主 lactation.postpartum 仍视为产后暂停
         const postpartum = info?.postpartum === true || (!info && c.lactation?.postpartum === true);
         if (postpartum) {
@@ -1779,7 +1817,9 @@ export function mountUI(api) {
             const unit = !monthsApi() || (a.kind === 'exact' && weekOk) ? 'week' : 'month';
             ui.pregReg = {
                 unit,
-                mo: a.kind === 'months' && a.months >= 1 ? String(a.months) : '',
+                // 半月（如 4.5）按月只能填整数：不预填、不取整，提示可改按周
+                mo: a.kind === 'months' && a.months >= 1 && Number.isInteger(a.months) ? String(a.months) : '',
+                half: a.kind === 'months' && !Number.isInteger(a.months) ? monthText(a) : '',
                 w: a.kind === 'exact' ? String(a.weeks) : '', d: a.kind === 'exact' ? String(a.days) : '',
             };
             ui.pregEnd = false; refresh();
@@ -1800,9 +1840,11 @@ export function mountUI(api) {
         }
         const byMonth = r.unit === 'month' && monthsApi();
         const canSwitch = monthsApi() && typeof api.registerPregnancy === 'function';
-        const num = (k, name, max) => el('input', { class: 'rc-input rc-num', type: 'text', inputmode: 'numeric', maxlength: String(max), 'aria-label': name, value: r[k] ?? '',
+        // 孕月：输入带小数点（如 4.5）时原样保留并在登记时拒绝，不剥成 45、也不悄悄取整
+        const num = (k, name, max) => el('input', { class: 'rc-input rc-num', type: 'text', inputmode: 'numeric', maxlength: String(k === 'mo' ? max + 2 : max), 'aria-label': name, value: r[k] ?? '',
             oninput: e => {
-                const v = String(e.target.value ?? '').replace(/\D/g, '').slice(0, max);
+                const raw = String(e.target.value ?? '');
+                const v = k === 'mo' && /[.．。,，]/.test(raw) ? raw.slice(0, max + 2) : raw.replace(/\D/g, '').slice(0, max);
                 if (v !== e.target.value) e.target.value = v;
                 r[k] = v; r.touched = true;
             } });
@@ -1810,7 +1852,7 @@ export function mountUI(api) {
             if (byMonth) {
                 const m = String(r.mo ?? '').trim();
                 const months = /^\d+$/.test(m) ? +m : NaN;
-                if (!Number.isInteger(months) || months < 1 || months > 10) { ui.msg = '月数 1 到 10'; refresh(); return; }
+                if (!Number.isInteger(months) || months < 1 || months > 10) { ui.msg = /[.．。,，]/.test(m) ? '月数请填 1 到 10 的整数；半个月请改按周登记' : '月数 1 到 10'; refresh(); return; }
                 act(async () => { await api.registerPregnancyMonths(months); ui.pregReg = null; ui.pregResult = null; }, '已登记');
                 return;
             }
@@ -1827,6 +1869,7 @@ export function mountUI(api) {
                 byMonth
                     ? [el('span', { class: 'rc-unit', text: '孕' }), num('mo', '孕月', 2), el('span', { class: 'rc-unit', text: '个月' })]
                     : [num('w', '孕周', 2), el('span', { class: 'rc-unit', text: '周' }), num('d', '天数', 1), el('span', { class: 'rc-unit', text: '天' })]),
+            byMonth && r.half ? el('small', { class: 'rc-hint rc-preg-half', text: `现在是${r.half}；按月只能填整数，可改按周。` }) : null,
             el('div', { class: 'rc-row rc-end' },
                 flip,
                 btn('取消', close, 'rc-ghost'),
@@ -1876,11 +1919,15 @@ export function mountUI(api) {
             if (hasEnd) await api.endPregnancy(kind);
             else await api.updateCycle({ pregnancy: { ...preg, conceivedDate: null } });
         }, kind === 'birth' ? '宝宝出生了' : '已撤销孕期');
-        const lact = p ? lactationBlock(c) : null;
+        const lact = p ? lactationBlock(c, true) : null;
         // 出生须有剧情日；无日期只能撤销
         const canBirth = !!(p && story && hasEnd);
+        // 孕期记录与泌乳并排一行；泌乳开后才出现开始孕月与状态
         out.push(el('div', { class: 'rc-card rc-preg' },
-            toggle('允许怀孕情节', !!preg.enabled, v => setPreg({ enabled: v })),
+            el('div', { class: 'rc-toggles rc-preg-switches' },
+                toggle('孕期记录', !!preg.enabled, v => setPreg({ enabled: v })),
+                lact ? lact.sw : null),
+            lact ? lact.body : null,
             preg.conceivedDate ? el('div', { class: 'rc-preg-on', text: `受孕 ${fullDate(preg.conceivedDate) || preg.conceivedDate}` }) : null,
             ui.pregEnd
                 ? el('div', { class: 'rc-confirm rc-preg-end', role: 'group', 'aria-label': '结束孕期' },
@@ -1892,14 +1939,14 @@ export function mountUI(api) {
                 : ui.pregReg ? pregRegBlock(story, '校准孕期')
                     : el('div', { class: 'rc-row rc-end rc-preg-acts' },
                         story && (p || preg.story) ? pregRegBlock(story, '校准孕期', p) : null,
-                        btn('结束孕期', () => { ui.pregEnd = true; ui.pregReg = null; refresh(); }, 'rc-danger')),
-            discoveryBlock(c)));
-        if (lact) out.push(lact);
+                        btn('结束孕期', () => { ui.pregEnd = true; ui.pregReg = null; refresh(); }, 'rc-danger'))));
 
+        // 已孕：谁先发现收在“怎么告诉角色”里，只露当前值，点开再改
         out.push(el('div', { class: 'rc-card rc-tell' },
             el('b', { text: '怎么告诉角色' }),
             modeBlock('cycle', c.mode || 'notice',
-                t => api.updateCycle({ templates: withTemplate(c.templates, c.mode || 'notice', t) }))));
+                t => api.updateCycle({ templates: withTemplate(c.templates, c.mode || 'notice', t) })),
+            discoveryPick(c)));
 
         // 三个阶段的状态：当前阶段排在原位并标出；非空自定义原样，缺失或空白填默认
         const saved = preg.stageDescriptions && typeof preg.stageDescriptions === 'object' ? preg.stageDescriptions : {};
@@ -1921,28 +1968,64 @@ export function mountUI(api) {
     // 谁先发现：内嵌单选；每次只露当前选项的一句，可直接改，清空恢复默认；随机不露框，从四句里选
     const DISCOVERY_KEYS = ['self', 'partner', 'friend', 'accident'];
     const discoveryOf = c => (Object.hasOwn(DISCOVERY_LABELS, c.discovery) ? c.discovery : 'random');
-    // 泌乳：宿主 cycle.lactation.available 决定是否出现；关着时只有开关；开后一条状态，留空恢复默认
-    function lactationBlock(c) {
+    // 泌乳：宿主 cycle.lactation.available 决定是否出现；关着时只有开关；开后一条状态，留空恢复本阶段默认
+    // inline（孕期）：返回 { sw, body }，开关与孕期记录并排，body 含开始孕月；产后为独立卡片，不要开始孕月
+    const LACT_MONTH_HINT = '开始孕月请填 0 到 10 的整数，0 表示立即生效。';
+    function lactationBlock(c, inline = false) {
         const l = c.lactation && typeof c.lactation === 'object' ? c.lactation : null;
         if (!l || l.available !== true) return null;
         const on = l.enabled === true;
-        const dflt = typeof cycleModule.DEFAULT_LACTATION_DESCRIPTION === 'string' ? cycleModule.DEFAULT_LACTATION_DESCRIPTION : '';
+        const postpartum = l.postpartum === true;
+        const pick = k => (typeof cycleModule[k] === 'string' ? cycleModule[k] : '');
+        const dflt = (postpartum && pick('DEFAULT_POSTPARTUM_LACTATION_DESCRIPTION')) || pick('DEFAULT_LACTATION_DESCRIPTION');
         const saved = typeof l.description === 'string' ? l.description : '';
         const save = patch => setC({ lactation: { enabled: on, description: saved, ...patch } });
-        return el('div', { class: 'rc-card rc-lactation' },
-            toggle('泌乳', on, v => save({ enabled: v })),
-            on ? labeled(el('textarea', { class: 'rc-input rc-desc-input rc-lact-text', rows: '2', maxlength: '160', placeholder: dflt || '留空用默认', value: saved.trim() ? saved : dflt,
-                onchange: e => {
-                    const t = String(e.target.value || '').trim().slice(0, 160);
-                    const next = !t || t === dflt ? '' : t;
-                    if (next !== saved.trim()) save({ description: next });
-                    else if (!t) e.target.value = dflt;
-                } }), '泌乳状态') : null);
+        const sw = toggle('泌乳', on, v => save({ enabled: v }));
+        const text = on ? labeled(el('textarea', { class: 'rc-input rc-desc-input rc-lact-text', rows: '2', maxlength: '160', placeholder: dflt || '留空用默认', value: saved.trim() ? saved : dflt,
+            onchange: e => {
+                const t = String(e.target.value || '').trim().slice(0, 160);
+                const next = !t || t === dflt ? '' : t;
+                if (next !== saved.trim()) save({ description: next });
+                else if (!t) e.target.value = dflt;
+            } }), '泌乳状态') : null;
+        if (!inline) return el('div', { class: 'rc-card rc-lactation' }, sw, text);
+        if (!on) return { sw, body: null };
+        // 新记录默认 4；旧的已开启记录没有该字段时按 0（立即）；是否已生效由宿主按剧情日计算
+        const sm = Number.isInteger(l.startMonth) && l.startMonth >= 0 && l.startMonth <= 10 ? l.startMonth : 0;
+        const month = el('input', { class: 'rc-input rc-num rc-lact-month', type: 'text', inputmode: 'numeric', maxlength: '2', 'aria-label': '开始孕月', value: String(sm),
+            onchange: e => {
+                const raw = String(e.target.value ?? '').trim();
+                const n = /^\d{1,2}$/.test(raw) ? +raw : NaN;
+                if (!Number.isInteger(n) || n < 0 || n > 10) { e.target.value = String(sm); ui.msg = LACT_MONTH_HINT; refresh(); return; }
+                e.target.value = String(n);
+                if (n !== sm) save({ startMonth: n });
+            } });
+        return { sw, body: el('div', { class: 'rc-lactation rc-lact-body' },
+            el('div', { class: 'rc-row rc-center rc-lact-start' },
+                el('span', { class: 'rc-field-label', text: '从孕' }), month, el('span', { class: 'rc-unit', text: '个月开始' })),
+            el('small', { class: 'rc-hint rc-lact-hint', text: (l.active === false ? '还没到开始月，暂不生效；' : '') + '0 表示立即生效。' }),
+            text) };
     }
-    function discoveryBlock(c) {
-        const v = discoveryOf(c);
+    // 已孕：只露“谁先发现 · 当前值”，点当前值展开选项与可改的一句；选项不会自动改
+    // “角色”一项按宿主 state.discoveryPartnerName 显示当前卡的角色名；只换显示与默认句开头，不写入存档
+    const partnerName = () => { const n = str(state?.discoveryPartnerName).trim(); return n || '角色'; };
+    const discLabels = () => ({ ...DISCOVERY_LABELS, partner: partnerName() });
+    const discDefault = k => {
+        const t = String(DEFAULT_DISCOVERY_TEXTS?.[k] || '');
+        return k === 'partner' ? t.replace(/^(角色|对方)/, partnerName()) : t;
+    };
+    function discoveryPick(c) {
+        const v = discoveryOf(c), open = ui.discOpen === true, labels = discLabels();
+        const cur = btn(labels[v], () => { ui.discOpen = !open; refresh(); }, 'rc-link rc-discovery-cur', open ? '收起谁先发现' : '修改谁先发现');
+        cur.setAttribute('aria-expanded', String(open));
+        return el('div', { class: 'rc-discovery-pick' },
+            el('div', { class: 'rc-row rc-center rc-discovery-line' }, el('span', { class: 'rc-field-label', text: '谁先发现' }), cur),
+            open ? discoveryBlock(c, true) : null);
+    }
+    function discoveryBlock(c, bare = false) {
+        const v = discoveryOf(c), labels = discLabels();
         const saved = c.discoveryTexts && typeof c.discoveryTexts === 'object' ? c.discoveryTexts : {};
-        const dflt = k => String(DEFAULT_DISCOVERY_TEXTS?.[k] || '');
+        const dflt = discDefault;
         const textOf = k => (typeof saved[k] === 'string' && saved[k].trim() ? saved[k] : dflt(k));
         let box = null;
         if (v === 'custom') {
@@ -1957,12 +2040,16 @@ export function mountUI(api) {
                     if (t && t !== dflt(v)) next[v] = t; else delete next[v];
                     if (JSON.stringify(next) !== JSON.stringify(saved)) setC({ discoveryTexts: next });
                     else if (!t) e.target.value = dflt(v);
-                } }), `${DISCOVERY_LABELS[v]}发现的方式`);
+                } }), `${labels[v]}发现的方式`);
         }
+        const pickWay = k => { if (k !== v) setC({ discovery: k }); };
+        const seg = bare ? segPick(v, labels, pickWay, '谁先发现', 'rc-disc-seg') : optRow('谁先发现', v, labels, pickWay, 'rc-disc-opt');
+        // 长角色名在窄屏省略，完整名放 title
+        for (const b of seg.findAll ? seg.findAll(n => n.tagName === 'BUTTON') : seg.querySelectorAll?.('button') || []) b.setAttribute('title', b.textContent);
         return el('div', { class: 'rc-discovery' },
-            optRow('谁先发现', v, DISCOVERY_LABELS, k => { if (k !== v) setC({ discovery: k }); }),
+            seg,
             box,
-            v === 'random' ? el('small', { class: 'rc-hint', text: '从自己、对方、朋友、意外四种里选一种。' }) : null);
+            v === 'random' ? el('small', { class: 'rc-hint', text: `从自己、${labels.partner}、朋友、意外四种里选一种。` }) : null);
     }
     // 未怀孕：只有概率细调收起（判定方式与概率），默认收起
     function pregTune(body) {
@@ -2036,7 +2123,7 @@ export function mountUI(api) {
             ui.models[id] = { status: 'ok', models: list, partial: res?.partial === true, error: '', req, open: true, filter: '' };
         }, err => {
             if (ui.destroyed || ui.models?.[id]?.req !== req) return;
-            globalThis.console?.warn?.('[潮汐有信] 获取模型失败', err);
+            globalThis.console?.warn?.('[潮汐月信] 获取模型失败', err);
             ui.models[id] = { status: 'error', models: [], partial: false, error: errText(err), req, open: false, filter: '' };
         }).finally(() => {
             if (timer) clearTimeout(timer);
@@ -2154,7 +2241,7 @@ export function mountUI(api) {
     // 各项会不会发给角色：只认宿主真实结果（本次写入里有这段原文才算发送）
     function sendRows() {
         const s = S(), c = C(), ann = s.anniversaries || {};
-        const globalOff = s.enabled === false ? '潮汐有信已停用' : s.injectEnabled === false ? '“发给角色”已关闭' : null;
+        const globalOff = s.enabled === false ? '潮汐月信已停用' : s.injectEnabled === false ? '“发给角色”已关闭' : null;
         const preview = String(state?.preview || '');
         const noDate = toDays(state?.storyDate) == null;
         const defs = [
@@ -2189,12 +2276,51 @@ export function mountUI(api) {
         const items = s.enabled === false ? [] : sentProfile(rows);
         return el('div', { class: 'rc-sendview', 'aria-live': 'polite' },
             el('div', { class: 'rc-sub', text: '会发给角色' }),
-            items.length ? profileView(items) : el('small', { class: 'rc-hint rc-none', text: '现在不发送任何内容。' }));
+            items.length ? profileView(items) : el('small', { class: 'rc-hint rc-none', text: '现在不发送任何内容。' }),
+            guidanceBlock(items.length > 0));
+    }
+    // 共同叙事提示：全插件一条，放在预览末尾直接可改。settings.backgroundGuidance：缺省/null 用默认，'' 停用，其它为自定义；
+    // state.backgroundGuidance 是本次实际附带的正文（空即本次没附带）。总发送关闭时不出现
+    function guidanceBlock(hasItems) {
+        const s = S();
+        if (s.enabled === false || s.injectEnabled === false) return null;
+        const raw = s.backgroundGuidance;
+        const dflt = str(state?.defaultBackgroundGuidance);
+        const on = raw !== '';
+        const saved = typeof raw === 'string' && raw.trim() ? raw.trim() : dflt;
+        // 关闭时宿主会把非空自定义存进 backgroundGuidanceSaved；重新打开时恢复它，没有则用默认（null）
+        const back = typeof s.backgroundGuidanceSaved === 'string' && s.backgroundGuidanceSaved.trim() ? s.backgroundGuidanceSaved : null;
+        const sw = toggle('共同叙事提示', on, v => { ui.bgDraft = undefined; setS({ backgroundGuidance: v ? back : '' }); });
+        sw.className += ' rc-guide-switch';
+        if (!on) return el('div', { class: 'rc-guide', 'data-on': 'false' }, sw);
+        const sentNow = str(state?.backgroundGuidance);
+        const value = typeof ui.bgDraft === 'string' ? ui.bgDraft : saved;
+        const same = v => String(v ?? '').trim() === saved;
+        const revert = btn('撤销', () => { ui.bgDraft = undefined; refresh(); }, 'rc-link', '撤销未保存的修改');
+        revert.hidden = same(value);
+        const area = labeled(el('textarea', { class: 'rc-input rc-tpl rc-guide-text', rows: '2', maxlength: '300', placeholder: dflt || '留空即用默认', value,
+            oninput: e => { ui.bgDraft = e.target.value; revert.hidden = same(e.target.value); } }), '共同叙事提示');
+        const save = () => {
+            const t = String(ui.bgDraft ?? value).trim();
+            if (same(t)) { ui.bgDraft = undefined; ui.msg = '没有改动'; refresh(); return; }
+            // 留空或与默认相同即恢复默认（null）；停用请用上面的开关
+            act(async () => { await api.updateSettings({ backgroundGuidance: !t || t === dflt ? null : t }); ui.bgDraft = undefined; }, '已保存');
+        };
+        const custom = typeof raw === 'string' && !!raw.trim() && raw.trim() !== dflt;
+        return el('div', { class: 'rc-guide', 'data-on': 'true' },
+            sw,
+            area,
+            // 只有本次真的附带时才说“附在末尾”；没有要发的内容时直说暂不附带
+            el('small', { class: 'rc-hint rc-guide-note', text: sentNow ? '附在发送内容末尾一次。' : hasItems ? '本次未附带。' : '有内容发给角色时才附带。' }),
+            el('div', { class: 'rc-row rc-end' },
+                revert,
+                custom ? btn('恢复默认', () => act(async () => { await api.updateSettings({ backgroundGuidance: null }); ui.bgDraft = undefined; }, '已恢复默认'), 'rc-ghost') : null,
+                btn('保存', save, 'rc-primary')));
     }
     // 故障排查：每项一行（项目 · 状态 · 原文或原因 · 上次组装），不再嵌套折叠
     function diagnostics(rows) {
         const s = S();
-        if (s.enabled === false) return el('small', { class: 'rc-hint', text: '潮汐有信已停用，不发送。' });
+        if (s.enabled === false) return el('small', { class: 'rc-hint', text: '潮汐月信已停用，不发送。' });
         if (s.injectEnabled === false) return el('small', { class: 'rc-hint', text: '“发给角色”已关闭，不发送。' });
         const check = state?.requestCheck && typeof state.requestCheck === 'object' ? state.requestCheck : null;
         return el('div', { class: 'rc-inject-wrap' },
@@ -2219,16 +2345,86 @@ export function mountUI(api) {
             diagnostics(rows),
         ];
     }
-    // 天候细项：启用开关在顶部；这里只放各项显示开关与怎么告诉角色
+    // 天候细项：启用开关在顶部；这里只放各项显示开关与怎么告诉角色，常显不折叠
     function weatherSettings() {
         const s = S();
         const mode = Object.hasOwn(WEATHER_MODE_LABELS, s.weatherMode) ? s.weatherMode : 'notice';
-        return fold('天候与地点',
+        return el('div', { class: 'rc-card rc-wx-settings', role: 'group', 'aria-label': '天候与地点' },
+            el('b', { class: 'rc-wx-title', text: '天候与地点' }),
             el('div', { class: 'rc-toggles rc-wx-toggles' }, WEATHER_SWITCHES.map(([k, t]) => toggle(t, s[k] !== false, v => setS({ [k]: v })))),
             el('small', { class: 'rc-hint', text: '人物的位置和天气在日历里校正。' }),
             s.weatherInject !== false
                 ? modeBlock('weather', mode, t => api.updateSettings({ weatherTemplate: t }), WEATHER_MODE_LABELS, '怎么告诉角色')
                 : null);
+    }
+    // 我的方案：宿主 state.cycleSchemes=[{id,name}]；列表只读名字，套用/更新/删除都先就地确认
+    function schemesOf() { return Array.isArray(state?.cycleSchemes) ? state.cycleSchemes.filter(x => x && (typeof x.id === 'string' || typeof x.id === 'number')) : []; }
+    // 换聊天或玩家人设即取消方案草稿与确认：以宿主 state.cycleSchemeScope（聊天+人设的稳定串）为准；
+    // 旧宿主没有该字段时才退回人设名/天候里的玩家名
+    function personaKey(st) {
+        if (st && Object.hasOwn(st, 'cycleSchemeScope')) return JSON.stringify(['scope', typeof st.cycleSchemeScope === 'string' ? st.cycleSchemeScope : null]);
+        const people = Array.isArray(st?.weather?.people) ? st.weather.people : [];
+        return JSON.stringify([str(st?.personaName), str(people.find(p => p && p.id === 'user')?.name)]);
+    }
+    const SCHEME_ERR = { empty: '请先填写方案名称。', long: '方案名称最多 40 个字。', dup: '已有同名方案，请换个名称，或选择更新原方案。' };
+    const normName = n => String(n || '').trim().normalize('NFKC').toLocaleLowerCase();
+    function schemeBlock() {
+        if (typeof api.saveCycleScheme !== 'function' || typeof api.applyCycleScheme !== 'function') return null;
+        const list = schemesOf();
+        const sc = ui.scheme;
+        const open = !!sc;
+        const head = btn(open ? '收起' : (list.length ? `${list.length} 个` : '新建'), () => { ui.scheme = open ? null : { name: '', confirm: null }; refresh(); },
+            'rc-link rc-scheme-toggle', open ? '收起我的方案' : '展开我的方案');
+        head.setAttribute('aria-expanded', String(open));
+        const line = el('div', { class: 'rc-row rc-center rc-between rc-scheme-head' }, el('span', { class: 'rc-switch-text', text: '我的方案' }), head);
+        if (!open) return el('div', { class: 'rc-scheme' }, line);
+        const name = el('input', { class: 'rc-input rc-grow', type: 'text', maxlength: '40', 'aria-label': '方案名称', placeholder: '方案名称（1–40 字）', value: sc.name || '',
+            oninput: e => { sc.name = e.target.value; } });
+        const saveNew = () => {
+            const n = String(sc.name || '').trim();
+            const err = !n ? SCHEME_ERR.empty : [...n].length > 40 ? SCHEME_ERR.long : list.some(x => normName(x.name) === normName(n)) ? SCHEME_ERR.dup : '';
+            if (err) { ui.msg = err; refresh(); return; }
+            act(async () => { await api.saveCycleScheme(n); sc.name = ''; }, '已保存方案');
+        };
+        const ask = (kind, x) => { sc.confirm = { kind, id: x.id }; sc.note = ''; refresh(); };
+        const run = (fn, ok) => act(async () => { await fn(); sc.confirm = null; }, ok);
+        const shared = state?.cycleSchemeShared === true;
+        const confirmBox = x => {
+            const k = sc.confirm.kind, nm = `「${str(x.name)}」`;
+            const text = k === 'apply' ? `用${nm}替换当前周期偏好？日期和孕期记录不变。${shared ? '共享已开：同一玩家人设的其他聊天也会跟着改。' : ''}`
+                : k === 'update' ? `用当前设置覆盖${nm}？` : `删除${nm}？已套用的设置不受影响。`;
+            const go = k === 'apply' ? () => run(async () => {
+                sc.note = '';
+                await api.applyCycleScheme(x.id);
+                // 宿主为免提前生效，把泌乳开始月留到下次开启：简短告知；null 不提示
+                const nm2 = state?.cycle?.lactation?.nextStartMonth;
+                if (ui.scheme && Number.isInteger(nm2)) ui.scheme.note = nm2 === 0 ? '泌乳开始月（立即）下次开启泌乳时生效。' : `泌乳从孕 ${nm2} 个月开始，下次开启泌乳时生效。`;
+            }, '已套用')
+                : k === 'update' ? () => run(() => api.saveCycleScheme(str(x.name), x.id), '已更新方案')
+                    : () => run(() => api.deleteCycleScheme(x.id), '已删除方案');
+            return el('div', { class: 'rc-confirm rc-scheme-confirm', role: 'group', 'aria-label': k === 'apply' ? '确认套用' : k === 'update' ? '确认更新' : '确认删除' },
+                el('span', { text }),
+                el('div', { class: 'rc-row rc-end' },
+                    btn('取消', () => { sc.confirm = null; refresh(); }, 'rc-ghost'),
+                    btn(k === 'apply' ? '套用' : k === 'update' ? '覆盖' : '删除', go, k === 'delete' ? 'rc-danger' : 'rc-primary')));
+        };
+        const canDel = typeof api.deleteCycleScheme === 'function';
+        const rows = list.map(x => {
+            const on = sc.confirm && sc.confirm.id === x.id;
+            return el('div', { class: 'rc-scheme-item' + (on ? ' rc-cur' : ''), 'data-scheme': String(x.id) },
+                el('div', { class: 'rc-row rc-center rc-scheme-row' },
+                    el('span', { class: 'rc-scheme-name', title: str(x.name), text: str(x.name) }),
+                    btn('套用', () => ask('apply', x), 'rc-ghost', `套用${str(x.name)}`),
+                    btn('更新', () => ask('update', x), 'rc-ghost', `用当前设置更新${str(x.name)}`),
+                    canDel ? btn('删除', () => ask('delete', x), 'rc-ghost rc-scheme-del', `删除${str(x.name)}`) : null),
+                on ? confirmBox(x) : null);
+        });
+        return el('div', { class: 'rc-scheme rc-open' },
+            line,
+            el('div', { class: 'rc-row rc-center rc-scheme-new' }, name, btn('保存当前', saveNew, 'rc-primary')),
+            sc.note ? el('small', { class: 'rc-hint rc-scheme-note', role: 'status', text: sc.note }) : null,
+            rows.length ? el('div', { class: 'rc-scheme-list' }, rows) : null,
+            el('small', { class: 'rc-hint', text: '只存周期、阶段、反应、怀孕概率、发现方式、模板和泌乳开始月；不含日期、孕期记录和发送开关。套用的是副本。' }));
     }
     function renderSettings() {
         const s = S();
@@ -2237,22 +2433,30 @@ export function mountUI(api) {
         if (up) out.push(fillUpdate(settingsUpdateCard(), up));
         const date = dateModeOf(s);
         const rows = sendRows();
-        // 一个控制区：上半部是开关，下半部常显“会发给角色”的内容，随开关即时变化
+        // 一个控制区：总开关 → 功能开关（两列平齐，细栏与剧情状态栏成对）→ 发给角色两开关 → 常显“会发给角色”的预览
+        // 说明不塞进单个开关里（会把一列撑高），需要时以整行小字放在开关组下面
+        const sw = (k, t, on, set, cls) => { const n = toggle(t, on, set); if (cls) n.className += ' ' + cls; n.setAttribute('data-k', k); return n; };
+        const mod = k => { const t = MODULES.find(([x]) => x === k)[1]; return sw(k, t, s[k] !== false, v => setS({ [k]: v })); };
         out.push(el('div', { class: 'rc-card rc-control' },
-            toggle('启用潮汐有信', s.enabled !== false, v => setS({ enabled: v })),
-            // 剧情状态栏默认关，紧跟“细栏”；两者互不影响，也不影响发送
-            el('div', { class: 'rc-toggles' }, MODULES.map(([k, t]) => toggle(t, s[k] !== false, v => setS({ [k]: v }),
-                k === 'timeEnabled' && s[k] === false ? '日历照常；聊天不显示，不发给角色。' : undefined)),
-                toggle('剧情状态栏', s.storyCardEnabled === true, v => setS({ storyCardEnabled: v }))),
+            sw('enabled', '启用潮汐月信', s.enabled !== false, v => setS({ enabled: v }), 'rc-master'),
+            el('div', { class: 'rc-toggles' },
+                ['timeEnabled', 'weatherEnabled', 'calendarEnabled', 'remindersEnabled', 'cycleEnabled'].map(mod),
+                // 显示：细栏与剧情状态栏同一行，互不影响，也不影响发送
+                sw('barEnabled', '细栏', s.barEnabled !== false, v => setS({ barEnabled: v }), 'rc-pair-start'),
+                sw('storyCardEnabled', '剧情状态栏', s.storyCardEnabled === true, v => setS({ storyCardEnabled: v }))),
+            s.timeEnabled === false ? el('small', { class: 'rc-hint rc-row-note', text: '聊天日期已关：日历照常；聊天不显示，不发给角色。' }) : null,
             // 发给角色：总开关与“告诉角色日期”（settings.dateMode）分开，不影响日历本身
             el('div', { class: 'rc-toggles rc-send' },
-                toggle('发给角色', s.injectEnabled !== false, v => setS({ injectEnabled: v })),
-                s.timeEnabled !== false ? toggle('告诉角色日期', date === 'notice', v => {
+                sw('injectEnabled', '发给角色', s.injectEnabled !== false, v => setS({ injectEnabled: v })),
+                s.timeEnabled !== false ? sw('dateMode', '告诉角色日期', date === 'notice', v => {
                     const m = v ? 'notice' : 'off';
                     if (m !== date) switchMode('date', m, v ? '告诉角色日期' : '不告诉角色日期');
                 }) : null),
-            toggle('同一玩家人设共享周期', !!s.personaSharing, v => setS({ personaSharing: v }), '换角色或聊天时沿用同一玩家人设的周期。'),
             sendView(rows)));
+        // 周期共享与我的方案：在预览之后一起；方案默认收起为一行
+        out.push(el('div', { class: 'rc-card rc-share' },
+            toggle('同一玩家人设共享周期', !!s.personaSharing, v => setS({ personaSharing: v }), '换角色或聊天时沿用同一玩家人设的周期。'),
+            schemeBlock()));
         if (weatherOn()) out.push(weatherSettings());
 
         const smart = smartParts(s);
@@ -2279,7 +2483,7 @@ export function mountUI(api) {
                             btn('取消', () => { ui.smartAsk = false; refresh(); }, 'rc-ghost'),
                             btn('确认发送', () => act(async () => { ui.smartAsk = false; await api.recognizeOnce(); }, '识别完成'), 'rc-primary')))
                     : btn('识别一次', () => { if (smart.blocked) return; ui.smartAsk = true; refresh(); }, 'rc-ghost', null, !!smart.blocked),
-                smart.manage ? customManager(smart) : el('small', { class: 'rc-hint', text: '当前酒馆版本的潮汐有信主程序未提供独立 API 管理。' }),
+                smart.manage ? customManager(smart) : el('small', { class: 'rc-hint', text: '当前酒馆版本的潮汐月信主程序未提供独立 API 管理。' }),
             ] : null));
         out.push(lazyFold('advanced', '高级设置', () => advancedBody(rows), 'rc-advanced'));
         out.push(el('div', { class: 'rc-row rc-end' },
@@ -2304,11 +2508,11 @@ export function mountUI(api) {
         const body = el('div', { class: 'rc-body' }, panelBody());
         return el('div', { class: 'rc-sheet', 'data-tab': ui.tab },
             el('div', { class: 'rc-head' },
-                el('b', { class: 'rc-title', text: '潮汐有信' }),
+                el('b', { class: 'rc-title', text: '潮汐月信' }),
                 el('div', { class: 'rc-tabs', role: 'tablist' },
                     Object.entries(tabs).map(([k, t]) => el('button', { type: 'button', role: 'tab', 'aria-selected': String(ui.tab === k), class: 'rc-tab' + (ui.tab === k ? ' rc-on' : ''), text: t, onclick: () => { ui.tab = k; ui.msg = ''; ui.editing = null; ui.anchor = null; ui.storyPick = null; ui.pregResult = null; ui.pregReg = null; ui.pregEnd = false; refresh(); } }))),
                 btn('×', closePanel, 'rc-icon rc-close', '关闭')),
-            notes.length ? el('div', { class: 'rc-msg rc-error', role: 'alert', text: notes.join('；') + '（详情见控制台 [潮汐有信]）' }) : null,
+            notes.length ? el('div', { class: 'rc-msg rc-error', role: 'alert', text: notes.join('；') + '（详情见控制台 [潮汐月信]）' }) : null,
             ui.msg ? el('div', { class: 'rc-msg', role: 'status', text: ui.msg }) : null,
             body);
     }
@@ -2364,7 +2568,7 @@ export function mountUI(api) {
             fallbackSheet = buildSheet(); // 带上失败原因
         }
         // 备用：酒馆原生 Popup 不可用时才用自建 dialog
-        const node = el('dialog', { class: 'rc-root rc-overlay rc-dialog', 'aria-modal': 'true', 'aria-label': '潮汐有信', onclick: e => { if (e.target === node) closePanel(); } }, fallbackSheet);
+        const node = el('dialog', { class: 'rc-root rc-overlay rc-dialog', 'aria-modal': 'true', 'aria-label': '潮汐月信', onclick: e => { if (e.target === node) closePanel(); } }, fallbackSheet);
         overlay = node;
         showLayer(node, closePanel, () => { if (overlay === node && ui.open) closePanel(); });
         try { fallbackSheet.querySelector?.('.rc-tab.rc-on')?.focus?.({ preventScroll: true }); } catch { /* 忽略 */ }
@@ -2392,8 +2596,8 @@ export function mountUI(api) {
         const dateBox = el('div', { class: 'rc-ob-date rc-field' },
             el('span', { class: 'rc-field-label', text: '剧情今天（可空）' }),
             ymdInputs(ymd, () => { draft.date = ymdDate(ymd) || ''; }, '剧情今天'));
-        return el('div', { class: 'rc-sheet rc-onboard', 'aria-label': '潮汐有信 引导' },
-            el('div', { class: 'rc-big', text: '潮汐有信' }),
+        return el('div', { class: 'rc-sheet rc-onboard', 'aria-label': '潮汐月信 引导' },
+            el('div', { class: 'rc-big', text: '潮汐月信' }),
             el('p', { class: 'rc-desc', text: '记住剧情里的日子：今天几号、纪念日、周期。默认本地运行，不额外调用模型。' }),
             dateBox,
             toggle('启用周期', draft.cycle, v => { draft.cycle = v; }),
@@ -2431,14 +2635,18 @@ export function mountUI(api) {
         const menu = byId('extensionsMenu');
         if (!menu) return;
         if (!connected(wand)) {
-            // 宿主/主题克隆替换了菜单项：接管页面上已有的那个，避免出现两个“潮汐有信”
+            // 宿主/主题克隆替换了菜单项：接管页面上已有的那个，避免出现两个“潮汐月信”
             const found = byId('rc_wand');
             if (found && found !== wand) wand = found;
         }
+        // 与酒馆原生菜单项一致：图标用 <i class="... extensionsMenuExtensionButton">（原生给 20px 宽高并居中），
+        // 外层不加 flexGap5，沿用 #extensionsMenu 自带的内边距和列间距，图标和文字与上下项对齐
         if (!wand) {
-            wand = el('div', { id: 'rc_wand', class: 'list-group-item flex-container flexGap5 interactable', tabindex: '0', role: 'button', title: '潮汐有信', 'data-rc-act': 'popup' },
-                el('div', { class: 'fa-solid fa-calendar-days extensionsMenuExtension' }),
-                el('span', { text: '潮汐有信' }));
+            wand = el('div', { id: 'rc_wand', class: 'list-group-item flex-container interactable', tabindex: '0', role: 'button', title: '潮汐月信', 'data-rc-act': 'popup' },
+                el('i', { class: 'fa-solid fa-calendar-days extensionsMenuExtensionButton', 'aria-hidden': 'true' }),
+                el('span', { text: '潮汐月信' }));
+        } else if (/\bflexGap5\b/.test(wand.className || '')) {
+            wand.className = String(wand.className).replace(/\s*\bflexGap5\b/, '');
         }
         if (wand.parentNode !== menu) menu.appendChild(wand);
     }
@@ -2451,7 +2659,7 @@ export function mountUI(api) {
     function buildDrawer() {
         return el('div', { id: 'rc_settings', class: 'inline-drawer' },
             el('div', { class: 'inline-drawer-toggle inline-drawer-header' },
-                el('b', { text: '潮汐有信' }),
+                el('b', { text: '潮汐月信' }),
                 el('div', { class: 'inline-drawer-icon fa-solid fa-circle-chevron-down down' })),
             el('div', { class: 'inline-drawer-content' },
                 el('div', { class: 'rc-root rc-drawer' },
@@ -2459,7 +2667,7 @@ export function mountUI(api) {
                     drawerToggle('聊天下方细栏', 'barEnabled'),
                     drawerToggle('剧情状态栏', 'storyCardEnabled'),
                     el('div', { class: 'rc-row' },
-                        actBtn('打开潮汐有信', 'inline', null, 'rc-primary rc-open-main'),
+                        actBtn('打开潮汐月信', 'inline', null, 'rc-primary rc-open-main'),
                         actBtn('设置', 'inline', 'settings', 'rc-ghost rc-open-settings')),
                     el('div', { class: 'rc-msg rc-error rc-drawer-msg', role: 'status', hidden: true }),
                     el('div', { class: 'rc-msg rc-update rc-drawer-update', role: 'status', hidden: true },
@@ -2484,7 +2692,7 @@ export function mountUI(api) {
             if (cb && cb.checked !== v) cb.checked = v;
         }
         const inline = ui.open && ui.where === 'inline';
-        for (const [cls, on, text, openText] of [['rc-open-main', inline, '打开潮汐有信', '收起潮汐有信'], ['rc-open-settings', inline && ui.tab === 'settings', '设置', '收起设置']]) {
+        for (const [cls, on, text, openText] of [['rc-open-main', inline, '打开潮汐月信', '收起潮汐月信'], ['rc-open-settings', inline && ui.tab === 'settings', '设置', '收起设置']]) {
             const b = q(drawer, cls);
             if (!b) continue;
             const t = on ? openText : text;
@@ -2597,7 +2805,9 @@ export function mountUI(api) {
         if (pending > 0 || reloading) return true;
         for (const n of dirtyFields) { if (connected(n)) return true; dirtyFields.delete(n); }
         return eventDirty(ui.editing) || connDirty(ui.conn) || draftsDirty() || onboardDirty() || modelDraftsDirty() || weatherDirty()
-            || !!ui.anchor?.touched || !!ui.storyPick?.touched || !!ui.pregReg?.touched; // 已输入但未保存的年月日与孕周
+            || !!ui.anchor?.touched || !!ui.storyPick?.touched || !!ui.pregReg?.touched // 已输入但未保存的年月日与孕周
+            || !!String(ui.scheme?.name ?? '').trim() // 未保存的方案名称
+            || (typeof ui.bgDraft === 'string' && ui.bgDraft.trim() !== (typeof S().backgroundGuidance === 'string' && S().backgroundGuidance.trim() ? S().backgroundGuidance.trim() : str(state?.defaultBackgroundGuidance))); // 叙事提示草稿
     }
     function modelDraftsDirty() {
         return Object.entries(ui.modelDrafts || {}).some(([id, v]) => String(v ?? '').trim() !== smartModelOf(S(), id));
@@ -2635,18 +2845,18 @@ export function mountUI(api) {
     function renderPanelFallback() {
         try {
             const sheet = el('div', { class: 'rc-sheet' },
-                el('div', { class: 'rc-head' }, el('b', { class: 'rc-title', text: '潮汐有信' }), btn('×', closePanel, 'rc-icon rc-close', '关闭')),
+                el('div', { class: 'rc-head' }, el('b', { class: 'rc-title', text: '潮汐月信' }), btn('×', closePanel, 'rc-icon rc-close', '关闭')),
                 el('div', { class: 'rc-body' },
                     el('div', { class: 'rc-card rc-error', role: 'alert' },
                         el('b', { text: '面板无法显示' }),
-                        el('small', { class: 'rc-hint', text: [ui.hostError, ui.errors['面板']].filter(Boolean).join('；') + '（详情见控制台 [潮汐有信]）' }))));
+                        el('small', { class: 'rc-hint', text: [ui.hostError, ui.errors['面板']].filter(Boolean).join('；') + '（详情见控制台 [潮汐月信]）' }))));
             if (ui.where === 'inline' && placeInline(sheet)) return;
             closeFloating();
-            const node = el('dialog', { class: 'rc-root rc-overlay rc-dialog', 'aria-label': '潮汐有信' }, sheet);
+            const node = el('dialog', { class: 'rc-root rc-overlay rc-dialog', 'aria-label': '潮汐月信' }, sheet);
             overlay = node;
             showLayer(node, closePanel, () => { if (overlay === node && ui.open) closePanel(); });
         } catch (err) {
-            globalThis.console?.error?.('[潮汐有信] 备用面板也无法显示', err);
+            globalThis.console?.error?.('[潮汐月信] 备用面板也无法显示', err);
         }
     }
     // 天候草稿按聊天归属：宿主提供 weatherChatKey 时以它为准（同名不同聊天、或未打开聊天也会清空）；
@@ -2663,8 +2873,13 @@ export function mountUI(api) {
         if (ui.wxScope !== undefined && scope !== ui.wxScope) { ui.wEdit = null; ui.wDay = null; ui.wHist = null; ui.wxWho = null; ui.pregResult = null; ui.pregReg = null; ui.pregEnd = false;
             // 换聊天（含同名不同聊天、面板关闭时）：旧卡的月份、选中日、日期与纪念日草稿都不带过来
             ui.view = null; ui.viewStory = undefined; ui.viewManual = false; ui.selected = null;
-            ui.storyPick = null; ui.editing = null; ui.confirmDel = null; ui.anchor = null; }
+            ui.storyPick = null; ui.editing = null; ui.confirmDel = null; ui.anchor = null; ui.discOpen = false; ui.scheme = null; }
         ui.wxScope = scope;
+        // 我的方案：换玩家人设或方案列表里不再有被确认的那条时，取消旧确认与名称草稿
+        const pk = personaKey(state);
+        if (ui.schemePersona !== undefined && pk !== ui.schemePersona) ui.scheme = null;
+        ui.schemePersona = pk;
+        if (ui.scheme?.confirm?.id && !schemesOf().some(x => x.id === ui.scheme.confirm.id)) ui.scheme.confirm = null;
         // 验孕棒结果只属于当时的剧情日：日期一变即丢弃，日期再回来也不复现
         if (ui.pregResult && (state?.storyDate ?? null) !== ui.pregResult.date) ui.pregResult = null;
         ui.hostError = v && typeof v === 'object' ? '' : report('读取状态', new Error('宿主返回了空状态'));
@@ -2723,7 +2938,7 @@ export function mountUI(api) {
             if (inline && (tab === 'settings' ? ui.tab === 'settings' : !tab)) closePanel();
             else openPanel(tab, 'inline');
         } else if (name === 'popup') {
-            // 剧情状态栏在聊天消息里：点击只开潮汐有信，不交给酒馆的消息处理
+            // 剧情状态栏在聊天消息里：点击只开潮汐月信，不交给酒馆的消息处理
             if (node.closest?.('.rc-story-card')) { e?.preventDefault?.(); e?.stopPropagation?.(); }
             if (node.getAttribute('data-rc-focus') === 'weather') {
                 // 细栏天候直达日历里的天候折叠，看剧情今天

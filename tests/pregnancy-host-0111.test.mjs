@@ -24,7 +24,7 @@ test('手动怀孕试算持久化在当前聊天且不污染共享周期',async(
   .replace("'/script.js'",`'data:text/javascript,export%20function%20isGenerating()%7Breturn%20false%7D'`)
   .replace("'/scripts/group-chats.js'",`'data:text/javascript,export%20const%20is_group_generating%3Dfalse'`)
   .replace(/'\.\/ui\.js\?v=[^']+'/,`'data:text/javascript,export%20function%20mountUI(api)%7BglobalThis.__weatherApi%3Dapi%3Breturn%20%7Brefresh()%7B%7D%7D%7D'`);
- for(const name of ['memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.14'`,`'${new URL('../'+name+'?v=0.1.14',import.meta.url).href}'`);
+ for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.15'`,`'${new URL('../'+name+'?v=0.1.15',import.meta.url).href}'`);
  await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
  const api=globalThis.__weatherApi;
  api.updateSettings({personaSharing:true});api.updateCycle({pregnancy:{enabled:true,mode:'fixed',probability:1,conceivedDate:null}});
@@ -48,7 +48,7 @@ test('手动怀孕试算持久化在当前聊天且不污染共享周期',async(
  assert.equal(api.getState().cycle.lactation.available,false);assert.throws(()=>api.updateCycle({lactation:{enabled:true}}));assert.throws(()=>api.endPregnancy('birth'));
  api.registerPregnancy(8,3);let pregnant=api.getState();assert.equal(pregnant.cycle.lactation.enabled,false);assert.ok(pregnant.preview.includes(pregnant.cycleInfo.pregnancy.baby));
  assert.equal(pregnant.cycleInfo.pregnancy.description,api.getState().cycleInfo.pregnancy.description);assert.ok(pregnant.preview.includes(pregnant.cycleInfo.pregnancy.description));
- api.updateCycle({lactation:{enabled:true,description:'自己的状态'}});assert.equal(api.getState().cycleInfo.lactation,'自己的状态');assert.equal((api.getState().preview.match(/自己的状态/g)||[]).length,1);
+ api.updateCycle({lactation:{enabled:true,description:'自己的状态',startMonth:0}});assert.equal(api.getState().cycleInfo.lactation,'自己的状态');assert.equal((api.getState().preview.match(/自己的状态/g)||[]).length,1);
  assert.equal(shared.ruchang.personas.alice.lactation,undefined);api.registerPregnancy(9,0);assert.equal(api.getState().cycle.lactation.enabled,true);
  active=b;handlers.chat();assert.equal(api.getState().cycle.lactation.enabled,false);active=lact;handlers.chat();
  api.endPregnancy('birth');let post=api.getState();assert.equal(post.cycle.lactation.postpartum,true);assert.equal(post.cycleInfo.postpartum,true);assert.equal(post.cycleInfo.phase,null);assert.equal(post.cycleInfo.lactation,'自己的状态');
@@ -88,7 +88,7 @@ test('手动怀孕试算持久化在当前聊天且不污染共享周期',async(
  const oldA=mk('old-a',[{mes:'2026-01-10。'}]),oldB=mk('old-b',[{mes:'2026-01-10。'}]);oldA.extensionSettings=oldShared;oldB.extensionSettings=oldShared;
  oldA.chatMetadata.ruchang={cycle:{seed:'old',enabled:true,pregnancy:{enabled:true,conceivedDate:'2026-01-01'}},events:[]};
  active=oldA;handlers.chat();assert.equal(api.getState().cycle.pregnancy.conceivedDate,'2026-01-01');
- api.updateCycle({lactation:{enabled:true,description:'自定义状态'}});
+ api.updateCycle({lactation:{enabled:true,description:'自定义状态',startMonth:0}});
  api.updateSettings({personaSharing:true});assert.equal(api.getState().cycle.pregnancy.conceivedDate,'2026-01-01');assert.equal(api.getState().cycle.lactation.enabled,true);assert.equal(oldShared.ruchang.personas.alice.pregnancy.conceivedDate,null);
  api.updateCycle({pregnancy:{...api.getState().cycle.pregnancy,probability:0.4}});assert.equal(oldShared.ruchang.personas.alice.pregnancy.conceivedDate,null);
  active=oldB;handlers.chat();assert.equal(api.getState().cycle.pregnancy.conceivedDate,null);assert.equal(api.getState().cycleInfo.pregnancy,null);

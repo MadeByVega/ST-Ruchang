@@ -23,7 +23,7 @@ test('fixed and custom plans are conditional and never assert shared knowledge',
     for (const [choice, phrase] of Object.entries(DEFAULT_DISCOVERY_TEXTS)) {
         c.discovery = choice;
         const instruction = discoveryInstruction(c);
-        assert.ok(instruction.includes(phrase));
+        assert.ok(instruction.includes(choice==='partner' ? `角色${phrase.slice(2)}` : phrase));
         assert.match(instruction, /已揭示则不重复/);
         assert.match(instruction, /其他人需经剧情得知/);
     }
@@ -57,10 +57,10 @@ test('四种发现方式可分别编辑，空白恢复默认，随机保留原�
     for(const choice of Object.keys(DEFAULT_DISCOVERY_TEXTS)) {
         c.discovery=choice;c.discoveryTexts={[choice]:`  自定义 ${choice}\n发现  `};
         assert.match(discoveryInstruction(c),new RegExp(`自定义 ${choice} 发现`));
-        c.discoveryTexts[choice]='  ';assert.ok(discoveryInstruction(c).includes(DEFAULT_DISCOVERY_TEXTS[choice]));
+        c.discoveryTexts[choice]='  ';assert.ok(discoveryInstruction(c).includes(choice==='partner'?`角色${DEFAULT_DISCOVERY_TEXTS.partner.slice(2)}`:DEFAULT_DISCOVERY_TEXTS[choice]));
     }
     c.discovery='random';delete c.discoveryTexts;
-    const original=discoveryInstruction(c),selected=Object.keys(DEFAULT_DISCOVERY_TEXTS).find(k=>original.includes(DEFAULT_DISCOVERY_TEXTS[k]));
+    const original=discoveryInstruction(c),selected=Object.keys(DEFAULT_DISCOVERY_TEXTS).find(k=>original.includes(k==='partner'?`角色${DEFAULT_DISCOVERY_TEXTS.partner.slice(2)}`:DEFAULT_DISCOVERY_TEXTS[k]));
     c.discoveryTexts=Object.fromEntries(Object.keys(DEFAULT_DISCOVERY_TEXTS).map(k=>[k,`编辑 ${k}`]));
     const saved=structuredClone(c);assert.ok(discoveryInstruction(c).includes(`编辑 ${selected}`));assert.equal(discoveryInstruction(c),discoveryInstruction(c));assert.deepEqual(c,saved);
     const state={cycle:c,storyDate:'2024-01-21',settings:{}};
@@ -68,6 +68,24 @@ test('四种发现方式可分别编辑，空白恢复默认，随机保留原�
     c.discovery='custom';c.discoveryText='独立的自定义安排';assert.ok(discoveryInstruction(c).includes(c.discoveryText));
     c.mode='player';assert.equal(discoveryInstruction(c),'');
     c.mode='notice';c.discovery='self';c.discoveryTexts.self='长'.repeat(170);assert.ok(!discoveryInstruction(c).includes('长'.repeat(161)));
+});
+
+test('默认伴侣发现使用安全的当前角色名，自定义保持原文且随机同理',()=>{
+ const c={...cycle(),discovery:'partner'};
+ assert.ok(discoveryInstruction(c,'阿舟').includes(`阿舟${DEFAULT_DISCOVERY_TEXTS.partner.slice(2)}`));
+ assert.ok(discoveryInstruction(c,'甲和乙').includes(`角色${DEFAULT_DISCOVERY_TEXTS.partner.slice(2)}`));
+ c.discoveryTexts={partner:'对方自定义线索'};assert.ok(discoveryInstruction(c,'阿舟').includes('对方自定义线索'));
+ delete c.discoveryTexts;c.discovery='random';
+ let found=false;for(let i=0;i<64;i++) {const candidate={...c,seed:`name-${i}`};
+  if(discoveryInstruction(candidate,'阿舟').includes(`阿舟${DEFAULT_DISCOVERY_TEXTS.partner.slice(2)}`)) {
+   assert.ok(discoveryInstruction(candidate,'其他').includes(`其他${DEFAULT_DISCOVERY_TEXTS.partner.slice(2)}`));found=true;break;
+  }
+ }
+ assert.equal(found,true);
+ const state={cycle:{...c,discovery:'partner'},storyDate:'2024-01-14',settings:{},discoveryPartnerName:'阿舟'};
+ assert.ok(buildInjection(state).includes(`阿舟${DEFAULT_DISCOVERY_TEXTS.partner.slice(2)}`));
+ assert.equal(getPromptView(state,'cycle','notice').actual,buildInjection(state));
+ assert.equal(buildInjection({...state,cycle:{...state.cycle,mode:'player'}}),'');
 });
 
 test('pregnancy preview and injection share the discovery plan and custom template', () => {

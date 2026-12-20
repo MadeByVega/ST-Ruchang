@@ -45,7 +45,7 @@ test('手动成功沿用孕周、预产期、发现安排及仅用户权限',()=
  const effective={...cycle,pregnancy:{...cycle.pregnancy,conceivedDate:currentConception(data,chat,'chat-a','persona-a')}};
  const state={settings:{...settings,injectEnabled:true},cycle:effective,storyDate:'2026-01-17',events:[]};
  const info=getCycleInfo(effective,state.storyDate);assert.equal(info.pregnancy.weeks,3);assert.equal(info.pregnancy.dueDate,'2026-10-03');
- const prompt=buildInjection(state);assert.equal(prompt.includes('孕期：3周0天'),true);assert.equal(prompt.includes(DEFAULT_DISCOVERY_TEXTS.partner),true);assert.equal(prompt.includes('虚构孕期'),false);
+ const prompt=buildInjection(state);assert.equal(prompt.includes('孕期：3周0天'),true);assert.equal(prompt.includes(`角色${DEFAULT_DISCOVERY_TEXTS.partner.slice(2)}`),true);assert.equal(prompt.includes('虚构孕期'),false);
  assert.equal(buildInjection({...state,cycle:{...effective,mode:'player'}}),'');
 });
 

@@ -1,4 +1,4 @@
-/* 潮汐有信：所有规则限定在 .rc-root 内，颜色取自酒馆主题变量以跟随明暗。 */
+/* 潮汐月信：所有规则限定在 .rc-root 内，颜色取自酒馆主题变量以跟随明暗。 */
 .rc-root {
     --rc-fg: var(--SmartThemeBodyColor, #ddd);
     --rc-bg: var(--SmartThemeBlurTintColor, rgba(23, 23, 23, 0.9));
@@ -241,6 +241,28 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 .rc-switch input:focus-visible + .rc-switch-track { outline: 2px solid var(--rc-accent); outline-offset: 2px; }
 .rc-switch .rc-hint { grid-column: 2; }
 .rc-toggles { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); column-gap: 8px; }
+/* 设置顶部：固定两列，每格同高、开关与文字同一基线；细栏与剧情状态栏另起一行成对 */
+.rc-control > .rc-toggles { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 12px; row-gap: 2px; align-items: center; }
+.rc-control > .rc-toggles > .rc-switch { min-height: 32px; min-width: 0; }
+.rc-control > .rc-toggles .rc-switch-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rc-control > .rc-toggles > .rc-pair-start { grid-column: 1; padding-top: 6px; border-top: 1px dashed var(--rc-line); }
+.rc-control > .rc-toggles > .rc-pair-start + .rc-switch { padding-top: 6px; border-top: 1px dashed var(--rc-line); }
+.rc-control > .rc-master { padding-bottom: 6px; border-bottom: 1px solid var(--rc-line); }
+.rc-control > .rc-master .rc-switch-text { font-weight: 600; }
+.rc-row-note { margin-top: -2px; }
+/* 共享周期与我的方案 */
+.rc-share { gap: 6px; }
+.rc-scheme { display: flex; flex-direction: column; gap: 6px; padding-top: 6px; border-top: 1px solid var(--rc-line); }
+.rc-scheme-head { flex-wrap: nowrap; min-height: 32px; }
+.rc-scheme-new { flex-wrap: nowrap; }
+.rc-scheme-new > .rc-input { min-width: 0; }
+.rc-scheme-list { display: flex; flex-direction: column; gap: 4px; }
+.rc-scheme-row { flex-wrap: nowrap; gap: 4px; }
+.rc-scheme-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rc-root .rc-scheme-row > .rc-btn { flex: 0 0 auto; min-height: 34px; padding: 4px 8px; }
+.rc-root .rc-scheme-del { color: var(--rc-period); }
+/* 谁先发现：长角色名在窄屏省略 */
+.rc-root .rc-disc-seg .rc-btn, .rc-root .rc-disc-opt .rc-btn { max-width: 10em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* 分段选择：跟随主题的内嵌单选，代替原生下拉（安卓上会弹出系统白色底部面板） */
 .rc-seg { display: flex; flex-wrap: wrap; gap: 2px; padding: 2px; border-radius: 10px; background: var(--rc-soft); }
@@ -443,9 +465,23 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 .rc-profile-sub { padding-left: 1em; font-size: 0.92em; color: var(--rc-muted); }
 .rc-root .rc-hint.rc-none { font-style: normal; }
 .rc-date-tpl { display: flex; flex-direction: column; gap: 4px; }
-/* 天候：一个场景一块，地点与室外天气只写一次，人名小按钮并排换行 */
-.rc-wx-scene > .rc-grow, .rc-wx-unknown > .rc-grow { display: flex; flex-direction: column; gap: 3px; }
-.rc-wx-scene .rc-hint { overflow-wrap: anywhere; }
+/* 天候：共同的室外天气写在地点旁边一行；每人一整行，名字在左、差异在中、校正在最右；窄屏换行不裁关键信息 */
+.rc-wx-list { display: flex; flex-direction: column; gap: 6px; }
+.rc-wx-scene { display: flex; flex-direction: column; border-radius: 10px; background: color-mix(in srgb, var(--rc-fg) 4%, transparent); padding: 2px 0; }
+.rc-wx-line { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; row-gap: 2px; padding: 6px 10px 2px; }
+.rc-wx-spot { display: inline-flex; align-items: baseline; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.rc-wx-sky { color: var(--rc-fg); overflow-wrap: anywhere; }
+.rc-wx-common, .rc-wx-extra { color: var(--rc-muted); font-size: 0.9em; overflow-wrap: anywhere; }
+.rc-wx-person { display: flex; flex-direction: column; gap: 6px; }
+.rc-wx-person + .rc-wx-person { border-top: 1px solid var(--rc-line); }
+.rc-wx-prow { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr) auto; align-items: center; column-gap: 10px; padding: 6px 6px 6px 10px; min-height: 36px; }
+.rc-wx-name { font-weight: 600; max-width: 9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rc-wx-info { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; row-gap: 2px; min-width: 0; }
+.rc-root .rc-wx-fix { min-height: 32px; padding: 3px 12px; border-radius: 999px; font-size: 0.9em; white-space: nowrap; }
+.rc-wx-person.rc-cur > .rc-wx-prow { background: color-mix(in srgb, var(--rc-accent) 10%, transparent); border-radius: 8px; }
+.rc-wx-person > .rc-wx-edit { margin: 0 6px 6px; }
+.rc-wx-rest { display: flex; flex-direction: column; border-radius: 10px; border: 1px dashed var(--rc-line); }
+.rc-wx-rest > .rc-wx-person + .rc-wx-person { border-top: 1px dashed var(--rc-line); }
 .rc-wx-names { gap: 4px; }
 .rc-root .rc-wx-names .rc-chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .rc-wx-climate-box { display: flex; flex-direction: column; gap: 6px; }
@@ -467,6 +503,9 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 /* 设置顶部控制区下半部：会发给角色的内容，随开关变化 */
 .rc-sendview { display: flex; flex-direction: column; gap: 4px; padding-top: 6px; border-top: 1px solid var(--rc-line); }
 .rc-sendview > .rc-sub { margin-top: 0; }
+/* 共同叙事提示：预览末尾一处，开关、一个编辑框、按钮 */
+.rc-guide { display: flex; flex-direction: column; gap: 4px; padding-top: 6px; border-top: 1px dashed var(--rc-line); }
+.rc-root textarea.rc-guide-text { min-height: 44px; line-height: 1.35; overflow-wrap: anywhere; }
 /* 阶段描述同一块底部的随机反应 */
 .rc-phases .rc-reacts { display: flex; flex-direction: column; gap: 2px; padding-top: 4px; }
 .rc-cycle-detail { display: block; }
@@ -527,6 +566,13 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 .rc-preg-baby-k { flex: 0 0 auto; color: var(--rc-accent); font-size: 0.92em; }
 .rc-lactation { gap: 4px; }
 .rc-root textarea.rc-lact-text { min-height: 44px; line-height: 1.35; resize: vertical; overflow-wrap: anywhere; }
+/* 已孕：孕期记录与泌乳并排一行；泌乳设置紧随其下；谁先发现只露当前值 */
+.rc-preg-switches { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.rc-lact-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.rc-lact-start { flex-wrap: nowrap; gap: 6px; }
+.rc-discovery-pick { display: flex; flex-direction: column; gap: 4px; padding-top: 6px; border-top: 1px solid var(--rc-line); }
+.rc-discovery-line { flex-wrap: nowrap; gap: 6px; min-width: 0; }
+.rc-root .rc-discovery-cur { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rc-preg-on { font-size: 0.92em; color: var(--rc-muted); }
 .rc-preg-acts { align-items: center; }
 .rc-preg-reg { display: flex; flex-direction: column; gap: 6px; }

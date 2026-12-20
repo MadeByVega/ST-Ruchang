@@ -1,5 +1,5 @@
-import { discoveryInstruction } from './discovery.js?v=0.1.14';
-export { DEFAULT_DISCOVERY_TEXTS } from './discovery.js?v=0.1.14';
+import { discoveryInstruction } from './discovery.js?v=0.1.15';
+export { DEFAULT_DISCOVERY_TEXTS } from './discovery.js?v=0.1.15';
 
 // Fictional story simulation. All dates are story dates in UTC day units.
 const DAY = 86400000;
@@ -27,7 +27,8 @@ export const DEFAULT_PREGNANCY_BABY = Object.freeze({
     middle:'宝宝长得快了，动静慢慢明显起来。',
     late:'宝宝已经不小，动起来更有劲，也在慢慢长结实。',
 });
-export const DEFAULT_LACTATION_DESCRIPTION = '胸口偶尔发胀，衣襟上有时会洇湿一小片。';
+export const DEFAULT_LACTATION_DESCRIPTION = '胸口偶尔发胀，偶尔会渗出一点初乳，多数时候并不明显。';
+export const DEFAULT_POSTPARTUM_LACTATION_DESCRIPTION = '产后起初乳汁不多，之后渐渐多起来；胸口时常发胀，喂过后会松快些。';
 // Fictional game weights, not medical probabilities.
 export const DEFAULT_PHASE_PROBABILITIES = Object.freeze({
     period: 0.02, follicular: 0.10, ovulation: 0.30, luteal: 0.03,
@@ -76,12 +77,24 @@ function cleanText(value, fallback = '') {
     return typeof value === 'string' ? value.trim().replace(/\s+/g, ' ').slice(0, 160) : fallback;
 }
 
+/** Existing enabled records predate scheduling and keep their immediate behavior. */
+export function lactationTiming(record, pregnancy, postpartum, available) {
+    const configured=record?.startMonth;
+    const startMonth=Number.isInteger(configured) && configured>=0 && configured<=10 ? configured : record?.enabled===true ? 0 : 4;
+    let reached=postpartum || startMonth===0;
+    if(!reached && pregnancy?.ageKind==='exact' && Number.isInteger(pregnancy.weeks) && Number.isInteger(pregnancy.days))
+        reached=pregnancy.weeks*7+pregnancy.days>=startMonth*28;
+    if(!reached && pregnancy?.ageKind==='approximate' && Number.isFinite(pregnancy.displayMonths))
+        reached=pregnancy.displayMonths>=startMonth;
+    return {startMonth,active:!!(available && record?.enabled===true && reached)};
+}
+
 /** Return story-derived information only; never modifies the stored cycle. */
 export function getCycleInfo(cycle, storyDate, pregnancyVariationKey = '') {
     const today = parseDate(storyDate);
     if (!cycle || cycle.enabled === false) return null;
-    const lactation=cycle.lactation?.available && cycle.lactation.enabled
-        ? cleanText(cycle.lactation.description) || DEFAULT_LACTATION_DESCRIPTION : '';
+    const lactation=cycle.lactation?.available && cycle.lactation.enabled && cycle.lactation.active!==false
+        ? cleanText(cycle.lactation.description) || (cycle.lactation.postpartum ? DEFAULT_POSTPARTUM_LACTATION_DESCRIPTION : DEFAULT_LACTATION_DESCRIPTION) : '';
     if (cycle.postpartumPaused || (today===null && cycle.lactation?.postpartum)) {
         return {date:storyDate || null,day:null,length:null,phase:null,phaseName:cycle.postpartumPaused?'产后':null,description:'',
             periodStart:null,nextPeriodDate:null,daysUntilNextPeriod:null,ovulationDate:null,nextPhaseName:null,nextPhaseDate:null,
@@ -95,7 +108,7 @@ export function getCycleInfo(cycle, storyDate, pregnancyVariationKey = '') {
     if(story) {
         const anchor=parseDate(story.date),elapsed=today!==null && anchor!==null ? today-anchor : null;
         if(elapsed!==null && elapsed<0)return null;
-        const estimated=story.ageKind==='approximate' && Number.isInteger(story.months) && story.months>0;
+        const estimated=story.ageKind==='approximate' && Number.isFinite(story.months) && Number.isInteger(story.months*2) && story.months>0;
         const exact=story.ageKind==='exact' && Number.isSafeInteger(story.days) && story.days>=14;
         const age=exact ? story.days+(elapsed ?? 0) : estimated ? Math.round(story.months*365.2425/12)+(elapsed ?? 0) : null;
         const stage=age===null?null:age<98?'early':age<196?'middle':'late';
@@ -107,7 +120,7 @@ export function getCycleInfo(cycle, storyDate, pregnancyVariationKey = '') {
             const reaction=options[Math.floor(draw(seed,'pregnancy-daily',pregnancyVariationKey,storyDate,'pick')*options.length)];
             if(reaction)description=`${description} ${reaction}`;
         }
-        const displayMonths=exact?Math.max(1,Math.round(age/30.44)):estimated?story.months+Math.floor((elapsed ?? 0)/30.44):null;
+        const displayMonths=exact?Math.max(1,Math.round(age/30.44)):estimated?story.months+Math.floor((elapsed ?? 0)/(30.44/2))*0.5:null;
         return {date:storyDate||null,day:null,length:null,phase:null,phaseName:'孕期',description,periodStart:null,nextPeriodDate:null,
             daysUntilNextPeriod:null,ovulationDate:null,nextPhaseName:null,nextPhaseDate:null,reactions:[],postpartum:false,lactation,
             pregnancy:{weeks:exact?Math.floor(age/7):null,days:exact?age%7:null,dueDate:exact && anchor!==null?formatDate(anchor+280-story.days):null,
@@ -267,7 +280,7 @@ function sharedFacts(state) {
     if (!state || state.settings?.enabled === false || state.settings?.injectEnabled === false) return facts;
     const info = state.settings?.cycleEnabled === false ? null : getCycleInfo(state.cycle, state.storyDate, state.pregnancyVariationKey);
     if (info && !(state.cycleSharingSuppressed && info.phase)) {
-        facts.cycle = cycleFacts(info, state.cycle, !!state.storyDateLabel);
+        facts.cycle = cycleFacts(info, state.cycle, !!state.storyDateLabel, state.discoveryPartnerName);
     }
     const anniversary = state.settings?.anniversaries;
     if (anniversary?.enabled === true && state.settings?.calendarEnabled !== false && parseDate(state.storyDate)!==null) {
@@ -277,17 +290,18 @@ function sharedFacts(state) {
     return facts;
 }
 
-function cycleFacts(info, cycle, hideDates = false) {
+function cycleFacts(info, cycle, hideDates = false, partnerName = '角色') {
     const lactation=info.lactation ? `泌乳：${info.lactation}` : '';
     if (info.pregnancy) {
         const discoveryDate=cycle.pregnancy?.registration?.date || cycle.pregnancy?.story?.date;
         const discoveryCycle=discoveryDate ? {...cycle,pregnancy:{...cycle.pregnancy,conceivedDate:discoveryDate}} : cycle;
-        const discovery = discoveryInstruction(discoveryCycle);
+        const discovery = discoveryInstruction(discoveryCycle,partnerName);
         const pregnancy=info.pregnancy;
-        const age=pregnancy.ageKind==='unknown' ? '孕周未知' : pregnancy.ageKind==='approximate'
-            ? `约${pregnancy.displayMonths}个月`
-            : `${pregnancy.weeks}周${pregnancy.days}天`;
-        return [`孕期：${age}`,pregnancy.stageName,pregnancy.description,pregnancy.baby,lactation,discovery].filter(Boolean).join('；');
+        const months=pregnancy.displayMonths;
+        const monthText=Number.isInteger(months) ? `${months}个月` : `${Math.floor(months)}个半月`;
+        const age=pregnancy.ageKind==='approximate' ? `约${monthText}` : `${pregnancy.weeks}周${pregnancy.days}天`;
+        const pregnancyLine=pregnancy.ageKind==='unknown' ? '已怀孕' : `孕期：${age}`;
+        return [pregnancyLine,pregnancy.stageName,pregnancy.description,pregnancy.baby,lactation,discovery].filter(Boolean).join('；');
     }
     if (!info.phase) return info.postpartum ? ['产后',lactation].filter(Boolean).join('；') : lactation;
     const details = [];
@@ -362,7 +376,7 @@ export function getPromptView(state, kind, mode) {
         exampleDate = state.storyDate;
     }
     const exampleFacts = kind === 'cycle'
-        ? cycleFacts(getCycleInfo(exampleCycle, exampleDate, state?.pregnancyVariationKey), exampleCycle, !!state?.storyDateLabel) : '相遇：第100天里程碑';
+        ? cycleFacts(getCycleInfo(exampleCycle, exampleDate, state?.pregnancyVariationKey), exampleCycle, !!state?.storyDateLabel, state?.discoveryPartnerName) : '相遇：第100天里程碑';
     const example = mode === 'player' ? '仅玩家查看，不发送提示词。' : renderPrompt(template, exampleFacts);
     return { template, defaultTemplate: fallback, actual, example };
 }

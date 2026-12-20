@@ -2,11 +2,19 @@
 // and the current story date before including this in a cycle notification.
 export const DEFAULT_DISCOVERY_TEXTS = Object.freeze({
     self: '晨起又一阵恶心，掐着日子一算，自己先起了疑心',
-    partner: '对方留意到最近饭量变了、闻到某些气味就皱眉，先开了口',
+    partner: '角色留意到最近饭量变了、闻到某些气味就皱眉，先开了口',
     friend: '相熟的朋友见最近总犯困、口味也变了，半开玩笑地点破',
     accident: '一次意外的不适或诊脉、检查，旁人先一步知道了结果',
 });
 const cleanText=value=>typeof value==='string' ? value.trim().replace(/\s+/g,' ').slice(0,160) : '';
+function safePartnerName(value) {
+    const name=typeof value==='string'?value.trim():'';
+    return name && name.length<=24 && /^[\p{L}\p{N}·・._ -]+$/u.test(name) && /\p{L}/u.test(name)
+        && !/(?:多人|多角色|多主角|群像|合卡|双人|双主角|\band\b)/i.test(name) && !/[和与]/.test(name.slice(1,-1)) ? name : '角色';
+}
+function defaultPlan(choice,partnerName) {
+    return choice==='partner' ? safePartnerName(partnerName)+DEFAULT_DISCOVERY_TEXTS.partner.slice(2) : DEFAULT_DISCOVERY_TEXTS[choice];
+}
 
 function validDate(value) {
     if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -29,7 +37,7 @@ function discoveryIndex(seed, date) {
 }
 
 /** A conditional narrative plan, never a claim that anyone already knows. */
-export function discoveryInstruction(cycle) {
+export function discoveryInstruction(cycle,partnerName='角色') {
     if (!cycle || cycle.enabled === false || cycle.pregnancy?.enabled !== true
         || !validDate(cycle.pregnancy.conceivedDate)
         || !['notice', 'care', 'custom'].includes(cycle.mode ?? 'notice')) return '';
@@ -45,9 +53,9 @@ export function discoveryInstruction(cycle) {
         const seed = typeof cycle.seed === 'string' ? cycle.seed : 'ruchang';
         const keys = Object.keys(DEFAULT_DISCOVERY_TEXTS);
         const selected=keys[discoveryIndex(seed, cycle.pregnancy.conceivedDate)];
-        plan = cleanText(cycle.discoveryTexts?.[selected]) || DEFAULT_DISCOVERY_TEXTS[selected];
+        plan = cleanText(cycle.discoveryTexts?.[selected]) || defaultPlan(selected,partnerName);
     } else if (Object.hasOwn(DEFAULT_DISCOVERY_TEXTS, choice)) {
-        plan = cleanText(cycle.discoveryTexts?.[choice]) || DEFAULT_DISCOVERY_TEXTS[choice];
+        plan = cleanText(cycle.discoveryTexts?.[choice]) || defaultPlan(choice,partnerName);
     } else {
         return '';
     }
