@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {getCycleInfo, buildInjection, getPromptView, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_PREGNANCY_BABY, DEFAULT_PREGNANCY_REACTIONS, DEFAULT_DISCOVERY_TEXTS} from '../cycle.js';
-import {registerPregnancy, currentRegistration, currentConception, resetPregnancy, tryManualPregnancy, considerPregnancy} from '../pregnancy.js';
+import {registerPregnancy, registerPregnancyMonths, currentRegistration, currentConception, resetPregnancy, tryManualPregnancy, considerPregnancy} from '../pregnancy.js';
 
 const chat=[{mes:'我们发生了性关系。',is_user:true,send_date:'one'}];
 const settings={enabled:true,cycleEnabled:true,injectEnabled:true};
@@ -11,7 +11,7 @@ const withRegistration=(data,person='p')=>({...base,pregnancy:{...base.pregnancy
 test('按剧情日登记与校准孕龄，阶段、描述和预产期随日期计算',()=>{
  const data={};registerPregnancy(data,chat,'a','p','2026-01-10',8,3);
  let cycle=withRegistration(data), info=getCycleInfo(cycle,'2026-01-10');
- assert.deepEqual({...info.pregnancy,description:undefined},{weeks:8,days:3,dueDate:'2026-08-19',stage:'early',stageName:'孕早期',description:undefined,baby:DEFAULT_PREGNANCY_BABY.early});
+ assert.deepEqual({...info.pregnancy,description:undefined},{weeks:8,days:3,dueDate:'2026-08-19',stage:'early',stageName:'孕早期',description:undefined,baby:DEFAULT_PREGNANCY_BABY.early,ageKind:'exact',months:null,elapsedDays:null,displayMonths:2});
  assert.ok(info.pregnancy.description.startsWith(DEFAULT_PREGNANCY_DESCRIPTIONS.early));
  assert.equal(info.day,null);assert.equal(info.ovulationDate,null);assert.equal(info.nextPeriodDate,null);
  assert.equal(getCycleInfo(cycle,'2026-02-17').pregnancy.stage,'early');
@@ -24,6 +24,19 @@ test('按剧情日登记与校准孕龄，阶段、描述和预产期随日期�
  registerPregnancy(data,chat,'a','p','2026-01-10',10,0);cycle=withRegistration(data);
  assert.equal(getCycleInfo(cycle,'2026-01-10').pregnancy.weeks,10);
  assert.equal(data.pregnancyRegistrations.length,1);
+});
+
+test('按月登记保留约数并随剧情日期跨月，不伪造孕周和预产期',()=>{
+ const data={};for(const months of [0,11,1.5,NaN])assert.throws(()=>registerPregnancyMonths(data,chat,'a','p','2026-01-10',months));
+ assert.throws(()=>registerPregnancyMonths(data,chat,'a','p',null,4));
+ registerPregnancyMonths(data,chat,'a','p','2026-01-10',4);
+ const cycle=withRegistration(data),initial=getCycleInfo(cycle,'2026-01-10').pregnancy;
+ assert.equal(initial.ageKind,'approximate');assert.equal(initial.months,4);assert.equal(initial.displayMonths,4);
+ assert.equal(initial.weeks,null);assert.equal(initial.days,null);assert.equal(initial.dueDate,null);
+ const next=getCycleInfo(cycle,'2026-03-12').pregnancy;assert.equal(next.displayMonths,6);assert.equal(next.months,4);
+ assert.match(buildInjection({settings,cycle,storyDate:'2026-03-12',events:[]}),/约6个月/);
+ assert.equal(currentRegistration(data,'b','p'),null);assert.equal(currentRegistration(data,'a','other'),null);
+ const c=withRegistration(data);assert.equal(tryManualPregnancy(data,chat,'a','p',c,settings,'2026-03-12').reason,'already-conceived');
 });
 
 test('登记值需要有效剧情日和至少两周，不破坏已有记录',()=>{

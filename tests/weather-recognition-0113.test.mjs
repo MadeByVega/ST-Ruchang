@@ -6,6 +6,7 @@ import {simulateWeather} from '../weather.js';
 const names={user:'小满',character:'沈知远'};
 const make=(messages,extra={})=>deriveWeatherEngine({messages:messages.map(m=>typeof m==='string'?{mes:m}:m),names,seed:'local',...extra});
 const person=(engine,id='character')=>engine.current.people.find(p=>p.id===id);
+const generic=(date,region,place)=>simulateWeather({date,location:{region,place},seed:'local',estimate:true}).temperature;
 
 test('架空地点状态行和 NOW 可直接读取，不需要公历日期',()=>{
  for(const text of ['地点：楼兰·王宫｜晴｜室外-3℃｜室内24℃','楼兰｜永安三年腊月初七｜卯时｜晴｜室外-3℃｜室内24℃']){
@@ -58,7 +59,7 @@ test('旁人、计划、回忆、电话与 NEXT/CAL 不改变当前人物',()=>{
 test('场所独立识别，注释草稿和变量中的暗线不覆盖 NOW',()=>{
  const msg='<bbs_start>炎曜历四百一十七年夏·申时四刻</bbs_start>\n<content><!-- draft:P1 地点：暗城·王宫｜雨｜室外38℃ --></content>\n<bbs_end>炎曜历四百一十七年夏·酉时初刻</bbs_end>\n<mise-en-scene>\nNOW｜金曜宫寝殿外间议事厅，炎曜历四百一十七年夏·酉时初刻，暮色掌灯\nNEXT｜旧城·王宫｜晴｜室外30℃\n</mise-en-scene>\n<GM变量>{"世界":{"日期":"炎曜历417-6-15"},"GM调度":{"暗线_更新":{"地点":"暗城·王宫","温度":"38℃"}}}</GM变量>';
  const e=make([msg]),p=person(e);
- assert.equal(p.region,'');assert.equal(p.place,'金曜宫寝殿外间议事厅');assert.equal(p.temperature,null);
+ assert.equal(p.region,'');assert.equal(p.place,'金曜宫寝殿外间议事厅');assert.equal(p.simulated.temperature,true);assert.notEqual(p.temperature,38);
  assert.equal(e.current.date,'0417-06-15');assert.equal(e.current.time,'酉时初刻');
 });
 
@@ -124,34 +125,34 @@ test('记忆中的玩家位置只属于玩家，未指向人物的场景不强�
  assert.equal(person(disabled,'user').place,'');
 });
 
-test('架空地区只有明确当地气候时才补充模拟，小年份和时刻可用',()=>{
+test('架空地区明确气候优先，缺少气候时使用场景估算',()=>{
  for(const hint of ['当地气候：干燥','这里是沙漠气候','当地常年炎热']){
   const p=person(make([`0003-12-07。NOW｜楼兰·王宫｜卯时｜${hint}`]));
   assert.ok(Number.isFinite(p.temperature));assert.equal(p.simulated.temperature,true);
  }
- const noHint=person(make(['0003-12-07。NOW｜楼兰·王宫｜夏']));assert.equal(noHint.temperature,null);
- const noRegion=person(make(['0003-12-07。NOW｜王宫｜当地气候：干燥']));assert.equal(noRegion.region,'');assert.equal(noRegion.temperature,null);
- const remembered=person(make(['0003-12-07。NOW｜楼兰·王宫。回忆里当地常年炎热。']));assert.equal(remembered.temperature,null);
- const card=person(make(['0003-12-07。NOW｜楼兰·王宫。'],{card:'家乡在楼兰，那里当地气候：干燥。'}));assert.equal(card.temperature,null);
+ const noHint=person(make(['0003-12-07。NOW｜楼兰·王宫｜夏']));assert.equal(noHint.temperature,generic('0003-12-07','楼兰','王宫'));
+ const noRegion=person(make(['0003-12-07。NOW｜王宫｜当地气候：干燥']));assert.equal(noRegion.region,'');assert.equal(noRegion.temperature,generic('0003-12-07','','王宫'));
+ const remembered=person(make(['0003-12-07。NOW｜楼兰·王宫。回忆里当地常年炎热。']));assert.equal(remembered.temperature,generic('0003-12-07','楼兰','王宫'));
+ const card=person(make(['0003-12-07。NOW｜楼兰·王宫。'],{card:'家乡在楼兰，那里当地气候：干燥。'}));assert.equal(card.temperature,generic('0003-12-07','楼兰','王宫'));
 });
 
 test('场景气候只随明确人物及地区生效，换地区清除并保留历史',()=>{
  const e=make(['2026-06-15。小满在楼兰·王宫。当地气候：干燥。沈知远在玉京·书院。',
   '2026-06-16。小满在青城·客栈。']);
  const old=e.forDate('2026-06-15'),u=old.people.find(x=>x.id==='user'),c=old.people.find(x=>x.id==='character');
- assert.ok(Number.isFinite(u.temperature));assert.equal(c.temperature,null);assert.equal(person(e,'user').region,'青城');assert.equal(person(e,'user').temperature,null);
+ assert.ok(Number.isFinite(u.temperature));assert.equal(c.temperature,generic('2026-06-15','玉京','书院'));assert.equal(person(e,'user').region,'青城');assert.equal(person(e,'user').temperature,generic('2026-06-16','青城','客栈'));
  const blocked=make(['2026-06-15。小满在楼兰·王宫。路人在玉京·书院。当地气候：干燥。']);
- assert.equal(person(blocked,'user').temperature,null);
+ assert.equal(person(blocked,'user').temperature,generic('2026-06-15','楼兰','王宫'));
 });
 
 test('明确地区的自然气候描述可用，角色卡只作用于匹配地区的角色',()=>{
  for(const text of ['楼兰常年炎热，昼夜温差大。','楼兰地处沙漠，气候干燥。']){
   const e=make(['2026-06-15。沈知远在楼兰·王宫。',text]);assert.ok(Number.isFinite(person(e).temperature));
   const c=make(['2026-06-15。NOW｜楼兰·王宫。'],{card:text});assert.ok(Number.isFinite(person(c).temperature));
-  const other=make(['2026-06-15。NOW｜玉京·书院。'],{card:text});assert.equal(person(other).temperature,null);
+  const other=make(['2026-06-15。NOW｜玉京·书院。'],{card:text});assert.equal(person(other).temperature,generic('2026-06-15','玉京','书院'));
  }
- const noRegion=make(['2026-06-15。NOW｜王宫。'],{card:'楼兰常年炎热。'});assert.equal(person(noRegion).temperature,null);
- const user=make([{mes:'2026-06-15。小满在楼兰·王宫。',is_user:true}],{card:'楼兰常年炎热。'});assert.equal(person(user,'user').temperature,null);
+ const noRegion=make(['2026-06-15。NOW｜王宫。'],{card:'楼兰常年炎热。'});assert.equal(person(noRegion).temperature,generic('2026-06-15','','王宫'));
+ const user=make([{mes:'2026-06-15。小满在楼兰·王宫。',is_user:true}],{card:'楼兰常年炎热。'});assert.equal(person(user,'user').temperature,generic('2026-06-15','楼兰','王宫'));
 });
 
 test('气候后备不覆盖已知城市、明文温度、手动气候或隐私开关',()=>{
@@ -179,10 +180,10 @@ test('激活世界书只输出有限地区气候事实，歧义和非当前内�
 test('世界书只影响当前匹配地区的自动预设，不回填历史或影响其他人',()=>{
  const worldClimateHints=[{region:'楼兰',type:'dry'}];
  const e=make(['2026-06-14。NOW｜楼兰·王宫。','2026-06-15。NOW｜楼兰·王宫。'],{worldClimateHints});
- assert.equal(e.forDate('2026-06-14').people.find(x=>x.id==='character').temperature,null);
+ assert.equal(e.forDate('2026-06-14').people.find(x=>x.id==='character').temperature,generic('2026-06-14','楼兰','王宫'));
  assert.ok(Number.isFinite(person(e).temperature));assert.equal(person(e,'user').temperature,null);
- const mismatch=person(make(['2026-06-15。NOW｜玉京·书院。'],{worldClimateHints}));assert.equal(mismatch.temperature,null);
- const conflict=person(make(['2026-06-15。NOW｜楼兰·王宫。'],{worldClimateHints:[...worldClimateHints,{region:'楼兰',type:'cold'}]}));assert.equal(conflict.temperature,null);
+ const mismatch=person(make(['2026-06-15。NOW｜玉京·书院。'],{worldClimateHints}));assert.equal(mismatch.temperature,generic('2026-06-15','玉京','书院'));
+ const conflict=person(make(['2026-06-15。NOW｜楼兰·王宫。'],{worldClimateHints:[...worldClimateHints,{region:'楼兰',type:'cold'}]}));assert.equal(conflict.temperature,generic('2026-06-15','楼兰','王宫'));
  const disabled=person(make(['2026-06-15。普通聊天。'],{storyDate:'2026-06-15',worldClimateHints,options:{weatherAuto:false},manual:{character:{location:{region:'楼兰',place:'王宫',room:''}}}}));assert.equal(disabled.temperature,null);
 });
 
@@ -192,7 +193,7 @@ test('世界书已确认的架空地区可识别明确主角在该地，不吞�
  assert.equal(person(e,'user').region,'云汀');assert.ok(Number.isFinite(person(e,'user').temperature));
  assert.equal(person(e).region,'');assert.equal(person(e).temperature,null);
  const other=person(make(['2026-01-10。小满在云汀城。'],{worldClimateHints:hints}),'user');
- assert.equal(other.region,'云汀城');assert.equal(other.temperature,null);
+ assert.equal(other.region,'云汀城');assert.equal(other.temperature,generic('2026-01-10','云汀城',''));
  for(const text of ['小满计划在云汀。','回忆里小满在云汀。','路人在云汀。']){
   const p=person(make([`2026-01-10。${text}`],{worldClimateHints:hints}),'user');assert.equal(p.region,'');assert.equal(p.temperature,null);
  }

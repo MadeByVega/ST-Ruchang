@@ -1,5 +1,5 @@
-import { discoveryInstruction } from './discovery.js?v=0.1.13';
-export { DEFAULT_DISCOVERY_TEXTS } from './discovery.js?v=0.1.13';
+import { discoveryInstruction } from './discovery.js?v=0.1.14';
+export { DEFAULT_DISCOVERY_TEXTS } from './discovery.js?v=0.1.14';
 
 // Fictional story simulation. All dates are story dates in UTC day units.
 const DAY = 86400000;
@@ -87,9 +87,34 @@ export function getCycleInfo(cycle, storyDate, pregnancyVariationKey = '') {
             periodStart:null,nextPeriodDate:null,daysUntilNextPeriod:null,ovulationDate:null,nextPhaseName:null,nextPhaseDate:null,
             reactions:[],pregnancy:null,postpartum:!!cycle.postpartumPaused,lactation};
     }
-    if (today === null) return null;
-    const conception = parseDate(cycle.pregnancy?.conceivedDate);
     const registration=cycle.pregnancy?.registration;
+    const monthRegistration=registration?.ageKind==='approximate' && parseDate(registration.date)!==null
+        && Number.isInteger(registration.months) && registration.months>=1 && registration.months<=10 ? registration : null;
+    const story=cycle.pregnancy?.enabled===true ? (monthRegistration || cycle.pregnancy?.story) : null;
+    if (today === null && !story) return null;
+    if(story) {
+        const anchor=parseDate(story.date),elapsed=today!==null && anchor!==null ? today-anchor : null;
+        if(elapsed!==null && elapsed<0)return null;
+        const estimated=story.ageKind==='approximate' && Number.isInteger(story.months) && story.months>0;
+        const exact=story.ageKind==='exact' && Number.isSafeInteger(story.days) && story.days>=14;
+        const age=exact ? story.days+(elapsed ?? 0) : estimated ? Math.round(story.months*365.2425/12)+(elapsed ?? 0) : null;
+        const stage=age===null?null:age<98?'early':age<196?'middle':'late';
+        const stageName=stage?{early:'孕早期',middle:'孕中期',late:'孕晚期'}[stage]:null;
+        const custom=stage?cleanText(cycle.pregnancy?.stageDescriptions?.[stage]):'';
+        let description=stage?(custom||DEFAULT_PREGNANCY_DESCRIPTIONS[stage]):'';
+        const options=stage?DEFAULT_PREGNANCY_REACTIONS[stage]:[],seed=typeof cycle.seed==='string'?cycle.seed:'ruchang';
+        if(stage && !custom && today!==null && options.length && draw(seed,'pregnancy-daily',pregnancyVariationKey,storyDate,'show')<1/3) {
+            const reaction=options[Math.floor(draw(seed,'pregnancy-daily',pregnancyVariationKey,storyDate,'pick')*options.length)];
+            if(reaction)description=`${description} ${reaction}`;
+        }
+        const displayMonths=exact?Math.max(1,Math.round(age/30.44)):estimated?story.months+Math.floor((elapsed ?? 0)/30.44):null;
+        return {date:storyDate||null,day:null,length:null,phase:null,phaseName:'孕期',description,periodStart:null,nextPeriodDate:null,
+            daysUntilNextPeriod:null,ovulationDate:null,nextPhaseName:null,nextPhaseDate:null,reactions:[],postpartum:false,lactation,
+            pregnancy:{weeks:exact?Math.floor(age/7):null,days:exact?age%7:null,dueDate:exact && anchor!==null?formatDate(anchor+280-story.days):null,
+                stage,stageName,description,baby:stage?DEFAULT_PREGNANCY_BABY[stage]:'',ageKind:exact?'exact':estimated?'approximate':'unknown',
+                months:estimated?story.months:null,elapsedDays:elapsed,displayMonths}};
+    }
+    const conception = parseDate(cycle.pregnancy?.conceivedDate);
     const registeredDate=parseDate(registration?.date);
     const hasRegistration=registeredDate!==null && Number.isSafeInteger(registration?.days) && registration.days>=14;
     const gestation = hasRegistration ? registration.days+today-registeredDate
@@ -110,7 +135,8 @@ export function getCycleInfo(cycle, storyDate, pregnancyVariationKey = '') {
             date: storyDate, day: null, length: null, phase: null, phaseName: '孕期', description,
             periodStart: null, nextPeriodDate: null, daysUntilNextPeriod: null, ovulationDate: null, nextPhaseName: null, nextPhaseDate: null, reactions: [],
             pregnancy: { weeks: Math.floor(gestation / 7), days: gestation % 7,
-                dueDate: formatDate(hasRegistration ? registeredDate+280-registration.days : conception+266), stage, stageName, description, baby }, postpartum:false,lactation,
+                dueDate: formatDate(hasRegistration ? registeredDate+280-registration.days : conception+266), stage, stageName, description, baby,
+                ageKind:'exact',months:null,elapsedDays:null,displayMonths:Math.max(1,Math.round(gestation/30.44)) }, postpartum:false,lactation,
         };
     }
     const seed = typeof cycle.seed === 'string' ? cycle.seed : 'ruchang';
@@ -191,8 +217,9 @@ export function evaluatePregnancy(cycle, opportunity) {
     if (date === null || typeof opportunity?.id !== 'string' || !opportunity.id.trim()) {
         return { eligible: false, conceived: false, reason: 'invalid-opportunity' };
     }
-    if (parseDate(cycle.pregnancy.conceivedDate) !== null || (parseDate(cycle.pregnancy.registration?.date)!==null
-        && Number.isSafeInteger(cycle.pregnancy.registration?.days) && cycle.pregnancy.registration.days>=14)) {
+    if (cycle.pregnancy.story || parseDate(cycle.pregnancy.conceivedDate) !== null || (parseDate(cycle.pregnancy.registration?.date)!==null
+        && ((Number.isSafeInteger(cycle.pregnancy.registration?.days) && cycle.pregnancy.registration.days>=14)
+        || (cycle.pregnancy.registration?.ageKind==='approximate' && Number.isInteger(cycle.pregnancy.registration?.months) && cycle.pregnancy.registration.months>=1 && cycle.pregnancy.registration.months<=10)))) {
         return { eligible: false, conceived: false, reason: 'already-conceived' };
     }
     const roll = draw(cycle.seed ?? 'ruchang', 'pregnancy', opportunity.date, opportunity.id);
@@ -239,7 +266,7 @@ function sharedFacts(state) {
     const facts = { cycle: '', anniversaries: '' };
     if (!state || state.settings?.enabled === false || state.settings?.injectEnabled === false) return facts;
     const info = state.settings?.cycleEnabled === false ? null : getCycleInfo(state.cycle, state.storyDate, state.pregnancyVariationKey);
-    if (info) {
+    if (info && !(state.cycleSharingSuppressed && info.phase)) {
         facts.cycle = cycleFacts(info, state.cycle, !!state.storyDateLabel);
     }
     const anniversary = state.settings?.anniversaries;
@@ -253,10 +280,14 @@ function sharedFacts(state) {
 function cycleFacts(info, cycle, hideDates = false) {
     const lactation=info.lactation ? `泌乳：${info.lactation}` : '';
     if (info.pregnancy) {
-        const discoveryCycle=cycle.pregnancy?.registration
-            ? {...cycle,pregnancy:{...cycle.pregnancy,conceivedDate:cycle.pregnancy.registration.date}} : cycle;
+        const discoveryDate=cycle.pregnancy?.registration?.date || cycle.pregnancy?.story?.date;
+        const discoveryCycle=discoveryDate ? {...cycle,pregnancy:{...cycle.pregnancy,conceivedDate:discoveryDate}} : cycle;
         const discovery = discoveryInstruction(discoveryCycle);
-        return [`孕期：${info.pregnancy.weeks}周${info.pregnancy.days}天`,info.pregnancy.stageName,info.pregnancy.description,info.pregnancy.baby,lactation,discovery].filter(Boolean).join('；');
+        const pregnancy=info.pregnancy;
+        const age=pregnancy.ageKind==='unknown' ? '孕周未知' : pregnancy.ageKind==='approximate'
+            ? `约${pregnancy.displayMonths}个月`
+            : `${pregnancy.weeks}周${pregnancy.days}天`;
+        return [`孕期：${age}`,pregnancy.stageName,pregnancy.description,pregnancy.baby,lactation,discovery].filter(Boolean).join('；');
     }
     if (!info.phase) return info.postpartum ? ['产后',lactation].filter(Boolean).join('；') : lactation;
     const details = [];

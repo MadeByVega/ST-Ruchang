@@ -175,7 +175,7 @@ function possible(b) { return b[0] <= b[1]; }
 
 // Temperature and weather are local to the city, not the person, room or specific venue.
 // A manually selected climate also works for a fictional or unknown location.
-export function simulateWeather({date=null, time=null, location=null, seed='', weather=null, temperature=null, climate=null, fallbackClimate=null} = {}) {
+export function simulateWeather({date=null, time=null, location=null, seed='', weather=null, temperature=null, climate=null, fallbackClimate=null, estimate=false} = {}) {
     const explicitWeather = typeof weather === 'string' && weather.trim() ? weather : null;
     const explicitTemp = typeof temperature === 'number' && Number.isFinite(temperature) ? temperature : null;
     const result = {weather:explicitWeather, temperature:explicitTemp, temperatureMin:null, temperatureMax:null,
@@ -184,7 +184,8 @@ export function simulateWeather({date=null, time=null, location=null, seed='', w
     if (day === null) return result;
     const place = findPlace(location);
     const selectedKind = climate?.type || 'auto';
-    const kind = selectedKind==='auto'&&!place&&location?.region&&presets[fallbackClimate] ? fallbackClimate : selectedKind;
+    const kind = selectedKind==='auto'&&!place&&location?.region&&presets[fallbackClimate] ? fallbackClimate :
+        selectedKind==='auto'&&!place&&estimate ? 'temperate' : selectedKind;
     const preset = presets[kind];
     const custom = kind === 'custom' && Number.isFinite(climate?.min) && Number.isFinite(climate?.max)
         && climate.min >= -90 && climate.max <= 60 && climate.min <= climate.max;

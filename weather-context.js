@@ -1,5 +1,5 @@
-import {parseDate, parseSceneClock, messagesHash, validDate} from './timeline.js?v=0.1.13';
-import {simulateWeather} from './weather.js?v=0.1.13';
+import {parseDate, parseSceneClock, messagesHash, validDate} from './timeline.js?v=0.1.14';
+import {simulateWeather} from './weather.js?v=0.1.14';
 
 const clean=v=>typeof v==='string' ? v.trim().slice(0,80) : '';
 const absent=/回忆|回想|想起|曾经|曾在|曾去|曾到|以前|从前|早年|当年|往事|梦见|梦中|做梦|计划|打算|准备(?:去|到|在|前往)|想去|(?:没有|并未|不|未曾|尚未|如果|假如)(?:在|到达|来到|抵达|去|前往)|将来|天气预报|预报|预计|预测|明天(?:去|到|会|要|见)|电话|视频通话|短信|出生|原籍|remembered|recalled|flashback|dream(?:ed|ing)?|planned|want to|born in|next (?:day|week)|tomorrow|phone|called|texted/i;
@@ -40,6 +40,31 @@ function cleanAutoLocation(value) {
 }
 const roomPattern=/^(?:客厅|卧室|厨房|书房|房间|寝殿|寝宫|厢房|大殿|bedroom|kitchen|living room|room)$/i;
 const timePattern=/凌晨|清晨|早晨|早上|上午|中午|午后|下午|傍晚|黄昏|晚上|夜晚|深夜|morning|noon|afternoon|evening|night|dawn|dusk/i;
+function sceneSeason(clauses) {
+    let season=null;
+    for(const clause of clauses){
+        const m=clause.match(/(?:年|季节\s*[：:]|^|[｜|])\s*(?:初|仲|暮|孟|季)?([春夏秋冬])(?=季|天|日|[·\s｜|]|$)/)||
+            clause.match(/(?:^|[｜|\s])(?:初|仲|暮|盛|孟|季)([春夏秋冬])(?=$|[·\s｜|])/);
+        if(m)season=m[1];
+    }
+    return season;
+}
+function backgroundRegions(clauses) {
+    const openings=new Set(),places=[];
+    for(const clause of clauses){
+        const line=clause.trim();
+        let m=line.match(/^(?:故事开场|剧情开场|开场地点|当前城市|主角现居)(?:在|于|位于|是|为|[：:])?\s*([\u4e00-\u9fa5A-Za-z·-]{2,24})$/);
+        if(m&&isClimateRegion(m[1])&&!/[、和与及]/.test(m[1]))openings.add(m[1]);
+        m=line.match(/^([\u4e00-\u9fa5]{2,20}?(?:宫|殿|府|宅|院|馆|寺|园|阁|客栈|书院))位于([\u4e00-\u9fa5A-Za-z·-]{2,24})$/);
+        if(m&&isClimateRegion(m[2])&&!/^(?:另一个|另有|其他)/.test(m[1])&&!/[、和与及]/.test(m[2]))places.push({place:m[1],region:m[2]});
+    }
+    return place=>{
+        const mapped=new Set(places.filter(p=>place&&place.startsWith(p.place)).map(p=>p.region));
+        if(mapped.size>1||openings.size>1)return '';
+        if(mapped.size&&openings.size&&[...mapped][0]!==[...openings][0])return '';
+        return [...mapped][0]||[...openings][0]||'';
+    };
+}
 const indoorReading=/(?:室内|屋里|房间内|房间里|indoors?|room temperature)[^\d+\-零下｜|，,;；。]{0,15}(?:零下|minus\s*)?[+-]?\d{1,2}(?:\.\d+)?\s*(?:°\s*c|℃|摄氏度|度|celsius)/gi;
 function tempOf(s) {
     s=String(s).replace(indoorReading,'').replace(/(?:体温|发烧|body temperature)[^\d+\-]{0,8}[+-]?\d{1,2}(?:\.\d+)?\s*(?:°\s*c|℃|摄氏度|度|celsius)/gi,'');
@@ -112,7 +137,7 @@ export function worldClimateHints(entries) {
     }
     return [...pairs].filter(([,types])=>types.size===1).map(([region,types])=>({region,type:[...types][0]}));
 }
-function person(id,name) {return {id,name:name||id,region:'',place:'',room:'',sceneRevision:0,weather:null,temperature:null,indoorTemperature:null,indoorDate:null,weatherDate:null,temperatureDate:null,climateHint:null};}
+function person(id,name) {return {id,name:name||id,region:'',place:'',room:'',sceneRevision:0,weather:null,temperature:null,indoorTemperature:null,indoorDate:null,weatherDate:null,temperatureDate:null,climateHint:null,hasScene:false,sceneFallback:false,sceneFallbackRegion:'',sceneHiddenPlace:false};}
 function clonePeople(map) {return [...map.values()].map(p=>({...p}));}
 function applyFact(p, fact, date) {
     if (fact.region && fact.region!==p.region) {p.region=fact.region;p.place='';p.room='';p.weather=null;p.temperature=null;p.weatherDate=null;p.temperatureDate=null;p.indoorTemperature=null;p.climateHint=null;p.sceneRevision++;}
@@ -123,6 +148,7 @@ function applyFact(p, fact, date) {
     if (fact.temperature!==null && fact.temperature!==undefined) {p.temperature=fact.temperature;p.temperatureDate=date;}
     if (fact.indoorTemperature!==null && fact.indoorTemperature!==undefined) {p.indoorTemperature=fact.indoorTemperature;p.indoorDate=date;}
     if (fact.climateHint && p.region) p.climateHint=fact.climateHint;
+    if (fact.region||fact.place||fact.room) {p.hasScene=true;p.sceneFallback=false;p.sceneFallbackRegion='';p.sceneHiddenPlace=false;}
 }
 function factOf(s) {
     const cities=[...s.matchAll(cityPattern)].filter(m=>{
@@ -240,7 +266,7 @@ export function deriveWeatherEngine({messages=[],storyDate=null, names={}, card=
     // Bound extra characters and historical snapshots even for very long chats.
     const ensure=(id,name)=>{if(!people.has(id)){if(people.size>=32)return null;people.set(id,person(id,name));}return people.get(id);};
     for(const name of principals)ensure(`person:${name}`,name);
-    let date=null,time=null,femaleRef=null,maleRef=null; const history=new Map();
+    let date=null,time=null,season=null,femaleRef=null,maleRef=null; const history=new Map();
     let cardClauses=options.weatherAuto===false?[]:currentClauses(cardData.text).filter(clause=>{
         if(/出生|老家|家乡|故乡|籍贯|祖籍|长大|成长|曾在|曾去|以前|过去|过往|留学|读书|读大学|大学|求学|童年|毕业|住过|工作地|老公司|例如|比如|举例|示例|品牌|电话|视频通话|born|grew up|formerly|previously|studied|for example/i.test(clause))return false;
         return !/(?:工作|任职|公司位于|办公室位于)/.test(clause)||/(?:目前|现在|当前|现居|现住)/.test(clause);
@@ -251,7 +277,11 @@ export function deriveWeatherEngine({messages=[],storyDate=null, names={}, card=
         if((user&&clause.includes(user))||(!isGroupTitle&&character&&clause.includes(character))||[...principals].some(n=>clause.includes(n)))ignoreCardSubject=false;
         return !ignoreCardSubject;
     });
-    const cardEntries=cardClauses.flatMap(clause=>{
+    const backgroundRegion=backgroundRegions(cardClauses);
+    // A venue's city is background mapping, not the character's location until
+    // the current scene actually matches that venue.
+    const directCardClauses=cardClauses.filter(clause=>!/^\s*[\u4e00-\u9fa5]{2,20}?(?:宫|殿|府|宅|院|馆|寺|园|阁|客栈|书院)位于/.test(clause));
+    const cardEntries=directCardClauses.flatMap(clause=>{
         const match=clause.trim().match(/^(?:此时|现在|目前)?([\u4e00-\u9fa5]{2,5}|[A-Z][a-z]{1,20})(?:现在|目前)?(?:在|到了|来到|抵达|身处|位于|is at|is in|arrived at)/);
         const group=namedGroup(clause,idFor),fact=factOf(clause);
         if(!(fact.region||fact.place||fact.room))return [];
@@ -271,9 +301,9 @@ export function deriveWeatherEngine({messages=[],storyDate=null, names={}, card=
     const applyCardClimate=(p,id)=>{const hint=id==='character'?cardRegionClimates.get(p.region):null;if(!p.climateHint&&hint)p.climateHint=hint;};
     if(multiCard)for(const entry of cardEntries){const p=ensure(entry.id,entry.name);if(p)applyFact(p,entry.fact,null);}
     else {
-        const current=cardClauses.filter(clause=>/(?:目前|现在|当前|现居|现住)/.test(clause)&&factOf(clause).region);
-        const cities=new Set(cardClauses.map(clause=>factOf(clause).region).filter(Boolean));
-        const selected=current.length?current: cities.size<=1?cardClauses:[];
+        const current=directCardClauses.filter(clause=>/(?:目前|现在|当前|现居|现住)/.test(clause)&&factOf(clause).region);
+        const cities=new Set(directCardClauses.map(clause=>factOf(clause).region).filter(Boolean));
+        const selected=current.length?current: cities.size<=1?directCardClauses:[];
         const combined=factOf(selected.join('。'));
         const localHint=selected.map(factOf).find(f=>f.region&&f.region===combined.region&&f.climateHint&&!f.climateRegion)?.climateHint||null;
         applyFact(people.get('character'),{...combined,climateHint:localHint},null);
@@ -282,7 +312,7 @@ export function deriveWeatherEngine({messages=[],storyDate=null, names={}, card=
     }
     const acceptedSmart=options.weatherAuto===false?[]:smart.filter(x=>Number.isInteger(x.index)&&x.index>=0&&x.index<=messages.length&&(smartValidated||x.prefix===messagesHash(messages.slice(0,x.index))));
     const byIndex=new Map();for(const item of acceptedSmart){const list=byIndex.get(item.index)||[];list.push(item);byIndex.set(item.index,list);}
-    const saveHistory=()=>{if(date){if(!history.has(date)&&history.size>=3660)history.delete(history.keys().next().value);history.set(date,{time,people:clonePeople(people)});}};
+    const saveHistory=()=>{if(date){if(!history.has(date)&&history.size>=3660)history.delete(history.keys().next().value);history.set(date,{time,season,people:clonePeople(people)});}};
     const relocate=(p,loc)=>{
         const changed=p.region!==loc.region||p.place!==loc.place||p.room!==loc.room;
         if(p.region!==loc.region){p.weather=null;p.temperature=null;p.weatherDate=null;p.temperatureDate=null;p.noRainDate=undefined;p.climateHint=null;}
@@ -307,6 +337,7 @@ export function deriveWeatherEngine({messages=[],storyDate=null, names={}, card=
     for(let i=0;i<messages.length;i++) {
         const msg=messages[i]; if(msg?.is_system||typeof msg?.mes!=='string')continue;
         const clauses=options.weatherAuto===false?[]:currentClauses(msg.mes);
+        const messageSeason=sceneSeason(clauses);
         const memoryText=options.weatherAuto!==false&&memoryScene?.index===i&&typeof memoryScene.text==='string'?memoryScene.text:'';
         const seen=new Map(),explicitIds=new Set();
         const remember=(id,fact)=>{
@@ -324,8 +355,9 @@ export function deriveWeatherEngine({messages=[],storyDate=null, names={}, card=
         if(nextDate && date!==nextDate) {
             saveHistory();
             if(!date)for(const p of people.values()){if(p.weather&&p.weatherDate===null)p.weatherDate=nextDate;if(p.temperature!=null&&p.temperatureDate===null)p.temperatureDate=nextDate;if(p.indoorTemperature!=null&&p.indoorDate===null)p.indoorDate=nextDate;}
-            date=nextDate;time=null;
+            date=nextDate;time=null;season=null;
         }
+        if(messageSeason)season=messageSeason;
         const rawPeriod=[...clauses].reverse().map(clause=>clause.match(timePattern)?.[0]).find(Boolean);
         const messageClock=options.weatherAuto===false?null:(parseSceneClock(msg.mes)||rawPeriod||parseSceneClock(memoryText));
         if(messageClock)time=messageClock;
@@ -335,7 +367,8 @@ export function deriveWeatherEngine({messages=[],storyDate=null, names={}, card=
             const clause=raw.trim(); if(!clause)continue;
             // A new present-scene marker is independent of an earlier NPC or
             // remote conversation; retain the conservative group-card boundary.
-            if(/^\s*(?:NOW\s*[｜|：:]|\[?场景\s*[｜|：:])/i.test(clause)){activeIds=speakerId?null:[];sceneAnchor=speakerId;}
+            const sceneMarker=/^\s*(?:NOW\s*[｜|：:]|\[?场景\s*[｜|：:])/i.test(clause);
+            if(sceneMarker){activeIds=speakerId?null:[];sceneAnchor=speakerId;}
             const t=clause.match(timePattern);if(!messageClock&&t)time=t[0];
             let ids=[];
             if(otherWeatherSubject(clause,idFor)){activeIds=[];sceneAnchor=null;continue;}
@@ -390,13 +423,31 @@ export function deriveWeatherEngine({messages=[],storyDate=null, names={}, card=
             }
             else ids=activeIds||(speakerId?[speakerId]:[]);
             const hasFact=!!(fact.region||fact.place||fact.room||fact.departure||fact.weather||fact.noRain||fact.temperature!=null||fact.indoorTemperature!=null||fact.climateHint);
+            if(sceneMarker&&!speakerId&&(hasFact||(messageSeason&&messageClock))){
+                const player=people.get('user'),saved=manual.user||{};
+                if(player&&!player.region&&!player.place&&!player.room&&!player.weather&&player.temperature==null&&!saved.location&&!saved.weather&&!saved.temperature){
+                    player.hasScene=true;player.sceneFallback=true;
+                    player.sceneFallbackRegion=fact.region||backgroundRegion(fact.place)||'';
+                    player.sceneHiddenPlace=!!(fact.place||fact.room);
+                    applyFact(player,{weather:fact.weather,temperature:fact.temperature,indoorTemperature:null},date);
+                }
+            }
+            if(sceneMarker&&speakerId&&messageSeason&&messageClock){const currentPerson=people.get(speakerId);if(currentPerson)currentPerson.hasScene=true;}
             if(!hasFact)continue;
             if(fact.climateRegion)for(const p of people.values())if(p.region===fact.climateRegion)p.climateHint=fact.climateHint;
             for(const id of ids) {
                 const p=ensure(id,id.startsWith('person:')?id.slice(7):id==='user'?user:character);
                 if(!p)continue;
                 const oldRegion=p.region;
-                applyFact(p,fact.climateHint&&(fact.climateRegion||sceneAnchor!==id)?{...fact,climateHint:null}:fact,date);
+                let applied=fact.climateHint&&(fact.climateRegion||sceneAnchor!==id)?{...fact,climateHint:null}:fact;
+                if(sceneMarker&&id==='character'&&!p.region&&!fact.region&&fact.place){const region=backgroundRegion(fact.place);if(region)applied={...applied,region};}
+                if(fact.departure&&!fact.region&&p.region){
+                    const escaped=p.region.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+                    if(new RegExp(`(?:离开|走出|离去)(?:了)?\\s*${escaped}(?=$|[\\s，,。；;！!、｜|])`).test(clause)){
+                        p.region='';p.weather=null;p.temperature=null;p.weatherDate=null;p.temperatureDate=null;p.noRainDate=undefined;p.climateHint=null;p.hasScene=false;
+                    }
+                }
+                applyFact(p,applied,date);
                 applyCardClimate(p,id);
                 remember(id,fact);
                 if(fact.noRain){p.weather=null;p.weatherDate=date;p.noRainDate=date;}else if(fact.weather)p.noRainDate=null;
@@ -448,7 +499,7 @@ export function deriveWeatherEngine({messages=[],storyDate=null, names={}, card=
     const forDate=(target, useCurrent=false)=>{
     if(options.enabled===false || options.weatherEnabled===false)return {date:target,time:null,people:[]};
     const currentView=useCurrent||(validDate(storyDate)&&target===storyDate);
-    const snapshot=!currentView && history.get(target), selected=snapshot?.people||current, selectedTime=snapshot?.time ?? (currentView?time:null);
+    const snapshot=!currentView && history.get(target), selected=snapshot?.people||current, selectedTime=snapshot?.time ?? (currentView?time:null),selectedSeason=snapshot?.season ?? (currentView?season:null);
     const output=selected.map(source=>{const p={...source};
         const saved=manual[p.id]||{}, loc=saved.location;
         if(loc)Object.assign(p,{region:clean(loc.region),place:clean(loc.place),room:clean(loc.room)});
@@ -460,9 +511,13 @@ export function deriveWeatherEngine({messages=[],storyDate=null, names={}, card=
         const explicitWeather=day?.weather ?? (lockApplies(saved.weather)?saved.weather.value:null) ?? (sameRegion&&p.weatherDate===observedDate?p.weather:null);
         const explicitTemperature=day?.temperature ?? (lockApplies(saved.temperature)?saved.temperature.value:null) ?? (sameRegion&&p.temperatureDate===observedDate?p.temperature:null);
         const climate=saved.climate && typeof saved.climate==='object' ? saved.climate : null;
-        const worldTypes=currentView&&options.weatherAuto!==false?worldRegions.get(p.region):null;
+        const effectiveRegion=p.sceneFallback?p.sceneFallbackRegion:p.region;
+        const worldTypes=currentView&&options.weatherAuto!==false?worldRegions.get(effectiveRegion):null;
         const fallbackClimate=sameRegion?(p.climateHint||(worldTypes?.size===1?[...worldTypes][0]:null)):null;
-        const simulation=simulateWeather({date:target,time:selectedTime,location:{region:p.region,place:p.place,room:p.room},seed,weather:explicitWeather,temperature:explicitTemperature,climate,fallbackClimate});
+        const referenceDates={春:'2000-04-15',夏:'2000-07-15',秋:'2000-10-15',冬:'2000-01-15'};
+        const simulationDate=validDate(target)?target:(selectedTime&&selectedSeason?referenceDates[selectedSeason]:null);
+        const estimate=options.weatherAuto!==false&&!!(loc?(p.region||p.place||p.room):(sameScene&&p.hasScene))&&!!simulationDate;
+        const simulation=simulateWeather({date:simulationDate,time:selectedTime,location:{region:effectiveRegion,place:p.place,room:p.room},seed,weather:explicitWeather,temperature:explicitTemperature,climate,fallbackClimate,estimate});
         if(!explicitWeather && sameRegion && p.noRainDate===observedDate && /雨|rain|storm/i.test(simulation.weather||'')){simulation.weather=null;simulation.simulated.weather=false;}
         const indoorLocked=!!saved.indoorTemperature && saved.indoorTemperature.scene===sceneKey(p,target);
         const indoorTemperature=indoorLocked?saved.indoorTemperature.value:(sameScene&&p.indoorDate===observedDate?p.indoorTemperature:null);
@@ -470,7 +525,7 @@ export function deriveWeatherEngine({messages=[],storyDate=null, names={}, card=
         const region=options.weatherRegion===false?'':p.region,place=options.weatherPlace===false?'':hideRegion(p.place),room=options.weatherPlace===false?'':hideRegion(p.room);
         const weather=options.weatherCondition===false?null:simulation.weather,temperature=options.weatherTemperature===false?null:simulation.temperature,indoor=options.weatherIndoor===false?null:indoorTemperature;
         const hasFacts=!!(region||place||room||weather||Number.isFinite(temperature)||Number.isFinite(indoor));
-        return {id:p.id,name:p.name,region,place,room,weather,temperature,hasFacts,
+        return {id:p.id,name:p.name,region,place,room,weather,temperature,hasFacts,hasHiddenPlace:options.weatherPlace===false&&!!(p.place||p.room||p.sceneHiddenPlace),
             temperatureMin:options.weatherTemperature===false?null:(simulation.temperatureMin??null),temperatureMax:options.weatherTemperature===false?null:(simulation.temperatureMax??null),simulated:simulation.simulated,climate,dayOverride:!!day,
             indoorTemperature:indoor,
             locks:{location:!!loc,weather:!!saved.weather,temperature:!!saved.temperature,indoorTemperature:indoorLocked}};

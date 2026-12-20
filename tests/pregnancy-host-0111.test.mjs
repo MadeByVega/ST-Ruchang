@@ -6,7 +6,7 @@ test('手动怀孕试算持久化在当前聊天且不污染共享周期',async(
  const handlers={}, injected=new Map(), requests=[];
  const shared={};
  const mk=(id,chat)=>({chatId:id,characterId:1,groupId:null,name1:'小满',name2:'沈知远',chat,chatMetadata:{},extensionSettings:shared,
-  mainApi:'openai',eventTypes:{CHAT_CHANGED:'chat',MESSAGE_SENT:'sent',MESSAGE_DELETED:'deleted',MESSAGE_RECEIVED:'received',GENERATION_STARTED:'generating',GENERATE_AFTER_DATA:'data'},
+  mainApi:'openai',eventTypes:{CHAT_CHANGED:'chat',MESSAGE_SENT:'sent',MESSAGE_DELETED:'deleted',MESSAGE_RECEIVED:'received',CHARACTER_MESSAGE_RENDERED:'rendered',GENERATION_ENDED:'ended',GENERATION_STARTED:'generating',GENERATE_AFTER_DATA:'data'},
   eventSource:{on:(key,fn)=>handlers[key]=fn,makeLast:(key,fn)=>handlers[key]=fn},saveSettingsDebounced(){},saveMetadataDebounced(){},
   setExtensionPrompt:(...args)=>injected.set(args[0],args),
   generateRaw:async({prompt})=>{requests.push(prompt);return '{"storyDate":"2026-01-10","events":[],"weatherPeople":[{"name":"沈知远","region":"首尔","weather":"多云"}]}';},
@@ -24,7 +24,7 @@ test('手动怀孕试算持久化在当前聊天且不污染共享周期',async(
   .replace("'/script.js'",`'data:text/javascript,export%20function%20isGenerating()%7Breturn%20false%7D'`)
   .replace("'/scripts/group-chats.js'",`'data:text/javascript,export%20const%20is_group_generating%3Dfalse'`)
   .replace(/'\.\/ui\.js\?v=[^']+'/,`'data:text/javascript,export%20function%20mountUI(api)%7BglobalThis.__weatherApi%3Dapi%3Breturn%20%7Brefresh()%7B%7D%7D%7D'`);
- for(const name of ['memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.13'`,`'${new URL('../'+name+'?v=0.1.13',import.meta.url).href}'`);
+ for(const name of ['memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.14'`,`'${new URL('../'+name+'?v=0.1.14',import.meta.url).href}'`);
  await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
  const api=globalThis.__weatherApi;
  api.updateSettings({personaSharing:true});api.updateCycle({pregnancy:{enabled:true,mode:'fixed',probability:1,conceivedDate:null}});
@@ -53,6 +53,12 @@ test('手动怀孕试算持久化在当前聊天且不污染共享周期',async(
  active=b;handlers.chat();assert.equal(api.getState().cycle.lactation.enabled,false);active=lact;handlers.chat();
  api.endPregnancy('birth');let post=api.getState();assert.equal(post.cycle.lactation.postpartum,true);assert.equal(post.cycleInfo.postpartum,true);assert.equal(post.cycleInfo.phase,null);assert.equal(post.cycleInfo.lactation,'自己的状态');
  assert.doesNotMatch(post.preview,/经期|卵泡|排卵|黄体/);assert.match(post.preview,/产后；泌乳：/);assert.equal((post.preview.match(/自己的状态/g)||[]).length,1);
+ lact.chat.push({mes:'2026-03-02。你怀孕五个月。',is_user:false,send_date:'inferred'});handlers.received(1,'normal');assert.ok(api.getState().cycleInfo.pregnancy);assert.equal(api.getState().cycle.lactation.postpartum,false);
+ api.updateCycle({lactation:{enabled:true,description:'另一段状态'}});assert.equal(api.getState().cycleInfo.lactation,'另一段状态');
+ lact.chat.pop();handlers.deleted();assert.equal(api.getState().cycle.lactation.postpartum,true);assert.equal(api.getState().cycleInfo.lactation,'自己的状态');
+ lact.chat.push({mes:'2026-03-02。你怀孕五个月。',is_user:false,send_date:'inferred'});handlers.received(1,'normal');assert.equal(api.getState().cycleInfo.lactation,'另一段状态');
+ api.endPregnancy();assert.equal(api.getState().cycle.lactation.postpartum,true);assert.equal(api.getState().cycleInfo.lactation,'自己的状态');
+ lact.chat.pop();handlers.deleted();
  api.updateCycle({mode:'player'});assert.doesNotMatch(api.getState().preview,/自己的状态/);api.updateCycle({mode:'notice'});
  api.updateSettings({enabled:false});assert.doesNotMatch(api.getState().preview,/自己的状态/);assert.equal(injected.get('ruchang')[1],'');api.updateSettings({enabled:true});
  assert.throws(()=>api.updateCycle({anchorDate:'2026-02-28'}));assert.equal(api.getState().cycleInfo.postpartum,true);
@@ -90,4 +96,24 @@ test('手动怀孕试算持久化在当前聊天且不污染共享周期',async(
  api.updateCycle({pregnancy:{...api.getState().cycle.pregnancy,probability:0.2}});assert.equal(oldShared.ruchang.personas.alice.pregnancy.conceivedDate,'2025-12-01');
  active=oldA;handlers.chat();assert.equal(api.getState().cycle.pregnancy.conceivedDate,'2026-01-01');assert.equal(api.getState().cycle.lactation.enabled,true);api.updateSettings({personaSharing:false});
  assert.equal(api.getState().cycle.pregnancy.conceivedDate,'2026-01-01');assert.equal(oldA.chatMetadata.ruchang.cycle.pregnancy.conceivedDate,'2026-01-01');
+ const story=mk('story',[{mes:'你坐在窗边，扶着腰。',is_user:false,send_date:'greeting'}]);story.extensionSettings={};active=story;handlers.chat();
+ api.updateSettings({timeEnabled:false,readMemoryPlugins:false});api.updateCycle({pregnancy:{enabled:true,mode:'phase',conceivedDate:null}});
+ assert.equal(api.getState().storyDate,null);assert.equal(api.getState().cycleInfo?.pregnancy ?? null,null);
+ story.chat.push({mes:'我坐下。',is_user:true,send_date:'user'});handlers.sent(1);
+ story.chat.push({mes:'你怀有身孕。\n怀孕已经满四个月，需要多休息。',is_user:false,send_date:'reply'});handlers.received(2,'normal');
+ assert.equal(api.getState().cycleInfo.pregnancy.ageKind,'approximate');assert.equal(api.getState().cycleInfo.pregnancy.months,4);assert.equal(api.getState().storyDate,null);
+ assert.throws(()=>api.endPregnancy('birth'));api.updateCycle({lactation:{enabled:true,description:'自定'}});
+ api.updateCycle({pregnancy:{...api.getState().cycle.pregnancy,enabled:false}});api.updateCycle({pregnancy:{...api.getState().cycle.pregnancy,enabled:true}});assert.equal(api.getState().cycle.lactation.enabled,true);
+ story.chat[2].mes+='\n2026-01-10。';handlers.rendered(2);await Promise.resolve();assert.equal(api.getState().storyDate,'2026-01-10');assert.equal(api.getState().cycleInfo.pregnancy.months,4);assert.equal(api.getPromptView('date','notice').actual,'');
+ story.chat.push({mes:'2026-01-17。你怀孕满四个月。',is_user:false,send_date:'later'});handlers.received(3,'normal');assert.equal(api.getState().cycleInfo.pregnancy.elapsedDays,7);
+ api.registerPregnancyMonths(4);assert.equal(api.getState().cycleInfo.pregnancy.ageKind,'approximate');assert.equal(api.getState().cycleInfo.pregnancy.dueDate,null);assert.equal(api.getState().cycle.lactation.enabled,true);
+ api.setStoryDate('2026-03-19');assert.equal(api.getState().cycleInfo.pregnancy.displayMonths,6);api.setDateMode('auto');
+ api.registerPregnancy(8,3);assert.equal(api.getState().cycleInfo.pregnancy.ageKind,'exact');assert.equal(api.getState().cycle.lactation.enabled,true);
+ story.chat.push({mes:'2026-01-18。',is_user:true,send_date:'next'});handlers.sent(4);assert.equal(api.getState().cycleInfo.pregnancy.weeks,8);assert.equal(api.getState().cycleInfo.pregnancy.days,4);
+ api.endPregnancy();story.chat[2].mes+=' 你怀孕了。';handlers.rendered(2);await Promise.resolve();assert.equal(api.getState().cycleInfo.pregnancy,null);
+ const uncertain=mk('uncertain',[{mes:'2026-01-10。你穿着宽松衣服，隐约隆起的肚子被遮住，他瞥向你尚不明显的腰腹。',is_user:false}]);uncertain.extensionSettings={};active=uncertain;handlers.chat();
+ api.updateSettings({timeEnabled:false,readMemoryPlugins:false});api.updateCycle({pregnancy:{enabled:true,mode:'phase',conceivedDate:null}});
+ assert.ok(api.getState().cycleInfo.phase);assert.equal(api.getState().cycleSharingSuppressed,true);assert.equal(api.getPromptView('cycle','notice').actual,'');
+ handlers.generating('normal',{},false);assert.doesNotMatch(injected.get('ruchang')[1],/当前阶段|经期|卵泡|黄体|下次预计/);
+ api.updateCycle({anchorDate:'2026-01-01'});assert.equal(api.getState().cycleSharingSuppressed,false);assert.ok(api.getPromptView('cycle','notice').actual);
 });

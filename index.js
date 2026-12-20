@@ -4,20 +4,20 @@ import * as stScript from '/script.js';
 import * as stGroup from '/scripts/group-chats.js';
 import * as stExtensions from '/scripts/extensions.js';
 import * as stOpenAI from '/scripts/openai.js';
-import * as uiModule from './ui.js?v=0.1.13';
-import { getCycleInfo, buildInjection, getPromptView } from './cycle.js?v=0.1.13';
-import { deriveTimeline, fingerprint, messagesHash, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.13';
-import { settings, globalData, chatData, cycleData } from './storage.js?v=0.1.13';
-import { recognize, CUSTOM_PREFIX } from './smart.js?v=0.1.13';
-import { createCustomConnections } from './custom-connections.js?v=0.1.13';
-import { currentPregnancySnapshot, currentPregnancyIdentity, resetPregnancy, registerPregnancy, considerPregnancy, tryManualPregnancy } from './pregnancy.js?v=0.1.13';
-import { getDatePromptView } from './date-prompt.js?v=0.1.13';
-import { createUpdateReloadGuard } from './update-reload.js?v=0.1.13';
-import { expectedLines, checkAssembled } from './request-check.js?v=0.1.13';
-import { createUpdateChecker } from './update-check.js?v=0.1.13';
-import { listModels, getSavedProfile } from './models.js?v=0.1.13';
-import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints } from './weather-context.js?v=0.1.13';
-import { readMemoryScene } from './memory-source.js?v=0.1.13';
+import * as uiModule from './ui.js?v=0.1.14';
+import { getCycleInfo, buildInjection, getPromptView } from './cycle.js?v=0.1.14';
+import { deriveTimeline, deriveTimelineWithMessageDates, fingerprint, messagesHash, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.14';
+import { settings, globalData, chatData, cycleData } from './storage.js?v=0.1.14';
+import { recognize, CUSTOM_PREFIX } from './smart.js?v=0.1.14';
+import { createCustomConnections } from './custom-connections.js?v=0.1.14';
+import { currentPregnancySnapshot, currentPregnancyIdentity, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, tryManualPregnancy } from './pregnancy.js?v=0.1.14';
+import { getDatePromptView } from './date-prompt.js?v=0.1.14';
+import { createUpdateReloadGuard } from './update-reload.js?v=0.1.14';
+import { expectedLines, checkAssembled } from './request-check.js?v=0.1.14';
+import { createUpdateChecker } from './update-check.js?v=0.1.14';
+import { listModels, getSavedProfile } from './models.js?v=0.1.14';
+import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints } from './weather-context.js?v=0.1.14';
+import { readMemoryScene } from './memory-source.js?v=0.1.14';
 
 const context = () => SillyTavern.getContext();
 const customConnections=createCustomConnections(context,()=>stUser.accountsEnabled && !stUser.currentUser ? null : (stUser.getCurrentUserHandle?.() || stUser.currentUser?.handle || 'default-user'));
@@ -26,6 +26,12 @@ const hashRoles = c => fingerprint(c.chat.map(m=>m?.is_user?'1':'0').join(''));
 const chatKey = c => JSON.stringify([c.groupId ?? null,c.characterId ?? null,c.chatId ?? null]);
 function storyCardMessageId(chat) {if(!Array.isArray(chat))return null;for(let i=chat.length-1;i>=0;i--){const m=chat[i];if(m&&!m.is_user&&!m.is_system&&typeof m.mes==='string'&&m.mes.trim())return i;}return null;}
 function lactationRecord(data,c) {return (data.lactationStates||[]).find(x=>x.chat===chatKey(c)&&x.persona===user_avatar)||null;}
+function relevantLactation(record,identity) {
+    if(!record)return null;
+    if(!identity)return record.postpartum ? record : null;
+    if(!record.postpartum && record.pregnancyKey===identity)return record;
+    return record.inferred?.pregnancyKey===identity ? record.inferred : null;
+}
 function putLactation(data,c,record) {
     data.lactationStates=(data.lactationStates||[]).filter(x=>x.chat!==chatKey(c)||x.persona!==user_avatar);
     if(record)data.lactationStates.push({...record,chat:chatKey(c),persona:user_avatar});
@@ -33,6 +39,18 @@ function putLactation(data,c,record) {
 const validWeatherId = id => typeof id==='string' && (id==='user'||id==='character'||(/^person:.{1,80}$/u.test(id)&&!!context().chatId&&state().weather.people.some(p=>p.id===id)));
 let view, cachedKey='', cachedTimeline, weatherKey='', weatherEngine=null, weatherMonths=new Map(), seenChat=null, seenEvents=new Set(), observedChat=null, observedCount=0, recognizing=0, reloadGuard, updateChecker, requestCheck=null, requestCheckChat=null, activeRequest=null;
 let memoryKey='', memoryScene=null, memoryRevision=0, memoryEventKey='', memoryRefreshPending=false, memoryReading=false;
+let storyPregnancyKey='',cachedStoryPregnancy=null;
+let publishedTail='',lateRefreshPending=false;
+function tailSignature(c) {
+    if(!c.chatId || !Array.isArray(c.chat))return '';
+    return JSON.stringify([chatKey(c),c.chat.length,c.chat.slice(-2).map(m=>[m?.mes,m?.is_user,m?.is_system,m?.send_date,m?.swipe_id])]);
+}
+function refreshLateMessage() {
+    if(tailSignature(context())===publishedTail) {refreshStoryCard();return;}
+    if(lateRefreshPending)return;
+    lateRefreshPending=true;
+    queueMicrotask(()=>{lateRefreshPending=false;if(tailSignature(context())!==publishedTail)refresh();refreshStoryCard();});
+}
 let climateGeneration=null;
 function memoryFor(c,opts,hash,roles) {
     if (!c.chatId || !opts.enabled || opts.readMemoryPlugins!==true) {memoryKey='';memoryScene=null;return null;}
@@ -89,7 +107,6 @@ function state() {
     const names={user:c.name1||c.userName||'玩家',character:c.name2||character?.name||'角色'};
     const birthdayNames={user:names.user,character:c.groupId!=null?'':names.character};
     const pregnancySnapshot=currentPregnancySnapshot(data,c.chat,chatKey(c),user_avatar,data.cycle?.pregnancy?.conceivedDate),registration=pregnancySnapshot.registration;
-    const cycle={...baseCycle,pregnancy:{...baseCycle.pregnancy,conceivedDate:pregnancySnapshot.conceivedDate,registration}};
     const smart=(data.smart || []).filter(x=>Number.isInteger(x.index)&&x.index>=0&&x.index<=c.chat.length && x.prefix===hashes.get(x.index));
     const lastDate=smart.filter(x=>x.storyDate).at(-1);
     const validCal=cal && Number.isInteger(cal.index) && cal.index>=0 && cal.index<=c.chat.length && cal.prefix===hashes.get(cal.index) && validDate(cal.date) ? cal : null;
@@ -103,22 +120,36 @@ function state() {
     const dateMode=data.dateMode==='manual' ? 'manual' : 'auto';
     const lock=dateMode==='manual' ? {date:validDate(data.manualDate)?data.manualDate:null,index:Number.isInteger(data.manualSince)&&data.manualSince>=0?data.manualSince:c.chat.length} : null;
     const key=JSON.stringify([chatKey(c),hash,roles,anchor,anchorSource,lock,memory,birthdayNames]);
-    if (cachedKey!==key) { cachedTimeline=deriveTimeline(c.chat,anchor,anchorSource,lock,true,memory,birthdayNames); cachedKey=key; }
+    if (cachedKey!==key) { cachedTimeline=deriveTimelineWithMessageDates(c.chat,anchor,anchorSource,lock,true,memory,birthdayNames); cachedKey=key; }
     const result=cachedTimeline;
+    let story=null;
+    if(opts.enabled && opts.cycleEnabled && baseCycle.enabled!==false && baseCycle.pregnancy?.enabled===true && !pregnancySnapshot.identity) {
+        const storyKey=JSON.stringify([key,user_avatar,names.user,(data.pregnancyStoryBlocked||[]).length,(data.pregnancyBlocked||[]).length]);
+        if(storyPregnancyKey!==storyKey) {cachedStoryPregnancy=detectStoryPregnancy(c.chat,result.messageDates,chatKey(c),user_avatar,names,data.pregnancyStoryBlocked||[],data.pregnancyBlocked||[]);storyPregnancyKey=storyKey;}
+        story=cachedStoryPregnancy;
+    }
+    const cycle={...baseCycle,pregnancy:{...baseCycle.pregnancy,conceivedDate:pregnancySnapshot.conceivedDate,registration,story}};
     const events=mergeDerivedEvents(result.events,smart.flatMap(x=>x.events||[]),data);
     events.push(...(data.events||[]));
     const storyDateLabel=dateMode==='auto' && (result.dateSource==='auto' || !result.storyDate) ? result.storyDateLabel ?? null : null;
     const pregnancyVariationKey=fingerprint(JSON.stringify([chatKey(c),user_avatar]));
-    const pregnancyIdentity=pregnancySnapshot.identity;
-    let savedLactation=lactationRecord(data,c);
-    if(savedLactation && (savedLactation.postpartum ? !!pregnancyIdentity : savedLactation.pregnancyKey!==pregnancyIdentity)) {
-        putLactation(data,c,null);c.saveMetadataDebounced();savedLactation=null;
+    const pregnancyIdentity=pregnancySnapshot.identity || story?.identity || null;
+    let rootLactation=lactationRecord(data,c);
+    // A saved natural-probability result really disappears when its source
+    // message is removed; inference alone must never erase other records.
+    if(rootLactation && !rootLactation.postpartum && typeof rootLactation.pregnancyKey==='string'
+        && rootLactation.pregnancyKey.startsWith('["attempt",') && rootLactation.pregnancyKey!==pregnancySnapshot.identity) {
+        putLactation(data,c,rootLactation.inferred || null);c.saveMetadataDebounced();rootLactation=lactationRecord(data,c);
     }
+    const savedLactation=relevantLactation(rootLactation,pregnancyIdentity);
     const activePregnancy=!!getCycleInfo(cycle,result.storyDate,pregnancyVariationKey)?.pregnancy;
     const postpartum=!!savedLactation?.postpartum,available=activePregnancy||postpartum;
     cycle.lactation={available,postpartum,enabled:available && savedLactation?.enabled===true,description:available ? savedLactation?.description || '' : ''};
     cycle.postpartumPaused=postpartum && !savedLactation.periodResumed;
-    const model={settings:opts,weatherChatKey:chatKey(c),memorySource:memory?.source || null,storyCardMessageId:storyCardMessageId(c.chat),storyDate:result.storyDate,storyYear:result.storyYear,storyDateLabel,storyTime:result.storyTime ?? null,pregnancyVariationKey,dateSource:result.dateSource,dateMode,events,cycle};
+    const manualPeriod=validDate(data.cycle?.anchorDate) || (data.periodManualAnchors||[]).some(x=>x.persona===user_avatar && validDate(x.date));
+    const cycleSharingSuppressed=!!(opts.enabled && opts.cycleEnabled && cycle.enabled!==false && cycle.pregnancy?.enabled===true
+        && !pregnancyIdentity && !postpartum && !manualPeriod && hasSuspectedStoryPregnancy(c.chat,names));
+    const model={settings:opts,weatherChatKey:chatKey(c),memorySource:memory?.source || null,storyCardMessageId:storyCardMessageId(c.chat),storyDate:result.storyDate,storyYear:result.storyYear,storyDateLabel,storyTime:result.storyTime ?? null,pregnancyVariationKey,cycleSharingSuppressed,dateSource:result.dateSource,dateMode,events,cycle};
     const climate=opts.enabled && opts.weatherEnabled && opts.weatherAuto && climateGeneration?.chat===chatKey(c) ? climateGeneration.hints : [];
     const wk=JSON.stringify([chatKey(c),hash,roles,model.storyDate,names,card,data.weatherManual,data.weatherDays,smart,dateMode,opts.enabled,opts.weatherEnabled,opts.weatherAuto,opts.weatherRegion,opts.weatherPlace,opts.weatherCondition,opts.weatherTemperature,opts.weatherIndoor,memory,climate]);
     if(wk!==weatherKey) {weatherEngine=deriveWeatherEngine({messages:c.chat,storyDate:model.storyDate,names,card,smart,smartValidated:true,memoryScene:memory,worldClimateHints:climate,manual:data.weatherManual||{},days:data.weatherDays||{},seed:chatKey(c),options:{...opts,weatherManualDate:dateMode==='manual'}});weatherKey=wk;weatherMonths=new Map();}
@@ -133,6 +164,7 @@ function state() {
 function refresh() { return publishState(state()); }
 function publishState(s) {
     const c=context();
+    publishedTail=tailSignature(c);
     c.setExtensionPrompt('ruchang',s.settings.enabled ? s.preview || '' : '',1,Math.min(1,c.chat.length),false,0);
     const current=new Set(s.events.filter(e=>e.source==='auto').map(e=>e.id));
     if (seenChat===chatKey(c) && c.chatId && s.settings.enabled && s.settings.calendarEnabled && s.settings.remindersEnabled) {
@@ -182,15 +214,23 @@ const api={
         const previousLactation=lactationRecord(data,c);
         if(previousLactation?.postpartum && validDate(patch.anchorDate) && patch.anchorDate<previousLactation.birthDate)
             throw new Error('经期开始日不能早于宝宝出生那天');
+        if(Object.hasOwn(patch,'anchorDate') && (patch.anchorDate===null || validDate(patch.anchorDate))) {
+            data.periodManualAnchors=(data.periodManualAnchors||[]).filter(x=>x.persona!==user_avatar);
+            if(validDate(patch.anchorDate))data.periodManualAnchors.push({persona:user_avatar,date:patch.anchorDate});
+            metadataChanged=true;
+        }
         if(Object.hasOwn(patch,'lactation')) {
             const value=patch.lactation;
             if(!value || typeof value!=='object' || (Object.hasOwn(value,'enabled') && typeof value.enabled!=='boolean')
                 || (Object.hasOwn(value,'description') && typeof value.description!=='string'))throw new Error('泌乳状态无效，请重新填写');
             if(!before.cycle.lactation.available)throw new Error('现在还不能设置泌乳');
-            const saved=lactationRecord(data,c),pregnancyKey=currentPregnancyIdentity(data,c.chat,chatKey(c),user_avatar,data.cycle?.pregnancy?.conceivedDate);
-            putLactation(data,c,{...saved,pregnancyKey:saved?.postpartum ? null : pregnancyKey,postpartum:!!saved?.postpartum,
+            const root=lactationRecord(data,c),pregnancyKey=before.cycle.pregnancy.story?.identity || currentPregnancyIdentity(data,c.chat,chatKey(c),user_avatar,data.cycle?.pregnancy?.conceivedDate);
+            const saved=relevantLactation(root,pregnancyKey);
+            const next={...saved,pregnancyKey:saved?.postpartum ? null : pregnancyKey,postpartum:!!saved?.postpartum,
                 enabled:Object.hasOwn(value,'enabled') ? value.enabled : !!saved?.enabled,
-                description:Object.hasOwn(value,'description') ? value.description.trim().slice(0,160) : saved?.description || ''});
+                description:Object.hasOwn(value,'description') ? value.description.trim().slice(0,160) : saved?.description || ''};
+            if(pregnancyKey && root && (root.postpartum || root.pregnancyKey!==pregnancyKey))putLactation(data,c,{...root,inferred:next});
+            else putLactation(data,c,next);
             metadataChanged=true;
             const {lactation:ignored,...remaining}=patch;patch=remaining;
         }
@@ -201,7 +241,7 @@ const api={
         if (patch.pregnancy) {
             const old=before.cycle.pregnancy;
             if (old?.conceivedDate && patch.pregnancy.conceivedDate===null) {resetPregnancy(data,c.chat,chatKey(c),user_avatar);putLactation(data,c,null);metadataChanged=true;}
-            const {registration:ignored,...pregnancy}=patch.pregnancy;
+            const {registration:ignored,story:ignoredStory,...pregnancy}=patch.pregnancy;
             patch={...patch,pregnancy:{...pregnancy,conceivedDate:shared ? (target.pregnancy?.conceivedDate ?? null)
                 : patch.pregnancy.conceivedDate===null && !old?.registration ? null : (target.pregnancy?.conceivedDate || null)}};
         }
@@ -218,22 +258,33 @@ const api={
     async recognizeOnce() { const c=requireChat(), id=chatKey(c), persona=user_avatar, hash=hashMessages(c), roles=hashRoles(c), index=c.chat.length, opts=settings(c); const custom=opts.smartProfileId?.startsWith(CUSTOM_PREFIX) ? customConnections.resolve(opts.smartProfileId) : null; const saved=opts.smartProfileId && !custom ? getSavedProfile(c,opts.smartProfileId,stOpenAI) : null; recognizing++; try { const character=c.characters?.[c.characterId], card=[character?.description,character?.personality,character?.scenario,character?.data?.description,character?.data?.scenario].filter(Boolean).join('\n'), names={user:c.name1||c.userName||'玩家',character:c.name2||character?.name||'角色'};const allowed=principalWeatherNames(names,card);const result=await recognize(c,opts,c.chat,custom,stOpenAI,saved,{names:allowed,identity:{user:names.user,character:c.groupId!=null?'':names.character},allowCharacterAlias:allowed.includes(names.character)}); const now=context(); if (chatKey(now)!==id || hashMessages(now)!==hash || hashRoles(now)!==roles) throw new Error('聊天已变化，识别结果未保存'); const nowCharacter=now.characters?.[now.characterId], nowNames={user:now.name1||now.userName||'玩家',character:now.name2||nowCharacter?.name||'角色'};if(user_avatar!==persona||nowNames.user!==names.user||nowNames.character!==names.character)throw new Error('玩家或角色已变化，识别结果未保存'); const d=chatData(now); d.smart ??=[]; d.smart=d.smart.filter(x=>x.prefix!==hash); d.smart.push({...result,index,prefix:hash}); now.saveMetadataDebounced(); refresh(); return result; } finally { recognizing--; } },
     tryPregnancy() {const c=requireChat(),s=state(),result=tryManualPregnancy(chatData(c),c.chat,chatKey(c),user_avatar,s.cycle,s.settings,s.storyDate);if(result.conceived){c.saveMetadataDebounced();refresh();}return result;},
     registerPregnancy(weeks,days) {
-        const c=requireChat(),s=state(),data=chatData(c),saved=lactationRecord(data,c);
-        const oldKey=currentPregnancyIdentity(data,c.chat,chatKey(c),user_avatar,data.cycle?.pregnancy?.conceivedDate);
+        const c=requireChat(),s=state(),data=chatData(c),root=lactationRecord(data,c);
+        const oldKey=s.cycle.pregnancy.story?.identity || currentPregnancyIdentity(data,c.chat,chatKey(c),user_avatar,data.cycle?.pregnancy?.conceivedDate);
+        const saved=relevantLactation(root,oldKey);
         registerPregnancy(data,c.chat,chatKey(c),user_avatar,s.storyDate,weeks,days);
-        if(saved) {
-            if(oldKey && !saved.postpartum)putLactation(data,c,{...saved,pregnancyKey:currentPregnancyIdentity(data,c.chat,chatKey(c),user_avatar)});
-            else putLactation(data,c,null);
-        }
+        if(oldKey && saved && !saved.postpartum)putLactation(data,c,{...saved,pregnancyKey:currentPregnancyIdentity(data,c.chat,chatKey(c),user_avatar)});
+        else if(root)putLactation(data,c,null);
+        c.saveMetadataDebounced();refresh();
+    },
+    registerPregnancyMonths(months) {
+        const c=requireChat(),s=state(),data=chatData(c),root=lactationRecord(data,c);
+        const oldKey=s.cycle.pregnancy.story?.identity || currentPregnancyIdentity(data,c.chat,chatKey(c),user_avatar,data.cycle?.pregnancy?.conceivedDate);
+        const saved=relevantLactation(root,oldKey);
+        registerPregnancyMonths(data,c.chat,chatKey(c),user_avatar,s.storyDate,months);
+        if(oldKey && saved && !saved.postpartum)putLactation(data,c,{...saved,pregnancyKey:currentPregnancyIdentity(data,c.chat,chatKey(c),user_avatar)});
+        else if(root)putLactation(data,c,null);
         c.saveMetadataDebounced();refresh();
     },
     endPregnancy(kind='cancel') {
         const c=requireChat(),s=state(),data=chatData(c);
         if(!['birth','cancel'].includes(kind))throw new TypeError();
-        if(kind==='birth' && !s.cycleInfo?.pregnancy)throw new Error('当前没有进行中的孕期');
-        const saved=lactationRecord(data,c);
+        if(kind==='birth' && (!s.cycleInfo?.pregnancy || !validDate(s.storyDate)))throw new Error('当前没有进行中的孕期');
+        const root=lactationRecord(data,c),pregnancyKey=s.cycle.pregnancy.story?.identity || currentPregnancyIdentity(data,c.chat,chatKey(c),user_avatar,data.cycle?.pregnancy?.conceivedDate);
+        const saved=relevantLactation(root,pregnancyKey);
         resetPregnancy(data,c.chat,chatKey(c),user_avatar);
         if(kind==='birth')putLactation(data,c,{postpartum:true,periodResumed:false,birthDate:s.storyDate,pregnancyKey:null,enabled:!!saved?.enabled,description:saved?.description || ''});
+        else if(root?.inferred?.pregnancyKey===pregnancyKey && pregnancyKey) {const {inferred:ignored,...preserved}=root;putLactation(data,c,preserved);}
+        else if(root?.postpartum && pregnancyKey)putLactation(data,c,root);
         else putLactation(data,c,null);
         c.saveMetadataDebounced();refresh();
     },
@@ -315,8 +366,9 @@ function init() {
     if (c.eventTypes.PERSONA_CHANGED) c.eventSource.on(c.eventTypes.PERSONA_CHANGED,()=>{requestCheck=null;requestCheckChat=null;activeRequest=null;refresh();});
     if (c.eventTypes.GENERATION_STARTED) c.eventSource.on(c.eventTypes.GENERATION_STARTED,onGenerationStarted);
     if (c.eventTypes.WORLD_INFO_ACTIVATED) c.eventSource.on(c.eventTypes.WORLD_INFO_ACTIVATED,onWorldInfoActivated);
-    for(const key of ['GENERATION_ENDED','GENERATION_STOPPED']) if(c.eventTypes[key]) c.eventSource.on(c.eventTypes[key],()=>{activeRequest=null;if(climateGeneration)climateGeneration.collecting=false;refreshStoryCard();});
-    for(const key of ['CHARACTER_MESSAGE_RENDERED','USER_MESSAGE_RENDERED','MORE_MESSAGES_LOADED']) if(c.eventTypes[key]) c.eventSource.on(c.eventTypes[key],refreshStoryCard);
+    for(const key of ['GENERATION_ENDED','GENERATION_STOPPED']) if(c.eventTypes[key]) c.eventSource.on(c.eventTypes[key],()=>{activeRequest=null;if(climateGeneration)climateGeneration.collecting=false;refreshLateMessage();});
+    for(const key of ['CHARACTER_MESSAGE_RENDERED','USER_MESSAGE_RENDERED']) if(c.eventTypes[key]) c.eventSource.on(c.eventTypes[key],refreshLateMessage);
+    if(c.eventTypes.MORE_MESSAGES_LOADED)c.eventSource.on(c.eventTypes.MORE_MESSAGES_LOADED,refreshStoryCard);
     for(const key of ['MESSAGE_EDITED','MESSAGE_SWIPED','MESSAGE_UPDATED']) {
         if(c.eventTypes[key]) c.eventSource.on(c.eventTypes[key],refresh);
     }

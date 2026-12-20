@@ -506,13 +506,14 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 .rc-month-card.rc-picking { outline: 1px solid var(--rc-accent); outline-offset: -1px; }
 .rc-cycle-line { font-size: 0.95em; }
 .rc-unit { color: var(--rc-muted); margin-left: -2px; }
+/* 验孕棒与已经怀孕：窄屏也并排，两键等宽、可点，不挤出行 */
 .rc-preg-try { flex-wrap: nowrap; }
+.rc-root .rc-preg-try > .rc-btn { flex: 1 1 0; min-width: 0; min-height: 36px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rc-preg-out { display: flex; min-width: 0; }
 .rc-preg-result { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .rc-discovery { display: flex; flex-direction: column; gap: 4px; }
-/* 谁先发现 + 概率：一处折叠，标题上带当前方式 */
+/* 细调概率：默认收起 */
 .rc-preg-tune > summary { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.rc-tune-cur { color: var(--rc-fg); }
-.rc-tune-more { color: var(--rc-muted); }
 .rc-root textarea.rc-discovery-text { min-height: 44px; line-height: 1.35; resize: vertical; }
 /* 读取记忆插件：一个开关，开启后一行来源 */
 .rc-memory { gap: 2px; }

@@ -9,14 +9,32 @@ function dateOf(y,m,d) { const s = `${String(y).padStart(4,'0')}-${String(m).pad
 const months = 'january february march april may june july august september october november december'.split(' ');
 const numbers = {'零':0,'〇':0,'一':1,'二':2,'两':2,'三':3,'四':4,'五':5,'六':6,'七':7,'八':8,'九':9,'十':10};
 function num(s) { if (/^\d+$/.test(s)) return +s; if (s === '半') return .5; if (s === '元') return 1; if (s === '十') return 10; if (s.includes('百')) { const [a,b]=s.split('百'); return (numbers[a]||1)*100+(b?num(b):0); } if (s.includes('十')) { const [a,b]=s.split('十'); return (numbers[a]||1)*10+(numbers[b]||0); } if (/^[零〇一二三四五六七八九]{2,}$/.test(s)) return +[...s].map(c=>numbers[c]).join(''); return numbers[s]||0; }
+function gmWorldFacts(body) {
+    try {
+        const fenced=body.match(/^\s*```(?:json)?\s*([\s\S]*?)\s*```\s*$/i);
+        const parsed=JSON.parse(fenced ? fenced[1] : body);
+        if(!parsed || typeof parsed!=='object' || Array.isArray(parsed)) return '';
+        const world=parsed.世界 && typeof parsed.世界==='object' && !Array.isArray(parsed.世界) ? parsed.世界 : null;
+        const rawDate=world?.日期 ?? parsed['世界日期'] ?? parsed['世界.日期'];
+        const dateObject=rawDate && typeof rawDate==='object' && !Array.isArray(rawDate) ? rawDate : world;
+        let date=typeof rawDate==='string' ? rawDate : '';
+        if(!date && dateObject) {
+            const y=dateObject.年 ?? dateObject.年份 ?? dateObject.year;
+            const m=dateObject.月 ?? dateObject.月份 ?? dateObject.month;
+            const d=dateObject.日 ?? dateObject.日期 ?? dateObject.day;
+            const field=v=>(typeof v==='string' && v.length<=32 ? v.trim() : Number.isInteger(v) ? String(v) : '');
+            const year=field(y).replace(/年$/,''), month=field(m).replace(/月$/,''), day=field(d).replace(/[日号]$/,'');
+            if(year && month && day && /^(?:\d{4}|[零〇一二三四五六七八九]{4}|[\u4e00-\u9fff]{2,8}[\d零〇一二两三四五六七八九十百元]{1,8})$/.test(year) && /^[\d一二两三四五六七八九十正腊冬]{1,3}$/.test(month) && /^初?[\d一二两三四五六七八九十]{1,3}$/.test(day)) date=`${year}年${month}月${day}日`;
+        }
+        const time=world?.时间 ?? world?.时刻 ?? world?.时辰;
+        return [date,typeof time==='string' ? time : ''].filter(Boolean).join('\n');
+    } catch { return ''; }
+}
 const ignored = /回忆|回想|想起|曾经|当年|那一年|往事|明年|明天|后天|未来|计划|打算|将来|预计|remembered|recalled|flashback|years? ago|next year|future|plan(?:ned)?/i;
 // Ignore examples and explicitly non-current planning sections before reading scene facts.
 function sceneText(text) {
     return String(text || '').replace(/<!--[\s\S]*?-->/g,'\n')
-        .replace(/<(GM变量)(?:\s[^>]*)?>([\s\S]*?)<\/\1>/gi,(_,tag,body)=>{
-            try { const date=JSON.parse(body)?.世界?.日期; return typeof date==='string' ? `\n${date}\n` : '\n'; }
-            catch { return '\n'; }
-        })
+        .replace(/<(GM变量)(?:\s[^>]*)?>([\s\S]*?)<\/\1>/gi,(_,tag,body)=>`\n${gmWorldFacts(body)}\n`)
         .replace(/<GM(?:笔记|暗线|调度)(?:\s[^>]*)?>[\s\S]*?<\/GM(?:笔记|暗线|调度)>/gi,'\n')
         .replace(/(\b(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2}(?:st|nd|rd|th)?),\s*(?=\d{4}\b)/gi,'$1 ')
         .replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g,'\n')
@@ -179,7 +197,7 @@ function birthdayPerson(text, message, names) {
     }
     return null;
 }
-export function deriveTimeline(messages, calibration = null, anchorSource = 'manual', manualLock = null, anchorValidated = false, memoryScene = null, names = {}) {
+export function deriveTimeline(messages, calibration = null, anchorSource = 'manual', manualLock = null, anchorValidated = false, memoryScene = null, names = {}, messageDates = null) {
     let state={date:null,fiction:null,label:null}, year=null, storyTime=null, source='none'; const events=[];
     const anchored = calibration && Number.isInteger(calibration.index) && calibration.index>=0 && calibration.index<=messages.length && validDate(calibration.date) && (anchorValidated || calibration.prefix === messagesHash(messages.slice(0, calibration.index)));
     const locked=manualLock && Number.isInteger(manualLock.index) && manualLock.index>=0;
@@ -190,7 +208,7 @@ export function deriveTimeline(messages, calibration = null, anchorSource = 'man
         const afterLock=locked && i>=lockAt;
         if (afterLock && i===lockAt) setAnchor(lockDate,'manual');
         else if (!afterLock && anchored && i===calibration.index) setAnchor(calibration.date,anchorSource);
-        const m=messages[i]; if (m.is_system || typeof m.mes !== 'string') continue;
+        const m=messages[i]; if (!m || m.is_system || typeof m.mes !== 'string') continue;
         const parts=sceneParts(m.mes);
         let bodyDate=false, bodyClock=false;
         const lockConflict=afterLock && parts.some(part=>{const fact=fictionalDate(part), explicit=parseOrdinaryDate(part,null,true);return !!fact || (!!explicit && explicit!==lockDate) || parseOrdinaryDate(part,lockDate,true)!==lockDate;});
@@ -222,6 +240,7 @@ export function deriveTimeline(messages, calibration = null, anchorSource = 'man
             }
             if(memoryClock && !bodyClock && (!bodyDate || compatible) && (!afterLock || compatible)) storyTime=memoryClock;
         }
+        if(messageDates) messageDates[i]=state.date;
         year=parseStoryYear(m.mes,year);
         if (!state.date || state.date!==dateBeforeMemory || /回忆|回想|想起|曾经|当年|往事|remembered|recalled|flashback/i.test(m.mes)) continue;
         for (const [type,title,pattern] of eventPatterns) if(pattern.test(m.mes)) events.push({id:`auto-${type}-${fingerprint(m.send_date || `index:${i}`)}`,title,date:state.date,type,source:'auto'});
@@ -237,4 +256,11 @@ export function deriveTimeline(messages, calibration = null, anchorSource = 'man
 export function hasBirthdayEvidence(messages,event,names={}) {
     if(event?.type!=='birthday' || typeof event.title!=='string' || !validDate(event.date)) return false;
     return deriveTimeline(messages,null,'manual',null,false,null,names).events.some(found=>found.type==='birthday' && found.title.replace(/的生日$/,'生日')===event.title.replace(/的生日$/,'生日') && found.date===event.date);
+}
+
+// A single forward pass preserves each visible message's own story day; future facts never backfill it.
+export function deriveTimelineWithMessageDates(messages, calibration = null, anchorSource = 'manual', manualLock = null, anchorValidated = false, memoryScene = null, names = {}) {
+    const messageDates=Array(messages.length).fill(null);
+    const result=deriveTimeline(messages,calibration,anchorSource,manualLock,anchorValidated,memoryScene,names,messageDates);
+    return {...result,messageDates};
 }
