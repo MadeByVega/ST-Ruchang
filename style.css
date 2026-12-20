@@ -655,10 +655,8 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
     pointer-events: none;
 }
 .rc-root .rc-cell.rc-sel .rc-wx-ico, .rc-root .rc-cell.rc-today .rc-wx-ico { color: var(--rc-fg); }
-/* 月历“看谁的天气”：标签与分段同一行 */
-.rc-wx-who { flex-wrap: nowrap; }
-.rc-wx-who > .rc-seg { flex: 1 1 auto; min-width: 0; }
-.rc-root .rc-wx-who .rc-seg .rc-btn, .rc-root .rc-wx-day .rc-seg .rc-btn { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* 单日“改谁的天气”分段：人名过长时截断 */
+.rc-root .rc-wx-day .rc-seg .rc-btn { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* 单日天气编辑：月历卡片内，用分隔线与月历区分 */
 .rc-wx-day { border-top: 1px solid var(--rc-line); padding-top: 8px; gap: 6px; }
 /* 天候折叠：收起时标题后附简要，单行截断 */

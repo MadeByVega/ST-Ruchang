@@ -1,5 +1,5 @@
-import {parseDate, parseSceneClock, messagesHash, validDate} from './timeline.js?v=0.1.16';
-import {simulateWeather} from './weather.js?v=0.1.16';
+import {parseDate, parseSceneClock, messagesHash, validDate} from './timeline.js?v=0.1.17';
+import {simulateWeather} from './weather.js?v=0.1.17';
 
 const clean=v=>typeof v==='string' ? v.trim().slice(0,80) : '';
 const absent=/回忆|回想|想起|曾经|曾在|曾去|曾到|以前|从前|早年|当年|往事|梦见|梦中|做梦|计划|打算|准备(?:去|到|在|前往)|想去|(?:没有|并未|不|未曾|尚未|如果|假如)(?:在|到达|来到|抵达|去|前往)|将来|天气预报|预报|预计|预测|明天(?:去|到|会|要|见)|电话|视频通话|短信|出生|原籍|remembered|recalled|flashback|dream(?:ed|ing)?|planned|want to|born in|next (?:day|week)|tomorrow|phone|called|texted/i;
@@ -91,7 +91,7 @@ function markedLocation(s) {
     const value=labelled?.[1]||first||prose?.[1]||'';
     if(!isLocationToken(value))return null;
     const [region,...rest]=value.split('·');
-    if(!rest.length&&/(?:宫|殿|府|厅|房|室|院|馆|店|寺|庙|楼|阁|斋|舍|堂|公寓|办公室)$/.test(region))return {region:'',place:region};
+    if(/(?:宫|殿|府|厅|房|室|院|馆|店|寺|庙|楼|阁|斋|舍|堂|公寓|办公室)$/.test(region))return {region:'',place:value};
     return region?{region,place:rest.join('·')}:null;
 }
 function climateHintOf(s) {
@@ -145,7 +145,13 @@ function specificOutdoorPlace(value) {
 }
 function outdoorVenue(value) {
     const place=specificOutdoorPlace(value);if(!place)return '';
-    return place.match(/^([\u4e00-\u9fa5]{2,20}?(?:宫|府|客栈|书院|山庄|酒店|公寓))(?=$|[\u4e00-\u9fa5·])/u)?.[1]||place;
+    return place.match(/^([\u4e00-\u9fa5]{2,20}?(?:宫|殿|府|宅|阁|客栈|书院|山庄|酒店|公寓))(?=$|[\u4e00-\u9fa5·])/u)?.[1]||place;
+}
+function outdoorRegion(value) {
+    const region=clean(value);
+    if(/^(?:王都|王城|京城|皇城|都城|主城|城内|城外|城区|内城|外城|城东区|城西区|城南区|城北区)$/.test(region)||/(?:宫|殿|府|厅|室|院|馆|寺|庙|楼|阁|斋|舍|堂|客栈|酒店|公寓)$/.test(region))return '';
+    const shortened=region.replace(/(?:王城|皇城|都城)$/,'');
+    return shortened.length>=2?shortened:region;
 }
 function applyFact(p, fact, date) {
     if (fact.region && fact.region!==p.region) {p.region=fact.region;p.place='';p.room='';p.weather=null;p.temperature=null;p.weatherDate=null;p.temperatureDate=null;p.indoorTemperature=null;p.climateHint=null;p.sceneRevision++;}
@@ -523,13 +529,15 @@ export function deriveWeatherEngine({messages=[],storyDate=null, names={}, card=
     const snapshot=!currentView && history.get(target), selected=snapshot?.people||current, selectedTime=snapshot?.time ?? (currentView?time:null),selectedSeason=snapshot?.season ?? (currentView?season:null);
     const records=selected.map(source=>{const p={...source},saved=manual[p.id]||{},loc=saved.location;
         if(loc)Object.assign(p,{region:clean(loc.region),place:clean(loc.place),room:clean(loc.room)});
-        return {source,p,saved,loc,region:clean(p.region||(p.sceneFallback?p.sceneFallbackRegion:'')),venue:outdoorVenue(p.place||(p.sceneFallback?p.sceneFallbackPlace:''))};});
+        const rawRegion=p.region||(p.sceneFallback?p.sceneFallbackRegion:''),region=outdoorRegion(rawRegion);
+        return {source,p,saved,loc,region,venue:outdoorVenue(p.place||(p.sceneFallback?p.sceneFallbackPlace:'')||(!region?rawRegion:'')),manualPlace:loc?(outdoorVenue(p.place)||cleanAutoLocation(p.place)):''};});
     const knownRegions=new Set(records.map(r=>r.region).filter(Boolean)),venueRegions=new Map();
     for(const r of records)if(r.region&&r.venue){if(!venueRegions.has(r.venue))venueRegions.set(r.venue,new Set());venueRegions.get(r.venue).add(r.region);}
+    const separateManualPlaces=new Set(records.filter(r=>r.loc&&r.manualPlace).map(r=>r.manualPlace)).size>1;
     const outdoorGroups=new Map();
-    const output=records.map(({source,p,saved,loc,region:knownRegion,venue})=>{
+    const output=records.map(({source,p,saved,loc,region:knownRegion,venue,manualPlace})=>{
         const matchingRegions=venueRegions.get(venue),matchedRegion=!knownRegion&&knownRegions.size===1&&matchingRegions?.size===1?[...matchingRegions][0]:'';
-        const groupKey=knownRegion?JSON.stringify(['region',knownRegion]):matchedRegion?JSON.stringify(['region',matchedRegion]):venue?JSON.stringify(['place',venue]):null;
+        const groupKey=separateManualPlaces&&loc&&manualPlace?JSON.stringify(['manual',knownRegion,manualPlace]):knownRegion?JSON.stringify(['region',knownRegion]):matchedRegion?JSON.stringify(['region',matchedRegion]):venue?JSON.stringify(['place',venue]):null;
         if(groupKey&&!outdoorGroups.has(groupKey))outdoorGroups.set(groupKey,`g${outdoorGroups.size+1}`);
         const outdoorGroupId=groupKey?outdoorGroups.get(groupKey):null;
         const day=days?.[target]?.[p.id]||null;
@@ -556,7 +564,7 @@ export function deriveWeatherEngine({messages=[],storyDate=null, names={}, card=
         const weatherSource=!weather?'none':day?.weather!=null?'day':lockApplies(saved.weather)&&saved.weather.value!=null?'lock':explicitWeather!=null?'story':simulation.simulated.weather?'simulated':'none';
         const temperatureSource=temperature==null?'none':day?.temperature!=null?'day':lockApplies(saved.temperature)&&saved.temperature.value!=null?'lock':explicitTemperature!=null?'story':simulation.simulated.temperature?'simulated':'none';
         const hasFacts=!!(region||place||room||weather||Number.isFinite(temperature)||Number.isFinite(indoor));
-        return {id:p.id,name:p.name,region,place,room,weather,temperature,hasFacts,outdoorGroupId,outdoorLocationKind:knownRegion?'region':venue?'place':null,outdoorSources:{weather:weatherSource,temperature:temperatureSource},sharedOutdoor:false,hasHiddenPlace:options.weatherPlace===false&&!!(p.place||p.room||p.sceneHiddenPlace),
+        return {id:p.id,name:p.name,region,place,room,weather,temperature,hasFacts,outdoorGroupId,outdoorLocationKind:knownRegion?'region':venue?'place':null,outdoorManualPlace:!!(loc&&manualPlace),outdoorSources:{weather:weatherSource,temperature:temperatureSource},sharedOutdoor:false,hasHiddenPlace:options.weatherPlace===false&&!!(p.place||p.room||p.sceneHiddenPlace),
             temperatureMin:options.weatherTemperature===false?null:(simulation.temperatureMin??null),temperatureMax:options.weatherTemperature===false?null:(simulation.temperatureMax??null),simulated:simulation.simulated,climate,dayOverride:!!day,
             indoorTemperature:indoor,
             locks:{location:!!loc,weather:!!saved.weather,temperature:!!saved.temperature,indoorTemperature:indoorLocked}};
@@ -565,7 +573,7 @@ export function deriveWeatherEngine({messages=[],storyDate=null, names={}, card=
     // sharedOutdoor is a presentation hint, never a claim about either person's address.
     const pairGroups=mainPair.map(p=>p.outdoorGroupId),differentGroups=pairGroups.every(Boolean)&&pairGroups[0]!==pairGroups[1];
     const mixedEvidence=differentGroups&&new Set(mainPair.map(p=>p.outdoorLocationKind)).size===2&&mainPair.some(p=>p.outdoorLocationKind==='region')&&mainPair.some(p=>p.outdoorLocationKind==='place');
-    const lockedApart=differentGroups&&mainPair.every(p=>p.locks?.location);
+    const lockedApart=differentGroups&&mainPair.every(p=>p.locks?.location&&p.outdoorManualPlace);
     if(sameSceneFlag&&!multiCard&&mainPair.length===2&&knownRegions.size<=1&&!lockedApart&&(!differentGroups||mixedEvidence)){
         const group=mainPair.find(p=>p.outdoorGroupId)?.outdoorGroupId||`g${outdoorGroups.size+1}`;
         for(const p of mainPair){p.sharedOutdoor=true;p.outdoorGroupId=group;}
@@ -657,6 +665,25 @@ export function sceneWeatherPeople(people) {
     return copies;
 }
 
+// Group ids are opaque and scoped to one snapshot. They prove separation only
+// when both refer to distinct known cities or distinct explicit manual places.
+export function hasSeparateOutdoorScenes(people) {
+    const list=(Array.isArray(people)?people:[]).filter(p=>p&&typeof p==='object');
+    for(let i=0;i<list.length;i++)for(let j=i+1;j<list.length;j++){
+        const a=list[i],b=list[j],ar=outdoorRegion(a.region),br=outdoorRegion(b.region);
+        if(ar&&br&&ar!==br)return true;
+        if(a.locks?.location&&b.locks?.location&&!Object.hasOwn(a,'outdoorManualPlace')&&!Object.hasOwn(b,'outdoorManualPlace')){
+            const ap=outdoorVenue(a.place)||cleanAutoLocation(a.place),bp=outdoorVenue(b.place)||cleanAutoLocation(b.place);
+            if(ap&&bp&&ap!==bp)return true;
+        }
+        const ag=typeof a.outdoorGroupId==='string'&&a.outdoorGroupId,bg=typeof b.outdoorGroupId==='string'&&b.outdoorGroupId;
+        if(!ag||!bg||ag===bg)continue;
+        if(a.outdoorLocationKind==='region'&&b.outdoorLocationKind==='region')return true;
+        if(a.locks?.location&&b.locks?.location&&a.outdoorManualPlace===true&&b.outdoorManualPlace===true)return true;
+    }
+    return false;
+}
+
 export const DEFAULT_WEATHER_TEMPLATE='当前天候：{内容}。';
 export function getWeatherPromptView(state,mode) {
     if(!['player','notice','care','custom'].includes(mode))return {template:'',defaultTemplate:'',actual:'',example:''};
@@ -666,8 +693,13 @@ export function getWeatherPromptView(state,mode) {
     const template=saved||fallback;
     const render=value=>!value||!template?'':(template.includes('{内容}')?template.replaceAll('{内容}',value):`${value} ${template}`)+(mode==='care'?' 可结合天候自然参与剧情。':'');
     const people=sceneWeatherPeople(state?.weather?.people),groups=new Map();
+    const separate=hasSeparateOutdoorScenes(state?.weather?.people),player=people.find(p=>p.id==='user');
+    const playerHasOutdoor=!!player&&(!!player.weather||Number.isFinite(player.temperature));
+    const playerGroup=typeof player?.outdoorGroupId==='string'&&player.outdoorGroupId?player.outdoorGroupId:null;
     for(const p of people){
-        const outdoor=[p.weather,Number.isFinite(p.temperature)?`室外${p.temperature}℃`:''].filter(Boolean);
+        const provenShared=!!playerGroup&&p.outdoorGroupId===playerGroup;
+        const showOutdoor=separate||!playerHasOutdoor||p===player||provenShared;
+        const outdoor=showOutdoor?[p.weather,Number.isFinite(p.temperature)?`室外${p.temperature}℃`:''].filter(Boolean):[];
         const own=[cleanAutoLocation(p.region),cleanAutoLocation(p.place),cleanAutoLocation(p.room),Number.isFinite(p.indoorTemperature)?`室内${p.indoorTemperature}℃`:''].filter(Boolean);
         if(!outdoor.length&&!own.length)continue;
         const group=typeof p.outdoorGroupId==='string'&&p.outdoorGroupId?`group:${p.outdoorGroupId}`:

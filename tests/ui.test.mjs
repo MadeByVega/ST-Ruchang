@@ -1779,12 +1779,12 @@ test('current profile: weather merges people at the same place with the same wea
     t2.ui.destroy();
 });
 
-test('ui.js imports cycle.js and weather-context.js with the 0.1.13 cache key', async () => {
+test('ui.js imports cycle.js and weather-context.js with the 0.1.17 cache key', async () => {
     const { readFile } = await import('node:fs/promises');
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
-    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.16'/);
-    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.16'/);
-    assert.doesNotMatch(src, /\?v=0\.1\.(?:[6-9]|1[012345])'/);
+    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.17'/);
+    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.17'/);
+    assert.doesNotMatch(src, /\?v=0\.1\.(?:[6-9]|1[0123456])'/);
 });
 
 test('prompt editor degrades when host lacks getPromptView', () => {
@@ -3341,29 +3341,24 @@ test('multi-character card: bar, weather fold and profile list real people only;
     ui.destroy();
 });
 
-test('month view: pick among real people groups; single group shows no picker; vanished person falls back', () => {
+// 0.1.17：月历下的“天气 [玩家] [角色]”整排切换已删除；格子只按那一天自己的名单取玩家的天气
+test('month view: no per-person picker even with several real scenes; each cell shows that day\'s player weather; others\' weather is not borrowed', () => {
     const day = MP().map(p => ({ ...p, weather: p.id === 'person:林乔' ? '雪' : p.weather }));
     const { doc, api, ui } = setupMulti(MP(), { '2025-03-14': { date: '2025-03-14', time: null, people: day } });
     ui.open('calendar');
     const ov = () => overlays(doc)[0];
-    const seg = () => byAria(ov(), '看谁的天气');
-    const checked = () => seg().children.filter(b => b.attributes['aria-checked'] === 'true').map(b => b.textContent);
-    assert.deepEqual(seg().children.map(b => b.textContent), ['小满', '林乔', '王晴']);
-    assert.deepEqual(checked(), ['小满']);
+    assert.equal(byAria(ov(), '看谁的天气'), undefined, 'no picker');
+    assert.equal(ov().findAll(n => hasCls(n, 'rc-wx-who')).length, 0, 'no picker row under the legend');
     const cell = () => ov().findAll(n => n.attributes['aria-label'] === '2025-03-14')[0];
-    assert.equal(cell().attributes.title, '晴');
-    byText(seg(), '林乔').dispatch('click');
-    assert.deepEqual(checked(), ['林乔']);
-    assert.equal(cell().attributes.title, '雪', 'icons follow the chosen person');
-    // 林乔不再出现：回退到第一组
+    assert.equal(cell().attributes.title, '晴', 'the player\'s weather, not the snowy friend in another city');
+    // 今天的名单变了：格子仍按那一天自己的名单
     api.raw.weather.people = api.raw.weather.people.filter(p => p.id !== 'person:林乔');
     ui.refresh();
-    assert.deepEqual(checked(), ['小满'], 'falls back when the person is gone');
     assert.equal(cell().attributes.title, '晴');
-    // 同城时只有一组：不显示“看谁”
     for (const p of api.raw.weather.people) p.region = '上海';
     ui.refresh();
-    assert.equal(seg(), undefined, 'single group: no picker');
+    assert.equal(byAria(ov(), '看谁的天气'), undefined, 'single group: no picker either');
+    assert.equal(cell().attributes.title, '晴');
     assert.equal(api.calls.length, 0, 'browsing never writes');
     ui.destroy();
 });
@@ -3551,7 +3546,8 @@ test('0.1.12 scene weather: different places or different weather stay apart; a 
     assert.deepEqual(scenes.map(n => n.findAll(x => hasCls(x, 'rc-item-title'))[0]?.textContent ?? ''), ['首尔', '', '釜山'], 'no 地点未知 placeholder');
     assert.doesNotMatch(overlays(doc)[0].findAll(n => hasCls(n, 'rc-weather'))[0].textContent, /地点未知|场所已隐藏/);
     assert.equal(scenes[1].findAll(n => hasCls(n, 'rc-wx-sky'))[0].textContent, '雨', 'different weather beside 乙');
-    assert.deepEqual(byAria(overlays(doc)[0], '看谁的天气').children.map(b => b.textContent), ['甲', '乙', '丙'], 'month picker lists real scenes');
+    assert.equal(byAria(overlays(doc)[0], '看谁的天气'), undefined, 'no month picker even across real scenes');
+    assert.equal(overlays(doc)[0].findAll(n => n.attributes['aria-label'] === '2025-03-14')[0].attributes.title, '晴', 'the cell shows the player\'s own weather');
     ui.destroy();
 });
 
@@ -5860,4 +5856,178 @@ test('0.1.16 bar and story card: player only; different cities at the same weath
     assert.match(/\.rc-wx-when\s*\{([^}]*)\}/.exec(css)?.[1] || '', /flex-wrap:\s*wrap/);
     assert.match(/\.rc-wx-when\s*\{([^}]*)\}/.exec(css)?.[1] || '', /min-width:\s*0/);
     assert.match(/\.rc-wx-now\s*\{([^}]*)\}/.exec(css)?.[1] || '', /white-space:\s*nowrap/);
+});
+
+// ---------- 0.1.17 真机反馈：没有确认异地时日历天候只放一份玩家的天气；月历不再切换人物 ----------
+// 截图同构（公开虚构名字）：同在宫殿，地区与场所都关，主线分组不一致，玩家晴22°（今日18至25°），角色阴24°
+const PALACE_SRC = { weather: 'story', temperature: 'story' };
+const palacePeople = (user = {}, char = {}) => [
+    { id: 'user', name: '小满', region: '', place: '', room: '', weather: '晴', temperature: 22, temperatureMin: 18, temperatureMax: 25, hasFacts: true, hasHiddenPlace: true, outdoorGroupId: 'g1', outdoorLocationKind: 'place', outdoorSources: { ...PALACE_SRC }, locks: {}, ...user },
+    { id: 'character', name: '沈知远', region: '', place: '', room: '', weather: '阴', temperature: 24, indoorTemperature: 21, hasFacts: true, hasHiddenPlace: true, outdoorGroupId: 'g2', outdoorLocationKind: 'place', outdoorSources: { ...PALACE_SRC }, locks: {}, ...char },
+];
+const noGroupIds = list => list.map(p => { const q = { ...p }; delete q.outdoorGroupId; delete q.outdoorLocationKind; delete q.outdoorSources; return q; });
+function palaceSetup(people = palacePeople(), { days = {}, settings = { weatherRegion: false, weatherPlace: false }, mut } = {}) {
+    const t = setup(s => {
+        s.settings.onboardingDone = true; Object.assign(s.settings, settings);
+        s.weatherChatKey = 'chat-palace'; s.storyDate = '2025-06-15';
+        s.weather = { date: '2025-06-15', time: '戌时四刻', people };
+        mut?.(s);
+    });
+    const month = { '2025-06-15': { date: '2025-06-15', time: '戌时四刻', people }, ...days };
+    t.api.getWeatherMonth = ym => (ym === '2025-06' ? structuredClone(month) : {});
+    t.api.setWeatherPerson = async (id, patch) => { t.api.calls.push(['setWeatherPerson', id, JSON.stringify(patch)]); };
+    t.api.setWeatherDay = async (id, date, patch) => { t.api.calls.push(['setWeatherDay', id, date, JSON.stringify(patch)]); };
+    t.ui.refresh();
+    return t;
+}
+const wxNow = box => box.findAll(n => hasCls(n, 'rc-wx-head'))[0].findAll(n => hasCls(n, 'rc-wx-now'))[0];
+const cellOf = (doc, d) => overlays(doc)[0].findAll(n => hasCls(n, 'rc-cell') && n.attributes['aria-label'] === d)[0];
+
+test('0.1.17 palace screenshot: different groups without confirmed separation show the player\'s weather once after the time; rows keep own values; with or without group ids', async () => {
+    const { separateOutdoor } = await import('../ui.js');
+    assert.equal(separateOutdoor(palacePeople()), false, 'different group ids alone are not a confirmed separation');
+    for (const [label, people] of [['with group ids', palacePeople()], ['without group ids', noGroupIds(palacePeople())]]) {
+        const t = palaceSetup(people);
+        t.ui.open('calendar');
+        const box = weatherShown(t.doc);
+        const when = box.findAll(n => hasCls(n, 'rc-wx-when'))[0];
+        assert.match(when.children[0].textContent, /^剧情今天 · 6月15日.*戌时四刻$/, label);
+        assert.equal(when.children[1].textContent, '晴 22°', label + ': the player\'s weather right after the time');
+        assert.ok(hasCls(when.children[1], 'rc-wx-now'), label);
+        const scenes = box.findAll(n => hasCls(n, 'rc-wx-scene'));
+        assert.equal(scenes.length, 1, label + ': one block');
+        assert.ok(hasCls(scenes[0], 'rc-wx-shared'), label);
+        assert.equal(scenes[0].findAll(n => hasCls(n, 'rc-wx-line'))[0].textContent, '今日18°至25°', label + ': the player\'s day range');
+        assert.doesNotMatch(box.textContent, /阴|24°|g1|g2/, label + ': no second weather, no group id');
+        assert.equal(box.textContent.split('晴').length - 1, 1, label + ': weather once');
+        assert.deepEqual(wxRows(t.doc).map(rowName), ['小满', '沈知远'], label + ': nobody dropped, player first');
+        for (const id of ['user', 'character']) assert.equal(rowOf(t.doc, id).findAll(n => hasCls(n, 'rc-wx-sky') || hasCls(n, 'rc-item-title')).length, 0, label + ': no weather or place on ' + id);
+        assert.equal(rowOf(t.doc, 'character').findAll(n => hasCls(n, 'rc-wx-extra'))[0]?.textContent, '室内21°', label + ': own indoor kept');
+        assert.equal(rowOf(t.doc, 'user').findAll(n => hasCls(n, 'rc-wx-extra')).length, 0, label);
+        // 校正用各人原值
+        byAria(box, '校正沈知远').dispatch('click');
+        let ed = weatherShown(t.doc).findAll(n => hasCls(n, 'rc-wx-edit'))[0];
+        assert.equal(ed.attributes['data-person'], 'character');
+        assert.deepEqual([byAria(ed, '天气').value, byAria(ed, '室外°C').value, byAria(ed, '室内°C').value], ['阴', '24', '21'], label);
+        pick(byAria(ed, '天气'), '小雨', 'input');
+        byText(ed, '保存').dispatch('click');
+        await tick(); await tick();
+        assert.deepEqual(t.api.calls.at(-1), ['setWeatherPerson', 'character', '{"weather":"小雨"}'], label + ': own id, changed field only');
+        byAria(weatherShown(t.doc), '校正小满').dispatch('click');
+        ed = weatherShown(t.doc).findAll(n => hasCls(n, 'rc-wx-edit'))[0];
+        assert.deepEqual([byAria(ed, '天气').value, byAria(ed, '室外°C').value], ['晴', '22'], label);
+        t.ui.destroy();
+    }
+});
+
+test('0.1.17 no confirmed separation: an unknown player is not placed in the other person\'s city; each visible place stays on its own row', () => {
+    const t = palaceSetup(palacePeople({}, { region: '京城', outdoorLocationKind: 'region' }), { settings: { weatherRegion: true, weatherPlace: false } });
+    t.ui.open('calendar');
+    const box = weatherShown(t.doc);
+    assert.equal(wxNow(box).textContent, '晴 22°');
+    const line = box.findAll(n => hasCls(n, 'rc-wx-line'))[0];
+    assert.equal(line.textContent, '今日18°至25°', 'no shared place on the scene line');
+    assert.doesNotMatch(rowOf(t.doc, 'user').textContent, /京城/, 'the player is not put in 京城');
+    assert.equal(rowOf(t.doc, 'character').findAll(n => hasCls(n, 'rc-wx-extra'))[0]?.textContent, '京城 · 室内21°', 'own place kept on the character row');
+    assert.doesNotMatch(box.textContent, /阴|24°/);
+    t.ui.destroy();
+});
+
+test('0.1.17 confirmed separation: different cities (visible or hidden) put weather on each person\'s row', async () => {
+    const { separateOutdoor } = await import('../ui.js');
+    const cities = palacePeople({ region: '上海', outdoorLocationKind: 'region' }, { region: '东京', outdoorLocationKind: 'region' });
+    const hidden = palacePeople({ outdoorLocationKind: 'region' }, { outdoorLocationKind: 'region' });
+    assert.equal(separateOutdoor(cities), true);
+    assert.equal(separateOutdoor(hidden), true, 'two hidden cities from region groups');
+    for (const [label, people, settings, spots] of [
+        ['visible cities', cities, { weatherRegion: true, weatherPlace: false }, ['上海', '东京']],
+        ['hidden cities', hidden, { weatherRegion: false, weatherPlace: false }, [undefined, undefined]],
+    ]) {
+        const t = palaceSetup(people, { settings });
+        t.ui.open('calendar');
+        const box = weatherShown(t.doc);
+        assert.equal(wxNow(box), undefined, label + ': nothing shared after the time');
+        assert.equal(box.findAll(n => hasCls(n, 'rc-wx-scene')).length, 2, label);
+        const sky = id => rowOf(t.doc, id).findAll(n => hasCls(n, 'rc-wx-sky'))[0]?.textContent;
+        assert.equal(sky('user'), '晴 · 室外22° · 今日18°至25°', label);
+        assert.equal(sky('character'), '阴 · 室外24°', label);
+        assert.deepEqual(['user', 'character'].map(id => rowOf(t.doc, id).findAll(n => hasCls(n, 'rc-item-title'))[0]?.textContent), spots, label);
+        assert.equal(cellOf(t.doc, '2025-06-15').attributes.title, '晴', label + ': the cell keeps the player\'s weather');
+        t.ui.destroy();
+    }
+});
+
+test('0.1.17 month cells: each day uses its own people, never today\'s grouping; others in explicit places are not borrowed; selecting a day and 改天气 default to the player', () => {
+    const today = [
+        { id: 'user', name: '小满', region: '', place: '', room: '', weather: null, temperature: null, hasFacts: false, locks: {} },
+        { id: 'character', name: '沈知远', region: '东京', place: '', room: '', weather: '晴', temperature: 26, hasFacts: true, outdoorGroupId: 'g1', outdoorLocationKind: 'region', locks: {} },
+    ];
+    const days = {
+        '2025-06-14': { date: '2025-06-14', time: '午时', people: palacePeople({ weather: '雨', temperature: 19, temperatureMin: null, temperatureMax: null }) },
+        '2025-06-16': { date: '2025-06-16', time: null, people: [{ id: 'character', name: '沈知远', region: '', place: '', room: '', weather: '雾', temperature: 15, hasFacts: true, locks: {} }] },
+        '2025-06-17': { date: '2025-06-17', time: null, people: palacePeople({ region: '上海', outdoorLocationKind: 'region' }, { region: '东京', outdoorLocationKind: 'region', weather: '雪', temperature: 1 }) },
+    };
+    const t = palaceSetup(today, { days, settings: { weatherRegion: true, weatherPlace: false } });
+    t.ui.open('calendar');
+    const title = d => cellOf(t.doc, d).attributes.title ?? '';
+    assert.equal(title('2025-06-14'), '雨', 'that day\'s player weather, not the character today\'s group');
+    assert.equal(title('2025-06-15'), '', 'the player is unknown and the character is in an explicit city: not borrowed');
+    assert.equal(title('2025-06-16'), '雾', 'no player record and one place-less scene: kept as before');
+    assert.equal(title('2025-06-17'), '晴', 'different cities: the player\'s own');
+    assert.equal(byAria(overlays(t.doc)[0], '看谁的天气'), undefined);
+    // 选日：所选日期一样只放一份玩家的天气
+    cellOf(t.doc, '2025-06-14').dispatch('click');
+    const box = weatherShown(t.doc);
+    assert.match(box.findAll(n => hasCls(n, 'rc-wx-when'))[0].children[0].textContent, /^所选日期 · 6月14日.*午时$/);
+    assert.equal(wxNow(box).textContent, '雨 19°');
+    assert.doesNotMatch(box.textContent, /阴|24°/);
+    for (const id of ['user', 'character']) assert.equal(rowOf(t.doc, id).findAll(n => hasCls(n, 'rc-wx-sky')).length, 0, id);
+    // 改天气：仍按人编辑，默认玩家
+    byText(overlays(t.doc)[0], '改天气').dispatch('click');
+    const seg = byAria(wxDayBox(t.doc), '改谁的天气');
+    assert.deepEqual(seg.children.map(b => b.textContent), ['小满', '沈知远']);
+    assert.deepEqual(seg.children.filter(b => b.attributes['aria-checked'] === 'true').map(b => b.textContent), ['小满'], 'player by default');
+    assert.equal(wxDayInput(t.doc, '天气').value, '雨');
+    byText(seg, '沈知远').dispatch('click');
+    assert.equal(wxDayInput(t.doc, '天气').value, '阴', 'the other person\'s own day value');
+    assert.equal(t.api.calls.length, 0, 'browsing never writes');
+    t.ui.destroy();
+});
+
+test('0.1.17 calendar only: the chat bar and story card keep 晴 22° with the original date, 约孕 4 个月 and 黄体期; no 剧情今天, no +1, no picker styles', async () => {
+    const people = palacePeople();
+    const checkBar = (t, phase) => {
+        const bar = t.form.children[0];
+        assert.deepEqual(wxBarTexts(t.form), ['晴 22°'], 'bar: the player\'s weather');
+        assert.doesNotMatch(bar.textContent, /剧情今天|\+1|阴|24°/);
+        assert.match(bar.textContent, /3月10日/, 'original date chip');
+        assert.match(cycleChip(t.form).textContent, phase);
+        const card = scCards(t.doc)[0];
+        const texts = scTexts(card);
+        assert.equal(texts[0], '3月10日 周一', 'story card date unchanged');
+        assert.ok(texts.includes('晴 22°'), 'story card weather');
+        assert.ok(texts.some(x => phase.test(x)), 'story card phase kept');
+        assert.doesNotMatch(card.textContent, /剧情今天|\+1/);
+    };
+    // 孕期：约孕 4 个月
+    let t = storyPregSetup({ ageKind: 'exact', months: null, elapsedDays: 0, weeks: 17, days: 3, dueDate: '2025-08-15', stage: 'middle', stageName: '孕中期' },
+        s => { s.cycle.pregnancy.story = { ...STORY_PREG, ageKind: 'exact', days: 122, months: null, date: s.storyDate }; s.weather = { date: '2025-03-10', time: null, people }; });
+    assert.equal(cycleChip(t.form).textContent, '约孕 4 个月');
+    checkBar(t, /^约孕 4 个月/);
+    assert.ok(scTexts(scCards(t.doc)[0]).includes('约孕 4 个月 · 孕中期'));
+    t.ui.destroy();
+    // 黄体期
+    t = setupCard(s => { s.weather = { date: '2025-03-10', time: null, people }; });
+    const get = t.api.getState;
+    t.api.getState = () => { const m = get(); m.cycleInfo = { ...m.cycleInfo, day: 20, phase: 'luteal', phaseName: '黄体期', description: '' }; return m; };
+    t.ui.refresh();
+    checkBar(t, /黄体期/);
+    t.ui.destroy();
+    // 整排人物切换与它的样式已删除；单日按人编辑的分段样式保留
+    const { readFile } = await import('node:fs/promises');
+    const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
+    assert.doesNotMatch(src, /wxWho|看谁的天气|rc-wx-who|viewerGroups|groupWeather/);
+    const css = await readFile(new URL('../style.css', import.meta.url), 'utf8');
+    assert.doesNotMatch(css, /\.rc-wx-who/);
+    assert.match(/\.rc-root \.rc-wx-day \.rc-seg \.rc-btn\s*\{([^}]*)\}/.exec(css)?.[1] || '', /text-overflow:\s*ellipsis/);
 });

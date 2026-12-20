@@ -1,9 +1,10 @@
 // 潮汐月信 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.16';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.17';
 // 命名空间读取可选导出（如 DEFAULT_LACTATION_DESCRIPTION）：周期模块未提供时不影响加载
-import * as cycleModule from './cycle.js?v=0.1.16';
-// 命名空间导入：主线的 sceneWeatherPeople 只用于显示分组；缺失时按各人原地区分组
-import * as weatherContext from './weather-context.js?v=0.1.16';
+import * as cycleModule from './cycle.js?v=0.1.17';
+// 命名空间导入：主线的 sceneWeatherPeople 只用于显示分组；缺失时按各人原地区分组。
+// hasSeparateOutdoorScenes(people) 判断这一批人是否确认异地；缺失时只按真实地区保守判断
+import * as weatherContext from './weather-context.js?v=0.1.17';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -347,6 +348,51 @@ const groupIdOf = (v, p) => {
     const id = v && Object.hasOwn(v, 'outdoorGroupId') ? v.outdoorGroupId : p?.outdoorGroupId;
     return (typeof id === 'string' && id) || (typeof id === 'number' && Number.isFinite(id)) ? String(id) : '';
 };
+/**
+ * 这一批人（某一天完整的原始名单）是否确认分在不同室外场景。主线提供 hasSeparateOutdoorScenes 时以它为准；
+ * 旧版本没有时保守判断：只有真实地区不同（看得见的地区不同，或两人都按地区分组且组号不同）才算异地。
+ * 分组编号不同、场所不同或读数不同都不算确认异地。
+ */
+export function separateOutdoor(people) {
+    const fn = weatherContext.hasSeparateOutdoorScenes;
+    if (typeof fn === 'function') {
+        try { return fn(Array.isArray(people) ? people : []) === true; } catch (err) { globalThis.console?.warn?.('[潮汐月信] 异地判断失败，按地区判断', err); }
+    }
+    const list = (Array.isArray(people) ? people : []).filter(p => p && typeof p === 'object' && p.hasFacts !== false);
+    if (new Set(list.map(p => str(p.region)).filter(Boolean)).size > 1) return true;
+    return new Set(list.filter(p => p.outdoorLocationKind === 'region').map(p => groupIdOf(null, p)).filter(Boolean)).size > 1;
+}
+/**
+ * 日历天候只放一份室外天气的那一组：只有一组时就是它；多组但没有确认异地时取玩家所在组的读数
+ * （确认同场的读数已由场景副本归一），全员并入一块。各组地点可能不同，不写共同地点，
+ * 各人只在自己行上写自己的可见地点（ownSpot），不把别人的城市算到玩家头上。
+ * 确认异地，或没有玩家记录且有多组时返回 null，按组分人显示。
+ */
+export function sharedGroup(groups, all) {
+    if (groups.length === 1) return groups[0];
+    if (groups.length < 2 || separateOutdoor(all)) return null;
+    const base = groups.find(g => g.list.some(p => p.id === 'user'));
+    return base ? { ...base, list: sortPeople(groups.flatMap(g => g.list)), loc: ['', ''], ownSpot: true } : null;
+}
+/**
+ * 月历格子某一天的天气：只看这一天自己的名单，不用别的日子的分组。
+ * 玩家当天有天气（含确认同场归一后的共同天气）就用玩家的；玩家有记录但没有天气时不借别人的；
+ * 没有玩家记录时，只有一组、未确认异地且这组人没有各自明确的地点（如共同的 NOW 场景）才用这一组的天气，
+ * 有明确地点的他人不借。
+ */
+export function dayWeather(data) {
+    const all = Array.isArray(data?.people) ? data.people : [];
+    if (!all.length) return '';
+    const view = sceneLookup(all);
+    const u = all.find(p => p && p.id === 'user') || null;
+    const own = u ? str(view(u).weather) : '';
+    if (own) return own;
+    if (u && sceneFacts(all)(u)) return '';
+    const groups = outdoorGroups(factPeople(data), all);
+    if (groups.length !== 1 || separateOutdoor(all)) return '';
+    const located = groups[0].list.some(p => { const v = view(p); return !!(str(v.region) || str(v.place) || p.outdoorLocationKind === 'region' || p.outdoorLocationKind === 'place'); });
+    return located ? '' : str(groups[0].sky.weather);
+}
 /**
  * 按场景分组。场景副本（主线 sceneWeatherPeople，按完整名单 all 计算）已按来源把同组读数归一，这里不再改写：
  * 有室外分组编号的人同号即同一场景，不同号或另一方没有编号一律分开（异地同温不误合）。
@@ -779,9 +825,10 @@ export function mountUI(api) {
     }
     // ---------- 会发给角色的内容 ----------
     const KIND_LABELS = { date: '日期', cycle: '周期', anniversaries: '纪念日', weather: '天气' };
-    // 一组的成员差异：所有成员房间与室温相同时并入组行，否则各人有差异的单独列出
+    // 一组的成员差异：所有成员房间与室温相同时并入组行，否则各人有差异的单独列出。
+    // ownSpot（多组并成一份天气）：各人自己的可见地点也算个人差异
     function groupExtras(g, indoorText) {
-        const extra = p => [g.loc[1] ? '' : str(p.place), str(p.room), indoorText(p)].filter(Boolean).join(' · ');
+        const extra = p => (g.ownSpot ? [placeText(p), indoorText(p)] : [g.loc[1] ? '' : str(p.place), str(p.room), indoorText(p)]).filter(Boolean).join(' · ');
         const all = g.list.map(extra);
         const same = all.every(x => x === all[0]);
         return { common: same ? all[0] : '', each: same ? g.list.map(() => '') : all };
@@ -1205,27 +1252,6 @@ export function mountUI(api) {
     }
     const personName = p => str(p?.name) || (p?.id === 'user' ? '我' : p?.id === 'character' ? '角色' : String(p?.id || '').replace(/^person:/, '') || '未命名');
     const pick = (data, id) => (Array.isArray(data?.people) ? data.people.find(p => p && p.id === id) : null) || null;
-    // 月历看谁的天气：按室外天候分组，只列有事实的人；今天没有事实时取本月出现过的人。
-    // 所选的人在新日期不再出现时回退到第一组
-    function viewerGroups(month) {
-        let list = factPeople(state?.weather), all = state?.weather?.people;
-        if (!list.length && month) {
-            const seen = new Map();
-            for (const v of Object.values(month)) for (const p of factPeople(v)) if (!seen.has(p.id)) seen.set(p.id, p);
-            list = sortPeople([...seen.values()]);
-            all = list;
-        }
-        return outdoorGroups(list, all);
-    }
-    const groupOf = (groups, id) => groups.find(g => g.list.some(p => p.id === id)) || groups[0] || null;
-    // 某组在某天的天气：用当天场景副本的归一天气，组内第一个当天有天气的人（玩家在前）
-    const groupWeather = (data, g) => {
-        const people = Array.isArray(data?.people) ? data.people : [];
-        if (!people.length) return '';
-        const view = sceneLookup(people);
-        for (const m of g?.list || []) { const q = pick(data, m.id); const w = q ? str(view(q).weather) : ''; if (w) return w; }
-        return '';
-    };
     // 可按人校正的人物：当天与今天有事实的真实人物（含 person: 配角）；用户始终可校正；
     // 除用户外一个都没有时（如空聊天）留当前角色，保留手动校准
     function editPeople(data) {
@@ -1466,13 +1492,15 @@ export function mountUI(api) {
         const hidden = empty && (Array.isArray(data?.people) ? data.people : []).some(p => p?.hasHiddenPlace === true);
         const emptyText = hidden ? '' : date ? '这天没有可靠记录。' : S().weatherAuto === false ? '自动识别已关闭，可手动校正。' : '还没识别到天候和地点。';
         const groups = outdoorGroups(people.filter(has), data?.people);
-        // 只有一份室外天气（含另一人没有记录）时按“当前场景”展示一次，不算作某人独享，也不给没记录的人补地点
-        const shared = groups.length === 1;
+        // 只放一份室外天气：只有一组（含另一人没有记录），或多组但没有确认异地（取玩家的读数）。
+        // 这一份按“当前场景”展示在日期时刻后，不算作某人独享，也不给没记录的人补地点；确认异地才分人
+        const one = sharedGroup(groups, data?.people);
+        const shared = !!one;
         const rest = editable ? people.filter(p => !has(p)) : [];
         d.appendChild(el('div', { class: 'rc-wx-body' },
             el('div', { class: 'rc-row rc-center rc-between rc-wx-head' },
                 // 共同场景的天气与现在室外温度紧接日期时刻，较窄时整体换行
-                el('span', { class: 'rc-wx-when' }, el('span', { class: 'rc-sub', text: head }), shared ? nowSky(groups[0]) : null),
+                el('span', { class: 'rc-wx-when' }, el('span', { class: 'rc-sub', text: head }), shared ? nowSky(one) : null),
                 date ? btn('回到今天', () => { ui.selected = null; if (story) { ui.view = story.slice(0, 7); ui.viewManual = false; } refresh(); }, 'rc-link') : null),
             note ? el('small', { class: 'rc-hint' + (note.startsWith('读取失败') ? ' rc-warn' : ''), text: note }) : null,
             empty && emptyText ? el('small', { class: 'rc-hint rc-wx-empty', text: emptyText }) : null,
@@ -1480,7 +1508,7 @@ export function mountUI(api) {
                 // 只有一份室外天气：场景行在上，所有人（含没记录、可补填的人）按玩家在前排成整行，不给没记录的人补地点或天气
                 // 多个场景时没有记录的玩家仍排在最前，其他没有记录的人放最后
                 !shared && rest.some(p => p.id === 'user') ? el('div', { class: 'rc-wx-rest' }, rest.filter(p => p.id === 'user').map(p => personRow(p, null, true))) : null,
-                shared ? sceneBlock(groups[0], editable, true, rest) : groups.map(g => sceneBlock(g, editable, false)),
+                shared ? sceneBlock(one, editable, true, rest) : groups.map(g => sceneBlock(g, editable, false)),
                 !shared && rest.some(p => p.id !== 'user') ? el('div', { class: 'rc-wx-rest' }, rest.filter(p => p.id !== 'user').map(p => personRow(p, null, true))) : null)));
         return d;
     }
@@ -1504,9 +1532,6 @@ export function mountUI(api) {
         if (!ui.view && picking && defaultStoryYear(state)) ui.view = `${defaultStoryYear(state)}-01`;
         const wxOn = weatherOn();
         const month = wxOn ? monthWeather(ui.view) : null;
-        const viewers = wxOn ? viewerGroups(month) : [];
-        const viewer = groupOf(viewers, ui.wxWho);
-        const who = viewer?.list[0]?.id || null;
         if (ui.view) {
             const marks = s.cycleEnabled !== false ? cycleMarks(state?.cycleInfo, C()) : new Map();
             // 孕期不标经期与排卵，只在月历上标出预产期；孕龄不精确时不标
@@ -1538,19 +1563,19 @@ export function mountUI(api) {
                     const onclick = picking
                         ? () => act(async () => { await api.setStoryDate(d); ui.storyPick = null; ui.selected = null; }, '已设为剧情今天')
                         : () => { ui.selected = ui.selected === d ? null : d; refresh(); };
-                    const wx = month && viewer ? groupWeather(month[d], viewer) : '';
+                    // 格子天气只按这一天自己的名单取：玩家的或确认共同的室外天气（见 dayWeather）
+                    const wx = month ? dayWeather(month[d]) : '';
                     return el('button', { type: 'button', class: cls.join(' '), 'aria-label': d, title: wx || null, onclick },
                         String(+d.slice(8)), evDays.has(d) ? el('i', { class: 'rc-dot' }) : null,
                         wx ? el('i', { class: 'rc-wx-ico', 'aria-hidden': 'true', text: weatherIcon(wx) }) : null);
                 }));
-            // 只有一组时不必显示“看谁”
-            const hasWx = !!month && viewers.length > 1 && Object.values(month).some(v => viewers.some(g => groupWeather(v, g)));
             const canDay = wxOn && typeof api.setWeatherDay === 'function' && (s.weatherCondition !== false || s.weatherTemperature !== false);
             if (ui.wDay && ui.wDay.date !== ui.selected) ui.wDay = null;
+            // 改天气默认改玩家（editPeople 始终含玩家），可在编辑里换人
             const openDay = () => {
                 const data = weatherFor(ui.selected, month).data;
                 const choices = editPeople(data);
-                const id = (who && choices.some(x => x.id === who) ? who : choices[0]?.id) || 'user';
+                const id = (choices.some(x => x.id === 'user') ? 'user' : choices[0]?.id) || 'user';
                 const p = pick(data, id) || {};
                 const vals = { weather: str(p.weather), temperature: tempOf(p.temperature) == null ? '' : String(tempOf(p.temperature)) };
                 ui.wDay = { date: ui.selected, id, vals: { ...vals }, orig: vals };
@@ -1568,9 +1593,6 @@ export function mountUI(api) {
                         : state.cycleInfo.postpartum === true ? null
                         : [el('span', { class: 'rc-lg rc-period', text: '经期' }), el('span', { class: 'rc-lg rc-pred', text: '预计' }),
                             C().ovulationEnabled ? el('span', { class: 'rc-lg rc-ovu', text: '排卵' }) : null]) : null,
-                hasWx ? el('div', { class: 'rc-row rc-center rc-wx-who' },
-                    el('span', { class: 'rc-field-label', text: '天气' }),
-                    segPick(who, viewers.map(g => [g.list[0].id, g.list.map(personName).join('、')]), k => { if (k !== who) { ui.wxWho = k; refresh(); } }, '看谁的天气')) : null,
                 ui.selected && !picking ? el('div', { class: 'rc-row rc-center' },
                     el('span', { class: 'rc-grow', text: dayText(ui.selected) }),
                     ui.selected !== story ? btn('设为剧情今天', () => act(async () => { const d = ui.selected; await api.setStoryDate(d); ui.selected = null; ui.view = d.slice(0, 7); ui.viewManual = false; }, '已设为剧情今天'), 'rc-ghost') : null,
@@ -2897,7 +2919,7 @@ export function mountUI(api) {
     function readState(v) {
         state = v && typeof v === 'object' ? v : state;
         const scope = v && typeof v === 'object' ? wxScope(v) : ui.wxScope;
-        if (ui.wxScope !== undefined && scope !== ui.wxScope) { ui.wEdit = null; ui.wDay = null; ui.wHist = null; ui.wxWho = null; ui.pregResult = null; ui.pregReg = null; ui.pregEnd = false;
+        if (ui.wxScope !== undefined && scope !== ui.wxScope) { ui.wEdit = null; ui.wDay = null; ui.wHist = null; ui.pregResult = null; ui.pregReg = null; ui.pregEnd = false;
             // 换聊天（含同名不同聊天、面板关闭时）：旧卡的月份、选中日、日期与纪念日草稿都不带过来
             ui.view = null; ui.viewStory = undefined; ui.viewManual = false; ui.selected = null;
             ui.storyPick = null; ui.editing = null; ui.confirmDel = null; ui.anchor = null; ui.discOpen = false; ui.scheme = null; }

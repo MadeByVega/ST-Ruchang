@@ -1,5 +1,5 @@
-import { discoveryInstruction } from './discovery.js?v=0.1.16';
-export { DEFAULT_DISCOVERY_TEXTS } from './discovery.js?v=0.1.16';
+import { discoveryInstruction } from './discovery.js?v=0.1.17';
+export { DEFAULT_DISCOVERY_TEXTS } from './discovery.js?v=0.1.17';
 
 // Fictional story simulation. All dates are story dates in UTC day units.
 const DAY = 86400000;

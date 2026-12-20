@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {deriveWeatherEngine,sceneWeatherPeople,getWeatherPromptView} from '../weather-context.js';
+import {deriveWeatherEngine,sceneWeatherPeople,getWeatherPromptView,hasSeparateOutdoorScenes} from '../weather-context.js';
 
 const names={user:'甲',character:'乙'};
 const make=(messages,extra={})=>deriveWeatherEngine({messages:messages.map(m=>typeof m==='string'?{mes:m}:m),names,seed:'shared',
@@ -54,7 +54,55 @@ test('新格式两人各有独立天气但没有同场依据，不互相覆盖',
  assert.equal(JSON.stringify(input),before);assert.deepEqual(view.map(p=>[p.weather,p.temperature]),[['晴',22],['雨',18]]);
  assert.deepEqual(view.map(p=>p.outdoorGroupId),[null,null]);
  const text=getWeatherPromptView({weather:{people:input},settings:{weatherMode:'notice'}},'notice').actual;
- assert.match(text,/甲：晴，室外22℃/);assert.match(text,/乙：雨，室外18℃/);assert.doesNotMatch(text,/室外信息相同/);
+ assert.equal(hasSeparateOutdoorScenes(input),false);assert.match(text,/甲：晴，室外22℃/);assert.doesNotMatch(text,/乙：雨|室外18℃|室外信息相同/);
+});
+
+test('只在确切不同城市或明确不同人工场所时判定异地',()=>{
+ const p=(id,kind,group,extra={})=>({id,outdoorLocationKind:kind,outdoorGroupId:group,...extra});
+ assert.equal(hasSeparateOutdoorScenes([p('user','region','g1'),p('character','region','g2')]),true);
+ assert.equal(hasSeparateOutdoorScenes([p('user','region','g1'),p('character','place','g2')]),false);
+ assert.equal(hasSeparateOutdoorScenes([p('user','place','g1'),p('character','place','g2')]),false);
+ assert.equal(hasSeparateOutdoorScenes([p('user',null,null),p('character',null,null)]),false);
+ assert.equal(hasSeparateOutdoorScenes([{id:'user',region:'北京'},{id:'character',region:'上海'}]),true);
+ assert.equal(hasSeparateOutdoorScenes([{id:'user',region:'王都'},{id:'character',region:'楼兰'}]),false);
+ assert.equal(hasSeparateOutdoorScenes([p('user','place','g1',{locks:{location:true},outdoorManualPlace:true}),
+  p('character','place','g2',{locks:{location:true},outdoorManualPlace:true})]),true);
+});
+
+test('不同人工场所明确分开，相同宫殿不同房间保持同场',()=>{
+ const separate={user:{location:{region:'首尔',place:'青玉宫',room:''}},character:{location:{region:'首尔',place:'明月宫',room:''}}};
+ const apart=make(['2026-06-15。NOW｜明月宫。'],{manual:separate});
+ assert.equal(hasSeparateOutdoorScenes(apart.current.people),true);assert.notEqual(by(apart,'user').outdoorGroupId,by(apart,'character').outdoorGroupId);
+ const together={user:{location:{region:'首尔',place:'明月宫',room:'寝殿'}},character:{location:{region:'首尔',place:'明月宫·外殿',room:''}}};
+ const same=make(['2026-06-15。NOW｜明月宫。'],{manual:together});
+ assert.equal(hasSeparateOutdoorScenes(same.current.people),false);assert.equal(by(same,'user').outdoorGroupId,by(same,'character').outdoorGroupId);
+});
+
+test('NOW 与记忆路径粗细不同仍按同宫殿识别，不把宫殿当城市',()=>{
+ for(const location of ['朝晖殿·内室','王都·朝晖殿']){
+  const memoryScene={index:0,source:'local',text:`玩家位置：${location}\n天气：晴\n气温：22℃`};
+  const e=make(['2026-06-15。NOW｜朝晖殿西间议事厅｜戌时四刻。'],{memoryScene});
+  const a=by(e,'user'),b=by(e,'character');
+  assert.equal(hasSeparateOutdoorScenes(e.current.people),false);assert.equal(a.outdoorGroupId,b.outdoorGroupId);
+  assert.doesNotMatch(JSON.stringify(e.current),/王都|朝晖殿|议事厅|内室/);
+ }
+});
+
+test('共同场景的王城与地区粗细不同不算两个城市',()=>{
+ const memoryScene={index:0,source:'local',text:'玩家位置：星汀·朝晖殿'};
+ const e=make(['2026-06-15。NOW｜星汀王城·朝晖殿｜戌时四刻。'],{memoryScene});
+ assert.equal(hasSeparateOutdoorScenes(e.current.people),false);assert.equal(by(e,'user').outdoorGroupId,by(e,'character').outdoorGroupId);
+});
+
+test('普通同城统一副本但保留各自校正，历史异地按当天判断',()=>{
+ const manual={user:{weather:{value:'晴'},temperature:{value:22}},character:{weather:{value:'阴'},temperature:{value:24}}};
+ const e=make(['2026-06-14。甲在首尔。乙在东京。','2026-06-15。甲和乙在首尔。'],{manual});
+ const old=e.forDate('2026-06-14'),current=e.current,before=JSON.stringify(current.people);
+ assert.equal(hasSeparateOutdoorScenes(old.people),true);assert.equal(hasSeparateOutdoorScenes(current.people),false);
+ assert.equal(by(e,'user').temperature,22);assert.equal(by(e,'character').temperature,24);
+ const view=sceneWeatherPeople(current.people);assert.deepEqual(view.map(p=>p.temperature),[22,22]);assert.equal(JSON.stringify(current.people),before);
+ const text=getWeatherPromptView({weather:current,settings:{weatherMode:'notice'}},'notice').actual;
+ assert.equal((text.match(/室外22℃/g)||[]).length,1);assert.doesNotMatch(text,/室外24℃|g\d+/);
 });
 
 test('明确会合或两人同在一个房间，即使没有城市也能共享天气',()=>{
@@ -74,12 +122,14 @@ test('不同明确城市即使 NOW 存在也不共用天气',()=>{
 });
 
 test('相同宫殿的不同房间、或只有一方知道城市，归入同一场景',()=>{
- const manual={user:{location:{region:'首尔',place:'明月宫',room:'寝殿'},weather:{value:'晴'},temperature:{value:7}},
-  character:{location:{region:'',place:'明月宫寝殿外间议事厅',room:''}}};
- const e=make(['2026-06-15。NOW｜明月宫寝殿。'],{manual});
- const a=by(e,'user'),b=by(e,'character');assert.equal(a.outdoorGroupId,b.outdoorGroupId);
- const v=sceneWeatherPeople(e.current.people);assert.equal(v[0].temperature,7);assert.equal(v[1].temperature,7);
- assert.equal(a.region,'');assert.equal(b.region,'');assert.doesNotMatch(JSON.stringify(e.current),/首尔|明月宫/);
+ for(const place of ['明月宫','明月宫寝殿外间议事厅','明月宫·议事厅']){
+  const manual={user:{location:{region:'首尔',place:'明月宫',room:'寝殿'},weather:{value:'晴'},temperature:{value:7}},
+   character:{location:{region:'',place,room:''}}};
+  const e=make(['2026-06-15。NOW｜明月宫寝殿。'],{manual});
+  const a=by(e,'user'),b=by(e,'character');assert.equal(a.outdoorGroupId,b.outdoorGroupId);
+  const v=sceneWeatherPeople(e.current.people);assert.equal(v[0].temperature,7);assert.equal(v[1].temperature,7);
+  assert.equal(a.region,'');assert.equal(b.region,'');assert.doesNotMatch(JSON.stringify(e.current),/首尔|明月宫/);
+ }
 });
 
 test('共同 NOW 中一方仅有城市、一方仅有场所仍同场，私密地点不外传',()=>{
