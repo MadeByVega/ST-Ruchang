@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getCycleInfo, buildInjection, evaluatePregnancy, isPregnancyOpportunity, getPromptView, pregnancyChance, DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES } from '../cycle.js';
+import { getCycleInfo, buildInjection, evaluatePregnancy, isPregnancyOpportunity, getPromptView, pregnancyChance, DEFAULT_DESCRIPTIONS, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_PREGNANCY_BABY, DEFAULT_PHASE_PROBABILITIES } from '../cycle.js';
 
 const cycle = () => ({
     seed: 'story-a', enabled: true, mode: 'notice', anchorDate: '2024-01-01',
@@ -63,8 +63,10 @@ test('custom phases and optional pregnancy are fictional and explicit', () => {
     c.pregnancy.conceivedDate = '2024-01-14';
     assert.equal(evaluatePregnancy(c, opportunity).reason, 'already-conceived');
     assert.equal(getCycleInfo(c, '2024-01-13').pregnancy, null);
-    assert.deepEqual(getCycleInfo(c, '2024-01-21').pregnancy,
-        { weeks: 3, days: 0, dueDate: '2024-10-06' });
+    const info=getCycleInfo(c, '2024-01-21').pregnancy;
+    assert.deepEqual({weeks:info.weeks,days:info.days,dueDate:info.dueDate,stage:info.stage,stageName:info.stageName,baby:info.baby},
+        { weeks: 3, days: 0, dueDate: '2024-10-06', stage: 'early', stageName: '孕早期', baby: DEFAULT_PREGNANCY_BABY.early });
+    assert.ok(info.description.startsWith(DEFAULT_PREGNANCY_DESCRIPTIONS.early));
 });
 
 test('injection honors independent permissions and never exposes private configuration', () => {
@@ -155,15 +157,15 @@ test('pregnancy replaces cycle phases and shares only permitted pregnancy inform
     assert.equal(info.pregnancy.weeks, 3);
     assert.equal(getCycleInfo(c, '2024-01-13').phase, 'ovulation');
     const state = { storyDate: '2024-01-21', cycle: c, settings: {} };
-    assert.match(buildInjection(state), /^孕期：3周0天；发现安排：/);
-    assert.doesNotMatch(buildInjection(state), /私密描述|疲倦|下次预计|排卵期/);
+    assert.match(buildInjection(state), /^孕期：3周0天；孕早期；.*；发现安排：/);
+    assert.doesNotMatch(buildInjection(state), /私密描述|可能的感受|下次预计|排卵期/);
     c.mode = 'player';
     assert.equal(buildInjection(state), '');
     c.mode = 'care';
     assert.match(buildInjection(state), /3周0天.*关心/);
     c.mode = 'custom';
     c.customInstruction = '轻轻带过';
-    assert.match(buildInjection(state), /^孕期：3周0天；发现安排：.*。轻轻带过$/);
+    assert.match(buildInjection(state), /^孕期：3周0天；孕早期；.*；发现安排：.*。轻轻带过$/);
     c.pregnancy.conceivedDate = null;
     assert.equal(getCycleInfo(c, '2024-01-21').phase, 'luteal');
 });
@@ -223,7 +225,7 @@ test('phase descriptions fall back for missing or blank values in views and inje
     assert.equal(buildInjection(state), '');
     c.mode = 'notice';
     c.pregnancy = { enabled: true, conceivedDate: '2024-01-01' };
-    assert.match(buildInjection(state), /^孕期：2周5天；发现安排：/);
+    assert.match(buildInjection(state), /^孕期：2周5天；孕早期；.*；发现安排：/);
     state.settings.injectEnabled = false;
     assert.equal(buildInjection(state), '');
 });
@@ -274,7 +276,7 @@ test('cycle facts include current and next dates with stable countdowns and cust
     assert.equal(info.nextPeriodDate, '2024-01-29');
     assert.equal(info.daysUntilNextPeriod, 28);
     assert.match(buildInjection(state), /月潮第1天，本次开始于2024-01-01/);
-    assert.match(buildInjection(state), /下次预计月潮：2024-01-29（还有28天）/);
+    assert.doesNotMatch(buildInjection(state), /下次预计月潮/);
     assert.equal(getPromptView(state, 'cycle', 'notice').actual, getPromptView(state, 'cycle', 'notice').example);
     state.storyDate = '2024-01-28';
     info = getCycleInfo(c, state.storyDate);
@@ -303,6 +305,26 @@ test('cycle facts include current and next dates with stable countdowns and cust
     assert.equal(buildInjection(state), '');
 });
 
+test('下次经期提示默认只提前三天，可自定义且经期孕期不发送',()=>{
+    const c={...cycle(),anchorDate:'2024-01-01',length:28,periodLength:5,mode:'notice'};
+    const state={storyDate:'2024-01-15',cycle:c,settings:{enabled:true,injectEnabled:true}};
+    for(const date of ['2024-01-15','2024-01-23','2024-01-24','2024-01-25']) {
+        state.storyDate=date;
+        assert.doesNotMatch(buildInjection(state),/下次预计经期/);
+        assert.ok(getCycleInfo(c,date).daysUntilNextPeriod>3);
+    }
+    for(const [date,days] of [['2024-01-26',3],['2024-01-28',1]]) {
+        state.storyDate=date;const prompt=buildInjection(state);
+        assert.match(prompt,new RegExp(`下次预计经期：2024-01-29（还有${days}天）`));
+        assert.equal(getPromptView(state,'cycle','notice').actual,prompt);
+        c.templates={notice:'请记住：{内容}'};assert.match(buildInjection(state),new RegExp(`还有${days}天`));delete c.templates;
+    }
+    state.storyDate='2024-01-24';c.periodNoticeDays=5;assert.match(buildInjection(state),/还有5天/);
+    c.periodNoticeDays=0;state.storyDate='2024-01-28';assert.doesNotMatch(buildInjection(state),/下次预计经期/);
+    c.periodNoticeDays=90;state.storyDate='2024-01-29';assert.doesNotMatch(buildInjection(state),/下次预计经期/);
+    c.pregnancy={enabled:true,conceivedDate:'2024-01-01'};state.storyDate='2024-01-28';assert.doesNotMatch(buildInjection(state),/下次预计经期/);
+});
+
 test('period preference is opt in and only shared during the period', () => {
     const c = cycle();
     const state = { storyDate: '2024-01-01', cycle: c, settings: {} };
@@ -324,7 +346,7 @@ test('period preference is opt in and only shared during the period', () => {
     assert.equal(buildInjection(state), '');
     state.settings.cycleEnabled = true;
     c.pregnancy = { enabled: true, conceivedDate: '2024-01-01' };
-    assert.match(buildInjection(state), /^孕期：2周0天；发现安排：/);
+    assert.match(buildInjection(state), /^孕期：2周0天；孕早期；.*；发现安排：/);
     state.storyDate = null;
     assert.equal(buildInjection(state), '');
 });

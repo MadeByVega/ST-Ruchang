@@ -12,6 +12,12 @@ test('聊天周期独立，选择共享后按 Persona 保存',()=>{
  assert.equal(cycleData(b,'alice').anchorDate,'2026-01-01'); assert.equal(cycleData(b,'bob').anchorDate,null);
  assert.equal(chatData(a).cycle.anchorDate,'2026-01-01'); assert.equal(settings(a).onboardingDone,false);
 });
+test('记忆插件默认关闭，经期提醒旧档默认三天并保留已设置数值',()=>{
+ const c=makeContext();assert.equal(settings(c).readMemoryPlugins,false);
+ c.chatMetadata.ruchang={cycle:{seed:'kept'}};assert.equal(cycleData(c,'p').periodNoticeDays,3);
+ c.chatMetadata.ruchang.cycle.periodNoticeDays=0;assert.equal(cycleData(c,'p').periodNoticeDays,0);
+ globalData(c).settings.readMemoryPlugins=true;assert.equal(settings(c).readMemoryPlugins,true);
+});
 test('默认不请求模型，主动启用并发只允许一次',async()=>{
  let calls=0, finish; const c={generateRaw:()=>{calls++;return new Promise(r=>finish=r);}};
  const messages=[{mes:'2026-01-01'}];
@@ -160,4 +166,18 @@ test('智能天气只请求并保留明确主角，不把配角结果写回',asy
 test('故事卡默认关闭且与细栏开关独立',()=>{
  const c=makeContext();assert.equal(settings(c).storyCardEnabled,false);assert.equal(settings(c).barEnabled,true);
  globalData(c).settings.storyCardEnabled=true;globalData(c).settings.barEnabled=false;assert.equal(settings(c).storyCardEnabled,true);assert.equal(settings(c).barEnabled,false);
+});
+
+test('智能识别新生日需要同一原文中的明确归属和日期，其他事件不受影响',async()=>{
+ const c={generateRaw:async()=>JSON.stringify({storyDate:'2026-01-10',events:[
+  {title:'小满的生日',date:'2026-01-10',type:'birthday'},
+  {title:'生日',date:'2026-01-10',type:'birthday'},
+  {title:'阿舟的生日',date:'2026-01-10',type:'birthday'},
+  {title:'小满的生日',date:'2026-01-11',type:'birthday'},
+  {title:'初次见面',date:'2026-01-10',type:'first_meet'},
+ ]})};
+ const result=await recognize(c,{enabled:true,smartEnabled:true},[{mes:'2026-01-10。今天是小满的生日。',is_user:false}],null,null,null,{identity:{user:'小满',character:'阿舟'}});
+ assert.deepEqual(result.events.map(e=>e.title),['小满的生日','初次见面']);
+ const anonymous=await recognize(c,{enabled:true,smartEnabled:true},[{mes:'2026-01-10。有人说今天过生日。',is_user:false}],null,null,null,{identity:{user:'小满',character:'阿舟'}});
+ assert.deepEqual(anonymous.events.map(e=>e.title),['初次见面']);
 });

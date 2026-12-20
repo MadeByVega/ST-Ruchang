@@ -5,26 +5,88 @@ export function validDate(s) {
     return !Number.isNaN(d.valueOf()) && d.toISOString().slice(0, 10) === s;
 }
 export function addDays(s, n) { return validDate(s) ? new Date(Date.parse(`${s}T00:00:00Z`) + n * DAY).toISOString().slice(0, 10) : null; }
-function dateOf(y,m,d) { const s = `${y}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`; return validDate(s) ? s : null; }
+function dateOf(y,m,d) { const s = `${String(y).padStart(4,'0')}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`; return validDate(s) ? s : null; }
 const months = 'january february march april may june july august september october november december'.split(' ');
-const numbers = {'一':1,'二':2,'两':2,'三':3,'四':4,'五':5,'六':6,'七':7,'八':8,'九':9,'十':10};
-function num(s) { if (/^\d+$/.test(s)) return +s; if (s === '半') return .5; if (s === '十') return 10; if (s.includes('十')) { const [a,b]=s.split('十'); return (numbers[a]||1)*10+(numbers[b]||0); } return numbers[s]||0; }
+const numbers = {'零':0,'〇':0,'一':1,'二':2,'两':2,'三':3,'四':4,'五':5,'六':6,'七':7,'八':8,'九':9,'十':10};
+function num(s) { if (/^\d+$/.test(s)) return +s; if (s === '半') return .5; if (s === '元') return 1; if (s === '十') return 10; if (s.includes('百')) { const [a,b]=s.split('百'); return (numbers[a]||1)*100+(b?num(b):0); } if (s.includes('十')) { const [a,b]=s.split('十'); return (numbers[a]||1)*10+(numbers[b]||0); } if (/^[零〇一二三四五六七八九]{2,}$/.test(s)) return +[...s].map(c=>numbers[c]).join(''); return numbers[s]||0; }
+const ignored = /回忆|回想|想起|曾经|当年|那一年|往事|明年|明天|后天|未来|计划|打算|将来|预计|remembered|recalled|flashback|years? ago|next year|future|plan(?:ned)?/i;
+// Ignore examples and explicitly non-current planning sections before reading scene facts.
+function sceneText(text) {
+    return String(text || '').replace(/<!--[\s\S]*?-->/g,'\n')
+        .replace(/<(GM变量)(?:\s[^>]*)?>([\s\S]*?)<\/\1>/gi,(_,tag,body)=>{
+            try { const date=JSON.parse(body)?.世界?.日期; return typeof date==='string' ? `\n${date}\n` : '\n'; }
+            catch { return '\n'; }
+        })
+        .replace(/<GM(?:笔记|暗线|调度)(?:\s[^>]*)?>[\s\S]*?<\/GM(?:笔记|暗线|调度)>/gi,'\n')
+        .replace(/(\b(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2}(?:st|nd|rd|th)?),\s*(?=\d{4}\b)/gi,'$1 ')
+        .replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g,'\n')
+        .replace(/`[^`\n]*`/g,'')
+        .replace(/<bbs_(?:start|end)\b[^>]*>/gi,'\n日期：').replace(/<\/bbs_(?:start|end)\s*>/gi,'\n')
+        .replace(/<(?:NEXT|CAL)(?:\s[^>]*)?>[\s\S]*?<\/(?:NEXT|CAL)>/gi,'\n')
+        .split('\n').filter(line=>!/^\s*(?:NEXT|CAL|GM笔记|GM暗线|GM调度|暗线)\s*[|｜:：]/i.test(line)).join('\n');
+}
+function partsOfClean(text) { return text.split(/[。！？!?\n；;，,|｜]|\.(?=\s|$)/).filter(part=>!ignored.test(part)); }
+function sceneParts(text) { return partsOfClean(sceneText(text)); }
+function clockFromPart(part) {
+    let clock=null;
+    const matches=[...part.matchAll(/(?:^|[^\d])([01]?\d|2[0-3]):([0-5]\d)(?!\d)|([子丑寅卯辰巳午未申酉戌亥]时(?:[初一二三四]刻|半)?)|(?:上午|早上|清晨|凌晨|中午|下午|傍晚|晚上|夜里|深夜)?\s*([零〇一二两三四五六七八九十\d]{1,3})点(?:(半)|([零〇一二两三四五六七八九十\d]{1,3})分?)?/g)];
+    for (const m of matches) {
+        if (m[1]!==undefined) clock=`${m[1].padStart(2,'0')}:${m[2]}`;
+        else if (m[3]) clock=m[3];
+        else {
+            const before=part.slice(0,m.index), after=part.slice(m.index+m[0].length);
+            const marked=/上午|早上|清晨|凌晨|中午|下午|傍晚|晚上|夜里|深夜/.test(m[0]) || /(?:时间|时刻|现在|此时|当前)\s*[:：是为]?\s*$/.test(before);
+            if(/^度/.test(after) || (!marked && !m[5] && !/分$/.test(m[0]) && !/^(?:钟|整|了(?:$|[，。！？]))/.test(after))) continue;
+            let h=num(m[4]), min=m[5]?30:(m[6]?num(m[6]):0); const prefix=m[0];
+            if (/下午|傍晚|晚上|夜里/.test(prefix) && h<12) h+=12;
+            if (/凌晨/.test(prefix) && h===12) h=0;
+            if (h<=23 && min<=59) clock=`${String(h).padStart(2,'0')}:${String(min).padStart(2,'0')}`;
+        }
+    }
+    return clock;
+}
+function priorityClock(text, current=null) {
+    const raw=String(text || '').replace(/<!--[\s\S]*?-->|```[\s\S]*?```|~~~[\s\S]*?~~~/g,'');
+    let clock=null;
+    const consider=fragment=>{
+        const parts=sceneParts(fragment);
+        if(current) {
+            let selected={date:null,fiction:null,label:null};
+            for(const part of parts) selected=advanceScene(selected,part);
+            if(selected.date && selected.date!==current.date) return;
+            if(selected.fiction && (!current.fiction || selected.fiction.era!==current.fiction.era || selected.fiction.y!==current.fiction.y || (current.date && !sameSeason(current.date,selected.fiction.season)))) return;
+        }
+        for(const part of parts) clock=clockFromPart(part)||clock;
+    };
+    for(const match of raw.matchAll(/<bbs_end(?:\s[^>]*)?>([\s\S]*?)<\/bbs_end>/gi)) consider(match[1]);
+    for(const scene of raw.matchAll(/<mise-en-scene(?:\s[^>]*)?>([\s\S]*?)<\/mise-en-scene>/gi)) {
+        for(const line of scene[1].split('\n')) if(/^\s*NOW\s*[|｜:：]/i.test(line)) consider(line);
+    }
+    return clock;
+}
+export function parseSceneClock(text) {
+    let clock=null;
+    for (const part of sceneParts(text)) clock=clockFromPart(part)||clock;
+    return priorityClock(text)||clock;
+}
 export function parseStoryYear(text, base = null) {
     let year=base;
-    for (const clause of String(text || '').split(/[。！？!?\n；;，,]/)) {
-        if (/(回忆|回想|想起|曾经|当年|过去|那一年|往事|明年|未来|计划|打算|将来|预计|remembered|recalled|flashback|years? ago|next year|future|plan(?:ned)?)/i.test(clause)) continue;
+    for (const clause of sceneText(text).split(/[。！？!?\n；;，,]/)) {
+        if (/(回忆|回想|想起|曾经|当年|过去|那一年|往事|明年|明天|后天|未来|计划|打算|将来|预计|remembered|recalled|flashback|years? ago|next year|future|plan(?:ned)?)/i.test(clause)) continue;
         const m=clause.match(/(?:现在|目前|当前|今年|当下|剧情背景|故事背景|故事发生在|剧情发生在|剧情设定在|背景年份|年份|时间|公元)\s*(?:是|为|在|：|:)?\s*(\d{4})\s*年?|(?:current year|this year|story (?:is set|takes place) in|year)\s*(?:is|:)?\s*(\d{4})\b/i);
         if (m && +(m[1]||m[2])>0) year=m[1]||m[2];
     }
     return year;
 }
-export function parseDate(text, base = null) {
+function parseOrdinaryDate(text, base = null, prepared = false) {
     // Ignore clearly retrospective spans rather than advancing the plot from them.
-    const parts = String(text || '').split(/[。！？!?\n]|\.(?=\s|$)/).filter(x => !/(回忆|回想|想起|曾经|当年|那一年|往事|remembered|recalled|flashback|years? ago)/i.test(x));
+    const parts = prepared ? [text] : sceneParts(text);
     let current = base;
     for (const part of parts) {
         let m = part.match(/\b(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})\b|(?:公元)?(\d{4})年\s*(\d{1,2})月\s*(\d{1,2})[日号]?/);
         if (m) { current = dateOf(+(m[1]||m[4]), +(m[2]||m[5]), +(m[3]||m[6])) || current; continue; }
+        m = part.match(/(?:公元)?(\d{4}|[零〇一二三四五六七八九]{4})年\s*([\d一二两三四五六七八九十]{1,3})月\s*([\d一二两三四五六七八九十]{1,3})[日号]/);
+        if (m) { current=dateOf(num(m[1]),num(m[2]),num(m[3]))||current; continue; }
         m = part.match(/\b(January|February|March|April|May|June|July|August|September|October|November|December)\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})\b/i);
         if (m) { current = dateOf(+m[3],months.indexOf(m[1].toLowerCase())+1,+m[2]) || current; continue; }
         if (!validDate(current)) continue;
@@ -38,6 +100,56 @@ export function parseDate(text, base = null) {
     }
     return current;
 }
+// Era coordinates use ordinary month lengths for arithmetic, not historical conversion.
+function fictionalDate(part) {
+    const explicitLabel=/^\s*(?:日期|时间|纪年|年号)\s*[:：]/.test(part);
+    const cleaned=part.replace(/<[^>]*>/g,' ').replace(/(?:故事发生在|剧情发生在|故事背景|剧情背景|背景年份|现在|目前|当前|当下|今天|今日|公元|公历|阳历|日期|时间|年份|是|为|在)\s*[:：]?\s*/g,' ');
+    let m=cleaned.match(/((?![零〇一二两三四五六七八九十百元])[\u4e00-\u9fff]{2,8}?)([\d]{1,4})[-/](\d{1,2})[-/](\d{1,2})/);
+    if(m) {
+        const era=m[1], y=+m[2], date=y>0 ? dateOf(y,+m[3],+m[4]) : null;
+        if(/认识|相识|一起|相处|结婚|恋爱|交往|年龄|出生|已经|过去|经历|活了|两人|我们|他们|她们|年纪/.test(era) || (y>=1000 && !/[历紀纪]$/.test(era) && !explicitLabel)) return null;
+        return date ? {era,y,date,label:`${era}${y}年${+m[3]}月${+m[4]}日`,season:null} : null;
+    }
+    m=cleaned.match(/((?![零〇一二两三四五六七八九十百元])[\u4e00-\u9fff]{2,8}?)([\d零〇一二两三四五六七八九十百元]{1,8})年(?:(正|腊|冬|[\d一二两三四五六七八九十]{1,3})月(初?[\d一二两三四五六七八九十]{1,3})(?:日|号)?|(?:初|仲|暮|孟|季)?[春夏秋冬])?/);
+    if(!m) return null;
+    const era=m[1], y=num(m[2]);
+    if(!y || y>9999 || /认识|相识|一起|相处|结婚|恋爱|交往|年龄|出生|已经|过去|经历|活了|两人|我们|他们|她们|年纪/.test(era)) return null;
+    const month=m[3] ? ({正:1,冬:11,腊:12}[m[3]] || num(m[3])) : 0;
+    const day=m[4] ? num(m[4].replace(/^初/,'')) : 0;
+    const date=month && day ? dateOf(y,month,day) : null;
+    const season=m[0].match(/[春夏秋冬]$/)?.[0] || null;
+    if((m[3] && !date) || (!date && !season && !/[历紀纪]$/.test(era) && !explicitLabel)) return null;
+    return {era,y,date,label:m[0],season};
+}
+function sameSeason(date, season) {
+    if(!season) return true;
+    const month=+date.slice(5,7);
+    return ({春:[3,4,5],夏:[6,7,8],秋:[9,10,11],冬:[12,1,2]})[season].includes(month);
+}
+function advanceScene(state,part) {
+    const fiction=fictionalDate(part);
+    if(fiction) {
+        const same=state.fiction && state.fiction.era===fiction.era && state.fiction.y===fiction.y;
+        if(fiction.date) {
+            const enrich=same && !state.date && (!state.fiction.season || sameSeason(fiction.date,state.fiction.season));
+            return {date:fiction.date,fiction,label:fiction.label,explicit:true,enrich};
+        }
+        if(same && state.date && sameSeason(state.date,fiction.season)) return {...state,explicit:true,enrich:true};
+        return {date:null,fiction,label:fiction.label,explicit:true,enrich:!!same && !state.date};
+    }
+    const explicit=parseOrdinaryDate(part,null,true), next=parseOrdinaryDate(part,state.date,true);
+    if(explicit) return {date:explicit,fiction:null,label:null,explicit:true,enrich:false};
+    if(next!==state.date && state.fiction && next) {
+        const y=+next.slice(0,4), month=+next.slice(5,7), day=+next.slice(8,10);
+        return {date:next,fiction:{...state.fiction,y,season:null},label:`${state.fiction.era}${y}年${month}月${day}日`,explicit:false,enrich:false};
+    }
+    return {...state,date:next,explicit:false,enrich:false};
+}
+export function parseDate(text, base = null) {
+    let state={date:base,fiction:null,label:null};
+    for(const part of sceneParts(text)) state=advanceScene(state,part);
+    return state.date;
+}
 export function fingerprint(text) { let h=2166136261; for(const c of String(text)) { h^=c.charCodeAt(0); h=Math.imul(h,16777619); } return (h>>>0).toString(36); }
 export function messagesHash(messages) { return fingerprint(JSON.stringify(messages.map(m=>[m.mes,m.is_system,m.send_date]))); }
 // Hash all requested prefixes in one pass while retaining the existing JSON/FNV format.
@@ -50,24 +162,79 @@ export function messagesHashPrefixes(messages, indices) {
     for(let i=0;i<messages.length;i++){if(i)feed(',');const m=messages[i];feed(JSON.stringify([m.mes,m.is_system,m.send_date]));record(i+1);}
     return result;
 }
-const eventPatterns = [ ['first_meet','初见',/初次见面|第一次见面|初遇|first met|met for the first time/i], ['first_date','第一次约会',/第一次约会|首次约会|first date/i], ['relationship','开始交往',/开始交往|正式交往|确定关系|成为恋人|became a couple|started dating/i], ['birthday','生日',/今天(?:是|为).{0,12}生日|(?:my|your|his|her) birthday is today|today is .{0,20}birthday/i] ];
-export function deriveTimeline(messages, calibration = null, anchorSource = 'manual', manualLock = null, anchorValidated = false) {
-    let date = null, year=null, source='none'; const events=[];
+const eventPatterns = [ ['first_meet','初见',/初次见面|第一次见面|初遇|first met|met for the first time/i], ['first_date','第一次约会',/第一次约会|首次约会|first date/i], ['relationship','开始交往',/开始交往|正式交往|确定关系|成为恋人|became a couple|started dating/i] ];
+function birthdayPerson(text, message, names) {
+    const sentences=sceneText(text).split(/(?<=[。！？!?；;\n])/);
+    for(const sentence of sentences) {
+        if(/[？?]|回忆|回想|想起|曾经|当年|往事|以前|昨天|前天|明天|后天|明年|将来|计划|打算|如果|假如|假设|要是|也许|可能|是否|难道|莫非|不确定|询问|不是|并非|并不是|不算|还没|尚未/i.test(sentence)) continue;
+        for(const part of partsOfClean(sentence)) {
+            const match=part.match(/(?:今天|今日)(?:正好|恰好)?(?:是|为)\s*([\u4e00-\u9fffA-Za-z·]{1,16}?)(?:的)?生日(?:呀|啦|呢|哦|啊|哟)?(?:$|[^\u4e00-\u9fff])/)
+                || part.match(/(?:^|[：:\s])([\u4e00-\u9fffA-Za-z·]{1,16}?)的生日(?:正好|恰好|就是|是|在)*(?:今天|今日)(?:呀|啦|呢|哦|啊|哟)?(?:$|[^\u4e00-\u9fff])/);
+            if(!match) continue;
+            let person=match[1];
+            if(person==='我' || person==='你') person=person==='我' ? (message.is_user ? names?.user : names?.character) : (message.is_user ? names?.character : names?.user);
+            if(typeof person!=='string' || !person.trim() || /^(?:某人|有人|谁|他|她|他们|她们|我们|大家|角色|玩家)$/.test(person)) continue;
+            return person.trim();
+        }
+    }
+    return null;
+}
+export function deriveTimeline(messages, calibration = null, anchorSource = 'manual', manualLock = null, anchorValidated = false, memoryScene = null, names = {}) {
+    let state={date:null,fiction:null,label:null}, year=null, storyTime=null, source='none'; const events=[];
     const anchored = calibration && Number.isInteger(calibration.index) && calibration.index>=0 && calibration.index<=messages.length && validDate(calibration.date) && (anchorValidated || calibration.prefix === messagesHash(messages.slice(0, calibration.index)));
     const locked=manualLock && Number.isInteger(manualLock.index) && manualLock.index>=0;
     const lockAt=locked ? Math.min(manualLock.index,messages.length) : null;
     const lockDate=locked && validDate(manualLock.date) ? manualLock.date : null;
+    const setAnchor=(newDate,newSource)=>{ if(state.date!==newDate || state.fiction) storyTime=null; state={date:newDate,fiction:null,label:null}; source=newDate ? newSource : 'none'; };
     for (let i=0;i<messages.length;i++) {
         const afterLock=locked && i>=lockAt;
-        if (afterLock) {date=lockDate;source=date ? 'manual' : 'none';}
-        else if (anchored && i===calibration.index) {date=calibration.date;source=anchorSource;}
+        if (afterLock && i===lockAt) setAnchor(lockDate,'manual');
+        else if (!afterLock && anchored && i===calibration.index) setAnchor(calibration.date,anchorSource);
         const m=messages[i]; if (m.is_system || typeof m.mes !== 'string') continue;
-        if(!afterLock) {const explicit=parseDate(m.mes,null);date=parseDate(m.mes,date);if(explicit)source='auto';}
+        const parts=sceneParts(m.mes);
+        let bodyDate=false, bodyClock=false;
+        const lockConflict=afterLock && parts.some(part=>{const fact=fictionalDate(part), explicit=parseOrdinaryDate(part,null,true);return !!fact || (!!explicit && explicit!==lockDate) || parseOrdinaryDate(part,lockDate,true)!==lockDate;});
+        for(const part of parts) {
+            const next=advanceScene(state,part), clock=clockFromPart(part);
+            if(next.explicit || parseOrdinaryDate(part,'2000-01-01',true)!=='2000-01-01') bodyDate=true;
+            if(clock) bodyClock=true;
+            if (!afterLock) {
+                if((next.date!==state.date || (next.explicit && next.fiction?.era!==state.fiction?.era)) && !next.enrich) storyTime=null;
+                state=next;
+                if(next.explicit) source='auto';
+                if(clock) storyTime=clock;
+            } else if(!lockConflict && clock && (!next.explicit || (!next.fiction && next.date===lockDate)) && next.date===lockDate) storyTime=clock;
+        }
+        const preferredClock=priorityClock(m.mes,state);
+        if(preferredClock && !lockConflict) {storyTime=preferredClock;bodyClock=true;}
+        const dateBeforeMemory=state.date;
+        if(memoryScene?.index===i && typeof memoryScene.text==='string' && !m.is_user) {
+            const memoryParts=sceneParts(memoryScene.text), memoryClock=memoryParts.map(clockFromPart).find(Boolean);
+            let fact={date:null,fiction:null,label:null};
+            for(const part of memoryParts) fact=advanceScene(fact,part);
+            const hasMemoryDate=!!(fact.date || fact.fiction);
+            const compatible=!hasMemoryDate || (fact.date && fact.date===state.date && (!fact.fiction || (state.fiction && fact.fiction.era===state.fiction.era))) || (!fact.date && fact.fiction && state.fiction && fact.fiction.era===state.fiction.era && fact.fiction.y===state.fiction.y && (!state.date || sameSeason(state.date,fact.fiction.season)));
+            if(!afterLock && !bodyDate && hasMemoryDate) {
+                const before=state.date;
+                for(const part of memoryParts) state=advanceScene(state,part);
+                if(before!==state.date && !bodyClock) storyTime=null;
+                source='auto';
+            }
+            if(memoryClock && !bodyClock && (!bodyDate || compatible) && (!afterLock || compatible)) storyTime=memoryClock;
+        }
         year=parseStoryYear(m.mes,year);
-        if (!date || /回忆|回想|想起|曾经|当年|往事|remembered|recalled|flashback/i.test(m.mes)) continue;
-        for (const [type,title,pattern] of eventPatterns) if(pattern.test(m.mes)) events.push({id:`auto-${type}-${fingerprint(m.send_date || `index:${i}`)}`,title,date,type,source:'auto'});
+        if (!state.date || state.date!==dateBeforeMemory || /回忆|回想|想起|曾经|当年|往事|remembered|recalled|flashback/i.test(m.mes)) continue;
+        for (const [type,title,pattern] of eventPatterns) if(pattern.test(m.mes)) events.push({id:`auto-${type}-${fingerprint(m.send_date || `index:${i}`)}`,title,date:state.date,type,source:'auto'});
+        const birthday=birthdayPerson(m.mes,m,names);
+        if(birthday) events.push({id:`auto-birthday-${fingerprint(m.send_date || `index:${i}`)}`,title:`${birthday}的生日`,date:state.date,type:'birthday',source:'auto'});
     }
-    if (locked) {date=lockDate;source=date ? 'manual' : 'none';}
-    else if (anchored && calibration.index===messages.length) {date=calibration.date;source=anchorSource;}
-    return {storyDate:date, storyYear:date?.slice(0,4) || year, dateSource:date ? source : 'none', events:[...new Map(events.map(e=>[e.id,e])).values()]};
+    if (locked && lockAt===messages.length) setAnchor(lockDate,'manual');
+    else if (!locked && anchored && calibration.index===messages.length) setAnchor(calibration.date,anchorSource);
+    return {storyDate:state.date, storyYear:state.fiction ? null : (state.date?.slice(0,4) || year), storyTime, storyDateLabel:state.label, dateSource:state.date ? source : 'none', events:[...new Map(events.map(e=>[e.id,e])).values()]};
+}
+
+// Smart suggestions are accepted only when the current chat independently proves both owner and date.
+export function hasBirthdayEvidence(messages,event,names={}) {
+    if(event?.type!=='birthday' || typeof event.title!=='string' || !validDate(event.date)) return false;
+    return deriveTimeline(messages,null,'manual',null,false,null,names).events.some(found=>found.type==='birthday' && found.title.replace(/的生日$/,'生日')===event.title.replace(/的生日$/,'生日') && found.date===event.date);
 }

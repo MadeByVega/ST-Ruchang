@@ -1,4 +1,4 @@
-import { validDate, fingerprint } from './timeline.js?v=0.1.12';
+import { validDate, fingerprint, hasBirthdayEvidence } from './timeline.js?v=0.1.13';
 export const CUSTOM_PREFIX = 'ruchang-custom:';
 const OVERRIDE_CHAT_SOURCES=new Set(['openai','openrouter','custom','mistralai','groq','deepseek','xai','chutes','electronhub','nanogpt','aimlapi','moonshot','claude','makersuite']);
 const OVERRIDE_TEXT_TYPES=new Set(['generic','vllm','ollama','openrouter','featherless','togetherai','infermaticai','aphrodite','huggingface','dreamgen','mancer']);
@@ -47,7 +47,8 @@ let pending=false;
 export async function recognize(context, settings, messages, customConnection = null, openai = null, saved = null, weatherScope = null) {
     if (!settings.enabled || !settings.smartEnabled) throw new Error('请先开启智能识别');
     if (pending) throw new Error('识别正在进行');
-    const excerpt=messages.filter(m=>!m.is_system && typeof m.mes==='string').slice(-4).map(m=>m.mes.slice(0,2000)).join('\n---\n').slice(-6000);
+    const recent=messages.filter(m=>!m.is_system && typeof m.mes==='string').slice(-4).map(m=>({...m,mes:m.mes.slice(0,2000)}));
+    const excerpt=recent.map(m=>m.mes).join('\n---\n').slice(-6000);
     if (!excerpt) throw new Error('没有可识别的聊天内容');
     const scopedNames=Array.isArray(weatherScope?.names)?weatherScope.names.filter(x=>typeof x==='string'&&x.trim()).slice(0,12):[];
     const scopeText=scopedNames.length?`只提取这些主角：${JSON.stringify(scopedNames)}；`:'只提取玩家与当前卡明确标记的主角；';
@@ -87,6 +88,10 @@ export async function recognize(context, settings, messages, customConnection = 
             result=await context.ChatCompletionService.sendRequest(data,true);
         }
         const parsed=parseSmartResult(result);
+        // Only accept new birthdays independently supported by the same excerpt sent for recognition.
+        let remaining=6000;const evidence=[];
+        for(let i=recent.length-1;i>=0&&remaining>0;i--) {const m=recent[i],text=m.mes.slice(-remaining);if(text)evidence.unshift({...m,mes:text});remaining-=text.length;if(i>0)remaining=Math.max(0,remaining-5);}
+        parsed.events=parsed.events.filter(event=>event.type!=='birthday' || hasBirthdayEvidence(evidence,event,weatherScope?.identity || {}));
         if(weatherScope&&scopedNames.length){const allowed=new Set(scopedNames);parsed.weatherPeople=parsed.weatherPeople.filter(p=>allowed.has(p.name)||/^(?:玩家|user|我)$/i.test(p.name)||(weatherScope.allowCharacterAlias&&/^(?:角色|character)$/i.test(p.name)));}
         return parsed;
     } finally { pending=false; }

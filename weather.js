@@ -131,6 +131,12 @@ function hourOf(time) {
     const s = time.trim();
     const clock = s.match(/^(\d{1,2}):(\d{2})$/);
     if (clock && +clock[1] < 24 && +clock[2] < 60) return +clock[1] + +clock[2] / 60;
+    const traditional = s.match(/^([子丑寅卯辰巳午未申酉戌亥])时(?:([初一二三四])刻|(半))?$/);
+    if (traditional) {
+        const index='子丑寅卯辰巳午未申酉戌亥'.indexOf(traditional[1]);
+        const quarters=traditional[3]?4:traditional[2]&&traditional[2]!=='初'?'一二三四'.indexOf(traditional[2])+1:0;
+        return (23+index*2+quarters/4)%24;
+    }
     for (const [pattern, hour] of [
         [/凌晨|黎明|dawn/i, 5], [/清晨|早晨|早上|morning/i, 8], [/上午|forenoon/i, 10],
         [/中午|正午|noon/i, 12], [/下午|afternoon/i, 15], [/傍晚|黄昏|黃昏|dusk|sunset/i, 18],
@@ -169,7 +175,7 @@ function possible(b) { return b[0] <= b[1]; }
 
 // Temperature and weather are local to the city, not the person, room or specific venue.
 // A manually selected climate also works for a fictional or unknown location.
-export function simulateWeather({date=null, time=null, location=null, seed='', weather=null, temperature=null, climate=null} = {}) {
+export function simulateWeather({date=null, time=null, location=null, seed='', weather=null, temperature=null, climate=null, fallbackClimate=null} = {}) {
     const explicitWeather = typeof weather === 'string' && weather.trim() ? weather : null;
     const explicitTemp = typeof temperature === 'number' && Number.isFinite(temperature) ? temperature : null;
     const result = {weather:explicitWeather, temperature:explicitTemp, temperatureMin:null, temperatureMax:null,
@@ -177,7 +183,8 @@ export function simulateWeather({date=null, time=null, location=null, seed='', w
     const day = parseDay(date);
     if (day === null) return result;
     const place = findPlace(location);
-    const kind = climate?.type || 'auto';
+    const selectedKind = climate?.type || 'auto';
+    const kind = selectedKind==='auto'&&!place&&location?.region&&presets[fallbackClimate] ? fallbackClimate : selectedKind;
     const preset = presets[kind];
     const custom = kind === 'custom' && Number.isFinite(climate?.min) && Number.isFinite(climate?.max)
         && climate.min >= -90 && climate.max <= 60 && climate.min <= climate.max;

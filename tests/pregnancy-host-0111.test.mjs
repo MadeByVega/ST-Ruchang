@@ -6,7 +6,7 @@ test('手动怀孕试算持久化在当前聊天且不污染共享周期',async(
  const handlers={}, injected=new Map(), requests=[];
  const shared={};
  const mk=(id,chat)=>({chatId:id,characterId:1,groupId:null,name1:'小满',name2:'沈知远',chat,chatMetadata:{},extensionSettings:shared,
-  mainApi:'openai',eventTypes:{CHAT_CHANGED:'chat',MESSAGE_RECEIVED:'received',GENERATION_STARTED:'generating',GENERATE_AFTER_DATA:'data'},
+  mainApi:'openai',eventTypes:{CHAT_CHANGED:'chat',MESSAGE_SENT:'sent',MESSAGE_DELETED:'deleted',MESSAGE_RECEIVED:'received',GENERATION_STARTED:'generating',GENERATE_AFTER_DATA:'data'},
   eventSource:{on:(key,fn)=>handlers[key]=fn,makeLast:(key,fn)=>handlers[key]=fn},saveSettingsDebounced(){},saveMetadataDebounced(){},
   setExtensionPrompt:(...args)=>injected.set(args[0],args),
   generateRaw:async({prompt})=>{requests.push(prompt);return '{"storyDate":"2026-01-10","events":[],"weatherPeople":[{"name":"沈知远","region":"首尔","weather":"多云"}]}';},
@@ -24,7 +24,7 @@ test('手动怀孕试算持久化在当前聊天且不污染共享周期',async(
   .replace("'/script.js'",`'data:text/javascript,export%20function%20isGenerating()%7Breturn%20false%7D'`)
   .replace("'/scripts/group-chats.js'",`'data:text/javascript,export%20const%20is_group_generating%3Dfalse'`)
   .replace(/'\.\/ui\.js\?v=[^']+'/,`'data:text/javascript,export%20function%20mountUI(api)%7BglobalThis.__weatherApi%3Dapi%3Breturn%20%7Brefresh()%7B%7D%7D%7D'`);
- for(const name of ['cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.12'`,`'${new URL('../'+name+'?v=0.1.12',import.meta.url).href}'`);
+ for(const name of ['memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.13'`,`'${new URL('../'+name+'?v=0.1.13',import.meta.url).href}'`);
  await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
  const api=globalThis.__weatherApi;
  api.updateSettings({personaSharing:true});api.updateCycle({pregnancy:{enabled:true,mode:'fixed',probability:1,conceivedDate:null}});
@@ -34,5 +34,60 @@ test('手动怀孕试算持久化在当前聊天且不污染共享周期',async(
  const reopened=mk('a',structuredClone(a.chat));reopened.chatMetadata=structuredClone(a.chatMetadata);active=reopened;handlers.chat();assert.equal(api.getState().cycle.pregnancy.conceivedDate,'2026-01-10');
  api.updateCycle({pregnancy:{...api.getState().cycle.pregnancy,conceivedDate:null}});assert.equal(api.getState().cycle.pregnancy.conceivedDate,null);
  api.updateCycle({pregnancy:{enabled:true,mode:'fixed',probability:0}});assert.equal(api.tryPregnancy().conceived,false);assert.equal(api.getState().cycle.pregnancy.conceivedDate,null);
+ api.registerPregnancy(8,3);assert.equal(api.getState().cycleInfo.pregnancy.weeks,8);assert.equal(api.getState().cycleInfo.pregnancy.days,3);
+ assert.equal(api.getState().cycle.pregnancy.conceivedDate,null);assert.equal(shared.ruchang.personas.alice.pregnancy.registration,undefined);
+ const snapshot=structuredClone(reopened.chatMetadata);active=b;handlers.chat();assert.equal(api.getState().cycleInfo.pregnancy,null);
+ active=reopened;handlers.chat();assert.equal(api.getState().cycleInfo.pregnancy.weeks,8);
+ api.setStoryDate('2026-02-18');assert.equal(api.getState().cycleInfo.pregnancy.stage,'middle');
+ api.setStoryDate('2025-11-24');assert.equal(api.getState().cycleInfo,null);
+ api.endPregnancy();api.setStoryDate('2026-01-10');assert.equal(api.getState().cycleInfo.pregnancy,null);
+ const restored=mk('a',structuredClone(a.chat));restored.chatMetadata=snapshot;active=restored;handlers.chat();assert.equal(api.getState().cycleInfo.pregnancy.weeks,8);
  const undated=mk('undated',[{mes:'没有日期。'}]);active=undated;handlers.chat();assert.equal(api.tryPregnancy().reason,'no-date');assert.equal(undated.chatMetadata.ruchang.pregnancyManual,undefined);
+ assert.throws(()=>api.registerPregnancy(8,3),/剧情日期/);
+ const lact=mk('lact',[{mes:'2026-03-01。'}]);active=lact;handlers.chat();
+ assert.equal(api.getState().cycle.lactation.available,false);assert.throws(()=>api.updateCycle({lactation:{enabled:true}}));assert.throws(()=>api.endPregnancy('birth'));
+ api.registerPregnancy(8,3);let pregnant=api.getState();assert.equal(pregnant.cycle.lactation.enabled,false);assert.ok(pregnant.preview.includes(pregnant.cycleInfo.pregnancy.baby));
+ assert.equal(pregnant.cycleInfo.pregnancy.description,api.getState().cycleInfo.pregnancy.description);assert.ok(pregnant.preview.includes(pregnant.cycleInfo.pregnancy.description));
+ api.updateCycle({lactation:{enabled:true,description:'自己的状态'}});assert.equal(api.getState().cycleInfo.lactation,'自己的状态');assert.equal((api.getState().preview.match(/自己的状态/g)||[]).length,1);
+ assert.equal(shared.ruchang.personas.alice.lactation,undefined);api.registerPregnancy(9,0);assert.equal(api.getState().cycle.lactation.enabled,true);
+ active=b;handlers.chat();assert.equal(api.getState().cycle.lactation.enabled,false);active=lact;handlers.chat();
+ api.endPregnancy('birth');let post=api.getState();assert.equal(post.cycle.lactation.postpartum,true);assert.equal(post.cycleInfo.postpartum,true);assert.equal(post.cycleInfo.phase,null);assert.equal(post.cycleInfo.lactation,'自己的状态');
+ assert.doesNotMatch(post.preview,/经期|卵泡|排卵|黄体/);assert.match(post.preview,/产后；泌乳：/);assert.equal((post.preview.match(/自己的状态/g)||[]).length,1);
+ api.updateCycle({mode:'player'});assert.doesNotMatch(api.getState().preview,/自己的状态/);api.updateCycle({mode:'notice'});
+ api.updateSettings({enabled:false});assert.doesNotMatch(api.getState().preview,/自己的状态/);assert.equal(injected.get('ruchang')[1],'');api.updateSettings({enabled:true});
+ assert.throws(()=>api.updateCycle({anchorDate:'2026-02-28'}));assert.equal(api.getState().cycleInfo.postpartum,true);
+ api.updateCycle({anchorDate:'2026-03-02'});post=api.getState();assert.equal(post.cycleInfo.postpartum,false);assert.equal(post.cycle.lactation.postpartum,true);assert.equal(post.cycleInfo.lactation,'自己的状态');
+ api.registerPregnancy(5,0);assert.equal(api.getState().cycle.lactation.enabled,false);assert.equal(api.getState().cycle.lactation.postpartum,false);
+ api.endPregnancy('birth');assert.equal(api.getState().cycle.lactation.available,true);assert.equal(api.getState().cycle.lactation.enabled,false);assert.match(api.getState().preview,/产后/);assert.doesNotMatch(api.getState().preview,/泌乳/);
+ api.updateCycle({mode:'player'});assert.doesNotMatch(api.getState().preview,/产后|泌乳/);
+ api.updateCycle({mode:'custom',templates:{custom:''},customInstruction:''});assert.doesNotMatch(api.getState().preview,/产后|泌乳/);
+ api.updateCycle({mode:'notice'});
+ api.updateCycle({lactation:{enabled:true,description:''}});assert.ok(api.getState().cycleInfo.lactation);
+ lact.chat[0].mes='没有明确日期。';api.setDateMode('auto');handlers.chat();assert.equal(api.getState().storyDate,null);assert.ok(api.getState().cycleInfo.lactation);assert.ok(api.getState().preview.includes(api.getState().cycleInfo.lactation));
+ api.endPregnancy();assert.equal(api.getState().cycle.lactation.available,false);assert.doesNotMatch(api.getState().preview,/泌乳/);
+ api.setStoryDate('2026-03-03');api.updateCycle({pregnancy:{enabled:true,mode:'fixed',probability:1}});
+ lact.chat.push({mes:'我们发生了性关系。',is_user:true,send_date:'new-pregnancy'});handlers.sent(1);assert.ok(api.getState().cycleInfo.pregnancy);
+ api.updateCycle({lactation:{enabled:true}});lact.chat.pop();handlers.deleted();assert.equal(api.getState().cycle.lactation.available,false);
+ lact.chat.push({mes:'我们发生了性关系。',is_user:true,send_date:'new-pregnancy'});handlers.sent(1);assert.ok(api.getState().cycleInfo.pregnancy);assert.equal(api.getState().cycle.lactation.enabled,false);
+ const fictional=mk('fictional',[{mes:'<bbs_start>岚星纪二百六十八年夏·申时四刻</bbs_start>\n<content><!-- draft: 占位内容 --></content>\n<bbs_end>岚星纪二百六十八年夏·酉时初刻</bbs_end>\n<mise-en-scene>\nNOW｜青芜殿内阁书房，岚星纪二百六十八年夏·酉时初刻，夜色初落\n</mise-en-scene>\n<GM变量>\n{"世界":{"日期":"岚星纪268-6-15"},"GM调度":{"暗线_更新":{}}}\n</GM变量>'}]);
+ active=fictional;handlers.chat();let state=api.getState();assert.equal(state.storyDate,'0268-06-15');assert.match(state.storyDateLabel,/岚星纪/);assert.equal(state.storyTime,'酉时初刻');
+ assert.doesNotMatch(state.preview,/0268-06-15/);
+ api.setStoryDate('2026-01-10');assert.equal(api.getState().storyDateLabel,null);assert.equal(api.getState().storyDate,'2026-01-10');
+ api.setDateMode('auto');assert.match(api.getState().storyDateLabel,/岚星纪/);
+ fictional.chat[0].mes='<bbs_end>岚星纪二百六十八年夏·酉时初刻</bbs_end>';
+ handlers.chat();state=api.getState();assert.equal(state.storyDate,null);assert.match(state.storyDateLabel,/岚星纪/);assert.equal(state.storyTime,'酉时初刻');
+ fictional.chat[0].mes='NOW｜云汀·望月楼 21:45 晴 7℃';api.updateSettings({weatherPlace:true});handlers.chat();state=api.getState();
+ assert.equal(state.storyTime,'21:45');assert.match(JSON.stringify(state.weather.people),/云汀/);assert.match(JSON.stringify(state.weather.people),/望月楼/);assert.equal(requests.length,0);
+ const oldShared={ruchang:{settings:{personaSharing:false},personas:{}}};
+ const oldA=mk('old-a',[{mes:'2026-01-10。'}]),oldB=mk('old-b',[{mes:'2026-01-10。'}]);oldA.extensionSettings=oldShared;oldB.extensionSettings=oldShared;
+ oldA.chatMetadata.ruchang={cycle:{seed:'old',enabled:true,pregnancy:{enabled:true,conceivedDate:'2026-01-01'}},events:[]};
+ active=oldA;handlers.chat();assert.equal(api.getState().cycle.pregnancy.conceivedDate,'2026-01-01');
+ api.updateCycle({lactation:{enabled:true,description:'自定义状态'}});
+ api.updateSettings({personaSharing:true});assert.equal(api.getState().cycle.pregnancy.conceivedDate,'2026-01-01');assert.equal(api.getState().cycle.lactation.enabled,true);assert.equal(oldShared.ruchang.personas.alice.pregnancy.conceivedDate,null);
+ api.updateCycle({pregnancy:{...api.getState().cycle.pregnancy,probability:0.4}});assert.equal(oldShared.ruchang.personas.alice.pregnancy.conceivedDate,null);
+ active=oldB;handlers.chat();assert.equal(api.getState().cycle.pregnancy.conceivedDate,null);assert.equal(api.getState().cycleInfo.pregnancy,null);
+ oldShared.ruchang.personas.alice.pregnancy.conceivedDate='2025-12-01';assert.equal(api.getState().cycle.pregnancy.conceivedDate,null);
+ api.updateCycle({pregnancy:{...api.getState().cycle.pregnancy,probability:0.2}});assert.equal(oldShared.ruchang.personas.alice.pregnancy.conceivedDate,'2025-12-01');
+ active=oldA;handlers.chat();assert.equal(api.getState().cycle.pregnancy.conceivedDate,'2026-01-01');assert.equal(api.getState().cycle.lactation.enabled,true);api.updateSettings({personaSharing:false});
+ assert.equal(api.getState().cycle.pregnancy.conceivedDate,'2026-01-01');assert.equal(oldA.chatMetadata.ruchang.cycle.pregnancy.conceivedDate,'2026-01-01');
 });

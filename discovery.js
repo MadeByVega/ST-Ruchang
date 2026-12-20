@@ -1,11 +1,12 @@
 // Story-only discovery instructions. The caller also gates on global settings
 // and the current story date before including this in a cycle notification.
-const DISCOVERY = Object.freeze({
-    self: '由本人先察觉',
-    partner: '由伴侣先察觉',
-    friend: '由朋友先察觉',
-    accident: '通过意外线索发现',
+export const DEFAULT_DISCOVERY_TEXTS = Object.freeze({
+    self: '晨起又一阵恶心，掐着日子一算，自己先起了疑心',
+    partner: '对方留意到最近饭量变了、闻到某些气味就皱眉，先开了口',
+    friend: '相熟的朋友见最近总犯困、口味也变了，半开玩笑地点破',
+    accident: '一次意外的不适或诊脉、检查，旁人先一步知道了结果',
 });
+const cleanText=value=>typeof value==='string' ? value.trim().replace(/\s+/g,' ').slice(0,160) : '';
 
 function validDate(value) {
     if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -34,18 +35,19 @@ export function discoveryInstruction(cycle) {
         || !['notice', 'care', 'custom'].includes(cycle.mode ?? 'notice')) return '';
 
     const choice = cycle.discovery ?? 'random';
+    if (choice === 'known') return '';
     let plan;
     if (choice === 'custom') {
-        const text = typeof cycle.discoveryText === 'string'
-            ? cycle.discoveryText.trim().replace(/\s+/g, ' ').slice(0, 160) : '';
+        const text = cleanText(cycle.discoveryText);
         if (!text) return '';
         plan = text;
     } else if (choice === 'random') {
         const seed = typeof cycle.seed === 'string' ? cycle.seed : 'ruchang';
-        const options = Object.values(DISCOVERY);
-        plan = options[discoveryIndex(seed, cycle.pregnancy.conceivedDate)];
-    } else if (Object.hasOwn(DISCOVERY, choice)) {
-        plan = DISCOVERY[choice];
+        const keys = Object.keys(DEFAULT_DISCOVERY_TEXTS);
+        const selected=keys[discoveryIndex(seed, cycle.pregnancy.conceivedDate)];
+        plan = cleanText(cycle.discoveryTexts?.[selected]) || DEFAULT_DISCOVERY_TEXTS[selected];
+    } else if (Object.hasOwn(DEFAULT_DISCOVERY_TEXTS, choice)) {
+        plan = cleanText(cycle.discoveryTexts?.[choice]) || DEFAULT_DISCOVERY_TEXTS[choice];
     } else {
         return '';
     }

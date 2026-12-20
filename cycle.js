@@ -1,4 +1,5 @@
-import { discoveryInstruction } from './discovery.js?v=0.1.12';
+import { discoveryInstruction } from './discovery.js?v=0.1.13';
+export { DEFAULT_DISCOVERY_TEXTS } from './discovery.js?v=0.1.13';
 
 // Fictional story simulation. All dates are story dates in UTC day units.
 const DAY = 86400000;
@@ -11,6 +12,22 @@ export const DEFAULT_DESCRIPTIONS = Object.freeze({
     ovulation: '分泌物增多，精神较好。',
     luteal: '胸部发胀，容易困倦。',
 });
+export const DEFAULT_PREGNANCY_DESCRIPTIONS = Object.freeze({
+    early: '身子容易乏，早些歇着会舒服些。',
+    middle: '身子渐渐适应，精神和气色都好了些。',
+    late: '肚子沉了，走动慢些，多半想找地方歇着。',
+});
+export const DEFAULT_PREGNANCY_REACTIONS = Object.freeze({
+    early:Object.freeze(['早起有些反胃，吃两口清淡的才压下去。','闻到油烟或浓重的气味，胃里一阵翻腾。','胃口时好时坏，忽然很想吃点酸的。','白天也犯困，坐着坐着就想合眼。']),
+    middle:Object.freeze(['胃口回来了，饭后却容易撑着。','腰背久坐后有些酸，起身要缓一缓。','安静下来时，偶尔觉得肚子里轻轻一动。','腿脚到傍晚有点发沉。']),
+    late:Object.freeze(['夜里翻身费劲，常常醒来一两回。','吃一点就觉得饱，得少食多餐。','弯腰系鞋、起身下床都要扶一把，慢慢来。','肚子偶尔发紧一阵，歇一歇又松开。']),
+});
+export const DEFAULT_PREGNANCY_BABY = Object.freeze({
+    early:'宝宝还很小，正一点点长出雏形。',
+    middle:'宝宝长得快了，动静慢慢明显起来。',
+    late:'宝宝已经不小，动起来更有劲，也在慢慢长结实。',
+});
+export const DEFAULT_LACTATION_DESCRIPTION = '胸口偶尔发胀，衣襟上有时会洇湿一小片。';
 // Fictional game weights, not medical probabilities.
 export const DEFAULT_PHASE_PROBABILITIES = Object.freeze({
     period: 0.02, follicular: 0.10, ovulation: 0.30, luteal: 0.03,
@@ -60,16 +77,40 @@ function cleanText(value, fallback = '') {
 }
 
 /** Return story-derived information only; never modifies the stored cycle. */
-export function getCycleInfo(cycle, storyDate) {
+export function getCycleInfo(cycle, storyDate, pregnancyVariationKey = '') {
     const today = parseDate(storyDate);
-    if (!cycle || cycle.enabled === false || today === null) return null;
+    if (!cycle || cycle.enabled === false) return null;
+    const lactation=cycle.lactation?.available && cycle.lactation.enabled
+        ? cleanText(cycle.lactation.description) || DEFAULT_LACTATION_DESCRIPTION : '';
+    if (cycle.postpartumPaused || (today===null && cycle.lactation?.postpartum)) {
+        return {date:storyDate || null,day:null,length:null,phase:null,phaseName:cycle.postpartumPaused?'产后':null,description:'',
+            periodStart:null,nextPeriodDate:null,daysUntilNextPeriod:null,ovulationDate:null,nextPhaseName:null,nextPhaseDate:null,
+            reactions:[],pregnancy:null,postpartum:!!cycle.postpartumPaused,lactation};
+    }
+    if (today === null) return null;
     const conception = parseDate(cycle.pregnancy?.conceivedDate);
-    const gestation = conception !== null && today >= conception ? today - conception + 14 : null;
+    const registration=cycle.pregnancy?.registration;
+    const registeredDate=parseDate(registration?.date);
+    const hasRegistration=registeredDate!==null && Number.isSafeInteger(registration?.days) && registration.days>=14;
+    const gestation = hasRegistration ? registration.days+today-registeredDate
+        : conception !== null && today >= conception ? today - conception + 14 : null;
+    if (cycle.pregnancy?.enabled === true && hasRegistration && gestation < 14) return null;
     if (cycle.pregnancy?.enabled === true && gestation !== null) {
+        const stage=gestation<98?'early':gestation<196?'middle':'late';
+        const stageName={early:'孕早期',middle:'孕中期',late:'孕晚期'}[stage];
+        const custom=cleanText(cycle.pregnancy?.stageDescriptions?.[stage]);
+        let description=custom || DEFAULT_PREGNANCY_DESCRIPTIONS[stage];
+        const options=DEFAULT_PREGNANCY_REACTIONS[stage],seed=typeof cycle.seed==='string'?cycle.seed:'ruchang';
+        if(!custom && options.length && draw(seed,'pregnancy-daily',pregnancyVariationKey,storyDate,'show')<1/3) {
+            const reaction=options[Math.floor(draw(seed,'pregnancy-daily',pregnancyVariationKey,storyDate,'pick')*options.length)];
+            if(reaction)description=`${description} ${reaction}`;
+        }
+        const baby=DEFAULT_PREGNANCY_BABY[stage];
         return {
-            date: storyDate, day: null, length: null, phase: null, phaseName: '孕期', description: '',
+            date: storyDate, day: null, length: null, phase: null, phaseName: '孕期', description,
             periodStart: null, nextPeriodDate: null, daysUntilNextPeriod: null, ovulationDate: null, nextPhaseName: null, nextPhaseDate: null, reactions: [],
-            pregnancy: { weeks: Math.floor(gestation / 7), days: gestation % 7, dueDate: formatDate(conception + 266) },
+            pregnancy: { weeks: Math.floor(gestation / 7), days: gestation % 7,
+                dueDate: formatDate(hasRegistration ? registeredDate+280-registration.days : conception+266), stage, stageName, description, baby }, postpartum:false,lactation,
         };
     }
     const seed = typeof cycle.seed === 'string' ? cycle.seed : 'ruchang';
@@ -124,7 +165,7 @@ export function getCycleInfo(cycle, storyDate) {
         nextPeriodDate: formatDate(periodStart + length),
         daysUntilNextPeriod: periodStart + length - today,
         ovulationDate: cycle.ovulationEnabled === true ? formatDate(periodStart + ovulationDay - 1) : null,
-        nextPhaseName, nextPhaseDate, reactions, pregnancy: null,
+        nextPhaseName, nextPhaseDate, reactions, pregnancy: null, postpartum:false,lactation,
     };
 }
 
@@ -150,7 +191,8 @@ export function evaluatePregnancy(cycle, opportunity) {
     if (date === null || typeof opportunity?.id !== 'string' || !opportunity.id.trim()) {
         return { eligible: false, conceived: false, reason: 'invalid-opportunity' };
     }
-    if (parseDate(cycle.pregnancy.conceivedDate) !== null) {
+    if (parseDate(cycle.pregnancy.conceivedDate) !== null || (parseDate(cycle.pregnancy.registration?.date)!==null
+        && Number.isSafeInteger(cycle.pregnancy.registration?.days) && cycle.pregnancy.registration.days>=14)) {
         return { eligible: false, conceived: false, reason: 'already-conceived' };
     }
     const roll = draw(cycle.seed ?? 'ruchang', 'pregnancy', opportunity.date, opportunity.id);
@@ -195,38 +237,44 @@ function anniversaryNotes(events, storyDate) {
 
 function sharedFacts(state) {
     const facts = { cycle: '', anniversaries: '' };
-    if (!state || state.settings?.enabled === false || state.settings?.injectEnabled === false
-        || parseDate(state.storyDate) === null) return facts;
-    const info = state.settings?.cycleEnabled === false ? null : getCycleInfo(state.cycle, state.storyDate);
+    if (!state || state.settings?.enabled === false || state.settings?.injectEnabled === false) return facts;
+    const info = state.settings?.cycleEnabled === false ? null : getCycleInfo(state.cycle, state.storyDate, state.pregnancyVariationKey);
     if (info) {
-        facts.cycle = cycleFacts(info, state.cycle);
+        facts.cycle = cycleFacts(info, state.cycle, !!state.storyDateLabel);
     }
     const anniversary = state.settings?.anniversaries;
-    if (anniversary?.enabled === true && state.settings?.calendarEnabled !== false) {
+    if (anniversary?.enabled === true && state.settings?.calendarEnabled !== false && parseDate(state.storyDate)!==null) {
         const notes = anniversaryNotes(state.events, state.storyDate);
         facts.anniversaries = notes.join('；');
     }
     return facts;
 }
 
-function cycleFacts(info, cycle) {
+function cycleFacts(info, cycle, hideDates = false) {
+    const lactation=info.lactation ? `泌乳：${info.lactation}` : '';
     if (info.pregnancy) {
-        const discovery = discoveryInstruction(cycle);
-        return [`孕期：${info.pregnancy.weeks}周${info.pregnancy.days}天`, discovery].filter(Boolean).join('；');
+        const discoveryCycle=cycle.pregnancy?.registration
+            ? {...cycle,pregnancy:{...cycle.pregnancy,conceivedDate:cycle.pregnancy.registration.date}} : cycle;
+        const discovery = discoveryInstruction(discoveryCycle);
+        return [`孕期：${info.pregnancy.weeks}周${info.pregnancy.days}天`,info.pregnancy.stageName,info.pregnancy.description,info.pregnancy.baby,lactation,discovery].filter(Boolean).join('；');
     }
+    if (!info.phase) return info.postpartum ? ['产后',lactation].filter(Boolean).join('；') : lactation;
     const details = [];
     const periodName = cleanText(cycle?.phaseNames?.period) || DEFAULT_NAMES.period;
     if (info.phase === 'period') {
-        const start = info.periodStart ? `，本次开始于${info.periodStart}` : '';
+        const start = info.periodStart && !hideDates ? `，本次开始于${info.periodStart}` : '';
         details.push(`${periodName}第${info.day}天${start}`);
         if (cycle?.periodPreference === 'avoid') details.push(`${periodName}期间避免插入式情节，尊重当下意愿`);
         if (cycle?.periodPreference === 'allow') details.push(`${periodName}期间可接受插入式情节，仍以当下意愿为准`);
     } else details.push(`当前阶段：${info.phaseName}`);
-    if (info.nextPeriodDate) {
-        details.push(`下次预计${periodName}：${info.nextPeriodDate}（还有${info.daysUntilNextPeriod}天）`);
+    const noticeDays=integer(cycle?.periodNoticeDays,3,0,90);
+    if (info.phase!=='period' && info.nextPeriodDate && info.daysUntilNextPeriod>=1 && info.daysUntilNextPeriod<=noticeDays) {
+        details.push(hideDates ? `下次预计${periodName}还有${info.daysUntilNextPeriod}天`
+            : `下次预计${periodName}：${info.nextPeriodDate}（还有${info.daysUntilNextPeriod}天）`);
     }
     if (info.description) details.push(info.description);
     if (info.reactions.length) details.push(`可能的感受：${info.reactions.join('、')}`);
+    if (lactation) details.push(lactation);
     return details.join('；');
 }
 
@@ -272,17 +320,18 @@ export function getPromptView(state, kind, mode) {
     const exampleCycle = { anchorDate: '2024-01-01', length: state?.cycle?.length,
         periodLength: state?.cycle?.periodLength, phaseNames: state?.cycle?.phaseNames,
         phaseDescriptions: state?.cycle?.phaseDescriptions, periodPreference: state?.cycle?.periodPreference };
-    const currentCycleInfo = kind === 'cycle' ? getCycleInfo(state?.cycle, state?.storyDate) : null;
+    const currentCycleInfo = kind === 'cycle' ? getCycleInfo(state?.cycle, state?.storyDate, state?.pregnancyVariationKey) : null;
     let exampleDate = '2024-01-01';
     if (currentCycleInfo?.pregnancy) {
         exampleCycle.seed = state.cycle.seed;
         exampleCycle.discovery = state.cycle.discovery;
         exampleCycle.discoveryText = state.cycle.discoveryText;
-        exampleCycle.pregnancy = { enabled: true, conceivedDate: state.cycle.pregnancy.conceivedDate };
-        exampleDate = exampleCycle.pregnancy.conceivedDate;
+        exampleCycle.discoveryTexts = state.cycle.discoveryTexts;
+        exampleCycle.pregnancy = { ...state.cycle.pregnancy, enabled: true };
+        exampleDate = state.storyDate;
     }
     const exampleFacts = kind === 'cycle'
-        ? cycleFacts(getCycleInfo(exampleCycle, exampleDate), exampleCycle) : '相遇：第100天里程碑';
+        ? cycleFacts(getCycleInfo(exampleCycle, exampleDate, state?.pregnancyVariationKey), exampleCycle, !!state?.storyDateLabel) : '相遇：第100天里程碑';
     const example = mode === 'player' ? '仅玩家查看，不发送提示词。' : renderPrompt(template, exampleFacts);
     return { template, defaultTemplate: fallback, actual, example };
 }

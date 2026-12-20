@@ -4,34 +4,92 @@ import * as stScript from '/script.js';
 import * as stGroup from '/scripts/group-chats.js';
 import * as stExtensions from '/scripts/extensions.js';
 import * as stOpenAI from '/scripts/openai.js';
-import * as uiModule from './ui.js?v=0.1.12';
-import { getCycleInfo, buildInjection, getPromptView } from './cycle.js?v=0.1.12';
-import { deriveTimeline, messagesHash, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.12';
-import { settings, globalData, chatData, cycleData } from './storage.js?v=0.1.12';
-import { recognize, CUSTOM_PREFIX } from './smart.js?v=0.1.12';
-import { createCustomConnections } from './custom-connections.js?v=0.1.12';
-import { currentConception, resetPregnancy, considerPregnancy, tryManualPregnancy } from './pregnancy.js?v=0.1.12';
-import { getDatePromptView } from './date-prompt.js?v=0.1.12';
-import { createUpdateReloadGuard } from './update-reload.js?v=0.1.12';
-import { expectedLines, checkAssembled } from './request-check.js?v=0.1.12';
-import { createUpdateChecker } from './update-check.js?v=0.1.12';
-import { listModels, getSavedProfile } from './models.js?v=0.1.12';
-import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames } from './weather-context.js?v=0.1.12';
+import * as uiModule from './ui.js?v=0.1.13';
+import { getCycleInfo, buildInjection, getPromptView } from './cycle.js?v=0.1.13';
+import { deriveTimeline, fingerprint, messagesHash, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.13';
+import { settings, globalData, chatData, cycleData } from './storage.js?v=0.1.13';
+import { recognize, CUSTOM_PREFIX } from './smart.js?v=0.1.13';
+import { createCustomConnections } from './custom-connections.js?v=0.1.13';
+import { currentPregnancySnapshot, currentPregnancyIdentity, resetPregnancy, registerPregnancy, considerPregnancy, tryManualPregnancy } from './pregnancy.js?v=0.1.13';
+import { getDatePromptView } from './date-prompt.js?v=0.1.13';
+import { createUpdateReloadGuard } from './update-reload.js?v=0.1.13';
+import { expectedLines, checkAssembled } from './request-check.js?v=0.1.13';
+import { createUpdateChecker } from './update-check.js?v=0.1.13';
+import { listModels, getSavedProfile } from './models.js?v=0.1.13';
+import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints } from './weather-context.js?v=0.1.13';
+import { readMemoryScene } from './memory-source.js?v=0.1.13';
 
 const context = () => SillyTavern.getContext();
 const customConnections=createCustomConnections(context,()=>stUser.accountsEnabled && !stUser.currentUser ? null : (stUser.getCurrentUserHandle?.() || stUser.currentUser?.handle || 'default-user'));
 const hashMessages = c => messagesHash(c.chat);
+const hashRoles = c => fingerprint(c.chat.map(m=>m?.is_user?'1':'0').join(''));
 const chatKey = c => JSON.stringify([c.groupId ?? null,c.characterId ?? null,c.chatId ?? null]);
 function storyCardMessageId(chat) {if(!Array.isArray(chat))return null;for(let i=chat.length-1;i>=0;i--){const m=chat[i];if(m&&!m.is_user&&!m.is_system&&typeof m.mes==='string'&&m.mes.trim())return i;}return null;}
+function lactationRecord(data,c) {return (data.lactationStates||[]).find(x=>x.chat===chatKey(c)&&x.persona===user_avatar)||null;}
+function putLactation(data,c,record) {
+    data.lactationStates=(data.lactationStates||[]).filter(x=>x.chat!==chatKey(c)||x.persona!==user_avatar);
+    if(record)data.lactationStates.push({...record,chat:chatKey(c),persona:user_avatar});
+}
 const validWeatherId = id => typeof id==='string' && (id==='user'||id==='character'||(/^person:.{1,80}$/u.test(id)&&!!context().chatId&&state().weather.people.some(p=>p.id===id)));
 let view, cachedKey='', cachedTimeline, weatherKey='', weatherEngine=null, weatherMonths=new Map(), seenChat=null, seenEvents=new Set(), observedChat=null, observedCount=0, recognizing=0, reloadGuard, updateChecker, requestCheck=null, requestCheckChat=null, activeRequest=null;
+let memoryKey='', memoryScene=null, memoryRevision=0, memoryEventKey='', memoryRefreshPending=false, memoryReading=false;
+let climateGeneration=null;
+function memoryFor(c,opts,hash,roles) {
+    if (!c.chatId || !opts.enabled || opts.readMemoryPlugins!==true) {memoryKey='';memoryScene=null;return null;}
+    const key=JSON.stringify([chatKey(c),user_avatar,hash,roles,memoryRevision]);
+    if (key!==memoryKey) {
+        memoryReading=true;
+        try {memoryScene=readMemoryScene(c);} catch {memoryScene=null;} finally {memoryReading=false;}
+        memoryKey=key;
+    }
+    return memoryScene;
+}
+function onMemoryChanged(event) {
+    if (memoryReading) return;
+    const c=context(),opts=settings(c),detail=event?.detail || {};
+    if (!c.chatId || !opts.enabled || opts.readMemoryPlugins!==true) return;
+    if (detail.chatId!=null && String(detail.chatId)!==String(c.chatId)) return;
+    const fingerprint=detail.revision==null ? '' : JSON.stringify([chatKey(c),event.type,detail.type,detail.revision]);
+    if (fingerprint && fingerprint===memoryEventKey) return;
+    memoryEventKey=fingerprint;memoryRevision++;
+    if (memoryRefreshPending) return;
+    memoryRefreshPending=true;
+    queueMicrotask(()=>{memoryRefreshPending=false;const now=context(),current=settings(now);if(now.chatId && current.enabled && current.readMemoryPlugins===true)refresh();});
+}
+function mergeDerivedEvents(localEvents,smartEvents,data) {
+    const all=[...new Map([...localEvents,...smartEvents].map(e=>[e.id,e])).values()];
+    const groups=new Map();
+    for(const event of all) {
+        if(event.type!=='birthday' || typeof event.title!=='string') continue;
+        const origin=typeof event.id==='string' && event.id.startsWith('smart-') ? 'smart' : typeof event.id==='string' && event.id.startsWith('auto-') ? 'local' : null;
+        if(!origin)continue;
+        const key=JSON.stringify([event.date,event.title.trim().replace(/的生日$/,'生日')]);
+        if(!groups.has(key))groups.set(key,{local:[],smart:[]});
+        groups.get(key)[origin].push(event);
+    }
+    const excluded=new Set(),tombstones=new Set(data.tombstones||[]),overrides=data.overrides||{};
+    for(const group of groups.values()) {
+        if(!group.local.length || !group.smart.length)continue;
+        const duplicates=[...group.local,...group.smart];
+        if(duplicates.some(e=>tombstones.has(e.id))) {duplicates.forEach(e=>excluded.add(e.id));continue;}
+        const keep=duplicates.find(e=>Object.hasOwn(overrides,e.id)) || duplicates[0];
+        duplicates.filter(e=>e!==keep).forEach(e=>excluded.add(e.id));
+    }
+    return all.filter(e=>!tombstones.has(e.id)&&!excluded.has(e.id)).map(e=>({...e,...overrides[e.id]}));
+}
 export function onExtensionUpdate() { updateChecker?.invalidate(); reloadGuard?.onUpdate(); }
 function state() {
     const c=context(), opts=settings(c);
-    if (!c.chatId) {weatherKey='';weatherEngine=null;weatherMonths.clear();return {settings:opts,weatherChatKey:'',storyCardMessageId:null,storyDate:null,storyYear:null,dateSource:'none',dateMode:'auto',events:[],cycle:{},cycleInfo:null,weather:{date:null,time:null,people:[]},preview:'',requestCheck:null,updateStatus:reloadGuard?.getStatus() ?? null};}
+    if (!c.chatId) {memoryFor(c,opts,null);weatherKey='';weatherEngine=null;weatherMonths.clear();return {settings:opts,weatherChatKey:'',memorySource:null,storyCardMessageId:null,storyDate:null,storyYear:null,storyDateLabel:null,storyTime:null,dateSource:'none',dateMode:'auto',events:[],cycle:{},cycleInfo:null,weather:{date:null,time:null,people:[]},preview:'',requestCheck:null,updateStatus:reloadGuard?.getStatus() ?? null};}
     const data=chatData(c), baseCycle=cycleData(c,user_avatar), cal=data.calibration;
     const hashes=messagesHashPrefixes(c.chat,[c.chat.length,cal?.index,...(data.smart||[]).map(x=>x.index)]), hash=hashes.get(c.chat.length);
-    const cycle={...baseCycle,pregnancy:{...baseCycle.pregnancy,conceivedDate:currentConception(data,c.chat,chatKey(c),user_avatar,baseCycle.pregnancy?.conceivedDate)}};
+    const roles=hashRoles(c);
+    const memory=memoryFor(c,opts,hash,roles);
+    const character=c.characters?.[c.characterId], card=[character?.description,character?.personality,character?.scenario,character?.data?.description,character?.data?.scenario].filter(Boolean).join('\n');
+    const names={user:c.name1||c.userName||'玩家',character:c.name2||character?.name||'角色'};
+    const birthdayNames={user:names.user,character:c.groupId!=null?'':names.character};
+    const pregnancySnapshot=currentPregnancySnapshot(data,c.chat,chatKey(c),user_avatar,data.cycle?.pregnancy?.conceivedDate),registration=pregnancySnapshot.registration;
+    const cycle={...baseCycle,pregnancy:{...baseCycle.pregnancy,conceivedDate:pregnancySnapshot.conceivedDate,registration}};
     const smart=(data.smart || []).filter(x=>Number.isInteger(x.index)&&x.index>=0&&x.index<=c.chat.length && x.prefix===hashes.get(x.index));
     const lastDate=smart.filter(x=>x.storyDate).at(-1);
     const validCal=cal && Number.isInteger(cal.index) && cal.index>=0 && cal.index<=c.chat.length && cal.prefix===hashes.get(cal.index) && validDate(cal.date) ? cal : null;
@@ -44,18 +102,28 @@ function state() {
     if(legacy) { const old=deriveTimeline(c.chat,anchor,anchorSource,null,true); data.dateMode='manual';data.manualDate=old.storyDate;data.manualSince=c.chat.length;c.saveMetadataDebounced(); }
     const dateMode=data.dateMode==='manual' ? 'manual' : 'auto';
     const lock=dateMode==='manual' ? {date:validDate(data.manualDate)?data.manualDate:null,index:Number.isInteger(data.manualSince)&&data.manualSince>=0?data.manualSince:c.chat.length} : null;
-    const key=JSON.stringify([chatKey(c),hash,anchor,anchorSource,lock]);
-    if (cachedKey!==key) { cachedTimeline=deriveTimeline(c.chat,anchor,anchorSource,lock,true); cachedKey=key; }
+    const key=JSON.stringify([chatKey(c),hash,roles,anchor,anchorSource,lock,memory,birthdayNames]);
+    if (cachedKey!==key) { cachedTimeline=deriveTimeline(c.chat,anchor,anchorSource,lock,true,memory,birthdayNames); cachedKey=key; }
     const result=cachedTimeline;
-    const events=[...new Map([...result.events,...smart.flatMap(x=>x.events||[])].map(e=>[e.id,e])).values()].filter(e=>!(data.tombstones||[]).includes(e.id)).map(e=>({...e,...(data.overrides?.[e.id]||{})}));
+    const events=mergeDerivedEvents(result.events,smart.flatMap(x=>x.events||[]),data);
     events.push(...(data.events||[]));
-    const model={settings:opts,weatherChatKey:chatKey(c),storyCardMessageId:storyCardMessageId(c.chat),storyDate:result.storyDate,storyYear:result.storyYear,dateSource:result.dateSource,dateMode,events,cycle};
-    const character=c.characters?.[c.characterId], card=[character?.description,character?.personality,character?.scenario,character?.data?.description,character?.data?.scenario].filter(Boolean).join('\n');
-    const names={user:c.name1||c.userName||'玩家',character:c.name2||character?.name||'角色'};
-    const wk=JSON.stringify([chatKey(c),hash,model.storyDate,names,card,data.weatherManual,data.weatherDays,smart,dateMode,opts.enabled,opts.weatherEnabled,opts.weatherAuto,opts.weatherRegion,opts.weatherPlace,opts.weatherCondition,opts.weatherTemperature,opts.weatherIndoor]);
-    if(wk!==weatherKey) {weatherEngine=deriveWeatherEngine({messages:c.chat,storyDate:model.storyDate,names,card,smart,smartValidated:true,manual:data.weatherManual||{},days:data.weatherDays||{},seed:chatKey(c),options:{...opts,weatherManualDate:dateMode==='manual'}});weatherKey=wk;weatherMonths=new Map();}
+    const storyDateLabel=dateMode==='auto' && (result.dateSource==='auto' || !result.storyDate) ? result.storyDateLabel ?? null : null;
+    const pregnancyVariationKey=fingerprint(JSON.stringify([chatKey(c),user_avatar]));
+    const pregnancyIdentity=pregnancySnapshot.identity;
+    let savedLactation=lactationRecord(data,c);
+    if(savedLactation && (savedLactation.postpartum ? !!pregnancyIdentity : savedLactation.pregnancyKey!==pregnancyIdentity)) {
+        putLactation(data,c,null);c.saveMetadataDebounced();savedLactation=null;
+    }
+    const activePregnancy=!!getCycleInfo(cycle,result.storyDate,pregnancyVariationKey)?.pregnancy;
+    const postpartum=!!savedLactation?.postpartum,available=activePregnancy||postpartum;
+    cycle.lactation={available,postpartum,enabled:available && savedLactation?.enabled===true,description:available ? savedLactation?.description || '' : ''};
+    cycle.postpartumPaused=postpartum && !savedLactation.periodResumed;
+    const model={settings:opts,weatherChatKey:chatKey(c),memorySource:memory?.source || null,storyCardMessageId:storyCardMessageId(c.chat),storyDate:result.storyDate,storyYear:result.storyYear,storyDateLabel,storyTime:result.storyTime ?? null,pregnancyVariationKey,dateSource:result.dateSource,dateMode,events,cycle};
+    const climate=opts.enabled && opts.weatherEnabled && opts.weatherAuto && climateGeneration?.chat===chatKey(c) ? climateGeneration.hints : [];
+    const wk=JSON.stringify([chatKey(c),hash,roles,model.storyDate,names,card,data.weatherManual,data.weatherDays,smart,dateMode,opts.enabled,opts.weatherEnabled,opts.weatherAuto,opts.weatherRegion,opts.weatherPlace,opts.weatherCondition,opts.weatherTemperature,opts.weatherIndoor,memory,climate]);
+    if(wk!==weatherKey) {weatherEngine=deriveWeatherEngine({messages:c.chat,storyDate:model.storyDate,names,card,smart,smartValidated:true,memoryScene:memory,worldClimateHints:climate,manual:data.weatherManual||{},days:data.weatherDays||{},seed:chatKey(c),options:{...opts,weatherManualDate:dateMode==='manual'}});weatherKey=wk;weatherMonths=new Map();}
     model.weather=weatherEngine.current;
-    model.cycleInfo=getCycleInfo(cycle,model.storyDate);
+    model.cycleInfo=getCycleInfo(cycle,model.storyDate,pregnancyVariationKey);
     const dateLine=getDatePromptView(model,opts.dateMode || 'notice').actual;
     model.preview=[dateLine,buildInjection(model),getWeatherPromptView(model,opts.weatherMode || 'notice').actual].filter(Boolean).join('\n');
     model.requestCheck=requestCheckChat===chatKey(c) ? requestCheck : null;
@@ -69,7 +137,7 @@ function publishState(s) {
     const current=new Set(s.events.filter(e=>e.source==='auto').map(e=>e.id));
     if (seenChat===chatKey(c) && c.chatId && s.settings.enabled && s.settings.calendarEnabled && s.settings.remindersEnabled) {
         const added=s.events.filter(e=>e.source==='auto' && !seenEvents.has(e.id));
-        if (added.length && globalThis.toastr) toastr.info(`收好了：${added.map(e=>e.title).join('、')}`, '如常', {timeOut:3000,preventDuplicates:true});
+        if (added.length && globalThis.toastr) toastr.info(`收好了：${added.map(e=>e.title).join('、')}`, '潮汐有信', {timeOut:3000,preventDuplicates:true});
     }
     seenChat=chatKey(c); seenEvents=current;
     view?.refresh();
@@ -108,20 +176,76 @@ const api={
     setStoryDate(date) { if(!date)return api.setDateMode('auto');if(!validDate(date))throw new Error('日期无效');const c=requireChat(), data=chatData(c);data.dateMode='manual';data.manualDate=date;data.manualSince=c.chat.length;c.saveMetadataDebounced();refresh(); },
     saveEvent(event) { const c=requireChat(), data=chatData(c); if (!validDate(event.date) || !String(event.title||'').trim()) throw new Error('请填写名称和有效日期'); data.events ??=[]; data.overrides ??={}; const id=event.id || `manual-${crypto.randomUUID()}`; const record={...event,id,title:String(event.title).trim(),source:event.source||'manual'}; if (record.source==='auto' || id.startsWith('auto-') || id.startsWith('smart-')) data.overrides[id]=record; else { const i=data.events.findIndex(e=>e.id===id); if(i<0) data.events.push(record); else data.events[i]=record; } c.saveMetadataDebounced(); refresh(); },
     deleteEvent(id) { const c=requireChat(), d=chatData(c); d.events=(d.events||[]).filter(e=>e.id!==id); d.tombstones ??=[]; if (!d.tombstones.includes(id)) d.tombstones.push(id); c.saveMetadataDebounced(); refresh(); },
-    updateCycle(patch) { const c=requireChat(), opts=settings(c), shared=opts.personaSharing && user_avatar, target=cycleData(c,user_avatar); if (patch.pregnancy) { const old=state().cycle.pregnancy; if (old?.conceivedDate && patch.pregnancy.conceivedDate===null) { resetPregnancy(chatData(c),c.chat,chatKey(c),user_avatar); c.saveMetadataDebounced(); } patch={...patch,pregnancy:{...patch.pregnancy,conceivedDate:patch.pregnancy.conceivedDate===null ? null : (target.pregnancy?.conceivedDate || null)}}; } if (opts.enabled && opts.cycleEnabled && !Object.hasOwn(patch,'enabled') && ['notice','care'].includes(patch.mode)) patch={...patch,enabled:true}; Object.assign(target,patch); shared ? c.saveSettingsDebounced() : c.saveMetadataDebounced(); refresh(); },
+    updateCycle(patch) {
+        const c=requireChat(),opts=settings(c),shared=opts.personaSharing && user_avatar,target=cycleData(c,user_avatar),data=chatData(c),before=state();
+        let metadataChanged=false;
+        const previousLactation=lactationRecord(data,c);
+        if(previousLactation?.postpartum && validDate(patch.anchorDate) && patch.anchorDate<previousLactation.birthDate)
+            throw new Error('经期开始日不能早于宝宝出生那天');
+        if(Object.hasOwn(patch,'lactation')) {
+            const value=patch.lactation;
+            if(!value || typeof value!=='object' || (Object.hasOwn(value,'enabled') && typeof value.enabled!=='boolean')
+                || (Object.hasOwn(value,'description') && typeof value.description!=='string'))throw new Error('泌乳状态无效，请重新填写');
+            if(!before.cycle.lactation.available)throw new Error('现在还不能设置泌乳');
+            const saved=lactationRecord(data,c),pregnancyKey=currentPregnancyIdentity(data,c.chat,chatKey(c),user_avatar,data.cycle?.pregnancy?.conceivedDate);
+            putLactation(data,c,{...saved,pregnancyKey:saved?.postpartum ? null : pregnancyKey,postpartum:!!saved?.postpartum,
+                enabled:Object.hasOwn(value,'enabled') ? value.enabled : !!saved?.enabled,
+                description:Object.hasOwn(value,'description') ? value.description.trim().slice(0,160) : saved?.description || ''});
+            metadataChanged=true;
+            const {lactation:ignored,...remaining}=patch;patch=remaining;
+        }
+        const saved=lactationRecord(data,c);
+        if(saved?.postpartum && !saved.periodResumed && validDate(patch.anchorDate) && patch.anchorDate>=saved.birthDate) {
+            putLactation(data,c,{...saved,periodResumed:true});metadataChanged=true;
+        }
+        if (patch.pregnancy) {
+            const old=before.cycle.pregnancy;
+            if (old?.conceivedDate && patch.pregnancy.conceivedDate===null) {resetPregnancy(data,c.chat,chatKey(c),user_avatar);putLactation(data,c,null);metadataChanged=true;}
+            const {registration:ignored,...pregnancy}=patch.pregnancy;
+            patch={...patch,pregnancy:{...pregnancy,conceivedDate:shared ? (target.pregnancy?.conceivedDate ?? null)
+                : patch.pregnancy.conceivedDate===null && !old?.registration ? null : (target.pregnancy?.conceivedDate || null)}};
+        }
+        if (opts.enabled && opts.cycleEnabled && !Object.hasOwn(patch,'enabled') && ['notice','care'].includes(patch.mode)) patch={...patch,enabled:true};
+        if(Object.keys(patch).length) {Object.assign(target,patch);shared ? c.saveSettingsDebounced() : c.saveMetadataDebounced();}
+        if(metadataChanged)c.saveMetadataDebounced();
+        refresh();
+    },
     getConnections() { let profiles=[]; try { profiles=context().ConnectionManagerRequestService.getSupportedProfiles().map(p=>({id:p.id,name:p.name})); } catch { /* 酒馆连接不可用时仍列出独立接口 */ } return [...profiles,...customConnections.list().map(({id,name})=>({id,name}))]; },
     listModels(profileId) { return listModels(context(),String(profileId || ''),customConnections,stOpenAI); },
     listCustomConnections() { return customConnections.list(); },
     saveCustomConnection(data) { const id=customConnections.save(data); refresh(); return id; },
     deleteCustomConnection(id) { customConnections.delete(id); refresh(); },
-    async recognizeOnce() { const c=requireChat(), id=chatKey(c), hash=hashMessages(c), index=c.chat.length, opts=settings(c); const custom=opts.smartProfileId?.startsWith(CUSTOM_PREFIX) ? customConnections.resolve(opts.smartProfileId) : null; const saved=opts.smartProfileId && !custom ? getSavedProfile(c,opts.smartProfileId,stOpenAI) : null; recognizing++; try { const character=c.characters?.[c.characterId], card=[character?.description,character?.personality,character?.scenario,character?.data?.description,character?.data?.scenario].filter(Boolean).join('\n'), names={user:c.name1||c.userName||'玩家',character:c.name2||character?.name||'角色'};const allowed=principalWeatherNames(names,card);const result=await recognize(c,opts,c.chat,custom,stOpenAI,saved,{names:allowed,allowCharacterAlias:allowed.includes(names.character)}); const now=context(); if (chatKey(now)!==id || hashMessages(now)!==hash) throw new Error('聊天已变化，识别结果未保存'); const d=chatData(now); d.smart ??=[]; d.smart=d.smart.filter(x=>x.prefix!==hash); d.smart.push({...result,index,prefix:hash}); now.saveMetadataDebounced(); refresh(); return result; } finally { recognizing--; } },
+    async recognizeOnce() { const c=requireChat(), id=chatKey(c), persona=user_avatar, hash=hashMessages(c), roles=hashRoles(c), index=c.chat.length, opts=settings(c); const custom=opts.smartProfileId?.startsWith(CUSTOM_PREFIX) ? customConnections.resolve(opts.smartProfileId) : null; const saved=opts.smartProfileId && !custom ? getSavedProfile(c,opts.smartProfileId,stOpenAI) : null; recognizing++; try { const character=c.characters?.[c.characterId], card=[character?.description,character?.personality,character?.scenario,character?.data?.description,character?.data?.scenario].filter(Boolean).join('\n'), names={user:c.name1||c.userName||'玩家',character:c.name2||character?.name||'角色'};const allowed=principalWeatherNames(names,card);const result=await recognize(c,opts,c.chat,custom,stOpenAI,saved,{names:allowed,identity:{user:names.user,character:c.groupId!=null?'':names.character},allowCharacterAlias:allowed.includes(names.character)}); const now=context(); if (chatKey(now)!==id || hashMessages(now)!==hash || hashRoles(now)!==roles) throw new Error('聊天已变化，识别结果未保存'); const nowCharacter=now.characters?.[now.characterId], nowNames={user:now.name1||now.userName||'玩家',character:now.name2||nowCharacter?.name||'角色'};if(user_avatar!==persona||nowNames.user!==names.user||nowNames.character!==names.character)throw new Error('玩家或角色已变化，识别结果未保存'); const d=chatData(now); d.smart ??=[]; d.smart=d.smart.filter(x=>x.prefix!==hash); d.smart.push({...result,index,prefix:hash}); now.saveMetadataDebounced(); refresh(); return result; } finally { recognizing--; } },
     tryPregnancy() {const c=requireChat(),s=state(),result=tryManualPregnancy(chatData(c),c.chat,chatKey(c),user_avatar,s.cycle,s.settings,s.storyDate);if(result.conceived){c.saveMetadataDebounced();refresh();}return result;},
+    registerPregnancy(weeks,days) {
+        const c=requireChat(),s=state(),data=chatData(c),saved=lactationRecord(data,c);
+        const oldKey=currentPregnancyIdentity(data,c.chat,chatKey(c),user_avatar,data.cycle?.pregnancy?.conceivedDate);
+        registerPregnancy(data,c.chat,chatKey(c),user_avatar,s.storyDate,weeks,days);
+        if(saved) {
+            if(oldKey && !saved.postpartum)putLactation(data,c,{...saved,pregnancyKey:currentPregnancyIdentity(data,c.chat,chatKey(c),user_avatar)});
+            else putLactation(data,c,null);
+        }
+        c.saveMetadataDebounced();refresh();
+    },
+    endPregnancy(kind='cancel') {
+        const c=requireChat(),s=state(),data=chatData(c);
+        if(!['birth','cancel'].includes(kind))throw new TypeError();
+        if(kind==='birth' && !s.cycleInfo?.pregnancy)throw new Error('当前没有进行中的孕期');
+        const saved=lactationRecord(data,c);
+        resetPregnancy(data,c.chat,chatKey(c),user_avatar);
+        if(kind==='birth')putLactation(data,c,{postpartum:true,periodResumed:false,birthDate:s.storyDate,pregnancyKey:null,enabled:!!saved?.enabled,description:saved?.description || ''});
+        else putLactation(data,c,null);
+        c.saveMetadataDebounced();refresh();
+    },
 };
 
-function onChatChanged() { const c=context(); observedChat=chatKey(c); observedCount=c.chat.length; requestCheck=null; requestCheckChat=null; activeRequest=null; refresh(); }
+function onChatChanged() { const c=context(); climateGeneration=null;observedChat=chatKey(c); observedCount=c.chat.length; requestCheck=null; requestCheckChat=null; activeRequest=null; refresh(); }
 function expectedFor(s) { return expectedLines(s,(kind,mode)=>kind==='date' ? getDatePromptView(s,mode) : kind==='weather'?getWeatherPromptView(s,mode):getPromptView(s,kind,mode)); }
 function showRequestCheck() { try { view?.refresh(); } catch { /* 核对结果不能影响生成 */ } }
 function onGenerationStarted(type,options,dryRun) {
+    const c=context();
+    climateGeneration=!dryRun && type!=='quiet' && !options?.quiet_prompt && !recognizing && ['normal','regenerate','swipe','continue','group_chat'].includes(type)
+        ? {chat:chatKey(c),collecting:true,captured:false,hints:[]} : null;
     const refreshed=refresh();
     if (dryRun || type==='quiet' || options?.quiet_prompt || !['normal','regenerate','swipe','continue','group_chat'].includes(type)) { activeRequest=null; return; }
     try {
@@ -136,6 +260,7 @@ function onGenerationStarted(type,options,dryRun) {
     showRequestCheck();
 }
 function onGenerationData(data,dryRun) {
+    if(climateGeneration?.chat===chatKey(context()))climateGeneration.collecting=false;
     try {
         const c=context(), active=activeRequest;
         if (!active || dryRun || recognizing || active.chat!==chatKey(c) || active.api!==c.mainApi) return;
@@ -144,6 +269,13 @@ function onGenerationData(data,dryRun) {
         const s=state(); requestCheck=checkAssembled(expectedFor(s),data,c.mainApi,true);
         showRequestCheck();
     } catch { activeRequest=null; requestCheck={date:'unknown',cycle:'unknown',anniversaries:'unknown'}; showRequestCheck(); }
+}
+function onWorldInfoActivated(entries) {
+    const c=context(),opts=settings(c),run=climateGeneration;
+    if(!run?.collecting || run.captured || run.chat!==chatKey(c) || recognizing || !opts.enabled || !opts.weatherEnabled || !opts.weatherAuto || !Array.isArray(entries))return;
+    run.captured=true;
+    try {run.hints=worldClimateHints(entries.filter(e=>e && e.disabled!==true && e.disable!==true));} catch {run.hints=[];}
+    if(run.hints.length)refresh();
 }
 function onNewMessage(index,type,fromUser) {
     const c=context(), key=chatKey(c), n=Number(index);
@@ -159,11 +291,13 @@ function onNewMessage(index,type,fromUser) {
 }
 function init() {
     const c=context(); globalData(c); observedChat=chatKey(c); observedCount=c.chat.length; view=uiModule.mountUI(api);
+    globalThis.window?.addEventListener?.('st-baibai-book:ready',onMemoryChanged);
+    globalThis.window?.addEventListener?.('st-baibai-book:changed',onMemoryChanged);
     let extensionName=''; try { extensionName=decodeURIComponent(new URL(import.meta.url).pathname.split('/').at(-2) || ''); } catch { /* 不确定扩展目录时不会自动刷新 */ }
     const notifyUpdate=(status,onReload,onLater)=>{
         if(typeof uiModule.notifyUpdate==='function') {try{const pending=uiModule.notifyUpdate(status,onReload,onLater);pending?.catch?.(()=>{if(status==='confirm')onLater?.();});return;}catch{/* 旧版界面退回酒馆提示 */}}
-        if(status==='confirm'){if(globalThis.confirm?.('如常已更新，现在刷新可能丢失未保存内容。立即刷新吗？'))onReload?.();else onLater?.();}
-        else if(globalThis.toastr?.info) globalThis.toastr.info(status==='available'?'如常有可用更新，可在酒馆扩展管理中更新。':'如常已更新，正在等待当前工作完成。','如常',{timeOut:5000});
+        if(status==='confirm'){if(globalThis.confirm?.('潮汐有信已更新，现在刷新可能丢失未保存内容。立即刷新吗？'))onReload?.();else onLater?.();}
+        else if(globalThis.toastr?.info) globalThis.toastr.info(status==='available'?'潮汐有信有可用更新，可在酒馆扩展管理中更新。':'潮汐有信已更新，正在等待当前工作完成。','潮汐有信',{timeOut:5000});
     };
     reloadGuard=createUpdateReloadGuard({doc:document,location:globalThis.location,getContext:context,extensionName,
         isGenerating:()=>typeof stScript.isGenerating==='function' ? stScript.isGenerating() : (typeof stScript.is_send_press==='boolean' && typeof stGroup.is_group_generating==='boolean' ? stScript.is_send_press || stGroup.is_group_generating : true),
@@ -180,7 +314,8 @@ function init() {
     if (c.eventTypes.MESSAGE_DELETED) c.eventSource.on(c.eventTypes.MESSAGE_DELETED,()=>{ const now=context();observedCount=now.chat.length;if(now.chatId){const d=chatData(now);if(d.dateMode==='manual' && Number.isInteger(d.manualSince) && d.manualSince>now.chat.length){d.manualSince=now.chat.length;now.saveMetadataDebounced();}}refresh(); });
     if (c.eventTypes.PERSONA_CHANGED) c.eventSource.on(c.eventTypes.PERSONA_CHANGED,()=>{requestCheck=null;requestCheckChat=null;activeRequest=null;refresh();});
     if (c.eventTypes.GENERATION_STARTED) c.eventSource.on(c.eventTypes.GENERATION_STARTED,onGenerationStarted);
-    for(const key of ['GENERATION_ENDED','GENERATION_STOPPED']) if(c.eventTypes[key]) c.eventSource.on(c.eventTypes[key],()=>{activeRequest=null;refreshStoryCard();});
+    if (c.eventTypes.WORLD_INFO_ACTIVATED) c.eventSource.on(c.eventTypes.WORLD_INFO_ACTIVATED,onWorldInfoActivated);
+    for(const key of ['GENERATION_ENDED','GENERATION_STOPPED']) if(c.eventTypes[key]) c.eventSource.on(c.eventTypes[key],()=>{activeRequest=null;if(climateGeneration)climateGeneration.collecting=false;refreshStoryCard();});
     for(const key of ['CHARACTER_MESSAGE_RENDERED','USER_MESSAGE_RENDERED','MORE_MESSAGES_LOADED']) if(c.eventTypes[key]) c.eventSource.on(c.eventTypes[key],refreshStoryCard);
     for(const key of ['MESSAGE_EDITED','MESSAGE_SWIPED','MESSAGE_UPDATED']) {
         if(c.eventTypes[key]) c.eventSource.on(c.eventTypes[key],refresh);

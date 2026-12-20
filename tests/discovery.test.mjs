@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { discoveryInstruction } from '../discovery.js';
-import { buildInjection, getPromptView } from '../cycle.js';
+import { discoveryInstruction, DEFAULT_DISCOVERY_TEXTS } from '../discovery.js';
+import { buildInjection, getPromptView, DEFAULT_DISCOVERY_TEXTS as cycleDefaults } from '../cycle.js';
 
 const cycle = () => ({ seed: 'story-a', enabled: true, mode: 'notice',
     pregnancy: { enabled: true, conceivedDate: '2024-01-14' } });
@@ -20,7 +20,7 @@ test('discovery requires an enabled pregnancy and a shared cycle mode', () => {
 
 test('fixed and custom plans are conditional and never assert shared knowledge', () => {
     const c = cycle();
-    for (const [choice, phrase] of [['self', '本人'], ['partner', '伴侣'], ['friend', '朋友'], ['accident', '意外线索']]) {
+    for (const [choice, phrase] of Object.entries(DEFAULT_DISCOVERY_TEXTS)) {
         c.discovery = choice;
         const instruction = discoveryInstruction(c);
         assert.ok(instruction.includes(phrase));
@@ -34,6 +34,8 @@ test('fixed and custom plans are conditional and never assert shared knowledge',
     assert.equal(discoveryInstruction(c), '');
     c.discovery = '__proto__';
     assert.equal(discoveryInstruction(c), '');
+    c.discovery='known';assert.equal(discoveryInstruction(c),'');
+    c.discovery='self';assert.ok(discoveryInstruction(c).includes(DEFAULT_DISCOVERY_TEXTS.self));
 });
 
 test('random plans are stable for the pregnancy seed and do not mutate data', () => {
@@ -50,6 +52,24 @@ test('random plans are stable for the pregnancy seed and do not mutate data', ()
     assert.equal(discoveryInstruction({ ...c, mode: 'custom' }), instruction);
 });
 
+test('四种发现方式可分别编辑，空白恢复默认，随机保留原来的稳定选择',()=>{
+    const c=cycle();assert.deepEqual(cycleDefaults,DEFAULT_DISCOVERY_TEXTS);
+    for(const choice of Object.keys(DEFAULT_DISCOVERY_TEXTS)) {
+        c.discovery=choice;c.discoveryTexts={[choice]:`  自定义 ${choice}\n发现  `};
+        assert.match(discoveryInstruction(c),new RegExp(`自定义 ${choice} 发现`));
+        c.discoveryTexts[choice]='  ';assert.ok(discoveryInstruction(c).includes(DEFAULT_DISCOVERY_TEXTS[choice]));
+    }
+    c.discovery='random';delete c.discoveryTexts;
+    const original=discoveryInstruction(c),selected=Object.keys(DEFAULT_DISCOVERY_TEXTS).find(k=>original.includes(DEFAULT_DISCOVERY_TEXTS[k]));
+    c.discoveryTexts=Object.fromEntries(Object.keys(DEFAULT_DISCOVERY_TEXTS).map(k=>[k,`编辑 ${k}`]));
+    const saved=structuredClone(c);assert.ok(discoveryInstruction(c).includes(`编辑 ${selected}`));assert.equal(discoveryInstruction(c),discoveryInstruction(c));assert.deepEqual(c,saved);
+    const state={cycle:c,storyDate:'2024-01-21',settings:{}};
+    assert.ok(buildInjection(state).includes(`编辑 ${selected}`));assert.ok(getPromptView(state,'cycle','notice').example.includes(`编辑 ${selected}`));
+    c.discovery='custom';c.discoveryText='独立的自定义安排';assert.ok(discoveryInstruction(c).includes(c.discoveryText));
+    c.mode='player';assert.equal(discoveryInstruction(c),'');
+    c.mode='notice';c.discovery='self';c.discoveryTexts.self='长'.repeat(170);assert.ok(!discoveryInstruction(c).includes('长'.repeat(161)));
+});
+
 test('pregnancy preview and injection share the discovery plan and custom template', () => {
     const c = { ...cycle(), mode: 'custom', discovery: 'custom', discoveryText: '由朋友在整理照片时察觉',
         templates: { custom: '场景提示：{内容}' } };
@@ -58,7 +78,7 @@ test('pregnancy preview and injection share the discovery plan and custom templa
     const example = getPromptView(state, 'cycle', 'custom').example;
     assert.equal(actual, buildInjection(state));
     assert.equal(example, actual);
-    assert.match(actual, /^场景提示：孕期：2周0天；发现安排：由朋友在整理照片时察觉/);
+    assert.match(actual, /^场景提示：孕期：2周0天；孕早期；.*；发现安排：由朋友在整理照片时察觉/);
     state.storyDate = '2024-01-21';
     assert.ok(buildInjection(state).includes(discoveryInstruction(c)));
     assert.match(buildInjection(state), /孕期：3周0天/);

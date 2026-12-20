@@ -10,7 +10,9 @@ export function getDatePromptView(state,mode) {
     const template=configured || DEFAULT_DATE_TEMPLATE;
     const enabled=s.enabled!==false && s.injectEnabled!==false && s.timeEnabled!==false;
     const selected=s.dateMode || 'notice';
+    const date=state?.storyDateLabel || state?.storyDate;
+    const content=[date,state?.storyTime].filter(Boolean).join(' ');
     return {template,defaultTemplate:DEFAULT_DATE_TEMPLATE,
-        actual:enabled && selected===mode && mode!=='player' && mode!=='off' ? render(template,state?.storyDate) : '',
+        actual:enabled && selected===mode && mode!=='player' && mode!=='off' ? render(template,content) : '',
         example:mode==='off' ? '已关闭剧情日发送。' : mode==='player' ? '仅玩家查看，不发送提示词。' : render(template,'2025-03-10')};
 }

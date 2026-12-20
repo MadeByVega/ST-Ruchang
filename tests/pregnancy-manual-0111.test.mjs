@@ -1,11 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {tryManualPregnancy,currentConception,resetPregnancy,considerPregnancy} from '../pregnancy.js';
-import {getCycleInfo,buildInjection,evaluatePregnancy} from '../cycle.js';
+import {tryManualPregnancy,currentConception,currentPregnancySnapshot,resetPregnancy,considerPregnancy} from '../pregnancy.js';
+import {getCycleInfo,buildInjection,evaluatePregnancy,DEFAULT_DISCOVERY_TEXTS} from '../cycle.js';
 
 const date='2026-01-10',chat=[{mes:'普通聊天',send_date:'one'}],settings={enabled:true,cycleEnabled:true};
 const cycle={enabled:true,mode:'notice',seed:'manual',discovery:'partner',pregnancy:{enabled:true,mode:'fixed',probability:1,conceivedDate:null}};
 const never={...cycle,pregnancy:{...cycle.pregnancy,probability:0}};
+
+test('没有该人设的成功判定时不扫描聊天正文',()=>{
+ const message={is_user:false};Object.defineProperty(message,'mes',{get(){throw new Error('不应读取正文');}});
+ assert.equal(currentPregnancySnapshot({pregnancyAttempts:[{chat:'other',persona:'p',conceived:true}]},[message],'a','p').identity,null);
+ assert.equal(currentConception({pregnancyAttempts:[{chat:'a',persona:'p',conceived:false}]},[message],'a','p'),null);
+});
 
 test('手动试算未中不写，同日同概率固定，成功只记当前聊天和 Persona',()=>{
  const data={};
@@ -39,7 +45,7 @@ test('手动成功沿用孕周、预产期、发现安排及仅用户权限',()=
  const effective={...cycle,pregnancy:{...cycle.pregnancy,conceivedDate:currentConception(data,chat,'chat-a','persona-a')}};
  const state={settings:{...settings,injectEnabled:true},cycle:effective,storyDate:'2026-01-17',events:[]};
  const info=getCycleInfo(effective,state.storyDate);assert.equal(info.pregnancy.weeks,3);assert.equal(info.pregnancy.dueDate,'2026-10-03');
- const prompt=buildInjection(state);assert.equal(prompt.includes('孕期：3周0天'),true);assert.equal(prompt.includes('由伴侣先察觉'),true);assert.equal(prompt.includes('虚构孕期'),false);
+ const prompt=buildInjection(state);assert.equal(prompt.includes('孕期：3周0天'),true);assert.equal(prompt.includes(DEFAULT_DISCOVERY_TEXTS.partner),true);assert.equal(prompt.includes('虚构孕期'),false);
  assert.equal(buildInjection({...state,cycle:{...effective,mode:'player'}}),'');
 });
 
