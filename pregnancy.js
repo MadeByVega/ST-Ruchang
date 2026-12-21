@@ -1,7 +1,7 @@
-import { evaluatePregnancy, isPregnancyOpportunity } from './cycle.js?v=0.1.18';
-import { fingerprint, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.18';
-import { pregnancyStoryFloorKey } from './pregnancy-story.js?v=0.1.18';
-export { detectStoryPregnancy, hasSuspectedStoryPregnancy } from './pregnancy-story.js?v=0.1.18';
+import { evaluatePregnancy, isPregnancyOpportunity } from './cycle.js?v=0.1.19';
+import { fingerprint, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.19';
+import { pregnancyStoryFloorKey } from './pregnancy-story.js?v=0.1.19';
+export { detectStoryPregnancy, hasSuspectedStoryPregnancy } from './pregnancy-story.js?v=0.1.19';
 
 // A result belongs to the exact visible character message in this chat/persona.
 function token(message,index) { return `${message.is_user?'user':'character'}:${fingerprint(message.send_date || `index:${index}`)}:${fingerprint(message.mes || '')}`; }
@@ -87,4 +87,19 @@ export function tryManualPregnancy(data,chat,chatId,persona,cycle,settings,date)
     const result=evaluatePregnancy(cycle,{date,id:`${chatId}:${persona}:${date}`});
     if(result.conceived) data.pregnancyManual=[...(data.pregnancyManual||[]),{chat:chatId,persona,date}];
     return result;
+}
+
+// Only a clear named recipient can override the single-profile legacy behavior.
+// Mentioning two participants does not identify who could become pregnant.
+export function pregnancyOpportunityOwner(message,names={}) {
+    const text=typeof message?.mes==='string'?message.mes:'';
+    const named=(name)=>{
+        if(typeof name!=='string' || !name.trim())return false;
+        const escaped=name.trim().replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+        const target=new RegExp(`(?:${escaped}(?:的体内|体内|的身体里)|(?:射入|进入|注入|留在)${escaped}(?:的体内|体内|的身体里)|${escaped}被[^。！？!?；;\\n]{0,35}(?:射入|内射|注入|贯穿))`);
+        return text.split(/[。！？!?；;\n]/).some(sentence=>isPregnancyOpportunity(sentence) && target.test(sentence));
+    };
+    if(names.user && names.character && (names.user.includes(names.character)||names.character.includes(names.user)))return 'ambiguous';
+    const user=named(names.user),character=named(names.character);
+    return user===character ? null : user ? 'user' : 'character';
 }

@@ -1,5 +1,7 @@
-import { discoveryInstruction } from './discovery.js?v=0.1.18';
-export { DEFAULT_DISCOVERY_TEXTS } from './discovery.js?v=0.1.18';
+import { discoveryInstruction } from './discovery.js?v=0.1.19';
+import { SPECIAL_PRESETS, CHARACTER_TEMPLATES } from './profile-copy.js?v=0.1.19';
+export { SPECIAL_PRESETS, CHARACTER_TEMPLATES, CHARACTER_DISCOVERY_TEXTS } from './profile-copy.js?v=0.1.19';
+export { DEFAULT_DISCOVERY_TEXTS } from './discovery.js?v=0.1.19';
 
 // Fictional story simulation. All dates are story dates in UTC day units.
 const DAY = 86400000;
@@ -34,6 +36,7 @@ export const DEFAULT_PHASE_PROBABILITIES = Object.freeze({
     period: 0.02, follicular: 0.10, ovulation: 0.30, luteal: 0.03,
 });
 const MODES = new Set(['player', 'notice', 'care', 'custom']);
+const SPECIAL_KINDS = new Set(['custom']);
 
 function parseDate(value) {
     if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
@@ -75,6 +78,42 @@ function integer(value, fallback, min, max) {
 
 function cleanText(value, fallback = '') {
     return typeof value === 'string' ? value.trim().replace(/\s+/g, ' ').slice(0, 160) : fallback;
+}
+
+/** Return an independent, normalized copy. Each kind keeps its own anchor and stages. */
+export function getSpecialProfile(cycle, kind = cycle?.kind) {
+    if (!SPECIAL_KINDS.has(kind)) return null;
+    const saved = cycle?.specialProfiles?.[kind], preset = SPECIAL_PRESETS[kind];
+    const source = Array.isArray(saved?.stages) && saved.stages.length ? saved.stages : preset.stages;
+    const stages = source.slice(0, 12).map((stage, index) => {
+        const fallback = preset.stages[index] || preset.stages[0];
+        return { name: cleanText(stage?.name) || fallback.name,
+            days: integer(stage?.days, fallback.days, 1, 365),
+            description: typeof stage?.description === 'string' ? cleanText(stage.description) : fallback.description };
+    });
+    return { anchorDate: parseDate(saved?.anchorDate) !== null ? saved.anchorDate : null,
+        length: stages.reduce((total, stage) => total + stage.days, 0), stages };
+}
+
+function specialCycleInfo(cycle, storyDate, today, lactation) {
+    const profile = getSpecialProfile(cycle);
+    if (!profile || today === null) return null;
+    // Each profile starts at a stable seeded offset until an anchor is set.
+    const anchor = parseDate(profile.anchorDate) ?? (parseDate('2000-01-01')
+        + Math.floor(draw(typeof cycle.seed === 'string' ? cycle.seed : 'ruchang', 'special-initial', cycle.kind) * profile.length));
+    const offset = ((today - anchor) % profile.length + profile.length) % profile.length;
+    let start = 0, index = 0;
+    while (index < profile.stages.length - 1 && offset >= start + profile.stages[index].days) {
+        start += profile.stages[index].days;
+        index++;
+    }
+    const stage = profile.stages[index], next = profile.stages[(index + 1) % profile.stages.length];
+    return { date: storyDate, kind: cycle.kind, day: offset + 1, length: profile.length, phase: 'special',
+        phaseName: stage.name, phaseDay: offset - start + 1, description: stage.description,
+        periodStart: null, nextPeriodDate: null, daysUntilNextPeriod: null, ovulationDate: null,
+        nextPhaseName: profile.stages.length > 1 ? next.name : null,
+        nextPhaseDate: profile.stages.length > 1 ? formatDate(today + start + stage.days - offset) : null,
+        reactions: [], pregnancy: null, postpartum: false, lactation };
 }
 
 /** Existing enabled records predate scheduling and keep their immediate behavior. */
@@ -152,6 +191,7 @@ export function getCycleInfo(cycle, storyDate, pregnancyVariationKey = '') {
                 ageKind:'exact',months:null,elapsedDays:null,displayMonths:Math.max(1,Math.round(gestation/30.44)) }, postpartum:false,lactation,
         };
     }
+    if (SPECIAL_KINDS.has(cycle.kind)) return specialCycleInfo(cycle, storyDate, today, lactation);
     const seed = typeof cycle.seed === 'string' ? cycle.seed : 'ruchang';
     const baseLength = integer(cycle.length, 28, 14, 90);
     const manualAnchor = parseDate(cycle.anchorDate);
@@ -211,6 +251,8 @@ export function getCycleInfo(cycle, storyDate, pregnancyVariationKey = '') {
 /** Phase weights use the complete story cycle even when ovulation is hidden in the UI. */
 export function pregnancyChance(cycle, storyDate) {
     const pregnancy = cycle?.pregnancy;
+    // Special cycles never inherit the regular cycle's phase weights.
+    if (SPECIAL_KINDS.has(cycle?.kind)) return { phase: null, probability: probability(pregnancy?.probability) };
     const phase = cycle && parseDate(storyDate) !== null
         ? getCycleInfo({ ...cycle, enabled: true, ovulationEnabled: true, pregnancy: null }, storyDate)?.phase ?? null : null;
     if (pregnancy?.mode !== 'phase') return { phase, probability: probability(pregnancy?.probability) };
@@ -275,13 +317,37 @@ function anniversaryNotes(events, storyDate) {
     });
 }
 
-function sharedFacts(state) {
-    const facts = { cycle: '', anniversaries: '' };
-    if (!state || state.settings?.enabled === false || state.settings?.injectEnabled === false) return facts;
-    const info = state.settings?.cycleEnabled === false ? null : getCycleInfo(state.cycle, state.storyDate, state.pregnancyVariationKey);
-    if (info && !(state.cycleSharingSuppressed && info.phase)) {
-        facts.cycle = cycleFacts(info, state.cycle, !!state.storyDateLabel, state.discoveryPartnerName);
+function profileFor(state, owner = state?.settings?.advancedMode === true && state?.cycleOwner === 'character' ? 'character' : 'user') {
+    const advanced = state?.settings?.advancedMode === true;
+    if (!advanced && owner === 'character') return null;
+    if (state?.cycleProfiles && typeof state.cycleProfiles === 'object') {
+        const profile = state.cycleProfiles[owner];
+        return profile && profile.available !== false ? { ...profile, owner, identified: advanced,
+            cycle: !advanced && profile.cycle ? { ...profile.cycle, kind: 'regular' } : profile.cycle } : null;
     }
+    return owner === 'user' && state?.cycle ? { ...state, owner, identified: false,
+        cycle: !advanced ? { ...state.cycle, kind: 'regular' } : state.cycle } : null;
+}
+
+function profileLabel(profile, identifyUser) {
+    if (!profile?.identified) return '';
+    if (profile.owner === 'user' && !identifyUser) return '';
+    const role = profile.owner === 'character' ? '角色' : '玩家';
+    const name = cleanText(profile.name).slice(0, 40);
+    return name ? `${role}（${name}）：` : `${role}：`;
+}
+
+function profileFacts(state, profile) {
+    if (!profile || state?.settings?.enabled === false || state?.settings?.injectEnabled === false
+        || state?.settings?.cycleEnabled === false) return '';
+    const info = getCycleInfo(profile.cycle, state.storyDate, profile.pregnancyVariationKey);
+    if (!info || (profile.cycleSharingSuppressed && info.phase)) return '';
+    return cycleFacts(info, profile.cycle, !!state.storyDateLabel, profile.discoveryPartnerName, profile.owner);
+}
+
+function sharedFacts(state, includeCycle = true) {
+    const facts = { cycle: includeCycle ? profileFacts(state, profileFor(state)) : '', anniversaries: '' };
+    if (!state || state.settings?.enabled === false || state.settings?.injectEnabled === false) return facts;
     const anniversary = state.settings?.anniversaries;
     if (anniversary?.enabled === true && state.settings?.calendarEnabled !== false && parseDate(state.storyDate)!==null) {
         const notes = anniversaryNotes(state.events, state.storyDate);
@@ -290,12 +356,12 @@ function sharedFacts(state) {
     return facts;
 }
 
-function cycleFacts(info, cycle, hideDates = false, partnerName = '角色') {
+function cycleFacts(info, cycle, hideDates = false, partnerName = '角色', owner = 'user') {
     const lactation=info.lactation ? `泌乳：${info.lactation}` : '';
     if (info.pregnancy) {
         const discoveryDate=cycle.pregnancy?.registration?.date || cycle.pregnancy?.story?.date;
         const discoveryCycle=discoveryDate ? {...cycle,pregnancy:{...cycle.pregnancy,conceivedDate:discoveryDate}} : cycle;
-        const discovery = discoveryInstruction(discoveryCycle,partnerName);
+        const discovery = discoveryInstruction(discoveryCycle,partnerName,owner);
         const pregnancy=info.pregnancy;
         const months=pregnancy.displayMonths;
         const monthText=Number.isInteger(months) ? `${months}个月` : `${Math.floor(months)}个半月`;
@@ -306,7 +372,9 @@ function cycleFacts(info, cycle, hideDates = false, partnerName = '角色') {
     if (!info.phase) return info.postpartum ? ['产后',lactation].filter(Boolean).join('；') : lactation;
     const details = [];
     const periodName = cleanText(cycle?.phaseNames?.period) || DEFAULT_NAMES.period;
-    if (info.phase === 'period') {
+    if (info.phase === 'special') {
+        details.push(`当前阶段：${info.phaseName}，阶段第${info.phaseDay}天`);
+    } else if (info.phase === 'period') {
         const start = info.periodStart && !hideDates ? `，本次开始于${info.periodStart}` : '';
         details.push(`${periodName}第${info.day}天${start}`);
         if (cycle?.periodPreference === 'avoid') details.push(`${periodName}期间避免插入式情节，尊重当下意愿`);
@@ -324,12 +392,13 @@ function cycleFacts(info, cycle, hideDates = false, partnerName = '角色') {
 }
 
 function promptConfig(state, kind) {
-    if (kind === 'cycle') return state?.cycle;
+    if (kind === 'cycle') return profileFor(state)?.cycle;
     if (kind === 'anniversaries') return state?.settings?.anniversaries;
     return null;
 }
 
-function defaultTemplate(config, mode) {
+function defaultTemplate(config, mode, owner = 'user') {
+    if (owner === 'character' && Object.hasOwn(CHARACTER_TEMPLATES, mode)) return CHARACTER_TEMPLATES[mode];
     if (mode === 'player' || mode === 'notice') return '{内容}';
     if (mode === 'care') return '{内容}。可自然表达关心，避免生硬重复。';
     if (mode === 'custom') {
@@ -352,44 +421,62 @@ function renderPrompt(template, facts) {
     });
 }
 
+function configuredLine(config, mode, facts, profile, identifyUser = false) {
+    if (!config || !MODES.has(mode) || mode === 'player') return '';
+    const saved = typeof config.templates?.[mode] === 'string' ? config.templates[mode].trim() : '';
+    const line = renderPrompt(saved || defaultTemplate(config, mode, profile?.owner), facts);
+    return line ? `${profileLabel(profile, identifyUser)}${line}` : '';
+}
+
+function characterLine(state) {
+    const profile = profileFor(state, 'character'), config = profile?.cycle;
+    return configuredLine(config, config?.mode ?? 'notice', profileFacts(state, profile), profile);
+}
+
 /** View editable templates and the exact currently shared line for one module. */
 export function getPromptView(state, kind, mode) {
     const config = promptConfig(state, kind);
     if (!config || !MODES.has(mode)) return { template: '', defaultTemplate: '', actual: '', example: '' };
-    const fallback = defaultTemplate(config, mode);
+    const profile = kind === 'cycle' ? profileFor(state) : null;
+    const fallback = defaultTemplate(config, mode, profile?.owner);
     const saved = typeof config.templates?.[mode] === 'string' ? config.templates[mode].trim() : '';
     const template = saved || fallback;
     const activeMode = config.mode ?? 'notice';
     const facts = sharedFacts(state)[kind];
-    const actual = mode === activeMode && mode !== 'player' ? renderPrompt(template, facts) : '';
-    const exampleCycle = { anchorDate: '2024-01-01', length: state?.cycle?.length,
-        periodLength: state?.cycle?.periodLength, phaseNames: state?.cycle?.phaseNames,
-        phaseDescriptions: state?.cycle?.phaseDescriptions, periodPreference: state?.cycle?.periodPreference };
-    const currentCycleInfo = kind === 'cycle' ? getCycleInfo(state?.cycle, state?.storyDate, state?.pregnancyVariationKey) : null;
+    const identifyUser = profile?.identified && profile.owner === 'user' && !!characterLine(state);
+    const actual = mode === activeMode && mode !== 'player' ? configuredLine(config, mode, facts, profile, identifyUser) : '';
+    if (profile?.identified) {
+        const example = mode === 'player' ? '仅玩家查看，不发送提示词。' : configuredLine(config, mode, facts, profile, identifyUser);
+        return { template, defaultTemplate: fallback, actual, example };
+    }
+    const exampleCycle = { anchorDate: '2024-01-01', length: config.length,
+        periodLength: config.periodLength, phaseNames: config.phaseNames,
+        phaseDescriptions: config.phaseDescriptions, periodPreference: config.periodPreference,
+        kind: config.kind, specialProfiles: config.specialProfiles };
+    const currentCycleInfo = kind === 'cycle' ? getCycleInfo(config, state?.storyDate, profile?.pregnancyVariationKey) : null;
     let exampleDate = '2024-01-01';
     if (currentCycleInfo?.pregnancy) {
-        exampleCycle.seed = state.cycle.seed;
-        exampleCycle.discovery = state.cycle.discovery;
-        exampleCycle.discoveryText = state.cycle.discoveryText;
-        exampleCycle.discoveryTexts = state.cycle.discoveryTexts;
-        exampleCycle.pregnancy = { ...state.cycle.pregnancy, enabled: true };
+        exampleCycle.seed = config.seed;
+        exampleCycle.discovery = config.discovery;
+        exampleCycle.discoveryText = config.discoveryText;
+        exampleCycle.discoveryTexts = config.discoveryTexts;
+        exampleCycle.pregnancy = { ...config.pregnancy, enabled: true };
         exampleDate = state.storyDate;
     }
     const exampleFacts = kind === 'cycle'
-        ? cycleFacts(getCycleInfo(exampleCycle, exampleDate, state?.pregnancyVariationKey), exampleCycle, !!state?.storyDateLabel, state?.discoveryPartnerName) : '相遇：第100天里程碑';
+        ? cycleFacts(getCycleInfo(exampleCycle, exampleDate, profile?.pregnancyVariationKey), exampleCycle, !!state?.storyDateLabel, profile?.discoveryPartnerName) : '相遇：第100天里程碑';
     const example = mode === 'player' ? '仅玩家查看，不发送提示词。' : renderPrompt(template, exampleFacts);
     return { template, defaultTemplate: fallback, actual, example };
 }
 
 /** Return only explicitly shared story facts; examples and private settings never appear. */
 export function buildInjection(state) {
-    const facts = sharedFacts(state);
-    return ['cycle', 'anniversaries'].flatMap(kind => {
-        const config = promptConfig(state, kind);
-        const mode = config?.mode ?? 'notice';
-        if (!config || !MODES.has(mode) || mode === 'player') return [];
-        const saved = typeof config.templates?.[mode] === 'string' ? config.templates[mode].trim() : '';
-        const line = renderPrompt(saved || defaultTemplate(config, mode), facts[kind]);
-        return line ? [line] : [];
-    }).join('\n');
+    const facts = sharedFacts(state, false);
+    const character = characterLine(state), profile = profileFor(state, 'user'), config = profile?.cycle;
+    const user = configuredLine(config, config?.mode ?? 'notice', profileFacts(state, profile), profile, !!character);
+    const lines = [user, character].filter(Boolean);
+    const anniversaries = promptConfig(state, 'anniversaries');
+    const line = configuredLine(anniversaries, anniversaries?.mode ?? 'notice', facts.anniversaries);
+    if (line) lines.push(line);
+    return lines.join('\n');
 }

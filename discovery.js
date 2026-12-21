@@ -1,3 +1,5 @@
+import { CHARACTER_DISCOVERY_TEXTS } from './profile-copy.js?v=0.1.19';
+
 // Story-only discovery instructions. The caller also gates on global settings
 // and the current story date before including this in a cycle notification.
 export const DEFAULT_DISCOVERY_TEXTS = Object.freeze({
@@ -12,7 +14,8 @@ function safePartnerName(value) {
     return name && name.length<=24 && /^[\p{L}\p{N}·・._ -]+$/u.test(name) && /\p{L}/u.test(name)
         && !/(?:多人|多角色|多主角|群像|合卡|双人|双主角|\band\b)/i.test(name) && !/[和与]/.test(name.slice(1,-1)) ? name : '角色';
 }
-function defaultPlan(choice,partnerName) {
+function defaultPlan(choice,partnerName,owner) {
+    if (owner === 'character') return CHARACTER_DISCOVERY_TEXTS[choice];
     return choice==='partner' ? safePartnerName(partnerName)+DEFAULT_DISCOVERY_TEXTS.partner.slice(2) : DEFAULT_DISCOVERY_TEXTS[choice];
 }
 
@@ -37,7 +40,7 @@ function discoveryIndex(seed, date) {
 }
 
 /** A conditional narrative plan, never a claim that anyone already knows. */
-export function discoveryInstruction(cycle,partnerName='角色') {
+export function discoveryInstruction(cycle,partnerName='角色',owner='user') {
     if (!cycle || cycle.enabled === false || cycle.pregnancy?.enabled !== true
         || !validDate(cycle.pregnancy.conceivedDate)
         || !['notice', 'care', 'custom'].includes(cycle.mode ?? 'notice')) return '';
@@ -53,9 +56,9 @@ export function discoveryInstruction(cycle,partnerName='角色') {
         const seed = typeof cycle.seed === 'string' ? cycle.seed : 'ruchang';
         const keys = Object.keys(DEFAULT_DISCOVERY_TEXTS);
         const selected=keys[discoveryIndex(seed, cycle.pregnancy.conceivedDate)];
-        plan = cleanText(cycle.discoveryTexts?.[selected]) || defaultPlan(selected,partnerName);
+        plan = cleanText(cycle.discoveryTexts?.[selected]) || defaultPlan(selected,partnerName,owner);
     } else if (Object.hasOwn(DEFAULT_DISCOVERY_TEXTS, choice)) {
-        plan = cleanText(cycle.discoveryTexts?.[choice]) || defaultPlan(choice,partnerName);
+        plan = cleanText(cycle.discoveryTexts?.[choice]) || defaultPlan(choice,partnerName,owner);
     } else {
         return '';
     }

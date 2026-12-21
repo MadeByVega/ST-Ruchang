@@ -1,5 +1,5 @@
 // Read explicit current-story pregnancy facts only; no model requests or writes.
-import { fingerprint, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.18';
+import { fingerprint, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.19';
 const NUM={零:0,〇:0,一:1,二:2,两:2,三:3,四:4,五:5,六:6,七:7,八:8,九:9,十:10};
 function number(s) {
     if(/^\d+(?:\.5)?$/.test(s))return Number(s);
@@ -20,6 +20,8 @@ function clean(text) {
 }
 const PREG=/怀孕|怀有身孕|怀着身孕|已有身孕|有了身孕|身怀六甲|有孕|(?:已有|已怀|怀有|有)(?:\d{1,2}(?:\.5)?|[零〇一二两三四五六七八九十]{1,3})(?:个半月|个月半|半月|(?:个)?月半?)身孕|孕[零〇一二两三四五六七八九十\d]{1,3}周/;
 const REJECT=/[？?]|回忆|回想|想起|曾经|当年|过去(?:曾|的|几年|多年|一段|我|你|她|他|玩家|怀孕|怀过)|以前|此前|那时|从前|已生|生下|生完|分娩|生产后|产后|流产|引产|堕胎|失去孩子|没有怀|没怀|未怀|并未怀|不曾怀|不会怀|不是怀|没有身孕|没了身孕|不再怀|假如|假使|如果|倘若|倘使|万一|要是|若有|若是|可能|也许|或许|疑似|怀疑|担心|猜测|听说|得知|打算|准备|计划|将来|以后|明天|想要怀|希望怀|想怀|是否|是不是|示例|例如|举例|假设/;
+// Qualifiers apply across comma-separated clauses within the same sentence.
+const NONFACT=/[？?]|回忆|回想|想起|曾经|当年|过去|以前|此前|那时|从前|假如|假使|如果|倘若|倘使|万一|要是|若有|若是|可能|也许|或许|疑似|怀疑|担心|猜测|听说|听闻|听人说|有人说|别人说|据说|据闻|据传|传闻|转告|得知|打算|准备|计划|将来|将会|以后|明天|预计|希望|等到|等她|等他|尚未|还没|示例|例如|举例|假设/;
 const OTHER=/(?:她|他|她们|他们|母亲|妈妈|妹妹|姐姐|女儿|朋友|侍女|丫鬟|同伴|伴侣|妻子|夫人|妃子|女子|女人|别人|旁人)(?:已|正|也|又|还|已经|正在|的|有|有了)*\s*(?:怀孕|怀有身孕|怀着身孕|已有身孕|有了身孕|身怀六甲|有孕|孕[零〇一二两三四五六七八九十\d]{1,3}周|(?:\d{1,2}(?:\.5)?|[零〇一二两三四五六七八九十]{1,3})(?:个半月|个月半|半月|(?:个)?月半?)身孕)|(?:怀孕|怀有身孕|怀着身孕)(?:的)?(?:她|他|朋友|侍女|丫鬟|母亲|妈妈|妹妹|姐姐|女儿|妻子|夫人|妃子|女子|女人)/;
 function age(text) {
     const n='[0-9零〇一二两三四五六七八九十]{1,3}';
@@ -32,10 +34,15 @@ function age(text) {
     if(months){let m=number(months[1]);if(months[2].includes('半')){if(!Number.isInteger(m))return {ageKind:'unknown',days:null,months:null};m+=0.5;}if(Number.isFinite(m)&&Number.isInteger(m*2)&&m>=1&&m<=20)return {ageKind:'approximate',days:null,months:m};}
     return {ageKind:'unknown',days:null,months:null};
 }
-export function detectStoryPregnancy(chat,dates,chatId,persona,names={},blocked=[],blockedMessages=[]) {
+export function detectStoryPregnancy(chat,dates,chatId,persona,names={},blocked=[],blockedMessages=[],owner='user') {
     const stopped=new Set(blocked),exactBlocked=new Set(blockedMessages),player=typeof names.user==='string'?names.user.trim():'';
     const prefixes=messagesHashPrefixes(chat,chat.map((_,i)=>i));
     let first=null,known=null;
+    const character=typeof names.character==='string'?names.character.trim():'';
+    const escape=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+    if(owner==='character' && (!character || !player || character.includes(player) || player.includes(character)))return null;
+    const waitingForCharacter=character ? new RegExp(`等(?:待|着|到)?\\s*${escape(character)}`) : null;
+    const charSubject=character && character!==player ? new RegExp(`(?:^|[，,：:、\\s]|发现|知道|得知|看见|听到|告诉|说)${escape(character)}(?:已经|已|正|也|又|刚|确实|其实|还|仍|有了|有|是|的)?\\s*(?:怀孕|怀有身孕|怀着身孕|已有身孕|有了身孕|身怀六甲|有孕|孕[零〇一二两三四五六七八九十\\d]{1,3}周)`) : null;
     for(let i=0;i<chat.length;i++) {
         const m=chat[i];if(!m||m.is_system||typeof m.mes!=='string'||!m.mes.trim())continue;
         const floor=pregnancyStoryFloorKey(chatId,persona,m,i,prefixes.get(i));
@@ -43,9 +50,31 @@ export function detectStoryPregnancy(chat,dates,chatId,persona,names={},blocked=
         if(stopped.has(floor)||exactBlocked.has(`${chatId}:${persona}:${token}`))continue;
         const text=clean(m.mes).replace(/\{\{user\}\}/gi,'玩家');
         let context=false,contextUntil=0,position=0;
-        for(const sentence of text.match(/[^。！？!?；;\n]+[。！？!?；;]?/g)||[]) {
+        const sentences=(text.match(/[^。！？!?；;\n]+[。！？!?；;]?/g)||[]).flatMap(part=>{
+            let prefix='';
+            return (charSubject?.test(part) ? part.split(/(?<=[，,])/) : [part]).map(sentence=>{const item={sentence,prefix};prefix+=sentence;return item;});
+        });
+        for(const {sentence,prefix} of sentences) {
             const start=position;position+=sentence.length;
             if(!sentence.trim())continue;
+            if(prefix && (NONFACT.test(prefix) || waitingForCharacter?.test(prefix))){context=false;continue;}
+            if(owner==='character') {
+                if(player && sentence.includes(player))continue;
+                const subject=`(?:^|[，,：:、\\s]|发现|知道|看见|听到|告诉|说)${escape(character)}`;
+                const denial=new RegExp(`${subject}(?:(?:已经|确实|其实|并|仍|还)\\s*)*(?:没有怀孕|没怀孕|未怀孕|不曾怀孕|不是怀孕|没有身孕|没了身孕|不再怀孕)`);
+                const completed=new RegExp(`${subject}(?:(?:已经|早已|刚刚|刚|终于|已|顺利|平安)\\s*)*(?:生下了|产下了|生完了|已分娩|分娩了|已流产|流产了|已引产|引产了|堕胎了|失去了孩子)`);
+                if(!NONFACT.test(sentence) && !waitingForCharacter?.test(sentence) && (denial.test(sentence) || (completed.test(sentence) && !/没有|并未|未曾|不曾|不会|不能|还未|没能/.test(sentence)))) {first=null;known=null;continue;}
+                if(!charSubject || NONFACT.test(sentence) || waitingForCharacter?.test(sentence) || REJECT.test(sentence) || !charSubject.test(sentence))continue;
+                const firstMatch=charSubject.exec(sentence);
+                const remainder=sentence.slice(firstMatch.index+firstMatch[0].length),next=remainder.search(PREG);
+                const factText=next<0 ? sentence : sentence.slice(0,firstMatch.index+firstMatch[0].length+next);
+                const fact={index:i,floor,date:dates?.[i] || null,...age(factText)};
+                if(!first)first=fact;
+                if(fact.ageKind!=='unknown' && (!known || (fact.ageKind==='exact' && (known.ageKind!=='exact' || fact.days!==known.days)) || (fact.ageKind==='approximate' && known.ageKind==='approximate' && fact.months!==known.months)))known=fact;
+                continue;
+            }
+            if(charSubject?.test(sentence)) {context=false;continue;}
+            if(character && player && (character.includes(player)||player.includes(character)) && sentence.includes(character)) {context=false;continue;}
             const own=(m.is_user?/(?:^|[^\u4e00-\u9fff])我|我的|本人|玩家/:/你|你的|玩家/).test(sentence) || !!(player && sentence.includes(player));
             const normalized=player ? sentence.split(player).join('玩家') : sentence;
             const subject=m.is_user?'(?:我|本人|玩家)':'(?:你|玩家)';

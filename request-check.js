@@ -9,6 +9,12 @@ export function expectedLines(state, getView) {
         weather:{off:offAll || s.weatherEnabled===false || s.weatherInject===false || s.weatherMode==='player',mode:s.weatherMode || 'notice'},
     };
     return Object.fromEntries(Object.entries(specs).map(([kind,item])=>{
+        if(kind==='cycle' && state?.cycleProfiles) {
+            const profiles=['user','character'].map(id=>state.cycleProfiles[id]).filter(p=>p?.available && p.cycle?.enabled!==false && p.cycle?.mode!=='player');
+            const off=offAll || s.cycleEnabled===false || !profiles.length;
+            const actual=off ? [] : profiles.map(p=>getView(kind,p.cycle.mode || 'notice',p)?.actual || '').filter(Boolean);
+            return [kind,{off,actual}];
+        }
         const actual=item.off ? '' : (getView(kind,item.mode)?.actual || '');
         return [kind,{off:item.off,actual}];
     }));
@@ -35,7 +41,8 @@ export function checkAssembled(expected, data, mainApi, reliable=true) {
     }
     return Object.fromEntries(Object.entries(expected).map(([kind,{off,actual}])=>{
         if (off) return [kind,'off'];
-        if (!actual || !texts || /\{\{[^}]+\}\}/.test(actual)) return [kind,'unknown'];
-        return [kind,texts.some(text=>text.includes(actual)) ? 'present' : 'missing'];
+        const lines=Array.isArray(actual) ? actual : [actual];
+        if (!lines.length || lines.some(line=>!line || /\{\{[^}]+\}\}/.test(line)) || !texts) return [kind,'unknown'];
+        return [kind,lines.every(line=>texts.some(text=>text.includes(line))) ? 'present' : 'missing'];
     }));
 }
