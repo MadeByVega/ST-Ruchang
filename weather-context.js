@@ -1,5 +1,7 @@
-import {parseDate, parseSceneClock, messagesHash, validDate} from './timeline.js?v=0.1.23';
-import {simulateWeather} from './weather.js?v=0.1.23';
+import {deriveRegions,weatherRegionId} from './weather-regions.js?v=0.1.24';
+export {weatherRegionId} from './weather-regions.js?v=0.1.24';
+import {parseDate, parseSceneClock, messagesHash, validDate} from './timeline.js?v=0.1.24';
+import {simulateWeather} from './weather.js?v=0.1.24';
 
 const clean=v=>typeof v==='string' ? v.trim().slice(0,80) : '';
 const absent=/回忆|回想|想起|曾经|曾在|曾去|曾到|以前|从前|早年|当年|往事|梦见|梦中|做梦|计划|打算|准备(?:去|到|在|前往)|想去|(?:没有|并未|不|未曾|尚未|如果|假如)(?:在|到达|来到|抵达|去|前往)|将来|天气预报|预报|预计|预测|明天(?:去|到|会|要|见)|电话|视频通话|短信|出生|原籍|remembered|recalled|flashback|dream(?:ed|ing)?|planned|want to|born in|next (?:day|week)|tomorrow|phone|called|texted/i;
@@ -277,7 +279,7 @@ function normalizeSmart(entry, idFor) {
     if(!Array.isArray(entry?.weatherPeople))return [];
     return entry.weatherPeople.slice(0,12).map(x=>({id:idFor(clean(x?.name)), name:clean(x?.name), region:cleanAutoLocation(x?.region),place:cleanAutoLocation(x?.place),room:cleanAutoLocation(x?.room),weather:clean(x?.weather)||null,temperature:Number.isFinite(x?.temperature)&&x.temperature>=-80&&x.temperature<=60?x.temperature:null})).filter(x=>x.id);
 }
-export function deriveWeatherEngine({messages=[],storyDate=null,storyTime=null, names={}, card='', smart=[], smartValidated=false, manual={}, days={}, seed='', options={}, memoryScene=null, worldClimateHints:worldHints=[]}) {
+function deriveLegacyWeatherEngine({messages=[],storyDate=null,storyTime=null, names={}, card='', smart=[], smartValidated=false, manual={}, days={}, seed='', options={}, memoryScene=null, worldClimateHints:worldHints=[]}) {
     const worldRegions=new Map();
     for(const hint of Array.isArray(worldHints)?worldHints:[]){
         if(!isClimateRegion(hint?.region)||!['dry','hot','wet','cold','temperate'].includes(hint?.type))continue;
@@ -608,6 +610,21 @@ export function deriveWeatherEngine({messages=[],storyDate=null,storyTime=null, 
     return {current:forDate(storyDate||date,true),forDate,sceneKey(id){const p=current.find(x=>x.id===id);if(!p)return null;const loc=manual[id]?.location;return sceneKey(loc?{...p,...loc}:p,storyDate||date);}};
 }
 
+// The primary path is region-based. Legacy people are calculated only for
+// callers that still ask for them, so the new interface does not identify people.
+export function deriveWeatherEngine(args={}) {
+    const regional=deriveRegions(args,{currentClauses,factOf,sceneSeason,outdoorRegion,messagesHash});
+    let legacy=null;const old=()=>legacy ||= deriveLegacyWeatherEngine(args);
+    const combine=(snapshot,current)=>{
+        const result={...snapshot};
+        Object.defineProperty(result,'people',{enumerable:true,get:()=>current?old().current.people:old().forDate(snapshot.date).people});
+        return result;
+    };
+    return {current:combine(regional.current,true),forDate(date){return combine(regional.forDate(date),false);},
+        sceneKey(id){return typeof id==='string' && id.startsWith('region:') ? regional.sceneKey(id) : old().sceneKey(id);},
+        hasRegion:regional.hasRegion,regionInfo:regional.regionInfo};
+}
+
 // Presentation-only: preserve each person's stored and filtered fields. sceneRegion is
 // a grouping hint, not a claim that an unknown person has a confirmed location.
 function sceneWeatherLabel(value) {
@@ -717,6 +734,19 @@ export function getWeatherPromptView(state,mode) {
     const saved=typeof s.weatherTemplate==='string'?s.weatherTemplate.trim():'';
     const template=saved||fallback;
     const render=value=>!value||!template?'':(template.includes('{内容}')?template.replaceAll('{内容}',value):`${value} ${template}`)+(mode==='care'?' 可结合天候自然参与剧情。':'');
+    if(Array.isArray(state?.weather?.regions)) {
+        const facts=state.weather.regions.map(region=>{
+            const location=[cleanAutoLocation(region.region),cleanAutoLocation(region.place),cleanAutoLocation(region.room)].filter(Boolean);
+            const outdoor=[region.weather,Number.isFinite(region.temperature)?`室外${region.temperature}℃`:''].filter(Boolean);
+            const indoor=Number.isFinite(region.indoorTemperature)?`室内${region.indoorTemperature}℃`:'';
+            if(!location.length && !outdoor.length && !indoor)return '';
+            const label=cleanAutoLocation(region.name) || '当前场景';
+            const items=[...location,...outdoor,indoor].filter(Boolean);
+            return `${label}：${items.filter((x,i)=>i!==0||x!==label).join('，')}`;
+        }).filter(Boolean).join('；');
+        const enabled=s.enabled!==false&&s.injectEnabled!==false&&s.weatherEnabled!==false&&s.weatherInject!==false&&(s.weatherMode||'notice')===mode&&mode!=='player';
+        return {template,defaultTemplate:fallback,actual:enabled?render(facts):'',example:mode==='player'?'仅玩家查看，不发送提示词。':render('当前场景：晴，22℃')};
+    }
     const people=sceneWeatherPeople(state?.weather?.people),groups=new Map();
     const separate=hasSeparateOutdoorScenes(state?.weather?.people),player=people.find(p=>p.id==='user');
     const playerHasOutdoor=!!player&&(!!player.weather||Number.isFinite(player.temperature));

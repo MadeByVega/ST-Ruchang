@@ -23,8 +23,10 @@ function specialPreferences(value) {
 }
 
 function aboPreferences(value) {
-    const abo=record(value),profiles=record(abo.profiles),result={
-        role:ABO_ROLES.includes(abo.role)?abo.role:'omega',withPeriod:abo.withPeriod===true,profiles:{}};
+    const abo=record(value),profiles=record(abo.profiles),result={withPeriod:abo.withPeriod===true,profiles:{}};
+    // A role inferred from a card or story is not a transferable preference.
+    const manualRole=Object.hasOwn(abo,'roleManual') ? abo.roleManual===true : Object.hasOwn(abo,'role');
+    if(manualRole && ABO_ROLES.includes(abo.role))result.role=abo.role;
     // Effective auto-detected scent belongs to its own card, not a reusable scheme.
     const flags=record(abo.manual);
     const manual=Object.hasOwn(flags,'scent') ? flags.scent===true : Object.hasOwn(abo,'scent');
@@ -42,7 +44,7 @@ export function cycleSchemeSnapshot(cycle,startMonth=4) {
         kind:c.kind==='abo'?'abo':SPECIAL.includes(c.kind)?c.kind:'regular',specialProfiles:specialPreferences(c.specialProfiles),
         ...(c.kind==='abo'?{abo:aboPreferences(c.abo)}:{}),
         length:num(c.length,28),periodLength:num(c.periodLength,5),regularity:text(c.regularity)||'regular',
-        ovulationEnabled:c.ovulationEnabled===true,periodPreference:text(c.periodPreference),periodNoticeDays:num(c.periodNoticeDays,3),
+        periodPreference:c.periodPreference==='allow'?'allow':'unspecified',periodNoticeDays:num(c.periodNoticeDays,3),
         phaseNames:strings(c.phaseNames,PHASES),phaseDescriptions:strings(c.phaseDescriptions,PHASES),
         reactions:Array.isArray(c.reactions)?c.reactions.map(item=>{
             const r=record(item),result={name:text(r.name),probability:num(r.probability,0)};
@@ -69,7 +71,7 @@ export function applyCycleSchemeSnapshot(target,snapshot) {
         for(const role of ABO_ROLES)if(abo.profiles[role]) {
             const prior=record(profiles[role]);profiles[role]={...prior,...abo.profiles[role]};
         }
-        target.abo={...current,role:abo.role,...(Object.hasOwn(abo,'scent')?{scent:abo.scent}:{}),withPeriod:abo.withPeriod,profiles};
+        target.abo={...current,...(Object.hasOwn(abo,'role')?{role:abo.role}:{}),...(Object.hasOwn(abo,'scent')?{scent:abo.scent}:{}),withPeriod:abo.withPeriod,profiles};
     }
     Object.assign(target,preferences,{pregnancy});
     if (Object.keys(merged).length) target.specialProfiles=merged;

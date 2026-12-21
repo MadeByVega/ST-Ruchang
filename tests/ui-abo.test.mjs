@@ -98,7 +98,7 @@ function makeDocument() {
 }
 
 // ---------- 假宿主：按 index.js 的契约 ----------
-// updateCycle({abo}) 按字段合并：profiles 按身份替换；scent/mark/suppressant 写入即手动，'auto' 恢复自动值
+// updateCycle({abo}) 按字段合并：profiles[role] 按字段合并；role、scent/mark/suppressant 写入即手动，'auto' 恢复自动值
 const baseCycle = (seed, enabled) => ({
     seed, enabled, mode: 'notice', customInstruction: '', anchorDate: null, length: 28, periodLength: 5, regularity: 'regular',
     ovulationEnabled: false, phaseNames: {}, phaseDescriptions: {}, reactions: [], periodNoticeDays: 3,
@@ -128,7 +128,10 @@ function makeApi(st) {
         let cycle = structuredClone(p.cycle);
         if (!adv()) { const { kind, specialProfiles, abo, ...rest } = cycle; cycle = { ...rest, kind: 'regular' }; }
         const available = id === 'user' || (adv() && p.available !== false);
-        return { id, name: p.name, available, cycle, cycleInfo: available ? getCycleInfo(cycle, st.storyDate, id, id) : null, pregnancyVariationKey: id,
+        // p.info：合成宿主的有效 info（如剧情修正的 firstDays），不依赖识别与计算的实现
+        const raw = available ? getCycleInfo(cycle, st.storyDate, id, id) : null;
+        const cycleInfo = raw && typeof p.info === 'function' ? p.info(structuredClone(raw)) : raw;
+        return { id, name: p.name, available, cycle, cycleInfo, pregnancyVariationKey: id,
             cycleSharingSuppressed: false, discoveryPartnerName: id === 'user' ? st.character.name : st.user.name };
     };
     const on = (id, c) => (id === 'character' ? c.enabled === true : c.enabled !== false);
@@ -148,11 +151,28 @@ function makeApi(st) {
         if (id === 'character') return `角色（${st.character.name}）：${t}`;
         return adv() && rawLine('character') ? `玩家（${st.user.name}）：${t}` : t;
     };
+    // 与宿主契约一致：profiles[role] 按字段合并（只传 anchorDate 不动阶段，stages:'auto' 清手填阶段、保留日期）；
+    // role 写入即手动（roleManual），'auto' 恢复自动识别的身份
     const mergeAbo = (who, patch) => {
         const cy = st[who].cycle, cur = (cy.abo ||= {});
         cur.manual = { scent: false, mark: false, suppressant: false, ...(cur.manual || {}) };
         for (const [k, v] of Object.entries(patch)) {
-            if (k === 'profiles') { cur.profiles = { ...(cur.profiles || {}), ...v }; continue; }
+            if (k === 'profiles') {
+                cur.profiles ||= {};
+                for (const [r, pr] of Object.entries(v)) {
+                    const next = { ...(cur.profiles[r] || {}) };
+                    for (const [f, x] of Object.entries(pr)) {
+                        if (f === 'stages' && x === 'auto') { delete next.stages; delete next.length; } else next[f] = x;
+                    }
+                    cur.profiles[r] = next;
+                }
+                continue;
+            }
+            if (k === 'role') {
+                if (v === 'auto') { if (st[who].auto.role) cur.role = st[who].auto.role; else delete cur.role; cur.roleManual = false; }
+                else { cur.role = v; cur.roleManual = true; }
+                continue;
+            }
             if (['scent', 'mark', 'suppressant'].includes(k)) {
                 if (v === 'auto') { cur[k] = st[who].auto[k] ?? (k === 'scent' ? '' : k === 'mark' ? 'none' : null); cur.manual[k] = false; }
                 else { cur[k] = v; cur.manual[k] = true; }
@@ -342,9 +362,21 @@ test('identity: each archive picks its own role; the character is Alpha by defau
     assert.deepEqual(writes(api), [['updateCycle', 'character', { enabled: true }]]);
     assert.equal(picked(ovOf(doc), '身份'), 'Alpha', 'character defaults to Alpha');
     assert.ok(byAria(ovOf(doc), `${ABO_PRESETS.alpha.stages[0].name}开始`));
+    assertFlatStages(doc, 'alpha');
+    change(allAria(ovOf(doc), '阶段天数')[0], 8);
+    await settle();
+    assert.deepEqual(Object.keys(cycleWrites(api).at(-1)[2].abo.profiles), ['alpha']);
+    assert.equal(cycleWrites(api).at(-1)[1], 'character');
+    assert.equal(cycleWrites(api).at(-1)[2].abo.profiles.alpha.stages[0].days, 8);
+    assertFlatStages(doc, 'alpha');
     byText(byAria(ovOf(doc), '身份'), 'Omega').dispatch('click');
     await settle();
     assert.deepEqual(writes(api).at(-1), ['updateCycle', 'character', { abo: { role: 'omega' } }]);
+    assertFlatStages(doc, 'omega');
+    ownerBtn(doc, 'user').dispatch('click');
+    await settle();
+    assertFlatStages(doc, 'omega');
+    assert.equal(allAria(ovOf(doc), '阶段天数')[0].value, String(ABO_PRESETS.omega.stages[0].days), 'player stages shown, not the character draft');
     assert.equal(api.raw.user.cycle.abo.role, undefined, 'player untouched');
     ui.destroy();
 });
@@ -421,7 +453,8 @@ test('start date: inferred start shown as auto; days-until sets the next start f
     typeIn(until(), '5');
     byText(ovOf(doc), '按天数设').dispatch('click');
     await settle();
-    assert.deepEqual(cycleWrites(api), [['updateCycle', 'user', { abo: { profiles: { omega: { anchorDate: '2025-03-15', length: 30, stages: presetCopy('omega') } } } }]]);
+    assert.deepEqual(cycleWrites(api), [['updateCycle', 'user', { abo: { profiles: { omega: { anchorDate: '2025-03-15' } } } }]], 'only the date, inferred-from preset stages not frozen');
+    assert.equal(api.raw.user.cycle.abo.profiles.omega.stages, undefined);
     assert.match(byAria(ovOf(doc), label).textContent, /2025-03-15/);
     assert.doesNotMatch(byAria(ovOf(doc), label).textContent, /自动/);
     byAria(ovOf(doc), label).dispatch('click');
@@ -433,6 +466,7 @@ test('start date: inferred start shown as auto; days-until sets the next start f
     byText(ovOf(doc), '清除手填').dispatch('click');
     await settle();
     assert.equal(cycleWrites(api).at(-1)[2].abo.profiles.omega.anchorDate, null);
+    assert.deepEqual(Object.keys(cycleWrites(api).at(-1)[2].abo.profiles.omega), ['anchorDate'], 'clearing sends only the date');
     assert.match(byAria(ovOf(doc), label).textContent, /（自动）/, 'back to following the inferred start');
     ui.destroy();
 });
@@ -450,39 +484,249 @@ test('start date: each role keeps its own start; no start at all still computes 
     ui.destroy();
 });
 
+// 阶段卡直接平铺：名称、天数、强度、描述都在页面上，没有 details 祖先，无需点开
+const underDetails = n => { for (let p = n.parentNode; p; p = p.parentNode) if (p.tagName === 'DETAILS') return true; return false; };
+function assertFlatStages(doc, role) {
+    const ov = ovOf(doc), card = ov.findAll(n => hasCls(n, 'rc-abo-phases'))[0];
+    assert.ok(card && hasCls(card, 'rc-card') && hasCls(card, 'rc-phases'), 'uses the regular phases card');
+    assert.equal(card.attributes['data-role'], role);
+    assert.equal(ov.findAll(n => n.tagName === 'DETAILS' && n.findAll(x => hasCls(x, 'rc-abo-stages')).length).length, 0, 'no fold around the stages');
+    const n = ABO_PRESETS[role].stages.length;
+    for (const label of ['阶段名称', '阶段天数', '阶段强度', '阶段描述']) {
+        const inputs = allAria(ov, label);
+        assert.ok(inputs.length >= n, `${label} listed for every stage`);
+        assert.ok(inputs.every(x => !underDetails(x)), `${label} editable without opening anything`);
+    }
+    return card;
+}
+
 // ---------- 阶段 ----------
-test('stages: folded by default; edits send only abo.profiles[role] with summed length and keep intensity; preset restore asks first', async () => {
+test('stages: shown flat like the regular phases card; edits send only abo.profiles[role] with summed length and keep intensity; preset restore asks first', async () => {
     const { doc, api, ui } = setup(omega);
     ui.open('cycle');
-    const fold = ovOf(doc).findAll(n => n.tagName === 'DETAILS' && n.findAll(x => hasCls(x, 'rc-abo-stages')).length)[0];
-    assert.ok(fold && !fold.attributes.open, 'stages folded');
-    assert.match(fold.textContent, /一轮 30 天/);
+    const card = assertFlatStages(doc, 'omega');
+    assert.match(card.textContent, /一轮 30 天/);
+    assert.deepEqual(allAria(ovOf(doc), '阶段名称').map(n => n.value), ABO_PRESETS.omega.stages.map(s => s.name));
+    assert.deepEqual(allAria(ovOf(doc), '阶段描述').map(n => n.value), ABO_PRESETS.omega.stages.map(s => s.description));
     assert.deepEqual(allAria(ovOf(doc), '阶段强度').map(n => n.value), ABO_PRESETS.omega.stages.map(s => s.intensity));
     change(allAria(ovOf(doc), '阶段天数')[0], 6);
     await settle();
+    assertFlatStages(doc, 'omega');
+    assert.match(ovOf(doc).findAll(n => hasCls(n, 'rc-abo-phases'))[0].textContent, /一轮 31 天/);
     const w = cycleWrites(api).at(-1);
     assert.deepEqual(Object.keys(w[2]), ['abo']);
     assert.deepEqual(Object.keys(w[2].abo), ['profiles']);
     assert.deepEqual(Object.keys(w[2].abo.profiles), ['omega']);
     const prof = w[2].abo.profiles.omega;
-    assert.equal(prof.anchorDate, '2025-03-09');
+    assert.ok(!('anchorDate' in prof), 'stage edits never carry the start date');
+    assert.equal(api.raw.user.cycle.abo.profiles.omega.anchorDate, '2025-03-09', 'saved start kept');
     assert.equal(prof.stages[0].days, 6);
     assert.equal(prof.length, 31);
     assert.deepEqual(prof.stages.map(s => s.intensity), ABO_PRESETS.omega.stages.map(s => s.intensity));
     change(allAria(ovOf(doc), '阶段强度')[1], '轻微');
     await settle();
     assert.equal(cycleWrites(api).at(-1)[2].abo.profiles.omega.stages[1].intensity, '轻微');
+    change(allAria(ovOf(doc), '阶段名称')[2], '安定期');
+    await settle();
+    assert.equal(cycleWrites(api).at(-1)[2].abo.profiles.omega.stages[2].name, '安定期');
+    change(allAria(ovOf(doc), '阶段描述')[1], '还有点乏');
+    await settle();
+    assert.equal(cycleWrites(api).at(-1)[2].abo.profiles.omega.stages[1].description, '还有点乏');
+    assertFlatStages(doc, 'omega');
     change(allAria(ovOf(doc), '阶段天数')[0], 999);
     await settle();
     assert.equal(cycleWrites(api).at(-1)[2].abo.profiles.omega.stages[0].days, 365);
     byText(ovOf(doc), '恢复预设').dispatch('click');
     await settle();
+    assert.match(byAria(ovOf(doc), '确认恢复预设').textContent, /把阶段换回预设？起始日不变。/, 'no card rules: same preset wording');
     byText(byAria(ovOf(doc), '确认恢复预设'), '恢复').dispatch('click');
     await settle();
-    assert.deepEqual(cycleWrites(api).at(-1)[2].abo.profiles.omega.stages, presetCopy('omega'));
-    assert.equal(cycleWrites(api).at(-1)[2].abo.profiles.omega.anchorDate, '2025-03-09', 'start kept');
+    assert.deepEqual(cycleWrites(api).at(-1), ['updateCycle', 'user', { abo: { profiles: { omega: { stages: 'auto' } } } }], 'one restore action clears the manual stages');
+    assert.equal(api.raw.user.cycle.abo.profiles.omega.anchorDate, '2025-03-09', 'start kept');
+    assert.deepEqual(allAria(ovOf(doc), '阶段天数').map(n => Number(n.value)), ABO_PRESETS.omega.stages.map(s => s.days), 'back to the built-in preset');
     assert.equal(byText(ovOf(doc), '恢复预设'), undefined);
+    assert.equal(ovOf(doc).findAll(n => hasCls(n, 'rc-abo-src')).length, 0, 'no source line without card rules');
     assert.ok(!cycleWrites(api).some(c => 'specialProfiles' in c[2]), 'custom profile never written');
+    ui.destroy();
+});
+
+// ---------- 手动优先、卡设与恢复自动 ----------
+const srcLine = doc => ovOf(doc).findAll(n => hasCls(n, 'rc-abo-src'))[0]?.textContent || '';
+const stageRowOf = (doc, i) => ovOf(doc).findAll(n => hasCls(n, 'rc-stage') && n.attributes['data-stage'] === String(i))[0];
+
+test('identity: a hand-picked role shows 恢复自动 and returns to the recognized role; an auto role has no button', async () => {
+    const { doc, api, ui } = setup(s => { omega(s); Object.assign(s.user.cycle.abo, { role: 'alpha', roleManual: true }); s.user.auto = { role: 'omega' }; });
+    ui.open('cycle');
+    assert.equal(picked(ovOf(doc), '身份'), 'Alpha');
+    byAria(ovOf(doc), '身份恢复自动').dispatch('click');
+    await settle();
+    assert.deepEqual(writes(api), [['updateCycle', 'user', { abo: { role: 'auto' } }]]);
+    assert.equal(picked(ovOf(doc), '身份'), 'Omega');
+    assert.equal(byAria(ovOf(doc), '身份恢复自动'), undefined, 'following recognition again');
+    assert.ok(byAria(ovOf(doc), `${ABO_PRESETS.omega.stages[0].name}开始`));
+    byText(byAria(ovOf(doc), '身份'), 'Beta').dispatch('click');
+    await settle();
+    assert.deepEqual(writes(api).at(-1), ['updateCycle', 'user', { abo: { role: 'beta' } }]);
+    assert.ok(byAria(ovOf(doc), '身份恢复自动'), 'picking again makes it manual');
+    ui.destroy();
+});
+
+test('card rules: range and estimate shown in the stages card; edits become manual; one restore follows the card again, date kept', async () => {
+    const om = ABO_PRESETS.omega.stages;
+    const { doc, api, ui } = setup(s => { omega(s); s.user.cycle.abo.autoRules = { omega: { minDays: 3, maxDays: 7 } }; });
+    ui.open('cycle');
+    assert.equal(srcLine(doc), `按卡设：${om[0].name} 3～7 天，按 ${allAria(ovOf(doc), '阶段天数')[0].value} 天推算。`, 'range vs estimate');
+    assert.equal(byText(ovOf(doc), '恢复卡设'), undefined, 'already following the card');
+    assert.equal(byText(ovOf(doc), '恢复预设'), undefined);
+    change(allAria(ovOf(doc), '阶段天数')[1], 4);
+    await settle();
+    const w = cycleWrites(api).at(-1);
+    assert.deepEqual(Object.keys(w[2].abo.profiles.omega).sort(), ['length', 'stages'], 'no date frozen with the stages');
+    assert.equal(w[2].abo.profiles.omega.stages[1].days, 4);
+    assert.equal(srcLine(doc), `已手填；卡设${om[0].name} 3～7 天。`);
+    byText(ovOf(doc), '恢复卡设').dispatch('click');
+    await settle();
+    const ask = byAria(ovOf(doc), '确认恢复卡设');
+    assert.match(ask.textContent, /清除手填阶段，改回跟随角色卡设定？起始日不变。/);
+    byText(ask, '恢复').dispatch('click');
+    await settle();
+    assert.deepEqual(cycleWrites(api).at(-1), ['updateCycle', 'user', { abo: { profiles: { omega: { stages: 'auto' } } } }]);
+    assert.equal(api.raw.user.cycle.abo.profiles.omega.anchorDate, '2025-03-09');
+    assert.equal(byText(ovOf(doc), '恢复卡设'), undefined);
+    assert.match(srcLine(doc), /^按卡设/);
+    ui.destroy();
+});
+
+test('legacy stored preset stages: hidden restore without card rules (as before), offered once the card has rules', () => {
+    const a = setup(s => { omega(s); s.user.cycle.abo.profiles.omega.stages = presetCopy('omega'); });
+    a.ui.open('cycle');
+    assert.equal(byText(ovOf(a.doc), '恢复预设'), undefined);
+    assert.equal(srcLine(a.doc), '');
+    a.ui.destroy();
+    const b = setup(s => { omega(s); s.user.cycle.abo.profiles.omega.stages = presetCopy('omega'); s.user.cycle.abo.autoRules = { omega: { days: 4 } }; });
+    b.ui.open('cycle');
+    assert.ok(byText(ovOf(b.doc), '恢复卡设'));
+    assert.equal(srcLine(b.doc), `已手填；卡设${ABO_PRESETS.omega.stages[0].name} 4 天。`);
+    b.ui.destroy();
+});
+
+test('date and stages stay independent: date writes keep manual stages, stage writes keep an inferred date unfrozen', async () => {
+    const manual = presetCopy('omega').map((x, i) => (i === 0 ? { ...x, days: 6 } : x));
+    const { doc, api, ui } = setup(s => { omega(s); s.user.cycle.abo.profiles.omega.stages = manual; s.user.cycle.abo.profiles.omega.length = 31; });
+    ui.open('cycle');
+    const label = `${ABO_PRESETS.omega.stages[0].name}开始`;
+    byAria(ovOf(doc), label).dispatch('click');
+    byText(ovOf(doc), '剧情今天').dispatch('click');
+    await settle();
+    assert.deepEqual(cycleWrites(api).at(-1), ['updateCycle', 'user', { abo: { profiles: { omega: { anchorDate: '2025-03-10' } } } }]);
+    assert.deepEqual(api.raw.user.cycle.abo.profiles.omega.stages, manual, 'manual stages untouched');
+    byAria(ovOf(doc), label).dispatch('click');
+    byText(ovOf(doc), '清除手填').dispatch('click');
+    await settle();
+    assert.deepEqual(cycleWrites(api).at(-1), ['updateCycle', 'user', { abo: { profiles: { omega: { anchorDate: null } } } }]);
+    assert.deepEqual(api.raw.user.cycle.abo.profiles.omega.stages, manual);
+    assert.equal(allAria(ovOf(doc), '阶段天数')[0].value, '6');
+    ui.destroy();
+    // 只有推算起点：改阶段不把推算日期写成手填
+    const b = setup(s => { s.user.cycle.kind = 'abo'; s.user.cycle.abo = { inferredAnchorDate: '2025-03-09' }; });
+    b.ui.open('cycle');
+    change(allAria(ovOf(b.doc), '阶段强度')[0], '很强');
+    await settle();
+    assert.deepEqual(Object.keys(cycleWrites(b.api).at(-1)[2].abo.profiles.omega).sort(), ['length', 'stages']);
+    assert.equal(b.api.raw.user.cycle.abo.profiles.omega.anchorDate, undefined);
+    assert.match(byAria(ovOf(b.doc), label).textContent, /2025-03-09（自动）/);
+    b.ui.destroy();
+});
+
+test('quick archive switch: a stale stage restore from the other page is not written anywhere', async () => {
+    const { doc, api, ui } = setup(s => {
+        omega(s); s.user.cycle.abo.profiles.omega.stages = presetCopy('omega').map((x, i) => (i === 1 ? { ...x, days: 4 } : x));
+        s.character.cycle.enabled = true; s.character.cycle.kind = 'abo';
+        s.character.cycle.abo = { profiles: { alpha: { anchorDate: '2025-03-01', stages: presetCopy('alpha').map((x, i) => (i === 0 ? { ...x, days: 6 } : x)) } } };
+    });
+    ui.open('cycle');
+    byText(ovOf(doc), '恢复预设').dispatch('click');
+    await settle();
+    const stale = byText(byAria(ovOf(doc), '确认恢复预设'), '恢复');
+    ownerBtn(doc, 'character').dispatch('click');
+    await settle();
+    const n = cycleWrites(api).length;
+    stale.dispatch('click');
+    await settle();
+    assert.equal(cycleWrites(api).length, n);
+    assert.match(ovOf(doc).textContent, /档案已切换，这次修改没有保存/);
+    assert.equal(api.raw.character.cycle.abo.profiles.alpha.stages[0].days, 6, 'character stages kept');
+    assert.equal(api.raw.user.cycle.abo.profiles.omega.stages[1].days, 4, 'player stages kept');
+    // 角色页自己的日期写入只落在角色身份上
+    byAria(ovOf(doc), `${ABO_PRESETS.alpha.stages[0].name}开始`).dispatch('click');
+    byText(ovOf(doc), '剧情今天').dispatch('click');
+    await settle();
+    assert.deepEqual(cycleWrites(api).at(-1), ['updateCycle', 'character', { abo: { profiles: { alpha: { anchorDate: '2025-03-10' } } } }]);
+    assert.equal(api.raw.character.cycle.abo.profiles.alpha.stages[0].days, 6);
+    assert.equal(api.raw.user.cycle.abo.profiles.omega.anchorDate, '2025-03-09');
+    ui.destroy();
+});
+
+// ---------- 宿主有效 info：剧情修正本轮首阶段 ----------
+const om = ABO_PRESETS.omega.stages;
+// 预估 5 天，剧情明确仍在持续：第 6 天仍是首阶段，倒计时 0
+const lasting = s => {
+    omega(s); s.storyDate = '2025-03-14';
+    s.user.info = i => {
+        Object.assign(i, { day: 6, length: 31, phase: 'special', phaseName: om[0].name, phaseDay: 6, description: om[0].description, nextPhaseName: om[1].name, nextPhaseDate: '2025-03-15' });
+        Object.assign(i.abo, { intensity: om[0].intensity, daysUntil: 0, active: true, firstDays: 6 });
+        return i;
+    };
+};
+// 剧情明确第 3 天后结束：第 4 天已是恢复期
+const ended = s => {
+    omega(s); s.storyDate = '2025-03-12';
+    s.user.info = i => {
+        Object.assign(i, { day: 4, length: 30, phase: 'special', phaseName: om[1].name, phaseDay: 1, description: om[1].description, nextPhaseName: om[2].name, nextPhaseDate: '2025-03-15' });
+        Object.assign(i.abo, { intensity: om[1].intensity, daysUntil: 27, active: false, firstDays: 3 });
+        return i;
+    };
+};
+
+test('host firstDays: countdown 0 lasting to day 6 — summary, bar, stages card, calendar and preview follow the effective info', async () => {
+    const { doc, ui } = setup(lasting);
+    ui.open('cycle');
+    const sum = sumOf(doc);
+    assert.equal(sum.findAll(n => hasCls(n, 'rc-big'))[0].textContent, om[0].name);
+    assert.match(sum.textContent, new RegExp(`本阶段第6天 · ${om[0].intensity}`));
+    assert.match(sum.textContent, new RegExp(`下一阶段 ${om[1].name} · 3月15日`));
+    assert.doesNotMatch(sum.textContent, /距下次/);
+    assert.match(barText(doc), new RegExp(`${om[0].name} · 第6天`));
+    assert.ok(hasCls(stageRowOf(doc, 0), 'rc-cur') && !hasCls(stageRowOf(doc, 1), 'rc-cur'), 'still the first stage');
+    assert.equal(srcLine(doc), `本轮${om[0].name}按剧情 6 天。`);
+    ui.open('calendar');
+    await settle();
+    for (const d of ['2025-03-09', '2025-03-13', '2025-03-14']) assert.ok(hasCls(cell(doc, d), 'rc-abo'), d);
+    assert.ok(!hasCls(cell(doc, '2025-03-15'), 'rc-abo') && !hasCls(cell(doc, '2025-03-15'), 'rc-abopred'));
+    ui.open('settings');
+    await settle();
+    assert.match(cycleSecs(doc)[0].textContent, new RegExp(`小雪：${om[0].name} · 第6天 · ${om[0].intensity}`));
+    ui.destroy();
+});
+
+test('host firstDays: first stage ended early — recovery shown with countdown; calendar marks only the real days', async () => {
+    const { doc, ui } = setup(ended);
+    ui.open('cycle');
+    const sum = sumOf(doc);
+    assert.equal(sum.findAll(n => hasCls(n, 'rc-big'))[0].textContent, om[1].name);
+    assert.match(sum.textContent, new RegExp(`本阶段第1天 · ${om[1].intensity}`));
+    assert.match(sum.textContent, new RegExp(`距下次${om[0].name} 27 天`));
+    assert.match(barText(doc), new RegExp(`${om[1].name} · 距${om[0].name}27天`));
+    assert.ok(hasCls(stageRowOf(doc, 1), 'rc-cur') && !hasCls(stageRowOf(doc, 0), 'rc-cur'));
+    assert.equal(srcLine(doc), `本轮${om[0].name}按剧情 3 天。`);
+    ui.open('calendar');
+    await settle();
+    assert.ok(hasCls(cell(doc, '2025-03-11'), 'rc-abo'));
+    for (const d of ['2025-03-12', '2025-03-13']) assert.ok(!hasCls(cell(doc, d), 'rc-abo'), d + ' no longer marked');
+    ui.open('settings');
+    await settle();
+    assert.match(cycleSecs(doc)[0].textContent, new RegExp(`小雪：${om[1].name} · 第1天 · ${om[1].intensity}`));
+    assert.doesNotMatch(cycleSecs(doc)[0].textContent, new RegExp(`${om[0].name} · 第`));
     ui.destroy();
 });
 
@@ -665,5 +909,196 @@ test('dual isolation: a write before switching lands on the old archive; drafts 
     assert.equal(cycleWrites(api).length, n);
     assert.match(ovOf(doc).textContent, /档案已切换，这次修改没有保存/);
     assert.equal(api.raw.user.cycle.abo.mark, undefined);
+    ui.destroy();
+});
+
+
+// ---------- 排卵日固定标出（不再有“显示排卵日”开关） ----------
+const legendText = doc => ovOf(doc).findAll(n => hasCls(n, 'rc-legend'))[0]?.textContent || '';
+const ovuCells = doc => ovOf(doc).findAll(n => hasCls(n, 'rc-cell') && hasCls(n, 'rc-ovu')).map(n => n.attributes['aria-label']);
+
+test('ovulation: regular cycle always marks the ovulation day with a legend, even for an old save with the switch off; no switch on the page', async () => {
+    const { doc, api, ui } = setup(s => { s.user.cycle.ovulationEnabled = false; });
+    const ovu = api.getState().cycleInfo.ovulationDate;
+    assert.ok(ovu, 'host computed an ovulation day');
+    ui.open('cycle');
+    assert.equal(switchInput(ovOf(doc), '显示排卵日'), undefined, 'switch removed');
+    assert.doesNotMatch(ovOf(doc).textContent, /显示排卵日/);
+    assert.ok(byAria(ovOf(doc), '浴血奋战'), 'period preference kept');
+    assert.ok(byAria(ovOf(doc), '规律'));
+    ui.open('calendar');
+    await settle();
+    assert.ok(ovuCells(doc).includes(ovu), 'ovulation day marked');
+    assert.match(legendText(doc), /排卵/);
+    assert.deepEqual(writes(api), [], 'nothing written to turn it on');
+    ui.destroy();
+    for (const v of [true, undefined]) {
+        const b = setup(s => { s.user.cycle.ovulationEnabled = v; });
+        b.ui.open('calendar');
+        await settle();
+        assert.ok(ovuCells(b.doc).includes(ovu), `ovulationEnabled=${v}`);
+        b.ui.destroy();
+    }
+});
+
+test('ovulation: ABO with menstruation marks it with the regular part; pure ABO, custom and pregnancy add no ovulation mark', async () => {
+    const a = setup(s => { omega(s); s.user.cycle.abo.withPeriod = true; s.user.cycle.ovulationEnabled = false; });
+    const ovu = a.api.getState().cycleInfo.menstrual?.ovulationDate;
+    assert.ok(ovu);
+    a.ui.open('cycle');
+    assert.equal(switchInput(ovOf(a.doc), '显示排卵日'), undefined);
+    a.ui.open('calendar');
+    await settle();
+    assert.ok(ovuCells(a.doc).includes(ovu));
+    assert.match(legendText(a.doc), /排卵/);
+    a.ui.destroy();
+    for (const [name, mut] of [
+        ['pure ABO', s => { omega(s); s.user.cycle.ovulationEnabled = true; }],
+        ['custom', s => { s.user.cycle.kind = 'custom'; s.user.cycle.ovulationEnabled = true; }],
+        ['pregnancy', s => { s.user.cycle.ovulationEnabled = true; s.user.cycle.pregnancy = { enabled: true, mode: 'fixed', probability: 0.2, conceivedDate: '2025-02-01' }; }],
+    ]) {
+        const b = setup(mut);
+        b.ui.open('calendar');
+        await settle();
+        assert.deepEqual(ovuCells(b.doc), [], name + ': no ovulation mark');
+        assert.doesNotMatch(legendText(b.doc), /排卵/, name + ': no ovulation legend');
+        b.ui.destroy();
+    }
+});
+
+// ---------- 方形分段选择：即时反馈、少读宿主、少重绘 ----------
+// 记 getState 次数；重绘次数以周期页每次重建都会读的提示词视图次数为准
+function countHost(api) {
+    const real = api.getState;
+    const n = { get: 0 };
+    api.getState = () => { n.get++; return real(); };
+    const pv = () => api.calls.filter(c => c[0] === 'getPromptView').length;
+    return { n, pv };
+}
+// 一次完整重绘会读几次提示词视图（宿主推送算好的状态，不再 getState）
+function perRender(api, ui, h) {
+    const s = api.getState(), g = h.n.get, p = h.pv();
+    ui.refresh(s);
+    assert.equal(h.n.get, g, 'refresh(state) reuses the pushed state');
+    const k = h.pv() - p;
+    assert.ok(k > 0, 'render reads the prompt view');
+    return k;
+}
+
+test('segmented pick: the tapped option is marked at once; one host read and one render per pick', async () => {
+    const { doc, api, ui } = setup(omega);
+    ui.open('cycle');
+    const h = countHost(api), k = perRender(api, ui, h);
+    const g0 = h.n.get, p0 = h.pv();
+    const alpha = byText(byAria(ovOf(doc), '身份'), 'Alpha');
+    alpha.dispatch('click');
+    // 写入尚未结束：原地已标出选中
+    assert.equal(alpha.getAttribute('aria-checked'), 'true');
+    assert.ok(hasCls(alpha, 'rc-on'));
+    assert.equal(byText(byAria(ovOf(doc), '身份'), 'Omega').getAttribute('aria-checked'), 'false');
+    await settle();
+    assert.deepEqual(writes(api).at(-1), ['updateCycle', 'user', { abo: { role: 'alpha' } }]);
+    assert.equal(picked(ovOf(doc), '身份'), 'Alpha');
+    assert.equal(h.n.get - g0, 1, 'only the host push reads state; no extra getState after the write');
+    assert.equal(h.pv() - p0, k, 'rendered once');
+    // 标记、怎么告诉角色同样一次
+    for (const [label, text] of [['标记', '临时'], ['怎么告诉角色', '主动关心']]) {
+        const g1 = h.n.get, p1 = h.pv();
+        byText(byAria(ovOf(doc), label), text).dispatch('click');
+        await settle();
+        assert.equal(picked(ovOf(doc), label), text);
+        assert.equal(h.n.get - g1, 1, label + ': one host read');
+        assert.equal(h.pv() - p1, k, label + ': one render');
+    }
+    assert.deepEqual(writes(api).slice(-2).map(c => c[2]), [{ abo: { mark: 'temporary' } }, { mode: 'care' }]);
+    // 点已选中的一项：不写入、不重绘
+    const n = writes(api).length, p2 = h.pv();
+    byText(byAria(ovOf(doc), '标记'), '临时').dispatch('click');
+    await settle();
+    assert.equal(writes(api).length, n);
+    assert.equal(h.pv(), p2);
+    ui.destroy();
+});
+
+test('segmented pick: a host push with the computed state is reused without getState; old no-argument refresh still reads', async () => {
+    const { doc, api, ui } = setup();
+    ui.open('cycle');
+    const h = countHost(api);
+    // 宿主 publishState(s) → view.refresh(s)
+    const real = api.updateCycle;
+    api.updateCycle = async p => {
+        api.calls.push(['updateCycle', 'user', structuredClone(p)]);
+        mergeInto(api, p);
+        ui.refresh(api.getState());
+    };
+    const g0 = h.n.get;
+    byText(byAria(ovOf(doc), '规律'), '偶有波动').dispatch('click');
+    await settle();
+    assert.equal(api.raw.user.cycle.regularity, 'occasional');
+    assert.equal(picked(ovOf(doc), '规律'), '偶有波动');
+    assert.equal(h.n.get - g0, 1, 'only the host computed the state');
+    const g2 = h.n.get;
+    const pref = byAria(ovOf(doc), '浴血奋战');
+    pref.checked = true; pref.dispatch('change');
+    await settle();
+    assert.equal(h.n.get - g2, 1, 'period preference switch: one host read');
+    assert.equal(api.raw.user.cycle.periodPreference, 'allow');
+    assert.equal(byAria(ovOf(doc), '浴血奋战').checked, true);
+    api.updateCycle = real;
+    const g1 = h.n.get;
+    ui.refresh();
+    assert.equal(h.n.get - g1, 1, 'no-argument refresh reads once');
+    ui.destroy();
+});
+// 只改普通字段的写入（供上面的假宿主用）
+function mergeInto(api, p) { Object.assign(api.raw.user.cycle, structuredClone(p)); }
+
+test('segmented pick: quick taps keep the last choice, including going back to the original; one render at the end', async () => {
+    const { doc, api, ui } = setup(omega);
+    ui.open('cycle');
+    const h = countHost(api), k = perRender(api, ui, h);
+    const p0 = h.pv();
+    const grp = byAria(ovOf(doc), '身份');
+    byText(grp, 'Alpha').dispatch('click');
+    byText(grp, 'Beta').dispatch('click');
+    byText(grp, 'Omega').dispatch('click');        // 改回原值也要写
+    assert.equal(byText(grp, 'Omega').getAttribute('aria-checked'), 'true');
+    await settle();
+    assert.deepEqual(cycleWrites(api).map(c => c[2]), [{ abo: { role: 'alpha' } }, { abo: { role: 'beta' } }, { abo: { role: 'omega' } }]);
+    assert.equal(api.raw.user.cycle.abo.role, 'omega');
+    assert.equal(picked(ovOf(doc), '身份'), 'Omega');
+    assert.equal(h.pv() - p0, k, 'intermediate states not rendered');
+    ui.destroy();
+});
+
+test('segmented pick: a rejected or failed write puts the real selection back', async () => {
+    const { doc, api, ui } = setup(omega);
+    ui.open('cycle');
+    api.updateCycle = async () => { throw new Error('保存失败'); };
+    byText(byAria(ovOf(doc), '标记'), '永久').dispatch('click');
+    assert.equal(picked(ovOf(doc), '标记'), '永久', 'optimistic');
+    await settle();
+    assert.equal(picked(ovOf(doc), '标记'), '无', 'restored from host state');
+    assert.match(ovOf(doc).textContent, /出错了：保存失败/);
+    ui.destroy();
+});
+
+test('owner switch: marked at once, one host read and one render; the other archive stays editable', async () => {
+    const { doc, api, ui } = setup(s => { omega(s); s.character.cycle.enabled = true; s.character.cycle.kind = 'abo'; });
+    ui.open('cycle');
+    const h = countHost(api), k = perRender(api, ui, h);
+    const g0 = h.n.get, p0 = h.pv();
+    const b = ownerBtn(doc, 'character');
+    b.dispatch('click');
+    assert.equal(b.getAttribute('aria-checked'), 'true');
+    assert.equal(ownerBtn(doc, 'user').getAttribute('aria-checked'), 'false');
+    await settle();
+    assert.equal(h.n.get - g0, 1);
+    assert.equal(h.pv() - p0, k);
+    assert.equal(picked(ovOf(doc), '身份'), 'Alpha');
+    assertFlatStages(doc, 'alpha');
+    byText(byAria(ovOf(doc), '标记'), '临时').dispatch('click');
+    await settle();
+    assert.deepEqual(writes(api).at(-1), ['updateCycle', 'character', { abo: { mark: 'temporary' } }]);
     ui.destroy();
 });

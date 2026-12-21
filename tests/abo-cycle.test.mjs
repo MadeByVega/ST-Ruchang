@@ -97,3 +97,68 @@ test('双档注入按身份隔离、预览匹配，关闭进阶回到原常规',
     assert.equal(user.kind,'abo');state.settings.advancedMode=true;assert.equal(buildInjection(state),lines.join('\n'));
     user.enabled=false;assert.equal(buildInjection(state),lines[1]);
 });
+
+test('自动规则按身份分别计算长度和首段，手填阶段不受规则改写',()=>{
+    const c={kind:'abo',seed:'rules',abo:{role:'omega',autoRules:{
+        omega:{length:40,minDays:6,maxDays:8},alpha:{length:200,days:9,minDays:6,maxDays:8},
+    },profiles:{omega:{stages:'auto'}}}};
+    const omega=getAboProfile(c,'omega'),alpha=getAboProfile(c,'alpha');
+    assert.equal(omega.length,40);assert.equal(omega.stages[0].days,6);
+    assert.equal(omega.stages[1].days,3);assert.equal(omega.stages[2].days,31);
+    assert.equal(alpha.length,200);assert.equal(alpha.stages[0].days,8);
+    assert.equal(getAboProfile({abo:{role:'alpha'}},'alpha').stages[0].days,7);
+    c.abo.profiles.omega={anchorDate:'2024-01-10',stages};
+    assert.deepEqual(getAboProfile(c).stages,stages);assert.equal(getAboProfile(c).length,5);
+    assert.deepEqual(c.abo.profiles.omega.stages,stages);
+});
+
+test('剧情进行中、已结束、倒计时修正当前轮，日期推进与回退不锁死',()=>{
+    const c={kind:'abo',enabled:true,mode:'notice',seed:'observed',abo:{role:'omega',
+        storyPhase:{date:'2024-01-10',state:'active',day:10}}};
+    const on=info(c,'2024-01-10'),after=info(c,'2024-01-11'),next=info(c,'2024-01-31');
+    assert.deepEqual([on.phaseDay,on.abo.firstDays,on.abo.daysUntil,on.abo.active],[10,10,0,true]);
+    assert.equal(after.phaseName,getAboProfile(c).stages[1].name);assert.equal(after.phaseDay,1);
+    assert.equal(next.phaseDay,1);assert.equal(next.abo.firstDays,5);
+    assert.deepEqual(info(c,'2024-01-10'),on);
+    const before=info(c,'2024-01-09');
+    const noStory=structuredClone(c);delete noStory.abo.storyPhase;
+    assert.deepEqual(before,info(noStory,'2024-01-09'));
+    c.abo.storyPhase={date:'2024-01-10',state:'ended',anchor:'2024-01-06'};
+    const ended=info(c,'2024-01-10');
+    assert.deepEqual([ended.phaseName,ended.phaseDay,ended.abo.firstDays,ended.abo.active],
+        [getAboProfile(c).stages[1].name,1,4,false]);
+    c.abo.storyPhase={date:'2024-01-10',state:'countdown',daysUntil:12};
+    assert.equal(info(c,'2024-01-10').abo.daysUntil,12);
+    assert.equal(info(c,'2024-01-22').abo.daysUntil,0);
+    assert.equal(info(c,'2024-01-22').phaseDay,1);
+});
+
+test('手填起点和阶段优先于剧情，抑制与双档预览仍使用当日结果',()=>{
+    const user=cycle(),other=cycle('alpha');
+    user.abo.storyPhase={date:'2024-01-10',state:'ended',anchor:'2024-01-01'};
+    user.abo.suppressant={date:'2024-01-10',days:2};
+    const i=info(user,'2024-01-10');
+    assert.deepEqual([i.phaseDay,i.abo.firstDays,i.abo.suppressed],[1,2,true]);
+    const s={storyDate:'2024-01-10',settings:{advancedMode:true},cycleOwner:'user',
+        cycleProfiles:{user:{name:'甲',cycle:user},character:{name:'乙',cycle:other}}};
+    assert.equal(getPromptView(s,'cycle','notice').actual,buildInjection(s).split('\n')[0]);
+    s.cycleOwner='character';assert.equal(getPromptView(s,'cycle','notice').actual,buildInjection(s).split('\n')[1]);
+    user.abo.role='beta';assert.equal(info(user,'2024-01-10').abo.daysUntil,null);
+});
+
+test('长倒计时不会绕回首段，校正的首段长度仅影响本轮',()=>{
+    const c={kind:'abo',enabled:true,mode:'notice',seed:'bounds',abo:{role:'omega'}};
+    const plus=(d,n)=>new Date(Date.parse(d+'T00:00:00Z')+n*86400000).toISOString().slice(0,10);
+    for(const days of [29,30,45,90]) {
+        c.abo.storyPhase={date:'2024-01-01',state:'countdown',daysUntil:days};
+        const current=info(c,'2024-01-01'),next=info(c,plus('2024-01-01',days));
+        assert.equal(current.abo.daysUntil,days);assert.equal(current.abo.active,false);
+        assert.notEqual(current.phaseName,getAboProfile(c).stages[0].name);
+        assert.deepEqual([next.phaseDay,next.abo.daysUntil,next.abo.active],[1,0,true]);
+    }
+    c.abo.storyPhase={date:'2024-01-10',state:'ended',anchor:'2024-01-04'};
+    assert.equal(info(c,'2024-01-10').abo.firstDays,6);
+    const sixth=info(c,'2024-02-08');
+    assert.deepEqual([sixth.abo.firstDays,sixth.phaseDay,sixth.abo.active],[5,1,false]);
+    assert.equal(sixth.phaseName,getAboProfile(c).stages[1].name);
+});

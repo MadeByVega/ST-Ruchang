@@ -22,7 +22,11 @@ test('story dates determine phases, including dates before the anchor', () => {
     assert.equal(getCycleInfo(c, '2024-01-20').phase, 'luteal');
     assert.equal(getCycleInfo(c, '2024-01-29').day, 1);
     assert.equal(getCycleInfo(c, '2023-12-31').day, 28);
-    assert.equal(getCycleInfo({ ...c, ovulationEnabled: false }, '2024-01-14').ovulationDate, null);
+    for(const ovulationEnabled of [false,undefined]) {
+        const old={...c,ovulationEnabled};
+        assert.equal(getCycleInfo(old,'2024-01-14').phase,'ovulation');
+        assert.equal(getCycleInfo(old,'2024-01-14').ovulationDate,'2024-01-14');
+    }
 });
 
 test('seeded initial phase, variable lengths and reactions survive rerolls', () => {
@@ -345,10 +349,11 @@ test('period preference is opt in and only shared during the period', () => {
     const before = structuredClone(c.pregnancy);
     assert.doesNotMatch(buildInjection(state), /插入式情节/);
     c.periodPreference = 'avoid';
-    assert.match(buildInjection(state), /经期期间避免插入式情节/);
-    assert.match(getPromptView(state, 'cycle', 'notice').actual, /避免插入式情节/);
+    assert.doesNotMatch(buildInjection(state), /插入式情节/);
+    assert.doesNotMatch(getPromptView(state, 'cycle', 'notice').actual, /插入式情节/);
     c.periodPreference = 'allow';
-    assert.match(buildInjection(state), /可接受插入式情节，仍以当下意愿为准/);
+    assert.match(buildInjection(state), /经期期间可接受插入式情节/);
+    assert.equal(getPromptView(state, 'cycle', 'notice').actual, buildInjection(state));
     assert.deepEqual(c.pregnancy, before);
     state.storyDate = '2024-01-06';
     assert.doesNotMatch(buildInjection(state), /插入式情节/);
@@ -365,15 +370,35 @@ test('period preference is opt in and only shared during the period', () => {
     assert.equal(buildInjection(state), '');
 });
 
-test('phase pregnancy weights use complete phases without changing display', () => {
+test('手填孕龄随剧情日回退并恢复，按月保持约数且不足两周不显示',()=>{
+ const c={...cycle(),pregnancy:{enabled:true,registration:{date:'2024-02-01',days:70}}};
+ const age=d=>getCycleInfo(c,d)?.pregnancy;
+ assert.deepEqual([age('2024-02-01').weeks,age('2024-02-01').days],[10,0]);
+ assert.deepEqual([age('2024-01-02').weeks,age('2024-01-02').days],[5,5]);
+ assert.equal(getCycleInfo(c,'2023-12-01'),null);
+ assert.deepEqual([age('2024-02-01').weeks,age('2024-02-01').days],[10,0]);
+ c.pregnancy.registration={ageKind:'approximate',date:'2024-02-01',months:4};
+ assert.equal(age('2024-01-31').displayMonths,4);
+ assert.equal(age('2024-01-15').displayMonths,3.5);
+ assert.equal(age('2024-01-02').displayMonths,3);
+ assert.match(buildInjection({cycle:c,storyDate:'2024-01-02',settings:{}}),/约3个月/);
+ assert.deepEqual([age('2024-01-15').weeks,age('2024-01-15').days,age('2024-01-15').dueDate],[null,null,null]);
+ assert.match(buildInjection({cycle:c,storyDate:'2024-01-15',settings:{}}),/约3个半月/);
+ c.pregnancy.registration={ageKind:'approximate',date:'2024-02-01',months:1};
+ assert.equal(getCycleInfo(c,'2024-01-01'),null);
+ c.pregnancy={enabled:true,story:{ageKind:'approximate',date:'2024-02-01',months:4}};
+ assert.equal(getCycleInfo(c,'2024-01-15'),null);
+});
+
+test('phase pregnancy weights use the same four phases for old records', () => {
     const c = { ...cycle(), ovulationEnabled: false, pregnancy: { enabled: true, mode: 'phase', probability: 1 } };
     assert.deepEqual(DEFAULT_PHASE_PROBABILITIES, { period: 0.02, follicular: 0.10, ovulation: 0.30, luteal: 0.03 });
     for (const [date, phase] of [['2024-01-01', 'period'], ['2024-01-06', 'follicular'],
         ['2024-01-14', 'ovulation'], ['2024-01-20', 'luteal']]) {
         assert.deepEqual(pregnancyChance(c, date), { phase, probability: DEFAULT_PHASE_PROBABILITIES[phase] });
     }
-    assert.notEqual(getCycleInfo(c, '2024-01-14').phase, 'ovulation');
-    assert.equal(getCycleInfo(c, '2024-01-14').ovulationDate, null);
+    assert.equal(getCycleInfo(c, '2024-01-14').phase, 'ovulation');
+    assert.equal(getCycleInfo(c, '2024-01-14').ovulationDate, '2024-01-14');
     c.pregnancy.phaseProbabilities = { period: 0, ovulation: 1 };
     assert.deepEqual(pregnancyChance(c, '2024-01-01'), { phase: 'period', probability: 0 });
     assert.equal(evaluatePregnancy(c, { date: '2024-01-01', id: 'a' }).conceived, false);
@@ -394,12 +419,20 @@ test('legacy fixed pregnancy probability, including zero, remains unchanged', ()
 });
 
 
-test('下一个阶段日期与名称遵循当前周期，包括隐藏排卵和跨年',()=>{
+test('下一个阶段日期与名称遵循当前周期，包括旧开关和跨年',()=>{
  const c=cycle();let info=getCycleInfo(c,'2024-01-01');assert.equal(info.nextPhaseName,'卵泡期');assert.equal(info.nextPhaseDate,'2024-01-06');
  info=getCycleInfo(c,'2024-01-12');assert.equal(info.nextPhaseName,'排卵期');assert.equal(info.nextPhaseDate,'2024-01-13');
  info=getCycleInfo(c,'2024-01-13');assert.equal(info.nextPhaseName,'黄体期');assert.equal(info.nextPhaseDate,'2024-01-16');
- info=getCycleInfo({...c,ovulationEnabled:false},'2024-01-12');assert.equal(info.nextPhaseName,'黄体期');assert.equal(info.nextPhaseDate,'2024-01-14');
+ info=getCycleInfo({...c,ovulationEnabled:false},'2024-01-12');assert.equal(info.nextPhaseName,'排卵期');assert.equal(info.nextPhaseDate,'2024-01-13');
  info=getCycleInfo({...c,anchorDate:'2024-12-28',phaseNames:{follicular:'晨光'}},'2024-12-31');assert.equal(info.nextPhaseName,'晨光');assert.equal(info.nextPhaseDate,'2025-01-02');
+});
+
+test('ABO同时有月经使用常规四阶段，旧排卵开关不影响独立月经',()=>{
+ const c={...cycle(),kind:'abo',ovulationEnabled:false,abo:{role:'beta',withPeriod:true}};
+ const menstrual=getCycleInfo(c,'2024-01-14').menstrual;
+ assert.equal(menstrual.phase,'ovulation');assert.equal(menstrual.ovulationDate,'2024-01-14');
+ delete c.ovulationEnabled;
+ assert.deepEqual(getCycleInfo(c,'2024-01-14').menstrual,menstrual);
 });
 
 test('波动周期的下阶段与实际阶段边界一致，孕期无下一阶段',()=>{

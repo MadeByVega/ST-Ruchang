@@ -1636,13 +1636,13 @@ test('cycle bar and detail: countdown instead of D-number, period day, custom na
     t.ui.destroy();
 });
 
-test('cycle detail with real cycle.js info shows the next phase, respecting hidden ovulation', () => {
+test('cycle detail with real cycle.js info shows the next phase, ovulation always shown', () => {
     const { doc, ui } = realSetup();
     ui.open('cycle');
     const ov = overlays(doc)[0];
     const lines = ov.findAll(n => hasCls(n, 'rc-sum'))[0].children.map(n => n.textContent);
-    // 2024-08-13 为第 13 天，排卵未显示：下一阶段是第 14 天的黄体期，而不是下次经期
-    assert.deepEqual(lines, ['卵泡期', '下一阶段 黄体期 · 8月14日']);
+    // 2024-08-13 为第 13 天：排卵固定显示（旧存档关过也照样），当天是排卵期，下一阶段是 8 月 16 日的黄体期，而不是下次经期
+    assert.deepEqual(lines, ['排卵期', '下一阶段 黄体期 · 8月16日']);
     assert.match(byAria(ov, '上次经期开始').textContent, /2024-08-01/, 'start date stays editable below');
     ui.destroy();
 });
@@ -1779,11 +1779,11 @@ test('current profile: weather merges people at the same place with the same wea
     t2.ui.destroy();
 });
 
-test('ui.js imports cycle.js and weather-context.js with the 0.1.23 cache key', async () => {
+test('ui.js imports cycle.js and weather-context.js with the 0.1.24 cache key', async () => {
     const { readFile } = await import('node:fs/promises');
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
-    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.23'/);
-    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.23'/);
+    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.24'/);
+    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.24'/);
     assert.doesNotMatch(src, /\?v=0\.1\.(?:[6-9]|1[0123456])'/);
 });
 
@@ -2051,15 +2051,15 @@ test('custom with empty template: preview and cycle tab say why; switching to no
     ui.open('settings');
     ov = overlays(doc)[0];
     const actual = api.getPromptView('cycle', 'notice').actual;
-    // 卵泡期距下次 16 天，超出默认提前 3 天：只说当下，不发预计日期
+    // 排卵期距下次经期超出默认提前 3 天：只说当下，不发预计日期
     assert.doesNotMatch(actual, /下次预计/);
     assert.ok(api.getState().preview.includes(actual));
     assert.deepEqual(injParts(injRow(ov, 'cycle')), ['周期', '发送', actual]);
     assert.deepEqual(injParts(injRow(ov, 'date')), ['日期', '发送', '当前剧情日期：2024-08-13。']);
-    // 会发给角色：周期、状态各一行；下次经期与实际发送一致，不列
-    assert.deepEqual(profileText(ov, 'cycle'), ['卵泡期']);
+    // 会发给角色：周期、状态各一行；下次经期与实际发送一致，不列（排卵固定显示：8 月 13 日为排卵期）
+    assert.deepEqual(profileText(ov, 'cycle'), ['排卵期']);
     assert.equal(profileOf(ov, 'next-period'), undefined, 'not sent, not listed');
-    assert.deepEqual(profileText(ov, 'state'), ['精力逐渐恢复，气色变好']);
+    assert.deepEqual(profileText(ov, 'state'), ['分泌物增多，精神较好']);
     assert.equal(profileOf(ov, 'state').findAll(n => hasCls(n, 'rc-profile-k'))[0].textContent, '状态');
     assert.equal(profileOf(ov, 'period-start'), undefined);
     assert.deepEqual(profileText(ov, 'date'), ['2024年8月13日 周二']);
@@ -2642,27 +2642,36 @@ test('smart model: custom API target shows chosen model; hosts without listModel
     t.ui.destroy();
 });
 
-test('period preference (浴血奋战): three inline choices, default unspecified, never enables pregnancy', async () => {
+test('period preference (浴血奋战): one switch, allow or unspecified, old avoid shows off, never enables pregnancy', async () => {
     const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; });
     ui.open('cycle');
-    const seg = () => byAria(overlays(doc)[0], '浴血奋战');
-    const checked = () => seg().children.filter(b => b.attributes['aria-checked'] === 'true').map(b => b.textContent);
-    assert.equal(seg().attributes.role, 'radiogroup');
-    assert.ok(!seg().findAll(() => true).some(n => n.tagName === 'SELECT' || n.tagName === 'OPTION'), 'no native select');
-    assert.deepEqual(seg().children.map(b => b.textContent), ['不干预', '避免', '允许']);
-    assert.deepEqual(checked(), ['不干预']);
-    assert.ok(!seg().parentNode.closest('rc-fold'), 'directly visible, not inside a fold');
+    const sw = () => byAria(overlays(doc)[0], '浴血奋战');
+    assert.equal(sw().tagName, 'INPUT');
+    assert.equal(sw().attributes.type, 'checkbox', 'a single switch, not a segmented choice');
+    assert.equal(overlays(doc)[0].findAll(n => n.attributes.role === 'radiogroup' && n.attributes['aria-label'] === '浴血奋战').length, 0);
+    assert.ok(!overlays(doc)[0].findAll(n => n.tagName === 'BUTTON').some(b => ['不干预', '避免', '允许'].includes(b.textContent)), 'old choices gone');
+    assert.equal(sw().checked, false, 'default off (unspecified)');
+    assert.ok(!sw().closest('rc-fold'), 'directly visible, not inside a fold');
     assert.doesNotMatch(overlays(doc)[0].textContent, /经期插入式情节偏好：只影响/, 'no long explanation');
-    byText(seg(), '避免').dispatch('click');
+    const prob = api.raw.cycle.pregnancy.probability;
+    sw().checked = true; sw().dispatch('change');
     await tick();
-    assert.deepEqual(api.calls.at(-1), ['updateCycle', { periodPreference: 'avoid' }]);
+    assert.deepEqual(api.calls.at(-1), ['updateCycle', { periodPreference: 'allow' }]);
     assert.equal(api.raw.cycle.pregnancy.enabled, false);
-    assert.match(api.getPromptView('cycle', 'notice').actual, /避免插入式情节/);
-    assert.deepEqual(checked(), ['避免']);
-    const n = api.calls.length;
-    byText(seg(), '避免').dispatch('click');
+    assert.equal(api.raw.cycle.pregnancy.probability, prob, 'probability untouched');
+    assert.match(api.getPromptView('cycle', 'notice').actual, /可接受插入式情节/);
+    assert.equal(sw().checked, true);
+    sw().checked = false; sw().dispatch('change');
     await tick();
-    assert.equal(api.calls.length, n, 'clicking the current choice does not write');
+    assert.deepEqual(api.calls.at(-1), ['updateCycle', { periodPreference: 'unspecified' }]);
+    assert.doesNotMatch(api.getPromptView('cycle', 'notice').actual, /插入式/);
+    assert.equal(api.raw.cycle.pregnancy.probability, prob);
+    // 旧存档“避免”：显示为关，不发避免类提示；预览里也不出现
+    api.raw.cycle.periodPreference = 'avoid';
+    ui.refresh();
+    assert.equal(sw().checked, false, 'old avoid shows off');
+    assert.doesNotMatch(api.getPromptView('cycle', 'notice').actual, /避免/);
+    await api.updateCycle({ periodPreference: 'allow' });
     // 周期“不告诉”：短句说明不会发送
     await api.updateCycle({ mode: 'player' });
     assert.match(overlays(doc)[0].textContent, /周期选了“不告诉”，这项不发送/);
@@ -4239,7 +4248,7 @@ test('0.1.13 read memory plugins: own switch, off by default, independent of sma
 // ---------- 0.1.13：提前提醒天数、阶段位置小字、切卡月历、天候常显 ----------
 const noticeInput = doc => byAria(overlays(doc)[0], '提前天数');
 test('0.1.13 period notice days: default 3, editable 0..90 under 怎么告诉角色; profile next-period matches what is really sent', async () => {
-    // 默认 3：距下次 16 天（卵泡期）不发；改到 16 才发，profile 同步
+    // 默认 3：距下次 16 天（排卵期）不发；改到 16 才发，profile 同步
     const { doc, api, ui } = realSetup(s => { s.cycle.mode = 'notice'; });
     ui.open('cycle');
     const box = noticeInput(doc);
@@ -6328,8 +6337,14 @@ test('0.1.19 pregnancy preview: with only the last record, 会发给角色 lists
 
 // ---------- 0.1.21 实机反馈：点开日期有天气，月历格子却没有图标 ----------
 const wxIco = cell => cell.findAll(n => hasCls(n, 'rc-wx-ico'))[0];
-// 详情日期时刻后那一份天气（nowSky 的 title 首项）；没有或只有温度时为空串
-const nowWeather = box => { const t = wxNow(box)?.attributes.title || ''; return t && !t.startsWith('室外') ? t.split(' · ')[0] : ''; };
+// 详情里那一份天气：旧宿主读日期时刻后的 nowSky；按地区时读主地区（第一行）的天气，与格子同一份。
+// 两处都取 title 首项；没有或只有温度时为空串
+const skyTitleWeather = n => { const t = n?.attributes.title || ''; return t && !t.startsWith('室外') ? t.split(' · ')[0] : ''; };
+const nowWeather = box => {
+    const main = box.findAll(n => hasCls(n, 'rc-wx-region'))[0];
+    if (main) return skyTitleWeather(main.findAll(n => hasCls(n, 'rc-wx-sky'))[0]);
+    return skyTitleWeather(wxNow(box));
+};
 const cellWeather = cell => (cell.attributes.title || '').replace(/（[^）]*）$/, '');
 function calSetup(months, { story = '2025-06-15', today, settings = {}, mut } = {}) {
     const t = setup(s => {
@@ -6596,4 +6611,159 @@ test('0.1.21 month icon style: font-free single-colour shapes following the them
     assert.match(shape, /text-indent:/, 'text symbol moved out of view, still present');
     assert.doesNotMatch(shape, /font-family/);
     for (const k of ['storm', 'snow', 'rain', 'fog', 'clear', 'cloud', 'other']) assert.match(sup, new RegExp(`\\[data-wx="${k}"\\]\\s*\\{\\s*--rc-wx-shape:\\s*url\\("data:image/svg\\+xml,`), k + ' shape');
+});
+
+// ---------- 天候按地区（宿主 weather.regions；无人名） ----------
+const R = (id, name, extra = {}) => ({ id, name, region: name === '当前场景' ? '' : name, place: '', room: '', weather: '晴', temperature: 15, temperatureMin: 10, temperatureMax: 18,
+    indoorTemperature: null, locks: {}, climate: null, dayOverride: false, hasFacts: true, ...extra });
+const SCENE = extra => R('region:scene', '当前场景', extra);
+const regionDay = (date, regions, extra = {}) => ({ date, time: null, regions, people: [
+    { id: 'user', name: '旧人名甲', region: '旧城', weather: '雪', temperature: -9, locks: {} },
+    { id: 'character', name: '旧人名乙', region: '旧城', weather: '雪', temperature: -9, locks: {} },
+], ...extra });
+const regRows = doc => overlays(doc)[0].findAll(n => hasCls(n, 'rc-wx-region'));
+const wxNames = doc => regRows(doc).map(r => r.findAll(n => hasCls(n, 'rc-wx-name'))[0].textContent);
+const wxInfos = doc => regRows(doc).map(r => r.findAll(n => hasCls(n, 'rc-wx-info'))[0].textContent);
+const OLD_NAMES = /旧人名|旧城|雪|-9/;
+function regionSetup(today, { months = {}, settings = {}, preview } = {}) {
+    const t = calSetup(months, { story: today.date, today, settings });
+    t.api.setWeatherPerson = async (id, patch) => { t.api.calls.push(['setWeatherPerson', id, structuredClone(patch)]); };
+    t.api.unlockWeatherPerson = async (id, field) => { t.api.calls.push(['unlockWeatherPerson', id, field]); };
+    if (preview) {
+        const view = t.api.getPromptView;
+        t.api.getPromptView = (kind, mode) => (kind === 'weather' ? { template: '{内容}', defaultTemplate: '{内容}', actual: mode === 'notice' ? preview : '', example: '' } : view(kind, mode));
+        const get = t.api.getState;
+        t.api.getState = () => { const s = get(); return { ...s, preview: [s.preview, preview].join('\n') }; };
+        t.ui.refresh();
+    }
+    return t;
+}
+
+test('regions: unknown region shows one 当前场景 row with the full line and 校正; no person names', async () => {
+    const t = regionSetup(regionDay('2025-06-15', [SCENE()]));
+    t.ui.open('calendar');
+    assert.deepEqual(wxNames(t.doc), ['当前场景']);
+    assert.equal(wxInfos(t.doc)[0], '晴 · 室外15° · 今日10°至18°');
+    assert.ok(byAria(overlays(t.doc)[0], '校正当前场景'));
+    assert.doesNotMatch(weatherShown(t.doc).textContent, OLD_NAMES, 'legacy people never shown');
+    assert.deepEqual(wxBarTexts(t.form), ['晴 15°'], 'bar: no region name for the unknown scene');
+    t.ui.destroy();
+    // 一个地区都没有：仍留“当前场景”可校正，写入 region:scene
+    const e = regionSetup({ date: '2025-06-15', time: null, regions: [] });
+    e.ui.open('calendar');
+    assert.deepEqual(wxNames(e.doc), ['当前场景']);
+    assert.match(weatherShown(e.doc).textContent, /还没识别到/);
+    byAria(overlays(e.doc)[0], '校正当前场景').dispatch('click');
+    const reg = overlays(e.doc)[0].findAll(n => n.tagName === 'INPUT' && n.attributes['aria-label'] === '地区')[0];
+    reg.value = '上海'; reg.dispatch('input');
+    byText(overlays(e.doc)[0].findAll(n => hasCls(n, 'rc-wx-edit'))[0], '保存').dispatch('click');
+    await tick(); await tick();
+    const last = e.api.calls.filter(c => c[0] === 'setWeatherPerson').at(-1);
+    assert.equal(last[1], 'region:scene', 'written to the current-scene id');
+    assert.equal(last[2].region, '上海');
+    e.ui.destroy();
+});
+
+test('regions: one city shows one row; two cities with the same weather still show two full rows; bar, story card and preview follow', async () => {
+    const one = regionSetup(regionDay('2025-06-15', [R('region:a1', '北京')]), { settings: { weatherPlace: true } });
+    one.ui.open('calendar');
+    assert.deepEqual(wxNames(one.doc), ['北京']);
+    assert.deepEqual(wxBarTexts(one.form), ['北京 晴 15°']);
+    one.ui.destroy();
+    const two = regionSetup(regionDay('2025-06-15', [R('region:a1', '北京'), R('region:b2', '上海')]),
+        { preview: '北京，晴，室外15℃；上海，晴，室外15℃。' });
+    two.ui.open('calendar');
+    assert.deepEqual(wxNames(two.doc), ['北京', '上海'], 'same weather, not merged');
+    assert.deepEqual(wxInfos(two.doc), ['晴 · 室外15° · 今日10°至18°', '晴 · 室外15° · 今日10°至18°']);
+    assert.ok(byAria(overlays(two.doc)[0], '校正北京') && byAria(overlays(two.doc)[0], '校正上海'));
+    assert.deepEqual(wxBarTexts(two.form), ['北京 晴 15°'], 'bar shows the main region only');
+    two.ui.open('settings');
+    assert.deepEqual(profileText(overlays(two.doc)[0], 'weather'), ['北京：晴 15°', '上海：晴 15°']);
+    assert.doesNotMatch(profileOf(overlays(two.doc)[0], 'weather').textContent, OLD_NAMES);
+    two.ui.destroy();
+});
+
+test('regions: 校正 targets the region id; a renamed region gets a new id and the old editor never writes to it', async () => {
+    const t = regionSetup(regionDay('2025-06-15', [R('region:a1', '北京'), R('region:b2', '上海', { weather: '小雨' })]));
+    t.ui.open('calendar');
+    byAria(overlays(t.doc)[0], '校正上海').dispatch('click');
+    const edit = () => overlays(t.doc)[0].findAll(n => hasCls(n, 'rc-wx-edit'))[0];
+    assert.equal(edit().attributes['data-region'], 'region:b2');
+    assert.equal(edit().attributes['aria-label'], '校正上海的天候');
+    const wx = edit().findAll(n => n.tagName === 'INPUT' && n.attributes['aria-label'] === '天气')[0];
+    assert.equal(wx.value, '小雨', 'own values of that region');
+    wx.value = '阴'; wx.dispatch('input');
+    byText(edit(), '保存').dispatch('click');
+    await tick(); await tick();
+    assert.deepEqual(t.api.calls.filter(c => c[0] === 'setWeatherPerson'), [['setWeatherPerson', 'region:b2', { weather: '阴' }]]);
+    // 北京改名为广州：宿主换了新 id。旧的编辑草稿收起，下次按新 id 写
+    byAria(overlays(t.doc)[0], '校正北京').dispatch('click');
+    assert.ok(edit());
+    t.api.raw.weather = regionDay('2025-06-15', [R('region:c3', '广州'), R('region:b2', '上海', { weather: '阴' })]);
+    t.ui.refresh();
+    assert.equal(edit(), undefined, 'stale editor for the old id closed');
+    assert.deepEqual(wxNames(t.doc), ['广州', '上海']);
+    byAria(overlays(t.doc)[0], '校正广州').dispatch('click');
+    const w2 = edit().findAll(n => n.tagName === 'INPUT' && n.attributes['aria-label'] === '天气')[0];
+    w2.value = '多云'; w2.dispatch('input');
+    byText(edit(), '保存').dispatch('click');
+    await tick(); await tick();
+    assert.deepEqual(t.api.calls.filter(c => c[0] === 'setWeatherPerson').at(-1), ['setWeatherPerson', 'region:c3', { weather: '多云' }]);
+    assert.ok(!t.api.calls.some(c => c[0] === 'setWeatherPerson' && c[1] === 'region:a1'), 'old id never written');
+    t.ui.destroy();
+});
+
+test('regions: region and place switched off never leak; place and climate still editable; two hidden regions become 地区一/地区二', async () => {
+    const day = regionDay('2025-06-15', [R('region:a1', '北京', { place: '公寓' }), R('region:b2', '上海', { place: '咖啡馆' })]);
+    const t = regionSetup(day, { settings: { weatherRegion: false, weatherPlace: false }, preview: '地区一，晴；地区二，晴。' });
+    t.ui.open('calendar');
+    assert.deepEqual(wxNames(t.doc), ['地区一', '地区二']);
+    assert.doesNotMatch(weatherShown(t.doc).textContent, /北京|上海|公寓|咖啡馆/);
+    assert.deepEqual(wxBarTexts(t.form), ['晴 15°']);
+    byAria(overlays(t.doc)[0], '校正地区一').dispatch('click');
+    const edit = overlays(t.doc)[0].findAll(n => hasCls(n, 'rc-wx-edit'))[0];
+    assert.equal(edit.findAll(n => n.attributes['aria-label'] === '地区').length, 0, 'region input hidden');
+    assert.doesNotMatch(edit.textContent, /北京|公寓/);
+    assert.ok(byAria(edit, '气候'), 'climate still editable');
+    t.ui.open('settings');
+    assert.doesNotMatch(profileOf(overlays(t.doc)[0], 'weather').textContent, /北京|上海|公寓|咖啡馆/);
+    t.ui.destroy();
+    // 只关地区、场所开着：场所可见并可单独校正
+    const p = regionSetup(regionDay('2025-06-15', [R('region:a1', '北京', { place: '公寓' })]), { settings: { weatherRegion: false, weatherPlace: true } });
+    p.ui.open('calendar');
+    assert.deepEqual(wxNames(p.doc), ['当前场景']);
+    assert.match(wxInfos(p.doc)[0], /公寓/);
+    assert.doesNotMatch(weatherShown(p.doc).textContent, /北京/);
+    byAria(overlays(p.doc)[0], '校正当前场景').dispatch('click');
+    assert.ok(byAria(overlays(p.doc)[0].findAll(n => hasCls(n, 'rc-wx-edit'))[0], '场所'));
+    p.ui.destroy();
+});
+
+test('regions: calendar cell shows only the main region icon; history day editor picks regions by id; past day uses its own regions', async () => {
+    const months = { '2025-06': {
+        '2025-06-12': regionDay('2025-06-12', [R('region:a1', '北京', { weather: '小雨' }), R('region:b2', '上海', { weather: '雪' })]),
+        '2025-06-15': regionDay('2025-06-15', [R('region:a1', '北京')]),
+    } };
+    const t = regionSetup(months['2025-06']['2025-06-15'], { months });
+    t.ui.open('calendar');
+    const c12 = cellOf(t.doc, '2025-06-12');
+    assert.equal(c12.findAll(n => hasCls(n, 'rc-wx-ico')).length, 1, 'one icon, not stacked');
+    assert.equal(wxIco(c12).attributes['data-wx'], 'rain', 'main region (first row)');
+    assert.equal(c12.attributes.title, '小雨（北京）');
+    c12.dispatch('click');
+    assert.deepEqual(wxNames(t.doc), ['北京', '上海'], 'that day’s own regions');
+    assert.equal(byAria(overlays(t.doc)[0], '校正北京'), undefined, 'history rows are read-only; use the day editor');
+    byText(overlays(t.doc)[0], '改天气').dispatch('click');
+    const box = overlays(t.doc)[0].findAll(n => hasCls(n, 'rc-wx-day'))[0];
+    assert.deepEqual(byAria(box, '改哪个地区的天气').children.map(b => b.textContent), ['北京', '上海']);
+    assert.doesNotMatch(box.textContent, OLD_NAMES);
+    byText(byAria(box, '改哪个地区的天气'), '上海').dispatch('click');
+    const box2 = overlays(t.doc)[0].findAll(n => hasCls(n, 'rc-wx-day'))[0];
+    const wx = box2.findAll(n => n.tagName === 'INPUT' && n.attributes['aria-label'] === '天气')[0];
+    assert.equal(wx.value, '雪');
+    wx.value = '晴'; wx.dispatch('input');
+    byText(box2, '保存').dispatch('click');
+    await tick(); await tick();
+    assert.deepEqual(t.api.calls.filter(c => c[0] === 'setWeatherDay').at(-1), ['setWeatherDay', 'region:b2', '2025-06-12', { weather: '晴' }]);
+    t.ui.destroy();
 });

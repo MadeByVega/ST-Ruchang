@@ -245,7 +245,7 @@ test('specialOf: custom only, normalized copy with summed length', () => {
 test('ui.js and style.css: no new static import; ABO data comes through the cycle module', async () => {
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
     const imports = [...src.matchAll(/^import[^;]*from\s+'([^']+)'/gm)].map(m => m[1]);
-    assert.deepEqual([...new Set(imports)].sort(), ['./cycle.js?v=0.1.23', './weather-context.js?v=0.1.23']);
+    assert.deepEqual([...new Set(imports)].sort(), ['./cycle.js?v=0.1.24', './weather-context.js?v=0.1.24']);
     assert.doesNotMatch(src, /profile-copy/);
 });
 
@@ -399,8 +399,8 @@ test('dual: a queued cycle write is dropped when the chat changes before it runs
     api.updateCycle = p => (release ? real(p) : new Promise(r => { release = () => r(real(p)); }));
     const len = ovOf(doc).findAll(n => n.tagName === 'INPUT' && n.attributes.min === '14')[0];
     len.value = '30'; len.dispatch('change');            // 占住队列
-    const ovu = switchInput(ovOf(doc), '显示排卵日');
-    ovu.checked = true; ovu.dispatch('change');          // 排队等待
+    const plen = ovOf(doc).findAll(n => n.tagName === 'INPUT' && n.attributes.min === '1' && n.attributes.max === '14')[0];
+    plen.value = '6'; plen.dispatch('change');           // 排队等待
     api.raw.chatKey = 'chat-2';                          // 执行前换了聊天
     ui.refresh();
     release();
@@ -670,15 +670,15 @@ test('persona switch in the same chat: a queued cycle write is dropped, not save
     api.updateCycle = p => { const r = real(p); if (release) return r; return new Promise(res => { release = () => res(r); }); };
     const len = ovOf(doc).findAll(n => n.tagName === 'INPUT' && n.attributes.min === '14')[0];
     len.value = '30'; len.dispatch('change');
-    const ovu = switchInput(ovOf(doc), '显示排卵日');
-    ovu.checked = true; ovu.dispatch('change');            // 排在队列里，尚未执行
+    const plen = ovOf(doc).findAll(n => n.tagName === 'INPUT' && n.attributes.min === '1' && n.attributes.max === '14')[0];
+    plen.value = '6'; plen.dispatch('change');             // 排在队列里，尚未执行
     switchPersona(api, ui, 'bob.png', '小月');
     release();
     await settle();
     assert.deepEqual(api.calls.filter(c => c[0] === 'updateCycle'), [['updateCycle', 'user', { length: 30 }]]);
     assert.equal(api.raw.bag['alice.png'].cycle.length, 30, 'first write stayed with persona A');
     assert.equal(api.raw.user.cycle.length, 28, 'persona B untouched');
-    assert.equal(api.raw.user.cycle.ovulationEnabled, false, 'queued write not applied to persona B');
+    assert.equal(api.raw.user.cycle.periodLength, 5, 'queued write not applied to persona B');
     assert.match(ovOf(doc).textContent, /档案已切换，这次修改没有保存/);
     ui.destroy();
 });

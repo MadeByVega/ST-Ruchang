@@ -1,9 +1,9 @@
-import { discoveryInstruction } from './discovery.js?v=0.1.23';
-import { SPECIAL_PRESETS, CHARACTER_TEMPLATES } from './profile-copy.js?v=0.1.23';
-import { getAboSettings, getAboProfile, getAboContext, getAboPhase } from './abo-cycle.js?v=0.1.23';
-export { getAboSettings, getAboProfile } from './abo-cycle.js?v=0.1.23';
-export { SPECIAL_PRESETS, ABO_PRESETS, CHARACTER_TEMPLATES, CHARACTER_DISCOVERY_TEXTS } from './profile-copy.js?v=0.1.23';
-export { DEFAULT_DISCOVERY_TEXTS } from './discovery.js?v=0.1.23';
+import { discoveryInstruction } from './discovery.js?v=0.1.24';
+import { SPECIAL_PRESETS, CHARACTER_TEMPLATES } from './profile-copy.js?v=0.1.24';
+import { getAboSettings, getAboProfile, getAboContext, getAboPhase } from './abo-cycle.js?v=0.1.24';
+export { getAboSettings, getAboProfile } from './abo-cycle.js?v=0.1.24';
+export { SPECIAL_PRESETS, ABO_PRESETS, CHARACTER_TEMPLATES, CHARACTER_DISCOVERY_TEXTS } from './profile-copy.js?v=0.1.24';
+export { DEFAULT_DISCOVERY_TEXTS } from './discovery.js?v=0.1.24';
 
 // Fictional story simulation. All dates are story dates in UTC day units.
 const DAY = 86400000;
@@ -153,10 +153,11 @@ export function getCycleInfo(cycle, storyDate, pregnancyVariationKey = '', owner
         // A confirmed date can advance an anchored record, never an undated fact.
         const last=today===null && anchor!==null && knownDate!==null && knownDate>=anchor ? knownDate : null;
         const elapsed=anchor!==null && (today!==null || last!==null) ? (today??last)-anchor : null;
-        if(elapsed!==null && elapsed<0)return null;
+        if(elapsed!==null && elapsed<0 && story!==monthRegistration)return null;
         const estimated=story.ageKind==='approximate' && Number.isFinite(story.months) && Number.isInteger(story.months*2) && story.months>0;
         const exact=story.ageKind==='exact' && Number.isSafeInteger(story.days) && story.days>=14;
         const age=exact ? story.days+(elapsed ?? 0) : estimated ? Math.round(story.months*365.2425/12)+(elapsed ?? 0) : null;
+        if(story===monthRegistration && age!==null && age<14)return null;
         const stage=age===null?null:age<98?'early':age<196?'middle':'late';
         const stageName=stage?{early:'孕早期',middle:'孕中期',late:'孕晚期'}[stage]:null;
         const custom=stage?cleanText(cycle.pregnancy?.stageDescriptions?.[stage]):'';
@@ -166,7 +167,8 @@ export function getCycleInfo(cycle, storyDate, pregnancyVariationKey = '', owner
             const reaction=options[Math.floor(draw(seed,'pregnancy-daily',pregnancyVariationKey,storyDate,'pick')*options.length)];
             if(reaction)description=`${description} ${reaction}`;
         }
-        const displayMonths=exact?Math.max(1,Math.round(age/30.44)):estimated?story.months+Math.floor((elapsed ?? 0)/(30.44/2))*0.5:null;
+        const halfMonths=elapsed!==null && elapsed<0 ? Math.trunc(elapsed/15) : Math.floor((elapsed??0)/(30.44/2));
+        const displayMonths=exact?Math.max(1,Math.round(age/30.44)):estimated?story.months+halfMonths*0.5:null;
         return {date:today!==null?storyDate:null,day:null,length:null,phase:null,phaseName:'孕期',description,periodStart:null,nextPeriodDate:null,
             daysUntilNextPeriod:null,ovulationDate:null,nextPhaseName:null,nextPhaseDate:null,reactions:[],postpartum:false,lactation,
             pregnancy:{weeks:exact?Math.floor(age/7):null,days:exact?age%7:null,dueDate:exact && anchor!==null?formatDate(anchor+280-story.days):null,
@@ -255,7 +257,7 @@ export function getCycleInfo(cycle, storyDate, pregnancyVariationKey = '', owner
     const phaseAt=(cycleDay,cycleLength)=>{
         const days=integer(cycle.periodLength,5,1,cycleLength-1), ovulation=Math.max(days+1,cycleLength-14);
         if(cycleDay<=days)return 'period';
-        if(cycle.ovulationEnabled===true&&Math.abs(cycleDay-ovulation)<=1)return 'ovulation';
+        if(Math.abs(cycleDay-ovulation)<=1)return 'ovulation';
         return cycleDay<ovulation?'follicular':'luteal';
     };
     const phase=phaseAt(day,length);
@@ -279,18 +281,18 @@ export function getCycleInfo(cycle, storyDate, pregnancyVariationKey = '', owner
         periodStart: formatDate(periodStart),
         nextPeriodDate: formatDate(periodStart + length),
         daysUntilNextPeriod: periodStart + length - today,
-        ovulationDate: cycle.ovulationEnabled === true ? formatDate(periodStart + ovulationDay - 1) : null,
+        ovulationDate: formatDate(periodStart + ovulationDay - 1),
         nextPhaseName, nextPhaseDate, reactions, pregnancy: null, postpartum:false,lactation,
     };
 }
 
-/** Phase weights use the complete story cycle even when ovulation is hidden in the UI. */
+/** Phase weights use the same four phases as the regular cycle. */
 export function pregnancyChance(cycle, storyDate) {
     const pregnancy = cycle?.pregnancy;
     // Special cycles never inherit the regular cycle's phase weights.
     if (SPECIAL_KINDS.has(cycle?.kind) || cycle?.kind==='abo') return { phase: null, probability: probability(pregnancy?.probability) };
     const phase = cycle && parseDate(storyDate) !== null
-        ? getCycleInfo({ ...cycle, enabled: true, ovulationEnabled: true, pregnancy: null }, storyDate)?.phase ?? null : null;
+        ? getCycleInfo({ ...cycle, enabled: true, pregnancy: null }, storyDate)?.phase ?? null : null;
     if (pregnancy?.mode !== 'phase') return { phase, probability: probability(pregnancy?.probability) };
     if (!phase) return { phase: null, probability: null };
     const override = pregnancy.phaseProbabilities?.[phase];
@@ -438,8 +440,7 @@ function cycleFacts(info, cycle, hideDates = false, partnerName = '角色', owne
     } else if (info.phase === 'period') {
         const start = info.periodStart && !hideDates ? `，本次开始于${info.periodStart}` : '';
         details.push(`${periodName}第${info.day}天${start}`);
-        if (cycle?.periodPreference === 'avoid') details.push(`${periodName}期间避免插入式情节，尊重当下意愿`);
-        if (cycle?.periodPreference === 'allow') details.push(`${periodName}期间可接受插入式情节，仍以当下意愿为准`);
+        if (cycle?.periodPreference === 'allow') details.push(`${periodName}期间可接受插入式情节`);
     } else details.push(`当前阶段：${info.phaseName}`);
     const noticeDays=integer(cycle?.periodNoticeDays,3,0,90);
     if (info.phase!=='period' && info.nextPeriodDate && info.daysUntilNextPeriod>=1 && info.daysUntilNextPeriod<=noticeDays) {

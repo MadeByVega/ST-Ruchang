@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {deriveWeatherEngine,sceneWeatherPeople,getWeatherPromptView} from '../weather-context.js';
+import {deriveWeatherEngine,sceneWeatherPeople,getWeatherPromptView,weatherRegionId} from '../weather-context.js';
 
 const names={user:'小满',character:'沈知远'};
 const make=(messages,extra={})=>deriveWeatherEngine({messages:messages.map(m=>typeof m==='string'?{mes:m}:m),names,seed:'groups',
@@ -14,13 +14,14 @@ test('地点关闭时同城给同一短编号，提示不重复且不泄露地�
  assert.match(a.outdoorGroupId,/^g\d+$/);assert.equal(a.outdoorGroupId,b.outdoorGroupId);
  assert.deepEqual([a.region,a.place,b.region,b.place],['','','','']);
  assert.doesNotMatch(JSON.stringify(e.current),/首尔|办公室|公寓/);
- assert.equal((text.match(/室外8℃/g)||[]).length,1);assert.match(text,/室外信息相同/);
+ assert.equal((text.match(/室外8℃/g)||[]).length,1);assert.doesNotMatch(text,/室外信息相同|小满|沈知远/);
  assert.doesNotMatch(text,/首尔|办公室|公寓|g\d+/);
 });
 
 test('异地即使温度天气一致也使用不同编号和各自提示',()=>{
  const manual={user:{weather:{value:'晴'},temperature:{value:8}},character:{weather:{value:'晴'},temperature:{value:8}}};
- const e=make(['2026-01-10。小满在首尔。沈知远在东京。'],{manual});
+ const regionManual=Object.fromEntries(['首尔','东京'].map(name=>[weatherRegionId(name),{weather:{value:'晴'},temperature:{value:8}}]));
+ const e=make(['2026-01-10。小满在首尔。沈知远在东京。'],{manual,regionManual});
  const a=by(e,'user'),b=by(e,'character'),text=prompt(e);
  assert.notEqual(a.outdoorGroupId,b.outdoorGroupId);assert.equal((text.match(/室外8℃/g)||[]).length,2);
  assert.doesNotMatch(text,/室外信息相同|首尔|东京|g\d+/);
@@ -36,7 +37,8 @@ test('一人无位置不猜同地，不从另一人复制天气',()=>{
 
 test('同城手动天气统一副本，同级玩家优先，原校正保留',()=>{
  const manual={user:{weather:{value:'晴'},temperature:{value:8}},character:{weather:{value:'雨'},temperature:{value:12}}};
- const e=make(['2026-01-10。小满在首尔。沈知远在首尔。'],{manual});
+ const regionManual={[weatherRegionId('首尔')]:{weather:{value:'晴'},temperature:{value:8}}};
+ const e=make(['2026-01-10。小满在首尔。沈知远在首尔。'],{manual,regionManual});
  const a=by(e,'user'),b=by(e,'character'),view=sceneWeatherPeople(e.current.people),text=prompt(e);
  assert.equal(a.outdoorGroupId,b.outdoorGroupId);assert.equal(view[0].weather,'晴');assert.equal(view[1].weather,'晴');
  assert.equal(view[1].temperature,8);assert.equal(b.weather,'雨');assert.equal(b.temperature,12);

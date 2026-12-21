@@ -21,7 +21,7 @@ test('ABO 双档默认、独立事实、共享周期、方案与普通模式隔�
   .replace("'/script.js'", "'data:text/javascript,export%20function%20isGenerating()%7Breturn%20false%7D'")
   .replace("'/scripts/group-chats.js'", "'data:text/javascript,export%20const%20is_group_generating%3Dfalse'")
   .replace(/'\.\/ui\.js\?v=[^']+'/, "'data:text/javascript,export%20function%20mountUI(api)%7BglobalThis.__aboHostApi%3Dapi%3Breturn%20%7Brefresh()%7B%7D%7D%7D'");
- for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.23'`,`'${new URL('../'+name+'?v=0.1.23',import.meta.url).href}'`);
+ for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.24'`,`'${new URL('../'+name+'?v=0.1.24',import.meta.url).href}'`);
  await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
  const api=globalThis.__aboHostApi;
  assert.equal(api.getState().cycle.kind,'regular');assert.equal(api.getState().cycle.abo,undefined);
@@ -75,4 +75,19 @@ test('ABO 双档默认、独立事实、共享周期、方案与普通模式隔�
  assert.equal(api.getState().cycle.abo,undefined);assert.equal(api.getState().cycleSchemes.some(x=>x.id===scheme),false);
  assert.throws(()=>api.applyCycleScheme(scheme));api.updateCycle({kind:'abo',abo:{role:'beta',scent:'覆盖'}});
  assert.deepEqual(shared.ruchang.personas.alice.abo,saved);api.updateSettings({advancedMode:true});assert.equal(api.getState().cycle.abo.role,'alpha');
+ // Card rules and current story are projections, never copied into storage.
+ const inferred=mk('card-source');inferred.personaDescription='ABO身份：Alpha\n信息素：白茶';
+ inferred.characters[0].description='ABO身份：Omega\n信息素：雪松';
+ inferred.characters[0].data={character_book:{entries:[{content:'易感期：每40天一次，持续7天\n发情期：约每月一次，持续3-7天'}]}};
+ inferred.chat.push({mes:'你是Omega。你今天进入发情期。',is_user:false});active=inferred;handlers.chat();api.updateSettings({personaSharing:false,advancedMode:true});api.updateCycle({kind:'abo'});
+ state=api.getState();assert.equal(state.cycle.abo.role,'omega');assert.equal(state.cycle.abo.roleManual,false);
+ assert.deepEqual(state.cycle.abo.autoRules.omega,{length:30,minDays:3,maxDays:7});
+ assert.equal(state.cycle.abo.storyPhase.state,'active');assert.equal(state.cycle.abo.scent,'白茶');
+ assert.equal(inferred.chatMetadata.ruchang.cycle.abo?.role,undefined);assert.equal(inferred.chatMetadata.ruchang.cycle.abo?.autoRules,undefined);
+ api.updateCycle({abo:{role:'beta'}});assert.equal(api.getState().cycle.abo.role,'beta');assert.equal(api.getState().cycle.abo.roleManual,true);
+ api.updateCycle({abo:{role:'auto'}});assert.equal(api.getState().cycle.abo.role,'omega');assert.equal(api.getState().cycle.abo.roleManual,false);
+ api.updateCycle({abo:{profiles:{alpha:{anchorDate:'2026-01-02',length:4,stages:[{name:'阶段',days:4,description:'状态',intensity:'轻'}]}}}});
+ api.updateCycle({abo:{profiles:{alpha:{anchorDate:'2026-01-04'}}}});assert.equal(api.getState().cycle.abo.profiles.alpha.stages[0].days,4);
+ api.updateCycle({abo:{profiles:{alpha:{stages:'auto'}}}});state=api.getState();assert.equal(state.cycle.abo.profiles.alpha.anchorDate,'2026-01-04');assert.equal(state.cycle.abo.profiles.alpha.stages,undefined);
+ const cardScheme=api.saveCycleScheme('自动身份方案');assert.equal(Object.hasOwn(shared.ruchang.cycleSchemes.find(x=>x.id===cardScheme).snapshot.abo,'role'),false);
 });

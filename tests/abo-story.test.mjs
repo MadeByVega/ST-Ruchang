@@ -65,7 +65,41 @@ test('倒计时 0 表示正在进行，重复零不重置首日，身份不唯�
  const messages=[{mes:status('218-10-15',0,0),is_user:false},{mes:status('218-10-16',0,0),is_user:false}];
  const result=find(messages,['0218-10-15','0218-10-16'],{bookSchema:schema});
  assert.equal(result.user.inferredAnchorDate,'0218-10-15');assert.equal(result.character.inferredAnchorDate,'0218-10-15');
+ const spaced=[{mes:status('218-10-15',0,0),is_user:false},{mes:status('218-10-20',0,0),is_user:false}];
+ const sixth=find(spaced,['0218-10-15','0218-10-20'],{bookSchema:schema});assert.equal(sixth.user.storyPhase.day,6);assert.equal(sixth.user.storyPhase.anchor,'0218-10-15');
+ const resumed=find([...spaced,{mes:status('218-10-21',167,12),is_user:false}],['0218-10-15','0218-10-20','0218-10-21'],{bookSchema:schema});
+ assert.equal(resumed.user.storyPhase.state,'countdown');assert.equal(resumed.user.storyPhase.daysUntil,12);
  const same=find(messages,['0218-10-15','0218-10-16'],{bookSchema:schema,roles:{user:'alpha',character:'alpha'}});
  assert.equal(same.user.inferredAnchorDate,null);assert.equal(same.character.inferredAnchorDate,null);
  const direct=find([{mes:'距发情期还有12天。',is_user:false}],['0218-10-15']);assert.equal(direct.user.inferredAnchorDate,'0218-10-27');
+});
+
+
+test('明确剧情阶段按对象记录，重复正在与同楼数字不重置',()=>{
+ const messages=[{mes:'你今天进入发情期。',is_user:false},{mes:'你正在发情期。',is_user:false},{mes:'你正处于发情期。',is_user:false}];
+ let r=find(messages,['2026-01-10','2026-01-11','2026-01-12']);
+ assert.deepEqual(r.user.storyPhase,{date:'2026-01-12',state:'active',day:3,anchor:'2026-01-10'});
+ const schema=extractAboTableSchema([{content:header}]);
+ const sameFloor={mes:`你发情期第3天。\n${status('2026-01-12',0,0)}`,is_user:false};
+ r=find([sameFloor],['2026-01-12'],{bookSchema:schema});
+ assert.deepEqual(r.user.storyPhase,{date:'2026-01-12',state:'active',day:3,anchor:'2026-01-10'});
+ const ended=find([...messages,{mes:'你的发情期已经结束。',is_user:false}],['2026-01-10','2026-01-11','2026-01-12','2026-01-13']);
+ assert.deepEqual(ended.user.storyPhase,{date:'2026-01-13',state:'ended',anchor:'2026-01-10'});
+ for(const text of ['你的发情期已经过去3天。','你的发情期结束后需要休息。']) {
+  const r2=find([...messages,{mes:text,is_user:false}],['2026-01-10','2026-01-11','2026-01-12','2026-01-13']);
+  assert.equal(r2.user.storyPhase.state,'active',text);assert.equal(r2.user.storyPhase.date,'2026-01-12',text);
+ }
+ const later=find([...messages,{mes:'距发情期还有12天。',is_user:false}],['2026-01-10','2026-01-11','2026-01-12','2026-01-13']);
+ assert.deepEqual(later.user.storyPhase,{date:'2026-01-13',state:'countdown',daysUntil:12,anchor:'2026-01-25'});
+ const rollback=find([...messages,{mes:'距发情期还有12天。',is_user:false}],['2026-01-10','2026-01-11','2026-01-12','2026-01-13'],{today:'2026-01-11'});
+ assert.equal(rollback.user.storyPhase.date,'2026-01-11');assert.equal(rollback.user.storyPhase.day,2);
+});
+
+
+test('剧情明确身份与气味可更新本人，手动身份不被剧情改写',()=>{
+ const messages=[{mes:'你是Alpha。你的信息素是白茶。',is_user:false},{mes:'阿澄是Omega。阿澄的信息素是雪松。',is_user:false}];
+ const auto=find(messages,['2026-01-10','2026-01-10']);assert.equal(auto.user.role,'alpha');assert.equal(auto.user.scent,'白茶');
+ assert.equal(auto.character.role,'omega');assert.equal(auto.character.scent,'雪松');
+ const manual=find([...messages,{mes:'阿澄今天进入发情期。',is_user:false}],Array(3).fill('2026-01-10'),{manualRoles:{character:true}});
+ assert.equal(manual.character.storyPhase,null);
 });

@@ -1,4 +1,5 @@
-export { detectAboStory, detectProfileScent, extractAboTableSchema } from './abo-story.js?v=0.1.23';
+export { parseAboCard } from './abo-card.js?v=0.1.24';
+export { detectAboStory, detectProfileScent, extractAboTableSchema } from './abo-story.js?v=0.1.24';
 export const defaults = { enabled:true,advancedMode:false,timeEnabled:true,dateMode:'notice',dateTemplate:'当前剧情日期：{内容}。',calendarEnabled:true,cycleEnabled:true,barEnabled:true,storyCardEnabled:false,remindersEnabled:true,injectEnabled:true,smartEnabled:false,smartProfileId:'',smartModels:{},readMemoryPlugins:false,personaSharing:false,onboardingDone:false,weatherEnabled:true,weatherAuto:true,weatherRegion:true,weatherPlace:false,weatherCondition:true,weatherTemperature:true,weatherIndoor:true,weatherInject:true,weatherMode:'notice',weatherTemplate:'',anniversaries:{enabled:true,mode:'notice',customInstruction:''} };
 export function globalData(context) {
     const root=context.extensionSettings;
@@ -18,12 +19,12 @@ export function cycleData(context, persona) {
         const initial=structuredClone(local.cycle || {});
         if(initial.pregnancy && typeof initial.pregnancy==='object')initial.pregnancy.conceivedDate=null;
         if(settings(context).advancedMode!==true){delete initial.kind;delete initial.specialProfiles;delete initial.abo;}
-        else if(initial.abo && typeof initial.abo==='object') {const {mark,suppressant,manual,inferredAnchorDate,...preferences}=initial.abo;initial.abo=preferences;}
+        else if(initial.abo && typeof initial.abo==='object') {const {mark,suppressant,manual,inferredAnchorDate,autoRules,storyPhase,roleManual,...preferences}=initial.abo;initial.abo=preferences;}
         global.personas[persona]=initial;
     }
     const cycle=shared ? global.personas[persona] : (local.cycle ??= {});
     let changed=false;
-    for (const [key,value] of Object.entries({enabled:true,mode:'notice',customInstruction:'',anchorDate:null,length:28,periodLength:5,regularity:'regular',ovulationEnabled:false,phaseNames:{},phaseDescriptions:{},reactions:[],periodNoticeDays:3,pregnancy:{enabled:false,mode:'phase',probability:0.2,conceivedDate:null}})) if (!(key in cycle)) {cycle[key]=value;changed=true;}
+    for (const [key,value] of Object.entries({enabled:true,mode:'notice',customInstruction:'',anchorDate:null,length:28,periodLength:5,regularity:'regular',phaseNames:{},phaseDescriptions:{},reactions:[],periodNoticeDays:3,pregnancy:{enabled:false,mode:'phase',probability:0.2,conceivedDate:null}})) if (!(key in cycle)) {cycle[key]=value;changed=true;}
     if(cycle.pregnancy && typeof cycle.pregnancy==='object' && !Object.hasOwn(cycle.pregnancy,'mode')) {cycle.pregnancy.mode=cycle.pregnancy.enabled || cycle.pregnancy.conceivedDate ? 'fixed' : 'phase';changed=true;}
     if (!cycle.seed) { cycle.seed=globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`;changed=true; }
     if(changed) shared ? context.saveSettingsDebounced() : context.saveMetadataDebounced();
@@ -46,7 +47,7 @@ export function characterProfileData(context, identity, create=false) {
 export function characterCycleData(context, identity, create=false) {
     const record=characterProfileData(context,identity,create);
     const cycle=create ? (record.cycle ??= {}) : structuredClone(record?.cycle || {});
-    const defaults={enabled:false,mode:'notice',customInstruction:'',anchorDate:null,length:28,periodLength:5,regularity:'regular',ovulationEnabled:false,phaseNames:{},phaseDescriptions:{},reactions:[],periodNoticeDays:3,pregnancy:{enabled:false,mode:'phase',probability:0.2,conceivedDate:null}};
+    const defaults={enabled:false,mode:'notice',customInstruction:'',anchorDate:null,length:28,periodLength:5,regularity:'regular',phaseNames:{},phaseDescriptions:{},reactions:[],periodNoticeDays:3,pregnancy:{enabled:false,mode:'phase',probability:0.2,conceivedDate:null}};
     for(const [key,value] of Object.entries(defaults)) if(!(key in cycle))cycle[key]=value;
     if(cycle.pregnancy && typeof cycle.pregnancy==='object' && !Object.hasOwn(cycle.pregnancy,'mode'))cycle.pregnancy.mode=cycle.pregnancy.enabled || cycle.pregnancy.conceivedDate ? 'fixed' : 'phase';
     if(!cycle.seed)cycle.seed=`character:${identity}`;
@@ -72,9 +73,9 @@ const ABO_ROLES=['alpha','omega','beta'];
 export function mergeAboPatch(existing,patch,validDate) {
     if(!patch || typeof patch!=='object' || Array.isArray(patch))throw new Error('ABO 设置无效');
     const current=existing && typeof existing==='object' && !Array.isArray(existing) ? existing : {};
-    const {mark:ignoredMark,suppressant:ignoredSuppression,manual:ignoredManual,inferredAnchorDate:ignoredInference,...next}=current;
+    const {mark:ignoredMark,suppressant:ignoredSuppression,manual:ignoredManual,inferredAnchorDate:ignoredInference,autoRules:ignoredRules,storyPhase:ignoredPhase,roleManual:ignoredRoleManual,...next}=current;
     const manual={};
-    if(Object.hasOwn(patch,'role')) {if(!ABO_ROLES.includes(patch.role))throw new Error('ABO 身份无效');next.role=patch.role;}
+    if(Object.hasOwn(patch,'role')) {if(patch.role==='auto')delete next.role;else if(ABO_ROLES.includes(patch.role))next.role=patch.role;else throw new Error('ABO 身份无效');}
     if(Object.hasOwn(patch,'scent')) {
         if(patch.scent==='auto')delete next.scent;
         else if(typeof patch.scent==='string')next.scent=patch.scent;
@@ -95,7 +96,8 @@ export function mergeAboPatch(existing,patch,validDate) {
             const partial={};
             if(Object.hasOwn(profile,'anchorDate')) {if(profile.anchorDate!==null && !validDate(profile.anchorDate))throw new Error('周期起始日无效');partial.anchorDate=profile.anchorDate;}
             if(Object.hasOwn(profile,'length')) {if(!Number.isSafeInteger(profile.length) || profile.length<0)throw new Error('周期天数无效');partial.length=profile.length;}
-            if(Object.hasOwn(profile,'stages')) {
+            const resetStages=profile.stages==='auto';
+            if(Object.hasOwn(profile,'stages') && !resetStages) {
                 if(!Array.isArray(profile.stages) || profile.stages.length>12)throw new Error('周期阶段无效');
                 partial.stages=profile.stages.map(stage=>{
                     if(!stage || typeof stage!=='object' || !Number.isSafeInteger(stage.days) || stage.days<1 || stage.days>365
@@ -105,6 +107,7 @@ export function mergeAboPatch(existing,patch,validDate) {
                 });
             }
             profiles[role]={...(profiles[role]||{}),...partial};
+            if(resetStages){delete profiles[role].stages;delete profiles[role].length;}
         }
         next.profiles=profiles;
     }

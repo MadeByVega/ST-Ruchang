@@ -154,11 +154,11 @@ test('场所默认关闭，已保存的开关值原样保留',()=>{
 });
 
 
-test('智能天气只请求并保留明确主角，不把配角结果写回',async()=>{
+test('智能天气按地区请求，旧人物结果仍按原范围兼容过滤',async()=>{
  let prompt='';const c={generateRaw:async request=>{prompt=request.prompt;return JSON.stringify({storyDate:'2026-01-10',events:[],weatherPeople:[{name:'林乔',region:'东京'},{name:'霖',region:'北京'},{name:'王晴',region:'伦敦'},{name:'角色',region:'伦敦'}]});}};
  const scope={names:['小满','林乔','霖'],allowCharacterAlias:false};
  const result=await recognize(c,{enabled:true,smartEnabled:true},[{mes:'剧情'}],null,null,null,scope);
- assert.equal(prompt.includes('林乔'),true);assert.equal(prompt.includes('霖'),true);assert.equal(prompt.includes('配角或路人'),true);
+ assert.equal(prompt.includes('林乔'),false);assert.equal(prompt.includes('霖'),false);assert.equal(prompt.includes('weatherRegions'),true);
  assert.equal(result.weatherPeople.some(x=>x.name==='林乔'),true);assert.equal(result.weatherPeople.some(x=>x.name==='霖'),true);assert.equal(result.weatherPeople.some(x=>x.name==='王晴'),false);assert.equal(result.weatherPeople.some(x=>x.name==='角色'),false);
 });
 

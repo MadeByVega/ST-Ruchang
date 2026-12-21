@@ -28,3 +28,13 @@ test('自动气味不进入方案，也不清空目标自己的气味',()=>{
  assert.equal(Object.hasOwn(explicitEmpty.abo,'scent'),true);assert.equal(explicitEmpty.abo.scent,'');
  const target={abo:{scent:'檀木'}};applyCycleSchemeSnapshot(target,explicitEmpty);assert.equal(target.abo.scent,'');
 });
+
+
+test('自动身份不进方案，目标仍使用自己的身份来源',()=>{
+ const automatic=cycleSchemeSnapshot({kind:'abo',abo:{role:'alpha',roleManual:false,profiles:{}}});
+ assert.equal(Object.hasOwn(automatic.abo,'role'),false);
+ const unset={abo:{profiles:{}}};applyCycleSchemeSnapshot(unset,automatic);assert.equal(Object.hasOwn(unset.abo,'role'),false);
+ const manualTarget={abo:{role:'omega',profiles:{}}};applyCycleSchemeSnapshot(manualTarget,automatic);assert.equal(manualTarget.abo.role,'omega');
+ const explicit=cycleSchemeSnapshot({kind:'abo',abo:{role:'beta',roleManual:true,profiles:{}}});assert.equal(explicit.abo.role,'beta');
+ applyCycleSchemeSnapshot(manualTarget,explicit);assert.equal(manualTarget.abo.role,'beta');
+});

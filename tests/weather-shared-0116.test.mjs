@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {deriveWeatherEngine,sceneWeatherPeople,getWeatherPromptView,hasSeparateOutdoorScenes} from '../weather-context.js';
+import {weatherRegionId} from '../weather-context.js';
 
 const names={user:'甲',character:'乙'};
 const make=(messages,extra={})=>deriveWeatherEngine({messages:messages.map(m=>typeof m==='string'?{mes:m}:m),names,seed:'shared',
@@ -96,7 +97,8 @@ test('共同场景的王城与地区粗细不同不算两个城市',()=>{
 
 test('普通同城统一副本但保留各自校正，历史异地按当天判断',()=>{
  const manual={user:{weather:{value:'晴'},temperature:{value:22}},character:{weather:{value:'阴'},temperature:{value:24}}};
- const e=make(['2026-06-14。甲在首尔。乙在东京。','2026-06-15。甲和乙在首尔。'],{manual});
+ const regionManual={[weatherRegionId('首尔')]:{weather:{value:'晴'},temperature:{value:22}}};
+ const e=make(['2026-06-14。甲在首尔。乙在东京。','2026-06-15。甲和乙在首尔。'],{manual,regionManual});
  const old=e.forDate('2026-06-14'),current=e.current,before=JSON.stringify(current.people);
  assert.equal(hasSeparateOutdoorScenes(old.people),true);assert.equal(hasSeparateOutdoorScenes(current.people),false);
  assert.equal(by(e,'user').temperature,22);assert.equal(by(e,'character').temperature,24);

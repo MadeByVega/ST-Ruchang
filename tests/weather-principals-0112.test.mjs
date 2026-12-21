@@ -58,7 +58,8 @@ test('主角名单只收姓名，职业性格和资料标题不成为人物或�
  for(const name of ['医生','性格冷淡','年龄','性格','职业','她看见陈明','陈明'])assert.equal(allowed.includes(name),false);
  let prompt='';const ctx={generateRaw:async req=>{prompt=req.prompt;return JSON.stringify({storyDate:null,events:[],weatherPeople:[{name:'林乔',region:'首尔'},{name:'医生',region:'东京'}]});}};
  const result=await recognize(ctx,{enabled:true,smartEnabled:true},[{mes:'普通聊天'}],null,null,null,{names:allowed,allowCharacterAlias:false});
- assert.equal(prompt.includes('林乔'),true);assert.equal(prompt.includes('医生'),false);assert.equal(prompt.includes('性格冷淡'),false);
+ assert.equal(prompt.includes('weatherRegions'),true);assert.equal(prompt.includes('林乔'),false);
+ assert.equal(prompt.includes('医生'),false);assert.equal(prompt.includes('性格冷淡'),false);
  assert.equal(result.weatherPeople.some(p=>p.name==='林乔'),true);assert.equal(result.weatherPeople.some(p=>p.name==='医生'),false);
 });
 

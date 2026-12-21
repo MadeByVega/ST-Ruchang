@@ -24,7 +24,7 @@ test('天候宿主 API：隔离、锁定、日历、开关与单次识别',async
   .replace("'/script.js'",`'data:text/javascript,export%20function%20isGenerating()%7Breturn%20false%7D'`)
   .replace("'/scripts/group-chats.js'",`'data:text/javascript,export%20const%20is_group_generating%3Dfalse'`)
   .replace(/'\.\/ui\.js\?v=[^']+'/,`'data:text/javascript,export%20function%20mountUI(api)%7BglobalThis.__weatherApi%3Dapi%3Breturn%20%7Brefresh()%7B%7D%7D%7D'`);
- for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.23'`,`'${new URL('../'+name+'?v=0.1.23',import.meta.url).href}'`);
+ for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.24'`,`'${new URL('../'+name+'?v=0.1.24',import.meta.url).href}'`);
  await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
  const api=globalThis.__weatherApi,person=(id)=>api.getState().weather.people.find(p=>p.id===id);
  assert.equal(api.getState().settings.weatherEnabled,true);assert.equal(person('user').weather,'雨');assert.equal(person('character').region,'首尔');
@@ -42,7 +42,7 @@ test('天候宿主 API：隔离、锁定、日历、开关与单次识别',async
  assert.equal(hidden.includes('东京'),false);assert.equal(hidden.includes('公寓'),false);assert.equal(hidden.includes('室内'),false);
  api.updateSettings({weatherEnabled:false});assert.equal(api.getState().weather.people.length,0);assert.equal(api.getWeatherForDate('2026-01-10').people.length,0);assert.equal(api.getPromptView('weather','notice').actual,'');
  api.updateSettings({weatherEnabled:true,weatherRegion:true,weatherPlace:true,weatherIndoor:true,smartEnabled:true});
- await api.recognizeOnce();assert.equal(requests.length,1);assert.equal(requests[0].includes('weatherPeople'),true);
+ await api.recognizeOnce();assert.equal(requests.length,1);assert.equal(requests[0].includes('weatherRegions'),true);
  active=b;handlers.chat();assert.equal(person('character').region,'东京');assert.equal(person('character').locks.location,false);
  active=a;handlers.chat();assert.equal(person('character').locks.location,true);assert.equal(person('character').region,'东京');
 });

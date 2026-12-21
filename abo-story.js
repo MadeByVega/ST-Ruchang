@@ -1,7 +1,13 @@
-import { addDays, validDate } from './timeline.js?v=0.1.23';
+import { addDays, validDate } from './timeline.js?v=0.1.24';
 const ROLES=['alpha','omega'];
 const NONFACT=/[？?]|回忆|回想|想起|曾经|曾被|曾受|有过|以前|从前|假如|假使|如果|倘若|万一|要是|可能|也许|或许|猜测|听说|听闻|据说|传闻|转告|打算|准备|计划|将来|以后|明天|示例|例如|假设|尚未|还没|没有|并未|未曾|不会|不曾|不是|并非|不再(?:使用|服用|注射)/;
-const number=s=>/^\d{1,3}$/.test(s||'')?+s:({零:0,一:1,二:2,两:2,三:3,四:4,五:5,六:6,七:7,八:8,九:9,十:10})[s]??null;
+function number(s) {
+ if(/^\d{1,3}$/.test(s||''))return +s;
+ const n={零:0,一:1,二:2,两:2,三:3,四:4,五:5,六:6,七:7,八:8,九:9};
+ if(s==='十')return 10;
+ if(s?.includes('十')){const [a,b]=s.split('十');return (n[a]||1)*10+(b?n[b]||0:0);}
+ return n[s]??null;
+}
 const esc=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
 function cleanRaw(text) {
  return String(text||'').replace(/<!--[\s\S]*?-->|```[\s\S]*?```|~~~[\s\S]*?~~~/g,'\n')
@@ -41,7 +47,7 @@ function subject(sentence,message,names) {
  // A stated action toward an unresolved person must not be assigned to its actor.
  if(/(?:给|向|为|替|对).{0,16}(?:留下|留了|施加|打上|注射|使用|服用|标记)/.test(sentence)
     || (/(?:永久|临时)标记(?:了|着)/.test(sentence) && !/被.{0,12}标记/.test(sentence)))return null;
- const leading=sentence.match(new RegExp(`^\\s*(${tokens})(?=的|已|正|被|刚|确|将|还|仍|有|暂|永|服|使|注|打|吃|受|距|标|抑|解|消|清|[，,\\s])`));
+ const leading=sentence.match(new RegExp(`^\\s*(${tokens})(?=的|是|为|身份|已|正|被|刚|确|将|还|仍|有|暂|永|服|使|注|打|吃|受|距|标|抑|解|消|清|今|进|处|信|第|发|易|[：:，,\\s])`));
  return leading?who(leading[1]):null;
 }
 function tableHeader(text) {
@@ -78,7 +84,7 @@ export function extractAboTableSchema(entries) {
  }
  return schemas.length && schemas.every(item=>item.alpha===schemas[0].alpha && item.omega===schemas[0].omega) ? schemas[0] : null;
 }
-function ztlRead(raw,schema,roles,out,date,today) {
+function ztlRead(raw,schema,roles,out,date,today,protectedIds=new Set()) {
  if(!schema)return;
  for(const block of cleanRaw(raw).matchAll(/<ztl(?:\s[^>]*)?>([\s\S]*?)<\/ztl\s*>/gi)) {
   const prefix=cleanRaw(raw).slice(Math.max(0,block.index-32),block.index);
@@ -90,7 +96,7 @@ function ztlRead(raw,schema,roles,out,date,today) {
     || !/^\d{1,4}[-/]\d{1,2}[-/]\d{1,2}$/.test(time[0]) || !/^\d{1,2}:\d{2}$/.test(time[1]))continue;
   const [y,m,d]=time[0].split(/[-/]/),tableDate=`${y.padStart(4,'0')}-${m.padStart(2,'0')}-${d.padStart(2,'0')}`;
   if(!validDate(tableDate) || (validDate(date) && date!==tableDate) || (validDate(today) && tableDate>today))continue;
-  for(const role of ROLES) {const n=number(health[schema[role]]);if(n!==null)setCountdown(out,uniqueOwner(role,roles),role,n,validDate(date)?date:tableDate);}
+  for(const role of ROLES) {const n=number(health[schema[role]]),id=uniqueOwner(role,roles);if(n!==null && !protectedIds.has(id))setCountdown(out,id,role,n,validDate(date)?date:tableDate);}
  }
 }
 function numericCells(line) {
@@ -104,14 +110,21 @@ function uniqueOwner(role,roles) {
 function setCountdown(out,id,role,n,date) {
  if(!id || !validDate(date) || !Number.isInteger(n) || n<0 || n>999)return;
  const prior=out[id].countdown;
- const anchor=n===0 && prior?.role===role && prior.n===0 ? prior.anchor : addDays(date,n);
- if(validDate(anchor))out[id].countdown={role,n,anchor};
+ const gap=prior?.date ? (Date.parse(`${date}T00:00:00Z`)-Date.parse(`${prior.date}T00:00:00Z`))/86400000 : null;
+ const age=prior?.anchor ? (Date.parse(`${date}T00:00:00Z`)-Date.parse(`${prior.anchor}T00:00:00Z`))/86400000 : null;
+ // Keep consecutive zero observations within the supported maximum stage length.
+ const anchor=n===0 && prior?.role===role && prior.n===0 && gap!==null && gap>=0 && age!==null && age>=0 && age<365 ? prior.anchor : addDays(date,n);
+ if(validDate(anchor)) {
+  out[id].countdown={role,n,anchor,date};
+  const day=n===0 ? Math.floor((Date.parse(`${date}T00:00:00Z`)-Date.parse(`${anchor}T00:00:00Z`))/86400000)+1 : null;
+  out[id].storyPhase=n===0 ? {date,state:'active',day,anchor} : {date,state:'countdown',daysUntil:n,anchor};
+ }
 }
-function tableRead(text,cardHeader,roles,out,date) {
+function tableRead(text,cardHeader,roles,out,date,protectedIds=new Set()) {
  const lines=clean(text).split('\n'),inline=tableHeader(text),header=inline||cardHeader;
  if(!header || NONFACT.test(text))return;
  const rows=lines.map(numericCells);
- const apply=(cells,day=date)=>{for(const role of ROLES){const v=number(cells?.[header[role]]);if(v!==null)setCountdown(out,uniqueOwner(role,roles),role,v,day);}};
+ const apply=(cells,day=date)=>{for(const role of ROLES){const v=number(cells?.[header[role]]),id=uniqueOwner(role,roles);if(v!==null && !protectedIds.has(id))setCountdown(out,id,role,v,day);}};
  for(let i=0;i<rows.length;i++) {
   const h=rows[i];if(!h)continue;
   if(/易感/.test(h.join('|')) && /发情/.test(h.join('|')) && rows[i+1]) {apply(rows[i+1]);continue;}
@@ -125,19 +138,27 @@ function tableRead(text,cardHeader,roles,out,date) {
   }
  }
 }
-export function detectAboStory({messages=[],dates=[],names={},roles={},card='',bookSchema=null,today=null}) {
- const out={user:{mark:null,suppressant:null,countdown:null},character:{mark:null,suppressant:null,countdown:null}};
+export function detectAboStory({messages=[],dates=[],names={},roles={},manualRoles={},card='',bookSchema=null,today=null}) {
+ const out={user:{mark:null,suppressant:null,countdown:null,role:null,scent:'',storyPhase:null},character:{mark:null,suppressant:null,countdown:null,role:null,scent:'',storyPhase:null}};
+ const effectiveRoles={...roles};
  const header=tableHeader(card);
  for(let i=0;i<messages.length;i++) {
   const msg=messages[i];if(!msg || msg.is_system || msg.extra?.bbs_omit || typeof msg.mes!=='string')continue;
   const text=clean(msg.mes).replace(/\{\{user\}\}/gi,names.user||'玩家').replace(/\{\{char\}\}/gi,names.character||'角色');
   const date=dates[i];if(validDate(today) && validDate(date) && date>today)continue;
-  if(!msg.is_user)ztlRead(msg.mes,bookSchema,roles,out,date,today);tableRead(text,header,roles,out,date);
+  const explicitPhase=new Set();
   for(const whole of text.match(/[^。！？!?；;\n]+[。！？!?；;]?/g)||[]) {
    if(!whole.trim() || NONFACT.test(whole))continue;
    for(const sentence of whole.split(/[，,]/)) {
     const id=subject(sentence,msg,names),record=id?out[id]:null;
     if(record) {
+     const role=sentence.match(/(?:身份(?:是|为|[:：])?|(?:是|属于|为|[:：]))\s*(alpha|omega|beta)\b/i);
+     if(role) {
+      const value=role[1].toLowerCase();record.role=value;
+      if(effectiveRoles[id] && !manualRoles[id]) {if(effectiveRoles[id]!==value){record.countdown=null;record.storyPhase=null;}effectiveRoles[id]=value;}
+     }
+     const scent=sentence.match(/信息素(?:的)?(?:气味|味道)?\s*(?:[:：]|是|为)\s*([^。；;，,！？!?\n]{1,80})/);
+     if(scent)record.scent=scent[1].trim();
      if(/(?:解除|消除|洗去|清除)(?:了)?(?:临时|永久)?标记|(?:临时|永久)标记(?:已经|已|完全)?(?:消退|消失|解除)/.test(sentence)) {
       if(record.mark!=='permanent' || /永久/.test(sentence))record.mark='none';
      } else if(/(?:被|已有|拥有|有|形成|完成|留下|是|的).{0,8}永久标记|永久标记(?:已|已经)?(?:形成|完成|存在)|永久标记了/.test(sentence))record.mark='permanent';
@@ -152,11 +173,30 @@ export function detectAboStory({messages=[],dates=[],names={},roles={},card='',b
     }
     const countdown=sentence.match(/距(?:离)?\s*(易感|发情)期(?:还)?(?:有|剩余)\s*(\d{1,3}|[零一二两三四五六七八九十])\s*天/);
     if(countdown) {
-     const role=countdown[1]==='易感'?'alpha':'omega',target=id || uniqueOwner(role,roles);
-     if(target && roles[target]===role)setCountdown(out,target,role,number(countdown[2]),date);
+     const role=countdown[1]==='易感'?'alpha':'omega',target=id || uniqueOwner(role,effectiveRoles);
+     if(target && effectiveRoles[target]===role) {setCountdown(out,target,role,number(countdown[2]),date);explicitPhase.add(target);}
+    }
+    const phase=sentence.match(/(易感|发情)期/);
+    if(phase && !countdown && validDate(date)) {
+     const role=phase[1]==='易感'?'alpha':'omega',target=id || uniqueOwner(role,effectiveRoles);
+     const observedOther=/(?:看见|看到|发现|陪着|等待)/.test(sentence) && names.user && names.character && sentence.includes(names.user) && sentence.includes(names.character);
+     if(target && effectiveRoles[target]===role && !observedOther) {
+      const elapsed=/(?:结束|过去|过了)(?:了)?\s*(?:\d+|[一二两三四五六七八九十]+)\s*(?:天|日)/.test(sentence);
+      const ended=!elapsed && /(?:刚刚|刚|今天|今日|已经|已)(?:经)?(?:结束|过去|过了)|(?:易感|发情)期(?:结束了|过去了)/.test(sentence);
+      if(ended) {
+       const anchor=out[target].countdown?.role===role ? out[target].countdown.anchor : null;
+       out[target].storyPhase={date,state:'ended',...(validDate(anchor)?{anchor}:{})};out[target].countdown=null;explicitPhase.add(target);
+      } else if(!elapsed && !/结束后/.test(sentence) && /(?:今天|今日|刚刚|刚|已经|已|正在)?进入|正在|处于|第(?:\d{1,3}|[一二两三四五六七八九十]{1,3})天/.test(sentence)) {
+       const m=sentence.match(/第(\d{1,3}|[一二两三四五六七八九十]{1,3})天/),day=m?number(m[1]):null;
+       if(day!==null && Number.isInteger(day) && day>0 && day<=365) {const anchor=addDays(date,1-day);out[target].storyPhase={date,state:'active',day,anchor};out[target].countdown={role,n:0,anchor,date};explicitPhase.add(target);}
+       else if(!m) {if(/进入/.test(sentence))out[target].countdown=null;setCountdown(out,target,role,0,date);explicitPhase.add(target);}
+      }
+     }
     }
    }
   }
+  if(!msg.is_user)ztlRead(msg.mes,bookSchema,effectiveRoles,out,date,today,explicitPhase);
+  tableRead(text,header,effectiveRoles,out,date,explicitPhase);
  }
- return Object.fromEntries(Object.entries(out).map(([id,v])=>[id,{mark:v.mark,suppressant:v.suppressant,inferredAnchorDate:v.countdown?.anchor||null}]));
+ return Object.fromEntries(Object.entries(out).map(([id,v])=>[id,{role:v.role,scent:v.scent,mark:v.mark,suppressant:v.suppressant,storyPhase:v.storyPhase,inferredAnchorDate:v.countdown?.anchor||null}]));
 }
