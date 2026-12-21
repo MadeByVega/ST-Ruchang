@@ -1,10 +1,10 @@
 // 潮汐月信 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.20';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.21';
 // 命名空间读取可选导出（如 DEFAULT_LACTATION_DESCRIPTION）：周期模块未提供时不影响加载
-import * as cycleModule from './cycle.js?v=0.1.20';
+import * as cycleModule from './cycle.js?v=0.1.21';
 // 命名空间导入：主线的 sceneWeatherPeople 只用于显示分组；缺失时按各人原地区分组。
 // hasSeparateOutdoorScenes(people) 判断这一批人是否确认异地；缺失时只按真实地区保守判断
-import * as weatherContext from './weather-context.js?v=0.1.20';
+import * as weatherContext from './weather-context.js?v=0.1.21';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -1660,7 +1660,11 @@ export function mountUI(api) {
         const empty = !note && !people.some(has);
         // 完全空但有场所被开关隐藏（只读 hasHiddenPlace）：不说“没识别到”，也不露出场所
         const hidden = empty && (Array.isArray(data?.people) ? data.people : []).some(p => p?.hasHiddenPlace === true);
-        const emptyText = hidden ? '' : date ? '这天没有可靠记录。' : S().weatherAuto === false ? '自动识别已关闭，可手动校正。' : '还没识别到天候和地点。';
+        // 地区与场所都关闭时不提“地点”，天气与温度都关闭时不提“天候”
+        const locOn = S().weatherRegion !== false || S().weatherPlace !== false;
+        const skyOn = S().weatherCondition !== false || S().weatherTemperature !== false;
+        const unseen = `还没识别到${!locOn ? '天候' : skyOn ? '天候和地点' : '地点'}。`;
+        const emptyText = hidden ? '' : date ? '这天没有可靠记录。' : S().weatherAuto === false ? '自动识别已关闭，可手动校正。' : unseen;
         const groups = outdoorGroups(people.filter(has), data?.people);
         // 只放一份室外天气：只有一组（含另一人没有记录），或多组但没有确认异地（取玩家的读数）。
         // 这一份按“当前场景”展示在日期时刻后，不算作某人独享，也不给没记录的人补地点；确认异地才分人
@@ -1699,8 +1703,22 @@ export function mountUI(api) {
             if (storyOk && (!ui.view || (!ui.viewManual && !busy))) { ui.view = storyOk.slice(0, 7); ui.viewManual = false; }
             ui.viewStory = storyOk;
         }
-        if (!ui.view) ui.view = (story || events[0]?.date || C().anchorDate || '').slice(0, 7) || null;
-        if (!ui.view && picking && defaultStoryYear(state)) ui.view = `${pad4(+defaultStoryYear(state))}-01`;
+        // 只有剧情纪年、没有完整日期：月历只留同一年的页面；异年的旧页、纪念日与经期日不再默认带出（玩家自己翻到的月份不动）
+        const eraY = storyOk ? '' : defaultStoryYear(state);
+        const inEra = ym => !eraY || (!!ym && +ym.slice(0, 4) === +eraY);
+        if (ui.view && !ui.viewManual && !inEra(ui.view)) ui.view = null;
+        // 选日时临时给出的纪年 1 月：收起选日（含切回自动）后不留作浏览页，玩家自己翻过的除外
+        if (eraY && !picking && ui.viewPick && ui.view === ui.viewPick && !ui.viewManual) ui.view = null;
+        if (!picking) ui.viewPick = null;
+        // 候选按旧顺序逐个取；非字符串照旧在 slice 处报错（由页面错误处理接住），空值跳过，只认有效的年-月
+        if (!ui.view) {
+            for (const x of [story, events[0]?.date, C().anchorDate]) {
+                if (x == null || x === '') continue;
+                const ym = x.slice(0, 7);
+                if (/^\d{4}-(0[1-9]|1[0-2])$/.test(ym) && inEra(ym)) { ui.view = ym; break; }
+            }
+        }
+        if (!ui.view && picking && eraY) ui.view = ui.viewPick = `${pad4(+eraY)}-01`;
         const wxOn = weatherOn();
         const month = wxOn ? monthWeather(ui.view) : null;
         if (ui.view) {
@@ -1831,18 +1849,23 @@ export function mountUI(api) {
         const a = ui.anchor && ui.anchor.key === key ? ui.anchor : null;
         const close = () => { ui.anchor = null; refresh(); };
         const save = d => actC(async () => { if (d !== saved) await write(d); ui.anchor = null; }, '已保存');
+        // 已存日期在另一个年代（如架空纪年里留着旧的现实年份；跨年的上一年不算）：只提示当前剧情年份，不改已存日期，年份由玩家自己改
+        const eraY = defaultStoryYear(state);
+        const eraNote = saved && eraY && Math.abs(+saved.slice(0, 4) - +eraY) > 1 ? el('small', { class: 'rc-hint rc-anchor-era', text: `当前剧情为 ${eraY} 年，与已存年份不同。` }) : null;
         if (!a) {
             return el('div', { class: 'rc-anchor' },
                 el('button', { type: 'button', class: 'rc-datefield', 'aria-expanded': 'false', 'aria-label': label,
                     onclick: () => { ui.anchor = { ...ymdParts(saved || story, defaultStoryYear(state)), key }; refresh(); } },
                     el('span', { class: 'rc-field-label', text: `${label} ` + (fullDate(saved) || '未填') }),
-                    el('span', { class: 'rc-datefield-icon', 'aria-hidden': 'true', text: '▾' })));
+                    el('span', { class: 'rc-datefield-icon', 'aria-hidden': 'true', text: '▾' })),
+                eraNote);
         }
         return el('div', { class: 'rc-anchor rc-open' },
             el('span', { class: 'rc-field-label', text: label }),
             el('div', { class: 'rc-row rc-center rc-anchor-row' },
                 ymdInputs(a, null, label),
                 btn('保存', () => { const d = ymdDate(a); if (!d) { ui.msg = YMD_MSG; refresh(); return; } save(d); }, 'rc-primary')),
+            eraNote,
             el('div', { class: 'rc-row rc-end' },
                 saved ? btn('清除', () => actC(async () => { await write(null); ui.anchor = null; }, '已清除'), 'rc-link') : null,
                 story ? btn('剧情今天', () => save(story), 'rc-ghost', '使用剧情今天') : null,

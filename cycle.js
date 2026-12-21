@@ -1,7 +1,7 @@
-import { discoveryInstruction } from './discovery.js?v=0.1.20';
-import { SPECIAL_PRESETS, CHARACTER_TEMPLATES } from './profile-copy.js?v=0.1.20';
-export { SPECIAL_PRESETS, CHARACTER_TEMPLATES, CHARACTER_DISCOVERY_TEXTS } from './profile-copy.js?v=0.1.20';
-export { DEFAULT_DISCOVERY_TEXTS } from './discovery.js?v=0.1.20';
+import { discoveryInstruction } from './discovery.js?v=0.1.21';
+import { SPECIAL_PRESETS, CHARACTER_TEMPLATES } from './profile-copy.js?v=0.1.21';
+export { SPECIAL_PRESETS, CHARACTER_TEMPLATES, CHARACTER_DISCOVERY_TEXTS } from './profile-copy.js?v=0.1.21';
+export { DEFAULT_DISCOVERY_TEXTS } from './discovery.js?v=0.1.21';
 
 // Fictional story simulation. All dates are story dates in UTC day units.
 const DAY = 86400000;

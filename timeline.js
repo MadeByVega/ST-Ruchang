@@ -61,6 +61,7 @@ function sceneText(text) {
 function partsOfClean(text) { return text.split(/[。！？!?\n；;，,|｜]|\.(?=\s|$)/).filter(part=>!ignored.test(part)); }
 function sceneParts(text) { return partsOfClean(sceneText(text)); }
 function clockFromPart(part) {
+    part=part.normalize('NFKC');
     let clock=null;
     const matches=[...part.matchAll(/(?:^|[^\d])([01]?\d|2[0-3]):([0-5]\d)(?!\d)|([子丑寅卯辰巳午未申酉戌亥]时(?:[初一二三四]刻|半)?)|(?:上午|早上|清晨|凌晨|中午|下午|傍晚|晚上|夜里|深夜)?\s*([零〇一二两三四五六七八九十\d]{1,3})点(?:(半)|([零〇一二两三四五六七八九十\d]{1,3})分?)?/g)];
     for (const m of matches) {
@@ -97,6 +98,21 @@ function priorityClock(text, current=null) {
     }
     return clock;
 }
+// A complete end tag that clearly crosses a day is the current floor's
+// endpoint. In other cases the existing body/GM precedence is unchanged.
+function crossDayEndState(text,previous) {
+    const raw=String(text || '').replace(/<!--[\s\S]*?-->|```[\s\S]*?```|~~~[\s\S]*?~~~/g,'');
+    let chosen=null;
+    for(const match of raw.matchAll(/<bbs_end(?:\s[^>]*)?>([\s\S]*?)<\/bbs_end>/gi)) {
+        let before=previous;
+        for(const part of sceneParts(raw.slice(0,match.index)))before=advanceScene(before,part);
+        const parts=sceneParts(`日期：${match[1]}`);
+        if(!parts.some(part=>fictionalDate(part)?.date || parseOrdinaryDate(part,null,true)))continue;
+        let end=before;for(const part of parts)end=advanceScene(end,part);
+        if(before.date && end.date && end.date>before.date)chosen=end;
+    }
+    return chosen;
+}
 export function parseSceneClock(text) {
     let clock=null;
     for (const part of sceneParts(text)) clock=clockFromPart(part)||clock;
@@ -115,9 +131,15 @@ function parseOrdinaryDate(text, base = null, prepared = false) {
     // Ignore clearly retrospective spans rather than advancing the plot from them.
     const parts = prepared ? [text] : sceneParts(text);
     let current = base;
-    for (const part of parts) {
+    for (const rawPart of parts) {
+        const part=rawPart.normalize('NFKC');
         let m = part.match(/\b(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})\b|(?:公元)?(\d{4})年\s*(\d{1,2})月\s*(\d{1,2})[日号]?/);
         if (m) { current = dateOf(+(m[1]||m[4]), +(m[2]||m[5]), +(m[3]||m[6])) || current; continue; }
+        // Short numeric years require a date field or an explicit date+clock,
+        // so fractions and arbitrary three-number sequences remain ordinary text.
+        m=part.match(/^\s*(?:日期|时间|世界日期|当前日期|剧情日期)\s*[:：]\s*(\d{1,3})\s*[-/.]\s*(\d{1,2})\s*[-/.]\s*(\d{1,2})(?=\s*(?:$|[·\s]|\d{1,2}:))/)
+            || part.match(/^\s*(\d{1,3})\s*[-/.]\s*(\d{1,2})\s*[-/.]\s*(\d{1,2})(?=\s+(?:[01]?\d|2[0-3]):[0-5]\d(?:\s|$))/);
+        if(m) {current=(+m[1]>0 ? dateOf(+m[1],+m[2],+m[3]) : null) || current;continue;}
         m = part.match(/(?:公元)?(\d{4}|[零〇一二三四五六七八九]{4})年\s*([\d一二两三四五六七八九十]{1,3})月\s*([\d一二两三四五六七八九十]{1,3})[日号]/);
         if (m) { current=dateOf(num(m[1]),num(m[2]),num(m[3]))||current; continue; }
         m = part.match(/\b(January|February|March|April|May|June|July|August|September|October|November|December)\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})\b/i);
@@ -133,17 +155,34 @@ function parseOrdinaryDate(text, base = null, prepared = false) {
     }
     return current;
 }
+// A clearly written evening-to-morning range crosses midnight; two unrelated
+// clock mentions never change a date. No year beyond the supported range is made up.
+export function advanceDateForTimeRange(date,start,end) {
+    const read=value=>typeof value==='string' ? value.match(/^([01]?\d|2[0-3]):([0-5]\d)$/) : null;
+    const a=read(start),b=read(end);if(!validDate(date) || !a || !b)return date;
+    const first=+a[1]*60 + +a[2],last=+b[1]*60 + +b[2];
+    if(first>=18*60 && last<=12*60 && last<first) {const next=addDays(date,1);return validDate(next)?next:date;}
+    return date;
+}
+function rangeEndDate(part,date) {
+    const text=part.normalize('NFKC');
+    const m=text.match(/(?:^|[^\d])([01]?\d|2[0-3]):([0-5]\d)\s*(?:-|~|—|至|到)\s*(?:(\d{1,4})\s*[-/.]\s*(\d{1,2})\s*[-/.]\s*(\d{1,2})\s+)?([01]?\d|2[0-3]):([0-5]\d)(?!\d)/);
+    if(!m)return date;
+    if(m[3])return (+m[3]>0 ? dateOf(+m[3],+m[4],+m[5]) : null) || date;
+    return advanceDateForTimeRange(date,`${m[1]}:${m[2]}`,`${m[6]}:${m[7]}`);
+}
 // Era coordinates use ordinary month lengths for arithmetic, not historical conversion.
 function fictionalDate(part) {
+    part=part.normalize('NFKC');
     const explicitLabel=/^\s*(?:日期|时间|纪年|年号)\s*[:：]/.test(part);
     const cleaned=part.replace(/<[^>]*>/g,' ').replace(/(?:故事发生在|剧情发生在|故事背景|剧情背景|背景年份|现在|目前|当前|当下|今天|今日|公元|公历|阳历|日期|时间|年份|是|为|在)\s*[:：]?\s*/g,' ');
-    let m=cleaned.match(/((?![零〇一二两三四五六七八九十百元])[\u4e00-\u9fff]{2,8}?)([\d]{1,4})[-/](\d{1,2})[-/](\d{1,2})/);
+    let m=cleaned.match(/((?![零〇一二两三四五六七八九十百元])[\u4e00-\u9fff]{2,8}?)\s*([\d]{1,4})\s*[-/]\s*(\d{1,2})\s*[-/]\s*(\d{1,2})/);
     if(m) {
         const era=m[1], y=+m[2], date=y>0 ? dateOf(y,+m[3],+m[4]) : null;
-        if(/认识|相识|一起|相处|结婚|恋爱|交往|年龄|出生|已经|过去|经历|活了|两人|我们|他们|她们|年纪/.test(era) || (y>=1000 && !/[历紀纪]$/.test(era) && !explicitLabel)) return null;
+        if(/认识|相识|一起|相处|结婚|恋爱|交往|年龄|出生|已经|过去|经历|活了|两人|我们|他们|她们|年纪/.test(era) || (!/[历紀纪]$/.test(era) && !explicitLabel)) return null;
         return date ? {era,y,date,label:`${era}${y}年${+m[3]}月${+m[4]}日`,season:null} : null;
     }
-    m=cleaned.match(/((?![零〇一二两三四五六七八九十百元])[\u4e00-\u9fff]{2,8}?)([\d零〇一二两三四五六七八九十百元]{1,8})年(?:(正|腊|冬|[\d一二两三四五六七八九十]{1,3})月(初?[\d一二两三四五六七八九十]{1,3})(?:日|号)?|(?:初|仲|暮|孟|季)?[春夏秋冬])?/);
+    m=cleaned.match(/((?![零〇一二两三四五六七八九十百元])[\u4e00-\u9fff]{2,8}?)\s*([\d零〇一二两三四五六七八九十百元]{1,8})年(?:\s*[·・]?\s*(?:(正|腊|冬|[\d一二两三四五六七八九十]{1,3})月\s*(初?[\d一二两三四五六七八九十]{1,3})(?:日|号)?|(?:初|仲|暮|孟|季)?[春夏秋冬]))?/);
     if(!m) return null;
     const era=m[1], y=num(m[2]);
     if(!y || y>9999 || /认识|相识|一起|相处|结婚|恋爱|交往|年龄|出生|已经|过去|经历|活了|两人|我们|他们|她们|年纪/.test(era)) return null;
@@ -169,8 +208,11 @@ function advanceScene(state,part) {
     if(fiction) {
         const same=state.fiction && state.fiction.era===fiction.era && state.fiction.y===fiction.y;
         if(fiction.date) {
+            const endDate=rangeEndDate(part,fiction.date);
+            const finalFiction=endDate===fiction.date ? fiction : {...fiction,date:endDate,y:+endDate.slice(0,4),season:null};
+            const label=endDate===fiction.date ? fiction.label : `${fiction.era}${+endDate.slice(0,4)}年${+endDate.slice(5,7)}月${+endDate.slice(8,10)}日`;
             const enrich=same && !state.date && (!state.fiction.season || sameSeason(fiction.date,state.fiction.season));
-            return {date:fiction.date,fiction,label:fiction.label,explicit:true,enrich};
+            return {date:endDate,fiction:finalFiction,label,explicit:true,enrich};
         }
         if(same && state.date && sameSeason(state.date,fiction.season)) return {...state,explicit:true,enrich:true};
         // An unqualified numeric date can describe the same era coordinate, but
@@ -181,12 +223,12 @@ function advanceScene(state,part) {
         }
         return {date:null,fiction,label:fiction.label,explicit:true,enrich:!!same && !state.date};
     }
-    const explicit=parseOrdinaryDate(part,null,true), next=parseOrdinaryDate(part,state.date,true);
+    const startExplicit=parseOrdinaryDate(part,null,true), explicit=startExplicit ? rangeEndDate(part,startExplicit) : null, next=parseOrdinaryDate(part,state.date,true);
     if(explicit) {
         const unqualified=!/(?:公元|公历|阳历)/.test(part);
-        if(unqualified && state.fiction && +explicit.slice(0,4)===state.fiction.y && sameSeason(explicit,state.fiction.season)) {
-            const month=+explicit.slice(5,7),day=+explicit.slice(8,10);
-            return {date:explicit,fiction:{...state.fiction,date:explicit},label:`${state.fiction.era}${state.fiction.y}年${month}月${day}日`,explicit:true,enrich:true};
+        if(unqualified && state.fiction && +startExplicit.slice(0,4)===state.fiction.y && sameSeason(startExplicit,state.fiction.season)) {
+            const year=+explicit.slice(0,4),month=+explicit.slice(5,7),day=+explicit.slice(8,10);
+            return {date:explicit,fiction:{...state.fiction,y:year,date:explicit,season:null},label:`${state.fiction.era}${year}年${month}月${day}日`,explicit:true,enrich:true};
         }
         return {date:explicit,fiction:null,label:null,explicit:true,enrich:false,ordinaryUnqualified:unqualified};
     }
@@ -197,9 +239,9 @@ function advanceScene(state,part) {
     return {...state,date:next,explicit:false,enrich:false};
 }
 export function parseDate(text, base = null) {
-    let state={date:base,fiction:null,label:null};
+    const initial={date:base,fiction:null,label:null};let state=initial;
     for(const part of sceneParts(text)) state=advanceScene(state,part);
-    return state.date;
+    return (crossDayEndState(text,initial) || state).date;
 }
 export function fingerprint(text) { let h=2166136261; for(const c of String(text)) { h^=c.charCodeAt(0); h=Math.imul(h,16777619); } return (h>>>0).toString(36); }
 export function messagesHash(messages) { return fingerprint(JSON.stringify(messages.map(m=>[m.mes,m.is_system,m.send_date]))); }
@@ -245,8 +287,8 @@ export function deriveTimeline(messages, calibration = null, anchorSource = 'man
         const afterLock=locked && i>=lockAt;
         if (afterLock && i===lockAt) setAnchor(lockDate,'manual');
         else if (!afterLock && anchored && i===calibration.index) setAnchor(calibration.date,anchorSource);
-        const m=messages[i]; if (!m || m.is_system || typeof m.mes !== 'string') continue;
-        const parts=sceneParts(m.mes);
+        const m=messages[i]; if (!m || m.is_system || m.extra?.bbs_omit || typeof m.mes !== 'string') continue;
+        const startState=state,parts=sceneParts(m.mes);
         let bodyDate=false, bodyPreciseDate=false, bodyClock=false;
         const lockConflict=afterLock && parts.some(part=>{const fact=fictionalDate(part), explicit=parseOrdinaryDate(part,null,true);return !!fact || (!!explicit && explicit!==lockDate) || parseOrdinaryDate(part,lockDate,true)!==lockDate;});
         for(const part of parts) {
@@ -266,6 +308,8 @@ export function deriveTimeline(messages, calibration = null, anchorSource = 'man
                 if(clock) storyTime=clock;
             } else if(!lockConflict && clock && (!next.explicit || (!next.fiction && next.date===lockDate)) && next.date===lockDate) storyTime=clock;
         }
+        const endState=afterLock ? null : crossDayEndState(m.mes,startState);
+        if(endState) {if(state.date!==endState.date && !bodyClock)storyTime=null;state=endState;source='auto';bodyDate=true;bodyPreciseDate=true;}
         const preferredClock=priorityClock(m.mes,state);
         if(preferredClock && !lockConflict) {storyTime=preferredClock;bodyClock=true;}
         const dateBeforeMemory=state.date;
@@ -276,12 +320,23 @@ export function deriveTimeline(messages, calibration = null, anchorSource = 'man
             for(const part of memoryParts) fact=advanceScene(fact,part);
             const hasMemoryDate=!!(fact.date || fact.fiction);
             const compatible=!hasMemoryDate || (fact.date && fact.date===state.date && (!fact.fiction || (state.fiction && fact.fiction.era===state.fiction.era))) || (!fact.date && fact.fiction && state.fiction && fact.fiction.era===state.fiction.era && fact.fiction.y===state.fiction.y && (!state.date || sameSeason(state.date,fact.fiction.season)));
-            const enrich=!!(state.fiction && !bodyPreciseDate && fact.date && +fact.date.slice(0,4)===state.fiction.y && sameSeason(fact.date,state.fiction.season)
+            let rangeStart={date:null,fiction:null,label:null};
+            if(typeof currentMemory.rangeStartDate==='string')for(const part of sceneParts(`日期：${currentMemory.rangeStartDate}`))rangeStart=advanceScene(rangeStart,part);
+            const rangeBridge=!!(state.fiction && !bodyPreciseDate && fact.date && rangeStart.date && fact.date>rangeStart.date
+                && +rangeStart.date.slice(0,4)===state.fiction.y && sameSeason(rangeStart.date,state.fiction.season)
+                && (rangeStart.fiction ? rangeStart.fiction.era===state.fiction.era : rangeStart.ordinaryUnqualified===true)
+                && (!fact.fiction || fact.fiction.era===state.fiction.era)
+                && (currentMemory.rangeExplicitEnd===true || addDays(rangeStart.date,1)===fact.date));
+            const enrich=rangeBridge || !!(state.fiction && !bodyPreciseDate && fact.date && +fact.date.slice(0,4)===state.fiction.y && sameSeason(fact.date,state.fiction.season)
                 && (fact.fiction ? fact.fiction.era===state.fiction.era : fact.ordinaryUnqualified===true));
             if(!afterLock && ((!bodyDate && hasMemoryDate) || enrich)) {
-                const before=state.date;
+                const before=state.date,priorEra=state.fiction?.era;
                 if(eraTransition(state,fact.fiction))lastStoryTimeAdvance=i;
                 for(const part of memoryParts) state=advanceScene(state,part);
+                if(rangeBridge && priorEra && !state.fiction && state.date===fact.date) {
+                    const y=+state.date.slice(0,4),month=+state.date.slice(5,7),day=+state.date.slice(8,10);
+                    state={...state,fiction:{era:priorEra,y,date:state.date,season:null},label:`${priorEra}${y}年${month}月${day}日`};
+                }
                 if(before!==state.date && !bodyClock) storyTime=null;
                 source='auto';
             }

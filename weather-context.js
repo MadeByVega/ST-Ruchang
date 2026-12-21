@@ -1,5 +1,5 @@
-import {parseDate, parseSceneClock, messagesHash, validDate} from './timeline.js?v=0.1.20';
-import {simulateWeather} from './weather.js?v=0.1.20';
+import {parseDate, parseSceneClock, messagesHash, validDate} from './timeline.js?v=0.1.21';
+import {simulateWeather} from './weather.js?v=0.1.21';
 
 const clean=v=>typeof v==='string' ? v.trim().slice(0,80) : '';
 const absent=/回忆|回想|想起|曾经|曾在|曾去|曾到|以前|从前|早年|当年|往事|梦见|梦中|做梦|计划|打算|准备(?:去|到|在|前往)|想去|(?:没有|并未|不|未曾|尚未|如果|假如)(?:在|到达|来到|抵达|去|前往)|将来|天气预报|预报|预计|预测|明天(?:去|到|会|要|见)|电话|视频通话|短信|出生|原籍|remembered|recalled|flashback|dream(?:ed|ing)?|planned|want to|born in|next (?:day|week)|tomorrow|phone|called|texted/i;
@@ -81,17 +81,27 @@ function markedLocation(s) {
     const fields=body.split(/[｜|]/).map(x=>x.trim());
     const structured=/^\s*NOW\s*[｜|：:]/i.test(s)||/^\s*\[?场景\s*[｜|：:]/.test(s)||
         (fields.length>1&&/(?:\d|年|月|日|时|晴|阴|雨|雪|云|天气|气温)/.test(fields[1]));
-    const isLocationToken=value=>/^[\u4e00-\u9fa5A-Za-z0-9'·-]{2,30}$/.test(value)&&
+    const isLocationToken=value=>/^[\u4e00-\u9fa5A-Za-z0-9'·>＞-]{2,60}$/.test(value)&&
         !/^(?:我|你|他|她|我们|他们|她们)/.test(value)&&
-        !/(?:进入|走进|离开|走出|赶出|请出|站在|坐在|躺在|走到|来到|到达|回到|抵达|等候|奔跑|打算|准备|想去|计划|回忆|电话|天气|温度|时间|现在|此刻|明天|今天|场景)/.test(value)&&
+        !/(?:进入|走进|离开|走出|赶出|请出|站在|坐在|躺在|走到|来到|到达|回到|抵达|等候|奔跑|打算|准备|想去|计划|回忆|电话|天气|温度|时间|现在|此刻|明天|今天|场景|路线|通往|前往|经过|走向|指令)/.test(value)&&
         !/^(?:\d|[子丑寅卯辰巳午未申酉戌亥]时|晴(?:天|朗)?$|阴(?:天)?$|雨(?:天)?$|雪(?:天)?$|雾(?:天)?$|多云$|气温$|地点$|位置$)/.test(value)&&
         !/(?:\d|[一二三四五六七八九十百元]+)年/.test(value);
     const first=structured?fields.map(field=>field.split(/\s+/)[0]).find(isLocationToken)||'':'';
-    const prose=s.match(/(?:在|位于|身处|来到|抵达)\s*([\u4e00-\u9fa5]{2,12}·[\u4e00-\u9fa5]{1,12})(?=$|[\s，,。；;！!、｜|])/);
+    const prose=s.match(/(?:在|位于|身处|来到|抵达)\s*([\u4e00-\u9fa5]{2,12}·[\u4e00-\u9fa5]{1,12})(?=$|[\s，,。；;！!、｜|])/)
+        ||s.match(/(?:在|位于|身处|来到|抵达)\s*([\u4e00-\u9fa5A-Za-z0-9·'-]{2,24}?(?:府邸|宫|殿|府|宅|馆|院|站|园|楼|阁)(?:[·>＞-][\u4e00-\u9fa5A-Za-z0-9·>＞'-]{1,30})?)(?=$|[\s，,。；;！!、｜|])/);
     const value=labelled?.[1]||first||prose?.[1]||'';
     if(!isLocationToken(value))return null;
-    const [region,...rest]=value.split('·');
-    if(/(?:宫|殿|府|厅|房|室|院|馆|店|寺|庙|楼|阁|斋|舍|堂|公寓|办公室)$/.test(region))return {region:'',place:value};
+    // Preserve hyphens in names unless the preceding part is a known venue
+    // or region form. Dots and angle brackets also occur in scene chains.
+    const venueEnd=/(?:府邸|宫|殿|府|厅|房|室|院|馆|店|寺|庙|楼|阁|斋|舍|堂|公寓|办公室|公园|车站|街道|港口|码头|广场|露台|山庄|客栈|书院)$/;
+    const hyphenHead=value.split('-')[0];
+    const separators=venueEnd.test(hyphenHead)||/(?:城|市|州|郡|镇|村|岛|王都)$/.test(hyphenHead)?/[·>＞-]/:/[·>＞]/;
+    const [region,...rest]=value.split(separators);
+    // A venue is a place, not a city. Keep the full chain for display.
+    if(venueEnd.test(region))return {region:'',place:value};
+    if(rest.length && /(?:城|市|州|郡|镇|村|岛)$/.test(region)
+        && rest.some(part=>/(?:城|市|州|郡|镇|村|岛)$/.test(part)))return null;
+    if((value.match(cityPattern)||[]).length>1&&rest.length)return null;
     return region?{region,place:rest.join('·')}:null;
 }
 function climateHintOf(s) {
@@ -145,7 +155,7 @@ function specificOutdoorPlace(value) {
 }
 function outdoorVenue(value) {
     const place=specificOutdoorPlace(value);if(!place)return '';
-    return place.match(/^([\u4e00-\u9fa5]{2,20}?(?:宫|殿|府|宅|阁|客栈|书院|山庄|酒店|公寓))(?=$|[\u4e00-\u9fa5·])/u)?.[1]||place;
+    return place.match(/^([\u4e00-\u9fa5A-Za-z0-9·' -]{2,40}?(?:府邸|宫|殿|府|宅|阁|客栈|书院|山庄|酒店|公寓))(?=$|[\u4e00-\u9fa5A-Za-z0-9·>＞-])/u)?.[1]||place;
 }
 function outdoorRegion(value) {
     const region=clean(value);
@@ -173,9 +183,10 @@ function factOf(s) {
     const fictional=s.match(/(?:在|抵达|到达|来到|位于|地点[：:]\s*)([\u4e00-\u9fa5]{2,8}(?:省|市|城|州|郡|镇|村|岛))(?=$|[\s，,。；;、的｜|])/);
     const departureMatch=s.match(departurePattern), departure=!!departureMatch&&!blockedDeparture.test(s.slice(0,departureMatch.index+departureMatch[0].length));
     const marked=departureMatch?null:markedLocation(s);
-    const city=departureMatch&&!departure?'':marked?.region||cities.at(-1)||fictional?.[1]||'';
+    const rejectedField=!marked&&/(?:地点|位置|所在地)\s*[：:]|^\s*(?:NOW\s*[｜|：:]|\[?场景\s*[｜|：:])/i.test(s);
+    const city=rejectedField||departureMatch&&!departure?'':marked?.region||cities.at(-1)||fictional?.[1]||'';
     const locationText=departureMatch?(departure?s.slice(departureMatch.index+departureMatch[0].length):''):s;
-    const destinationMatch=locationText.match(placePattern);
+    const destinationMatch=rejectedField?null:locationText.match(placePattern);
     let place=cleanAutoLocation(marked?.place||destinationMatch?.[1]);
     place=place.replace(/^(?:我|你|他|她|我们|他们|她们|目前|现在|当前|位置|地点|角色|玩家|位于|身处|在)+/,'').trim();
     if(city && place.startsWith(city))place=place.slice(city.length).replace(/^的/,'');
@@ -246,11 +257,11 @@ function otherWeatherSubject(clause,idFor) {
     if(ref&&!idFor(ref[1])&&extraName(ref[1]))return true;
     const short=clause.match(/^\s*([\u4e00-\u9fa5])(?:在|到了|来到|抵达|身处|位于)/);
     if(short&&!/^(?:我|你|他|她|它)$/.test(short[1])&&!idFor(short[1]))return true;
-    const match=clause.match(/^\s*(?:此时|现在|目前)?([\u4e00-\u9fa5]{2,5}|[A-Z][a-z]{1,20})(?:现在|目前|仍然|仍|已经)?(?:在|到了|来到|抵达|身处|位于)/);
+    const match=clause.match(/^\s*(?:此时|现在|目前)?([\u4e00-\u9fa5]{2,5}?|[A-Z][a-z]{1,20})(?:现在|目前|仍然|仍|已经)?(?:站在|坐在|立在|靠在|在|到了|来到|抵达|身处|位于)/);
     if(!match)return false;
     const name=match[1].replace(/(?:现在|目前|仍然|仍|已经|刚刚)$/,'');
     if(idFor(name)||/^(?:现在|目前|今天|天气|气温|室内|室外|窗外|屋外|这里|那里|此时|我们|咱们|他们|她们)$/.test(name)||/^(?:我|你|他|她)/.test(name))return false;
-    return extraName(name)||/^(?:朋友|同事|秘书|保安|路人|家人|妈妈|爸爸|母亲|父亲|服务员|老板|经理|医生|同学|邻居)/.test(name);
+    return extraName(name)||/^(?:朋友|同事|秘书|保安|路人|家人|妈妈|爸爸|母亲|父亲|服务员|店员|老板|经理|医生|同学|邻居)/.test(name);
 }
 function namedGroup(clause,idFor) {
     const match=clause.trim().match(/^(?:此时|现在|目前)?([\u4e00-\u9fa5]{1,8}(?:[和与跟及、][\u4e00-\u9fa5]{1,8})+)(?:现在|目前|仍然|仍)?(?:在|到了|来到|抵达|身处|位于)/);
@@ -260,13 +271,13 @@ function namedGroup(clause,idFor) {
 }
 function namedPersonSubject(clause,name) {
     const escaped=name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
-    return new RegExp(`^\\s*(?:此时|现在|目前)?${escaped}(?:现在|目前|仍然|仍|已经|刚刚)?(?:在|到了|来到|抵达|身处|位于|被|离开|走出)`).test(clause);
+    return new RegExp(`^\\s*(?:此时|现在|目前)?${escaped}(?:现在|目前|仍然|仍|已经|刚刚)?(?:站在|坐在|立在|靠在|在|到了|来到|抵达|身处|位于|被|离开|走出)`).test(clause);
 }
 function normalizeSmart(entry, idFor) {
     if(!Array.isArray(entry?.weatherPeople))return [];
     return entry.weatherPeople.slice(0,12).map(x=>({id:idFor(clean(x?.name)), name:clean(x?.name), region:cleanAutoLocation(x?.region),place:cleanAutoLocation(x?.place),room:cleanAutoLocation(x?.room),weather:clean(x?.weather)||null,temperature:Number.isFinite(x?.temperature)&&x.temperature>=-80&&x.temperature<=60?x.temperature:null})).filter(x=>x.id);
 }
-export function deriveWeatherEngine({messages=[],storyDate=null, names={}, card='', smart=[], smartValidated=false, manual={}, days={}, seed='', options={}, memoryScene=null, worldClimateHints:worldHints=[]}) {
+export function deriveWeatherEngine({messages=[],storyDate=null,storyTime=null, names={}, card='', smart=[], smartValidated=false, manual={}, days={}, seed='', options={}, memoryScene=null, worldClimateHints:worldHints=[]}) {
     const worldRegions=new Map();
     for(const hint of Array.isArray(worldHints)?worldHints:[]){
         if(!isClimateRegion(hint?.region)||!['dry','hot','wet','cold','temperate'].includes(hint?.type))continue;
@@ -349,10 +360,13 @@ export function deriveWeatherEngine({messages=[],storyDate=null, names={}, card=
         }
     };
     for(let i=0;i<messages.length;i++) {
-        const msg=messages[i]; if(msg?.is_system||typeof msg?.mes!=='string')continue;
+        const msg=messages[i]; if(msg?.is_system||msg?.extra?.bbs_omit||typeof msg?.mes!=='string')continue;
         const clauses=options.weatherAuto===false?[]:currentClauses(msg.mes);
         const messageSeason=sceneSeason(clauses);
-        const memoryText=options.weatherAuto!==false&&memoryScene?.index===i&&typeof memoryScene.text==='string'?memoryScene.text:'';
+        const memoryText=options.weatherAuto===false?'':[
+            memoryScene?.index===i&&typeof memoryScene.text==='string'?memoryScene.text:'',
+            memoryScene?.locationTail?.index===i&&typeof memoryScene.locationTail.text==='string'?memoryScene.locationTail.text:'',
+        ].filter(Boolean).join('\n');
         const seen=new Map(),explicitIds=new Set();
         const remember=(id,fact)=>{
             const fields=seen.get(id)||new Set();
@@ -392,7 +406,8 @@ export function deriveWeatherEngine({messages=[],storyDate=null, names={}, card=
                     const escaped=name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
                     return new RegExp(`^\\s*(?:NOW\\s*[｜|：:]|\\[?场景\\s*[｜|：:])\\s*${escaped}(?:在|位于|身处|来到|抵达)`).test(clause);
                 });
-                sharedNow=!namedScene&&!!(fact.region||fact.place||fact.room||fact.weather||fact.temperature!=null||(messageSeason&&messageClock));
+                const sceneEvidence=!!(fact.region||fact.place||fact.room||fact.weather||fact.temperature!=null||(messageSeason&&messageClock));
+                if(namedScene||sceneEvidence)sharedNow=!namedScene&&sceneEvidence;
             }
             // An activated world entry can establish the exact spelling of a
             // fictional region, but only a named principal's explicit location
@@ -424,7 +439,17 @@ export function deriveWeatherEngine({messages=[],storyDate=null, names={}, card=
                 const named=clause.match(/^\s*(?:此时|现在|目前)?([\u4e00-\u9fa5]{2,5}|[A-Z][a-z]{1,20})\s*(?:现在|目前)?(?:在|到了|来到|抵达|身处|位于|is at|is in|arrived at)/);
                 if(!ids.length && named && (fact.region||fact.place||fact.room) && !/^(?:现在|目前|地点|位置|天气|气温|室外|户外|窗外|屋外|这里|那里|今天|此时|角色|玩家|我们|咱们)$/.test(named[1])) {const name=named[1].replace(/(?:现在|目前|仍然|仍|一直|已经|刚刚)$/,'');const id=idFor(name);if(id&&!ids.includes(id))ids.push(id);}
             }
-            const plan=/(?:准备|打算|计划|约定|约好|想要|将要|即将|会去|会见|会面临|没有|没能|并未|未曾|不曾|不能|不会|不再|不在一起|从未|尚未|还没|未能|没见)/.test(clause);
+            const plan=/(?:准备|打算|计划|约定|约好|想要|将要|即将|会去|会见|会面临|如果|假如|假设|想象|可能|或许|听说|没有|没能|并未|未曾|不曾|不能|不会|不再|不在一起|从未|尚未|还没|未能|没见|并非|不是|没(?:站|坐|替|帮)|不(?:站|坐|替|帮))/.test(clause);
+            const resolveActor=value=>value==='我'?speaker:value==='你'?listener:
+                /^(?:他|她)$/.test(value)?(activeIds===null?speakerId==='character'?'character':null:
+                    activeIds.length===1&&activeIds[0]==='character'?'character':null):idFor(value);
+            const interaction=clause.match(/^(?:此时|现在|目前)?([\u4e00-\u9fa5A-Za-z]{1,8}?)(?:正在|正)?(?:站在|坐在|立在|靠在|守在|陪在)([\u4e00-\u9fa5A-Za-z]{1,8}?)身边/)
+                ||clause.match(/^(?:此时|现在|目前)?([\u4e00-\u9fa5A-Za-z]{1,8}?)(?:正在|正)?(?:替|帮|为)([\u4e00-\u9fa5A-Za-z]{1,8}?)(?:扶|拿|搬|整理|递|拉|系)/);
+            const pair=interaction?[resolveActor(interaction[1]),resolveActor(interaction[2])]:[];
+            const sharedAction=!plan&&!/电话|视频|短信|远程|屏幕|通话/.test(clause)&&(
+                (activeIds===null||activeIds.length>0)&&/^(?:此时|现在|目前)?(?:两人|二人|两个人|双方|我们|咱们)(?:正|正在|一起|一同|并肩|又|也|还|刚|便)+(?:装点|布置|装饰|摆放|扶|搬|坐|站|走|看|吃|整理|说话|聊天|休息|点亮|挂)/.test(clause)
+                ||(pair.length===2&&pair.includes('user')&&pair.includes('character')));
+            if(sharedAction&&!multiCard&&speakerId&&!/^(?:他们|她们|旁人|别人|朋友|同事)/.test(clause))sharedNow=true;
             const direction=!plan&&/^\s*(?:此时|现在|目前)?我(?:已经|终于|刚刚)?(?:来到|到了|走到|回到)你身边/.test(clause)?listener:
                 !plan&&msg.is_user&&/^\s*他(?:已经|终于|刚刚)?(?:来找|来到|到了)我(?:身边)?/.test(clause)?'user':null;
             const meeting=!plan&&(/(?:相遇|碰面|会合|见面|在一起|同处一地|待在一起)/.test(clause)||(together&&!!(fact.place||fact.room)));
@@ -526,7 +551,7 @@ export function deriveWeatherEngine({messages=[],storyDate=null, names={}, card=
     const forDate=(target, useCurrent=false)=>{
     if(options.enabled===false || options.weatherEnabled===false)return {date:target,time:null,people:[]};
     const currentView=useCurrent||(validDate(storyDate)&&target===storyDate);
-    const snapshot=!currentView && history.get(target), selected=snapshot?.people||current, selectedTime=snapshot?.time ?? (currentView?time:null),selectedSeason=snapshot?.season ?? (currentView?season:null);
+        const snapshot=!currentView && history.get(target), selected=snapshot?.people||current, selectedTime=currentView?(storyTime||time):(snapshot?.time??null),selectedSeason=snapshot?.season ?? (currentView?season:null);
     const records=selected.map(source=>{const p={...source},saved=manual[p.id]||{},loc=saved.location;
         if(loc)Object.assign(p,{region:clean(loc.region),place:clean(loc.place),room:clean(loc.room)});
         const rawRegion=p.region||(p.sceneFallback?p.sceneFallbackRegion:''),region=outdoorRegion(rawRegion);

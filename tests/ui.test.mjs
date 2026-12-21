@@ -1779,11 +1779,11 @@ test('current profile: weather merges people at the same place with the same wea
     t2.ui.destroy();
 });
 
-test('ui.js imports cycle.js and weather-context.js with the 0.1.20 cache key', async () => {
+test('ui.js imports cycle.js and weather-context.js with the 0.1.21 cache key', async () => {
     const { readFile } = await import('node:fs/promises');
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
-    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.20'/);
-    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.20'/);
+    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.21'/);
+    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.21'/);
     assert.doesNotMatch(src, /\?v=0\.1\.(?:[6-9]|1[0123456])'/);
 });
 
@@ -6161,6 +6161,97 @@ test('0.1.19 story date: era and time without a full date keep the label, the mo
     typeYmd(storyCard(ov), '剧情今天', 417, 7, 2);
     byText(storyCard(overlays(doc)[0]), '确定').dispatch('click'); await tick();
     assert.deepEqual(api.calls.at(-1), ['setStoryDate', '0417-07-02']);
+    ui.destroy();
+});
+
+test('0.1.20 era year only: other-year anchor, events and old month are not shown as the story month; late date follows unless browsing', async () => {
+    const asked = [];
+    const eraOnly = s => {
+        s.settings.onboardingDone = true; s.storyDate = null; s.storyEraYear = '0214'; s.storyDateLabel = '帝国历214年'; s.storyTime = '00:20'; s.dateSource = 'auto';
+        s.events = [{ id: 'e1', title: '旧纪念', date: '2024-07-22', type: 'anniversary', source: 'manual' }]; s.cycle.anchorDate = '2024-07-22';
+    };
+    let t = setup(eraOnly);
+    t.api.getWeatherMonth = ym => { asked.push(ym); return {}; };
+    t.ui.open('calendar');
+    let ov = overlays(t.doc)[0];
+    assert.equal(monthTitle(t.doc), undefined, 'no 2024 month from the old anchor or event');
+    assert.equal(ov.findAll(n => hasCls(n, 'rc-month-card')).length, 0, 'no month card or cells');
+    assert.equal(ov.findAll(n => n.attributes['aria-label'] === '2024-07-22').length, 0, 'no 2024 day cell');
+    assert.doesNotMatch(storyCard(ov).textContent, /2024/, 'story today does not borrow the old year');
+    // 纪念日自身照常列出
+    const evItem = ov.findAll(n => hasCls(n, 'rc-item')).find(n => /旧纪念/.test(n.textContent));
+    assert.ok(evItem, 'old anniversary still listed');
+    assert.match(evItem.textContent, /2024年7月22日/);
+    assert.deepEqual(asked, [], 'no month weather for another year');
+    byText(storyCard(ov), '手动').dispatch('click'); await tick();
+    ov = overlays(t.doc)[0];
+    assert.deepEqual(ymdVals(storyCard(ov), '剧情今天'), ['214', '', ''], 'manual prefills only the era year');
+    assert.equal(monthTitle(t.doc), '214年1月');
+    assert.ok(!asked.includes('2024-07'));
+    // 切回自动：选日用的 214 年 1 月不留作浏览页，也不回到 2024 年
+    byText(storyCard(overlays(t.doc)[0]), '自动').dispatch('click'); await tick();
+    assert.equal(ymdGroup(overlays(t.doc)[0], '剧情今天'), undefined);
+    assert.equal(monthTitle(t.doc), undefined, 'picking month dropped after back to auto');
+    assert.ok(!asked.includes('2024-07'));
+    assert.ok(!t.api.calls.some(c => c[0] === 'setStoryDate' || c[0] === 'updateCycle' || c[0] === 'saveEvent'), 'nothing written');
+    t.ui.destroy();
+
+    // 同一聊天先有异年完整日期、之后只剩纪年：旧月份不留；日期晚到时跟到 214 年 12 月并标 25 日
+    t = setup(s => { eraOnly(s); s.storyDate = '2024-07-22'; delete s.storyEraYear; });
+    t.ui.open('calendar');
+    assert.equal(monthTitle(t.doc), '2024年7月');
+    t.api.raw.storyDate = null; t.api.raw.storyEraYear = '0214'; t.ui.refresh();
+    assert.equal(monthTitle(t.doc), undefined, 'stale other-year month dropped');
+    t.api.raw.storyDate = '0214-12-25'; t.ui.refresh();
+    assert.equal(monthTitle(t.doc), '214年12月');
+    assert.deepEqual(overlays(t.doc)[0].findAll(n => hasCls(n, 'rc-today')).map(n => n.attributes['aria-label']), ['0214-12-25']);
+    t.ui.destroy();
+
+    // 同纪年的页面仍可浏览；玩家翻月时晚到的日期不打断
+    t = setup(s => { eraOnly(s); s.events = [{ id: 'e2', title: '同年', date: '0214-03-05', type: 'other', source: 'manual' }]; });
+    t.ui.open('calendar');
+    assert.equal(monthTitle(t.doc), '214年3月');
+    assert.match(overlays(t.doc)[0].findAll(n => hasCls(n, 'rc-month-card'))[0].textContent, /仅浏览/);
+    byText(overlays(t.doc)[0], '›').dispatch('click');
+    assert.equal(monthTitle(t.doc), '214年4月');
+    t.api.raw.storyDate = '0214-12-25'; t.ui.refresh();
+    assert.equal(monthTitle(t.doc), '214年4月', 'browsing kept');
+    assert.equal(t.api.calls.length, 0);
+    t.ui.destroy();
+});
+
+test('0.1.20 last period start in another era: hint shows the story year, saved date kept until the player types 214', async () => {
+    const t = setup(s => { s.settings.onboardingDone = true; s.storyDate = null; s.storyEraYear = '0214'; s.storyDateLabel = '帝国历214年'; s.cycle.anchorDate = '2024-07-22'; });
+    t.ui.open('cycle');
+    let ov = overlays(t.doc)[0];
+    const era = root => root.findAll(n => hasCls(n, 'rc-anchor-era')).map(n => n.textContent);
+    assert.deepEqual(era(ov), ['当前剧情为 214 年，与已存年份不同。']);
+    anchorHead(ov).dispatch('click');
+    ov = overlays(t.doc)[0];
+    assert.deepEqual(ymdVals(ov, '上次经期开始'), ['2024', '7', '22'], 'saved date not silently replaced');
+    assert.equal(era(ov).length, 1);
+    assert.equal(t.api.calls.length, 0, 'opening writes nothing');
+    typeYmd(ov, '上次经期开始', 214, 12, 1);
+    byText(ov.findAll(n => hasCls(n, 'rc-anchor'))[0], '保存').dispatch('click');
+    await tick();
+    assert.deepEqual(t.api.calls.at(-1), ['updateCycle', { anchorDate: '0214-12-01' }]);
+    assert.equal(era(overlays(t.doc)[0]).length, 0, 'hint gone once the year matches');
+    t.ui.destroy();
+    // 普通跨年（剧情 2025 年，已存上一年 12 月）不提示
+    const t2 = setup(s => { s.settings.onboardingDone = true; s.cycle.anchorDate = '2024-12-20'; });
+    t2.ui.open('cycle');
+    assert.equal(era(overlays(t2.doc)[0]).length, 0);
+    t2.ui.destroy();
+});
+
+test('0.1.20 empty weather text does not mention places when region and place are both off', () => {
+    const { doc, api, ui } = setupMulti([]);
+    api.raw.settings.weatherPlace = false;
+    ui.open('calendar');
+    const emptyOf = () => overlays(doc)[0].findAll(n => hasCls(n, 'rc-wx-empty'))[0]?.textContent;
+    assert.equal(emptyOf(), '还没识别到天候和地点。', 'region still on');
+    api.raw.settings.weatherRegion = false; ui.refresh();
+    assert.equal(emptyOf(), '还没识别到天候。');
     ui.destroy();
 });
 

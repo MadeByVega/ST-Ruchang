@@ -246,7 +246,7 @@ test('ui.js and style.css: no new static import, no Alpha/Omega/scent leftovers'
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
     const css = await readFile(new URL('../style.css', import.meta.url), 'utf8');
     const imports = [...src.matchAll(/^import[^;]*from\s+'([^']+)'/gm)].map(m => m[1]);
-    assert.deepEqual([...new Set(imports)].sort(), ['./cycle.js?v=0.1.20', './weather-context.js?v=0.1.20']);
+    assert.deepEqual([...new Set(imports)].sort(), ['./cycle.js?v=0.1.21', './weather-context.js?v=0.1.21']);
     assert.doesNotMatch(src, /profile-copy/);
     for (const s of [src, css]) assert.doesNotMatch(s, /alpha|omega|scent|信息素|易感|发情|ABO/i);
 });

@@ -4,26 +4,26 @@ import * as stScript from '/script.js';
 import * as stGroup from '/scripts/group-chats.js';
 import * as stExtensions from '/scripts/extensions.js';
 import * as stOpenAI from '/scripts/openai.js';
-import * as uiModule from './ui.js?v=0.1.20';
-import { getCycleInfo, buildInjection, getPromptView, lactationTiming } from './cycle.js?v=0.1.20';
-import { deriveTimeline, deriveTimelineWithMessageDates, fingerprint, messagesHash, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.20';
-import { settings, globalData, chatData, cycleData, characterProfileData, characterCycleData } from './storage.js?v=0.1.20';
-import { recognize, CUSTOM_PREFIX } from './smart.js?v=0.1.20';
-import { createCustomConnections } from './custom-connections.js?v=0.1.20';
-import { currentPregnancySnapshot, currentPregnancyIdentity, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, tryManualPregnancy, pregnancyOpportunityOwner } from './pregnancy.js?v=0.1.20';
-import { getDatePromptView } from './date-prompt.js?v=0.1.20';
-import { createUpdateReloadGuard } from './update-reload.js?v=0.1.20';
-import { expectedLines, checkAssembled } from './request-check.js?v=0.1.20';
-import { createUpdateChecker } from './update-check.js?v=0.1.20';
-import { listModels, getSavedProfile } from './models.js?v=0.1.20';
-import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints } from './weather-context.js?v=0.1.20';
-import { readMemoryScene } from './memory-source.js?v=0.1.20';
-import { cycleSchemeSnapshot, applyCycleSchemeSnapshot } from './cycle-schemes.js?v=0.1.20';
+import * as uiModule from './ui.js?v=0.1.21';
+import { getCycleInfo, buildInjection, getPromptView, lactationTiming } from './cycle.js?v=0.1.21';
+import { deriveTimeline, deriveTimelineWithMessageDates, fingerprint, messagesHash, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.21';
+import { settings, globalData, chatData, cycleData, characterProfileData, characterCycleData } from './storage.js?v=0.1.21';
+import { recognize, CUSTOM_PREFIX } from './smart.js?v=0.1.21';
+import { createCustomConnections } from './custom-connections.js?v=0.1.21';
+import { currentPregnancySnapshot, currentPregnancyIdentity, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, tryManualPregnancy, pregnancyOpportunityOwner } from './pregnancy.js?v=0.1.21';
+import { getDatePromptView } from './date-prompt.js?v=0.1.21';
+import { createUpdateReloadGuard } from './update-reload.js?v=0.1.21';
+import { expectedLines, checkAssembled } from './request-check.js?v=0.1.21';
+import { createUpdateChecker } from './update-check.js?v=0.1.21';
+import { listModels, getSavedProfile } from './models.js?v=0.1.21';
+import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints } from './weather-context.js?v=0.1.21';
+import { readMemoryScene } from './memory-source.js?v=0.1.21';
+import { cycleSchemeSnapshot, applyCycleSchemeSnapshot } from './cycle-schemes.js?v=0.1.21';
 
 const context = () => SillyTavern.getContext();
 const customConnections=createCustomConnections(context,()=>stUser.accountsEnabled && !stUser.currentUser ? null : (stUser.getCurrentUserHandle?.() || stUser.currentUser?.handle || 'default-user'));
 const hashMessages = c => messagesHash(c.chat);
-const hashRoles = c => fingerprint(c.chat.map(m=>m?.is_user?'1':'0').join(''));
+const hashRoles = c => fingerprint(c.chat.map(m=>m?.extra?.bbs_omit?'x':m?.is_user?'1':'0').join(''));
 const chatKey = c => JSON.stringify([c.groupId ?? null,c.characterId ?? null,c.chatId ?? null]);
 // Avatar is the stable card identity; array indices can change when cards are reordered.
 const characterIdentity = c => {const card=c.characters?.[c.characterId];return c.chatId && c.groupId==null && typeof card?.avatar==='string' && card.avatar.trim() ? card.avatar : null;};
@@ -203,7 +203,7 @@ function state() {
         } else if(result.storyDate)pregnancyDateCache[id]=null;
         else if(previousDate && previousDate.identity===pregnancyIdentity && previousDate.index<=c.chat.length
             && hashes.get(previousDate.index)===previousDate.prefix
-            && fingerprint(c.chat.slice(0,previousDate.index).map(m=>m?.is_user?'1':'0').join(''))===previousDate.roles
+            && fingerprint(c.chat.slice(0,previousDate.index).map(m=>m?.extra?.bbs_omit?'x':m?.is_user?'1':'0').join(''))===previousDate.roles
             && previousDate.memorySignature===memorySignature
             && (result.storyEraName ? previousDate.era===result.storyEraName && +previousDate.date.slice(0,4)===+result.storyEraYear && dateFitsSeason(previousDate.date,result.storyEraSeason)
                 : !result.storyYear || +previousDate.date.slice(0,4)===+result.storyYear)) {
@@ -241,7 +241,7 @@ function state() {
     const model={settings:opts,cycleOwner:owner,cycleProfiles,weatherChatKey:chatKey(c),memorySource:memory?.source || null,cycleSchemes:cycleSchemes(c).map(({id,name})=>({id,name})),cycleSchemeShared:owner==='user' && !!(opts.personaSharing && user_avatar),cycleSchemeScope:JSON.stringify([chatKey(c),user_avatar ?? null,owner,owner==='character'?characterIdentity(c):null,opts.advancedMode===true,owner==='user' && !!(opts.personaSharing && user_avatar)]),storyCardMessageId:storyCardMessageId(c.chat),storyDate:result.storyDate,storyYear:result.storyYear,storyEraYear:result.storyEraYear,storyDateLabel,storyTime:result.storyTime ?? null,pregnancyVariationKey,cycleSharingSuppressed,discoveryPartnerName:partnerName,dateSource:result.dateSource,dateMode,events,cycle};
     const climate=opts.enabled && opts.weatherEnabled && opts.weatherAuto && climateGeneration?.chat===chatKey(c) ? climateGeneration.hints : [];
     const wk=JSON.stringify([chatKey(c),hash,roles,model.storyDate,names,card,data.weatherManual,data.weatherDays,smart,dateMode,opts.enabled,opts.weatherEnabled,opts.weatherAuto,opts.weatherRegion,opts.weatherPlace,opts.weatherCondition,opts.weatherTemperature,opts.weatherIndoor,memory,climate]);
-    if(wk!==weatherKey) {weatherEngine=deriveWeatherEngine({messages:c.chat,storyDate:model.storyDate,names,card,smart,smartValidated:true,memoryScene:memory,worldClimateHints:climate,manual:data.weatherManual||{},days:data.weatherDays||{},seed:chatKey(c),options:{...opts,weatherManualDate:dateMode==='manual'}});weatherKey=wk;weatherMonths=new Map();}
+    if(wk!==weatherKey) {weatherEngine=deriveWeatherEngine({messages:c.chat,storyDate:model.storyDate,storyTime:model.storyTime,names,card,smart,smartValidated:true,memoryScene:memory,worldClimateHints:climate,manual:data.weatherManual||{},days:data.weatherDays||{},seed:chatKey(c),options:{...opts,weatherManualDate:dateMode==='manual'}});weatherKey=wk;weatherMonths=new Map();}
     model.weather=weatherEngine.current;
     model.cycleInfo=cycleInfo;
     const dateLine=getDatePromptView(model,opts.dateMode || 'notice').actual;
