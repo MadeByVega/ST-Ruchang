@@ -1,10 +1,10 @@
 // 潮汐月信 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.19';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.20';
 // 命名空间读取可选导出（如 DEFAULT_LACTATION_DESCRIPTION）：周期模块未提供时不影响加载
-import * as cycleModule from './cycle.js?v=0.1.19';
+import * as cycleModule from './cycle.js?v=0.1.20';
 // 命名空间导入：主线的 sceneWeatherPeople 只用于显示分组；缺失时按各人原地区分组。
 // hasSeparateOutdoorScenes(people) 判断这一批人是否确认异地；缺失时只按真实地区保守判断
-import * as weatherContext from './weather-context.js?v=0.1.19';
+import * as weatherContext from './weather-context.js?v=0.1.20';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -67,13 +67,15 @@ function monthText(a) {
     if (m < 1) return '孕不足 1 个月';
     return `${a.approx ? '约' : ''}孕 ${whole} 个${half ? '半' : ''}月`;
 }
-// short：细栏、状态栏、阶段行，只给月份；full：孕期档案与发送档案，月份后附孕周
+// short：细栏、状态栏、阶段行，只给月份；full：孕期档案与发送档案，月份后附孕周。
+// 宿主 lastKnown：当前缺完整日期，只有最近一次的进度，标“上次记录”，不当作今天的孕龄
 function pregAgeText(p, form = 'full') {
     const a = pregAge(p);
     if (a.kind === 'unknown') return '已怀孕';
     const m = monthText(a);
-    if (form === 'short' || a.kind === 'months') return m;
-    return `${m}（${a.kind === 'exact' ? `孕 ${a.weeks} 周 ${a.days} 天` : `约孕 ${a.weeks} 周`}）`;
+    const pre = p?.lastKnown === true ? '上次记录 ' : '';
+    if (form === 'short' || a.kind === 'months') return pre + m;
+    return `${pre}${m}（${a.kind === 'exact' ? `孕 ${a.weeks} 周 ${a.days} 天` : `约孕 ${a.weeks} 周`}）`;
 }
 // 剧情识别出已孕（cycle.pregnancy.story）且已开启怀孕
 const storyPreg = cycle => cycle?.pregnancy?.enabled === true && !!cycle.pregnancy.story;
@@ -214,6 +216,7 @@ export function ymdDate(p) {
     const s = `${pad4(+p.y)}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
     return toDays(s) == null ? null : s;
 }
+const YMD_MSG = '请填写有效的年月日';
 const ymdEmpty = p => !p || !(String(p.y || '') + String(p.m || '') + String(p.d || ''));
 
 /** 事件相对剧情日的描述：已过天数、倒数与下一个里程碑。 */
@@ -301,11 +304,17 @@ function newId() {
     return 'm-' + Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 6);
 }
 
-/** 剧情默认年份：剧情日的年份优先，其次宿主识别出的四位年份字符串；都没有则为空，不用现实年份。去掉前导零。 */
+/**
+ * 剧情默认年份：剧情日的年份优先，其次宿主识别出的四位年份字符串，再次剧情纪年的年数 storyEraYear（数字或字符串，如 417）；
+ * 都没有则为空，不用现实年份。去掉前导零；只给年份，不由季节编造月日。
+ */
 export function defaultStoryYear(state) {
     if (toDays(state?.storyDate) != null) return String(+state.storyDate.slice(0, 4));
     const y = state?.storyYear;
-    return typeof y === 'string' && /^\d{4}$/.test(y) && +y > 0 ? String(+y) : '';
+    if (typeof y === 'string' && /^\d{4}$/.test(y) && +y > 0) return String(+y);
+    const e = state?.storyEraYear;
+    const es = typeof e === 'number' ? String(e) : typeof e === 'string' ? e.trim() : '';
+    return /^\d{1,4}$/.test(es) && +es > 0 ? String(+es) : '';
 }
 /**
  * 由月日与年份得出经期开始日。年份未手动改过且日期晚于剧情今天时，改用上一年（剧情今天前最近的一次）。
@@ -842,6 +851,7 @@ export function mountUI(api) {
         ui.open = true;
         ui.where = where === 'inline' ? 'inline' : 'popup';
         if (ui.where === 'inline') ui.scrollTo = true;
+        if (tab && tab !== ui.tab) closeStoryPick(); // 换页不带走剧情今天的输入与它的报错
         if (tab) ui.tab = tab;
         refresh();
     }
@@ -851,7 +861,7 @@ export function mountUI(api) {
         ui.msg = '';
         ui.editing = null; ui.confirmDel = null; ui.smartAsk = false;
         ui.conn = null; ui.confirmConn = null; ui.modelDrafts = {}; // 关闭面板即丢弃未保存的密钥与模型草稿
-        ui.anchor = null; ui.storyPick = null; ui.pregResult = null; ui.pregReg = null; ui.pregEnd = false; ui.discOpen = false; ui.scheme = null; ui.specialAsk = null; // 收起小月历；验孕棒结果与孕周草稿不跨次保留
+        ui.anchor = null; ui.storyPick = null; ui.storyAsk = false; ui.pregResult = null; ui.pregReg = null; ui.pregEnd = false; ui.discOpen = false; ui.scheme = null; ui.specialAsk = null; // 收起小月历；验孕棒结果与孕周草稿不跨次保留
         ui.wEdit = null; ui.wDay = null; ui.wHist = null; ui.focusWeather = false;
         refresh();
         // 内嵌面板收起后把焦点交还给抽屉按钮，不滚动页面
@@ -996,6 +1006,8 @@ export function mountUI(api) {
     // cycle 为这份档案自己的周期（双人档案时不读当前编辑对象的 C()）
     function cycleSent(info, actual = '', cycle = C()) {
         const p = pregOf(info, cycle);
+        // 只有上次记录（缺完整日期）：宿主只发“已怀孕”，没有可信日期时不发；历史阶段、状态、宝宝、孕龄、泌乳与发现安排都不列为已发送
+        if (p?.lastKnown === true) return /怀孕/.test(String(actual || '')) ? [{ key: 'cycle', label: '周期', lines: ['已怀孕'] }] : [];
         if (p) {
             // 孕期：孕龄与阶段一行，状态一行；预产期不发给角色，这里也不列
             const rows = [{ key: 'cycle', label: '周期', lines: [[sentAge(p, actual), stageNameOf(p)].filter(Boolean).join(' · ')] }];
@@ -1320,44 +1332,61 @@ export function mountUI(api) {
         if (m === 'auto' || m === 'manual') return m;
         return state?.dateSource === 'manual' ? 'manual' : 'auto';
     }
+    // 收起剧情今天的年月日输入，连同它留下的“请填写有效的年月日”与“先点手动”的引导
+    function closeStoryPick() {
+        ui.storyPick = null; ui.storyAsk = false;
+        if (ui.msg === YMD_MSG) ui.msg = '';
+    }
+    // 手动模式下展开年月日输入：有日期时预填并把月历带到那个月
+    function openStoryPick() {
+        const story = toDays(state?.storyDate) != null ? state.storyDate : null;
+        ui.storyPick = ymdParts(story, defaultStoryYear(state)); ui.storyAsk = false;
+        if (story) { ui.view = story.slice(0, 7); ui.viewManual = false; }
+    }
     function setStoryMode(k) {
         const story = toDays(state?.storyDate) != null ? state.storyDate : null;
+        if (k === 'auto') closeStoryPick();
         if (typeof api.setDateMode !== 'function') {
             // 旧宿主：手动=把当前日期定为校准值；自动=交还识别
             if (k === 'auto') return act(() => api.setStoryDate(null), '已改为自动');
-            if (story) return act(() => api.setStoryDate(story), '已改为手动');
-            ui.storyPick = ymdParts(null, defaultStoryYear(state)); refresh(); return;
+            if (story) return act(async () => { await api.setStoryDate(story); openStoryPick(); }, '已改为手动');
+            openStoryPick(); refresh(); return;
         }
         return act(async () => {
-            if (k === 'manual' && !story) ui.storyPick = ymdParts(null, defaultStoryYear(state)); // 没有日期时直接给出年月日输入
             await api.setDateMode(k);
             const fresh = await api.getState();
             if (fresh && typeof fresh === 'object') state = fresh;
             if (fresh?.dateMode && fresh.dateMode !== k) throw new Error(`切换到“${STORY_MODE_LABELS[k]}”未写入，请重试`);
+            if (k === 'manual') openStoryPick(); // 切入手动即可填写或点月历选日
         }, k === 'manual' ? '已改为手动' : '已改为自动');
     }
-    // 剧情今天：一行显示；点开后原位换成年月日输入，同时可直接点下方那张月历选日
+    // 剧情今天：一行显示；手动时点开原位换成年月日输入，同时可直接点下方那张月历选日；自动时只显示识别结果
     function storyCard(story) {
         const mode = storyMode();
+        // 新宿主的自动模式不保留输入（旧宿主没有日期时“手动”只能先展开输入）
+        if (ui.storyPick && mode === 'auto' && typeof api.setDateMode === 'function') closeStoryPick();
+        if (mode === 'manual') ui.storyAsk = false;
         const sp = ui.storyPick;
         const commit = d => act(async () => { if (d !== story || storyMode() !== 'manual') await api.setStoryDate(d); ui.storyPick = null; ui.view = d.slice(0, 7); ui.viewManual = false; }, '已设为剧情今天');
+        const label = el('span', { class: 'rc-field-label', text: dateLabel() || story || storyTime() ? `剧情今天 ${withTime(dateLabel() || [fullDate(story), wkOf(story)].filter(Boolean).join(' '))}` : '剧情今天 未设定' });
         const row = sp
             ? el('div', { class: 'rc-row rc-center rc-story-row rc-editing' },
                 ymdInputs(sp, null, '剧情今天'),
-                btn('确定', () => { const d = ymdDate(sp); if (!d) { ui.msg = '请填写有效的年月日'; refresh(); return; } commit(d); }, 'rc-primary'),
-                btn('取消', () => { ui.storyPick = null; refresh(); }, 'rc-ghost'))
+                btn('确定', () => { const d = ymdDate(sp); if (!d) { ui.msg = YMD_MSG; refresh(); return; } commit(d); }, 'rc-primary'),
+                btn('取消', () => { closeStoryPick(); refresh(); }, 'rc-ghost'))
             : el('div', { class: 'rc-row rc-center rc-story-row' },
-                el('button', { type: 'button', class: 'rc-datefield', 'aria-expanded': 'false', 'aria-label': '剧情今天',
-                    onclick: () => { ui.storyPick = ymdParts(story, defaultStoryYear(state)); if (story) { ui.view = story.slice(0, 7); ui.viewManual = false; } refresh(); } },
-                    el('span', { class: 'rc-field-label', text: dateLabel() || story || storyTime() ? `剧情今天 ${withTime(dateLabel() || [fullDate(story), wkOf(story)].filter(Boolean).join(' '))}` : '剧情今天 未设定' }),
-                    el('span', { class: 'rc-datefield-icon', 'aria-hidden': 'true', text: '▾' })),
+                mode === 'manual'
+                    ? el('button', { type: 'button', class: 'rc-datefield', 'aria-expanded': 'false', 'aria-label': '剧情今天', onclick: () => { openStoryPick(); refresh(); } },
+                        label, el('span', { class: 'rc-datefield-icon', 'aria-hidden': 'true', text: '▾' }))
+                    : el('div', { class: 'rc-datefield', 'aria-label': '剧情今天' }, label),
                 story ? btn('−1', () => { ui.viewManual = false; act(() => api.setStoryDate(addDays(story, -1))); }, 'rc-ghost', '前一天') : null,
                 story ? btn('+1', () => { ui.viewManual = false; act(() => api.setStoryDate(addDays(story, 1))); }, 'rc-ghost', '后一天') : null);
         // 手动但还没有完整日期：说明是手动锁定，并指出“自动”就是回到识别的入口
         const noDay = toDays(story) == null;
         const lockNote = mode === 'manual' && noDay ? '已手动锁定，还没选日子；点“自动”恢复识别。' : '';
         const note = sp ? '点下方月历的日子，或填写后确定。'
-            : noDay && (dateLabel() || storyTime()) ? ['还缺完整年月日，月历和周期暂不推算。', lockNote].filter(Boolean).join('')
+            : ui.storyAsk ? '要自己设剧情日，先点“手动”。'
+            : noDay && (dateLabel() || storyTime()) ? ['还缺完整年月日，周期暂不推算。', lockNote].filter(Boolean).join('')
                 : lockNote || (mode === 'auto' && state?.dateSource === 'none' ? '剧情里还没有可识别的日期。' : '');
         return el('div', { class: 'rc-card rc-story', 'data-mode': mode },
             optRow('剧情日期', mode, STORY_MODE_LABELS, k => { if (k !== mode) setStoryMode(k); }),
@@ -1659,8 +1688,9 @@ export function mountUI(api) {
         const story = state?.storyDate || null;
         const out = [];
         // 剧情今天与自动/手动始终可用；timeEnabled 只管聊天里显示和发给角色
-        const picking = !!ui.storyPick;
         out.push(storyCard(story));
+        // 剧情今天卡可能刚收起自动模式下残留的输入，之后再看是否在选日
+        const picking = !!ui.storyPick;
         const events = (state?.events || []).slice().sort((a, b) => String(a.date).localeCompare(String(b.date)));
         // 月历跟随剧情今天：剧情日变了（含延迟识别、自动跨月）且玩家没在翻别月或编辑时，跳到新的月份
         const storyOk = toDays(story) != null ? story : null;
@@ -1670,7 +1700,7 @@ export function mountUI(api) {
             ui.viewStory = storyOk;
         }
         if (!ui.view) ui.view = (story || events[0]?.date || C().anchorDate || '').slice(0, 7) || null;
-        if (!ui.view && picking && defaultStoryYear(state)) ui.view = `${defaultStoryYear(state)}-01`;
+        if (!ui.view && picking && defaultStoryYear(state)) ui.view = `${pad4(+defaultStoryYear(state))}-01`;
         const wxOn = weatherOn();
         const month = wxOn ? monthWeather(ui.view) : null;
         if (ui.view) {
@@ -1731,6 +1761,8 @@ export function mountUI(api) {
                     el('b', { text: `${+ui.view.slice(0, 4)}年${+ui.view.slice(5)}月` }),
                     btn('›', () => { ui.view = shiftMonth(ui.view, 1); ui.viewManual = ui.view !== storyOk?.slice(0, 7); refresh(); }, 'rc-icon', '下个月')),
                 grid,
+                // 还没有完整的剧情今天：这张月历只供浏览（看天气、选日校正），不标今天
+                !storyOk && !picking ? el('small', { class: 'rc-hint rc-browse', text: '仅浏览，还没有剧情今天。' }) : null,
                 s.cycleEnabled !== false && (sInfo || shown.both) ? el('div', { class: 'rc-legend' },
                     shown.both ? (() => {
                         const other = shown.owner === 'character' ? 'user' : 'character';
@@ -1810,7 +1842,7 @@ export function mountUI(api) {
             el('span', { class: 'rc-field-label', text: label }),
             el('div', { class: 'rc-row rc-center rc-anchor-row' },
                 ymdInputs(a, null, label),
-                btn('保存', () => { const d = ymdDate(a); if (!d) { ui.msg = '请填写有效的年月日'; refresh(); return; } save(d); }, 'rc-primary')),
+                btn('保存', () => { const d = ymdDate(a); if (!d) { ui.msg = YMD_MSG; refresh(); return; } save(d); }, 'rc-primary')),
             el('div', { class: 'rc-row rc-end' },
                 saved ? btn('清除', () => actC(async () => { await write(null); ui.anchor = null; }, '已清除'), 'rc-link') : null,
                 story ? btn('剧情今天', () => save(story), 'rc-ghost', '使用剧情今天') : null,
@@ -2170,10 +2202,11 @@ export function mountUI(api) {
     // 验孕棒结果只属于点击时的聊天、剧情日与档案；换日、换聊天、换档案、改设置或结束后不再显示
     const pregResultNow = () => (ui.pregResult && ui.pregResult.scope === ui.wxScope && ui.pregResult.date === (state?.storyDate ?? null)
         && (ui.pregResult.owner ?? 'user') === ownerOf(state) ? ui.pregResult : null);
-    // 去日历页设剧情日：直接展开剧情今天的年月日输入
+    // 去日历页设剧情日：手动模式直接展开年月日输入；自动模式不擅自锁定，只提示先点“手动”
     function goStory() {
         ui.tab = 'calendar'; ui.msg = ''; ui.pregReg = null; ui.pregEnd = false;
-        ui.storyPick = ymdParts(state?.storyDate, defaultStoryYear(state));
+        if (storyMode() === 'manual') openStoryPick();
+        else { ui.storyPick = null; ui.storyAsk = true; }
         refresh();
     }
     // 登记/校准入口按钮；宿主没有登记接口时不出现。有按月接口时默认按月；确切周天校准默认按周并预填，月份预填月份
@@ -2266,7 +2299,10 @@ export function mountUI(api) {
                 dueText ? el('div', { class: 'rc-cycle-line', text: dueText }) : null,
                 str(p.description) ? el('div', { class: 'rc-preg-desc', text: str(p.description) }) : null,
                 // 宝宝的变化：单独一行淡色小字，跟随阶段
-                str(p.baby) ? el('div', { class: 'rc-preg-baby' }, el('span', { class: 'rc-preg-baby-k', text: '宝宝' }), el('span', { text: str(p.baby) })) : null));
+                str(p.baby) ? el('div', { class: 'rc-preg-baby' }, el('span', { class: 'rc-preg-baby-k', text: '宝宝' }), el('span', { text: str(p.baby) })) : null,
+                // 只识别到年份季节等、缺完整日期：宿主给的是最近一次进度，不当作今天
+                p.lastKnown === true ? el('small', { class: 'rc-hint rc-preg-last', text: '还缺完整日期，显示上次记录。' }) : null,
+                p.lastKnown === true && !story ? el('div', { class: 'rc-row' }, btn('去设剧情日', goStory, 'rc-ghost')) : null));
         } else if (preg.story && !preg.registration && !preg.conceivedDate) {
             // 剧情里已孕但还没有剧情日：照样显示已怀孕，不催填孕周
             out.push(el('div', { class: 'rc-card rc-preg-sum', 'data-age': 'unknown' },
@@ -2901,7 +2937,7 @@ export function mountUI(api) {
             el('div', { class: 'rc-head' },
                 el('b', { class: 'rc-title', text: '潮汐月信' }),
                 el('div', { class: 'rc-tabs', role: 'tablist' },
-                    Object.entries(tabs).map(([k, t]) => el('button', { type: 'button', role: 'tab', 'aria-selected': String(ui.tab === k), class: 'rc-tab' + (ui.tab === k ? ' rc-on' : ''), text: t, onclick: () => { ui.tab = k; ui.msg = ''; ui.editing = null; ui.anchor = null; ui.storyPick = null; ui.pregResult = null; ui.pregReg = null; ui.pregEnd = false; ui.specialAsk = null; refresh(); } }))),
+                    Object.entries(tabs).map(([k, t]) => el('button', { type: 'button', role: 'tab', 'aria-selected': String(ui.tab === k), class: 'rc-tab' + (ui.tab === k ? ' rc-on' : ''), text: t, onclick: () => { ui.tab = k; ui.msg = ''; ui.editing = null; ui.anchor = null; ui.storyPick = null; ui.storyAsk = false; ui.pregResult = null; ui.pregReg = null; ui.pregEnd = false; ui.specialAsk = null; refresh(); } }))),
                 btn('×', closePanel, 'rc-icon rc-close', '关闭')),
             notes.length ? el('div', { class: 'rc-msg rc-error', role: 'alert', text: notes.join('；') + '（详情见控制台 [潮汐月信]）' }) : null,
             ui.msg ? el('div', { class: 'rc-msg', role: 'status', text: ui.msg }) : null,
@@ -3264,7 +3300,8 @@ export function mountUI(api) {
         if (ui.wxScope !== undefined && scope !== ui.wxScope) { ui.wEdit = null; ui.wDay = null; ui.wHist = null; ui.pregResult = null; ui.pregReg = null; ui.pregEnd = false;
             // 换聊天（含同名不同聊天、面板关闭时）：旧卡的月份、选中日、日期与纪念日草稿都不带过来
             ui.view = null; ui.viewStory = undefined; ui.viewManual = false; ui.selected = null;
-            ui.storyPick = null; ui.editing = null; ui.confirmDel = null; ui.anchor = null; ui.discOpen = false; ui.scheme = null; }
+            ui.storyPick = null; ui.storyAsk = false; if (ui.msg === YMD_MSG) ui.msg = '';
+            ui.editing = null; ui.confirmDel = null; ui.anchor = null; ui.discOpen = false; ui.scheme = null; }
         ui.wxScope = scope;
         // 周期作用域换了（同一聊天换玩家人设、换编辑档案、开关进阶模式、换聊天）：丢掉旧作用域的周期草稿、确认与临时结果；
         // 日历、天候等与周期无关的状态不在这里清

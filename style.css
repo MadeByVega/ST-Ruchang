@@ -533,6 +533,8 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
     cursor: pointer;
 }
 .rc-root .rc-datefield.rc-on { border-color: var(--rc-accent); }
+/* 自动模式只显示识别结果，不是可点的输入入口 */
+.rc-root div.rc-datefield { cursor: default; }
 .rc-root .rc-datefield:focus-visible { outline: 2px solid var(--rc-accent); outline-offset: 1px; }
 .rc-datefield .rc-field-label { margin: 0; }
 .rc-datefield-icon { color: var(--rc-muted); font-size: 0.85em; }

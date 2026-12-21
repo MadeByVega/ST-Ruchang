@@ -71,27 +71,39 @@ function generic(m,chatId,playerName) {
     }
     return '';
 }
+// A newer partial scene may omit a date supplied by a recent valid floor.
+function completeDateLine(text) {
+    const date=typeof text==='string' ? text.match(/^日期：([^\n]+)$/m)?.[1] : '';
+    if(!date || !safeDate.test(date))return '';
+    return /\d{1,4}[-/.]\d{1,2}[-/.]\d{1,2}$|年(?:正|腊|冬|[\d一二两三四五六七八九十]{1,3})月初?[\d一二两三四五六七八九十]{1,3}[日号]?$/.test(date) ? `日期：${date}` : '';
+}
 export function readMemoryScene(context) {
     try {
         const chat=context?.chat, chatId=context?.chatId;
         if(!chatId || !Array.isArray(chat))return null;
         const api=globalThis.STBaiBaiBook;
+        let latest=null;
         for(let index=chat.length-1;index>=Math.max(0,chat.length-LIMIT);index--) {
             const message=chat[index];
             if(!message || message.is_user || message.is_system || typeof message.mes!=='string' || !message.mes.trim())continue;
+            let scene=null;
             if(api?.apiVersion===1 && typeof api.getFloor==='function') {
                 try {
                     const floor=api.getFloor(index), memory=record(floor?.memory);
                     if(floor?.apiVersion===1 && String(floor.chat?.id)===String(chatId) && floor.chat?.length===chat.length && floor.floor===index && ['assistant','character','ai'].includes(floor.role) && !floor.omitted && memory?.valid===true) {
                         const delta=record(memory.delta) || {};
                         const text=fields({...memory,location:delta.location,locationPath:delta.locationPath},true,context.name1 || context.userName || '');
-                        if(text)return {index,text,source:'柏宝书'};
+                        if(text)scene={index,text,source:'柏宝书'};
                     }
                 } catch { /* Other extensions are optional. */ }
             }
-            const text=generic(message,chatId,context.name1 || context.userName || '');
-            if(text)return {index,text,source:'通用记忆'};
+            if(!scene) {const text=generic(message,chatId,context.name1 || context.userName || '');if(text)scene={index,text,source:'通用记忆'};}
+            if(!scene)continue;
+            const date=completeDateLine(scene.text);
+            if(!latest) {latest=scene;if(date)return latest;continue;}
+            if(date)return {...latest,dateHistory:{index:scene.index,text:date}};
         }
+        return latest;
     } catch { /* A malformed foreign value cannot break the current chat. */ }
     return null;
 }

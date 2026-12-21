@@ -133,7 +133,13 @@ function makeApi(st, { selectable = true, profilesOn = true } = {}) {
             cycleSharingSuppressed: false, discoveryPartnerName: id === 'user' ? st.character.name : st.user.name };
     };
     const on = (id, c) => (id === 'character' ? c.enabled === true : c.enabled !== false);
-    const rawLine = id => { const p = profile(id); return st.settings.cycleEnabled && p.available && on(id, p.cycle) && p.cycleInfo && p.cycle.mode !== 'player' ? `周期事实-${id}` : ''; };
+    // 与 cycle.js cycleFacts 一致：只有上次孕期记录（lastKnown）时只发“已怀孕”，孕龄未知且没有可信日期时不发
+    const factOf = (id, info) => {
+        const lk = info.pregnancy?.lastKnown === true;
+        if (lk && info.pregnancy.ageKind === 'unknown' && !info.pregnancy.lastKnownDate) return '';
+        return lk ? `周期事实-${id}：已怀孕` : `周期事实-${id}`;
+    };
+    const rawLine = id => { const p = profile(id); return st.settings.cycleEnabled && p.available && on(id, p.cycle) && p.cycleInfo && p.cycle.mode !== 'player' ? factOf(id, p.cycleInfo) : ''; };
     // 与 cycle.js 一致：角色行总带身份，玩家行在角色也发送时带身份
     const line = id => {
         const t = rawLine(id);
@@ -240,7 +246,7 @@ test('ui.js and style.css: no new static import, no Alpha/Omega/scent leftovers'
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
     const css = await readFile(new URL('../style.css', import.meta.url), 'utf8');
     const imports = [...src.matchAll(/^import[^;]*from\s+'([^']+)'/gm)].map(m => m[1]);
-    assert.deepEqual([...new Set(imports)].sort(), ['./cycle.js?v=0.1.19', './weather-context.js?v=0.1.19']);
+    assert.deepEqual([...new Set(imports)].sort(), ['./cycle.js?v=0.1.20', './weather-context.js?v=0.1.20']);
     assert.doesNotMatch(src, /profile-copy/);
     for (const s of [src, css]) assert.doesNotMatch(s, /alpha|omega|scent|信息素|易感|发情|ABO/i);
 });

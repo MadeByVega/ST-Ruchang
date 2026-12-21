@@ -44,7 +44,9 @@ test('登记值需要有效剧情日和至少两周，不破坏已有记录',()=
  for(const [date,w,d] of [[null,8,3],['2026-02-30',8,3],['2026-01-10',1,6],['2026-01-10',2,7],['2026-01-10',2,-1],['2026-01-10',2.5,0],['2026-01-10',Number.MAX_SAFE_INTEGER,0]])
   assert.throws(()=>registerPregnancy(data,chat,'a','p',date,w,d));
  assert.equal(currentRegistration(data,'a','p').days,59);
- assert.equal(getCycleInfo(withRegistration(data),null),null);
+ const gap=getCycleInfo(withRegistration(data),null);
+ assert.equal(gap.date,null);assert.equal(gap.pregnancy.lastKnown,true);
+ assert.deepEqual([gap.pregnancy.weeks,gap.pregnancy.days],[8,3]);
 });
 
 test('阶段描述进入提示词，尊重发现方式、仅玩家和全局开关',()=>{

@@ -1,7 +1,7 @@
-import { discoveryInstruction } from './discovery.js?v=0.1.19';
-import { SPECIAL_PRESETS, CHARACTER_TEMPLATES } from './profile-copy.js?v=0.1.19';
-export { SPECIAL_PRESETS, CHARACTER_TEMPLATES, CHARACTER_DISCOVERY_TEXTS } from './profile-copy.js?v=0.1.19';
-export { DEFAULT_DISCOVERY_TEXTS } from './discovery.js?v=0.1.19';
+import { discoveryInstruction } from './discovery.js?v=0.1.20';
+import { SPECIAL_PRESETS, CHARACTER_TEMPLATES } from './profile-copy.js?v=0.1.20';
+export { SPECIAL_PRESETS, CHARACTER_TEMPLATES, CHARACTER_DISCOVERY_TEXTS } from './profile-copy.js?v=0.1.20';
+export { DEFAULT_DISCOVERY_TEXTS } from './discovery.js?v=0.1.20';
 
 // Fictional story simulation. All dates are story dates in UTC day units.
 const DAY = 86400000;
@@ -143,9 +143,12 @@ export function getCycleInfo(cycle, storyDate, pregnancyVariationKey = '') {
     const monthRegistration=registration?.ageKind==='approximate' && parseDate(registration.date)!==null
         && Number.isInteger(registration.months) && registration.months>=1 && registration.months<=10 ? registration : null;
     const story=cycle.pregnancy?.enabled===true ? (monthRegistration || cycle.pregnancy?.story) : null;
-    if (today === null && !story) return null;
+    const knownDate=parseDate(cycle.pregnancy?.lastKnownDate);
     if(story) {
-        const anchor=parseDate(story.date),elapsed=today!==null && anchor!==null ? today-anchor : null;
+        const anchor=parseDate(story.date);
+        // A confirmed date can advance an anchored record, never an undated fact.
+        const last=today===null && anchor!==null && knownDate!==null && knownDate>=anchor ? knownDate : null;
+        const elapsed=anchor!==null && (today!==null || last!==null) ? (today??last)-anchor : null;
         if(elapsed!==null && elapsed<0)return null;
         const estimated=story.ageKind==='approximate' && Number.isFinite(story.months) && Number.isInteger(story.months*2) && story.months>0;
         const exact=story.ageKind==='exact' && Number.isSafeInteger(story.days) && story.days>=14;
@@ -160,15 +163,36 @@ export function getCycleInfo(cycle, storyDate, pregnancyVariationKey = '') {
             if(reaction)description=`${description} ${reaction}`;
         }
         const displayMonths=exact?Math.max(1,Math.round(age/30.44)):estimated?story.months+Math.floor((elapsed ?? 0)/(30.44/2))*0.5:null;
-        return {date:storyDate||null,day:null,length:null,phase:null,phaseName:'孕期',description,periodStart:null,nextPeriodDate:null,
+        return {date:today!==null?storyDate:null,day:null,length:null,phase:null,phaseName:'孕期',description,periodStart:null,nextPeriodDate:null,
             daysUntilNextPeriod:null,ovulationDate:null,nextPhaseName:null,nextPhaseDate:null,reactions:[],postpartum:false,lactation,
             pregnancy:{weeks:exact?Math.floor(age/7):null,days:exact?age%7:null,dueDate:exact && anchor!==null?formatDate(anchor+280-story.days):null,
                 stage,stageName,description,baby:stage?DEFAULT_PREGNANCY_BABY[stage]:'',ageKind:exact?'exact':estimated?'approximate':'unknown',
-                months:estimated?story.months:null,elapsedDays:elapsed,displayMonths}};
+                months:estimated?story.months:null,elapsedDays:elapsed,displayMonths,
+                ...(today===null && (anchor!==null || story.historical===true)
+                    ? {lastKnown:true,lastKnownDate:anchor!==null?formatDate(last??anchor):null} : {})}};
     }
     const conception = parseDate(cycle.pregnancy?.conceivedDate);
     const registeredDate=parseDate(registration?.date);
     const hasRegistration=registeredDate!==null && Number.isSafeInteger(registration?.days) && registration.days>=14;
+    if (today===null && cycle.pregnancy?.enabled===true && (hasRegistration || conception!==null)) {
+        const anchor=hasRegistration?registeredDate:conception;
+        const last=knownDate!==null && knownDate>=anchor ? knownDate : null;
+        if (!hasRegistration && last===null) return {date:null,day:null,length:null,phase:null,phaseName:'孕期',description:'',
+            periodStart:null,nextPeriodDate:null,daysUntilNextPeriod:null,ovulationDate:null,nextPhaseName:null,nextPhaseDate:null,
+            reactions:[],postpartum:false,lactation,pregnancy:{weeks:null,days:null,dueDate:null,stage:null,stageName:null,
+                description:'',baby:'',ageKind:'unknown',months:null,elapsedDays:null,displayMonths:null,lastKnown:true,lastKnownDate:null}};
+        const days=(hasRegistration?registration.days:14)+((last??anchor)-anchor);
+        const stage=days<98?'early':days<196?'middle':'late';
+        const stageName={early:'孕早期',middle:'孕中期',late:'孕晚期'}[stage];
+        const description=cleanText(cycle.pregnancy?.stageDescriptions?.[stage]) || DEFAULT_PREGNANCY_DESCRIPTIONS[stage];
+        return {date:null,day:null,length:null,phase:null,phaseName:'孕期',description,
+            periodStart:null,nextPeriodDate:null,daysUntilNextPeriod:null,ovulationDate:null,nextPhaseName:null,nextPhaseDate:null,
+            reactions:[],postpartum:false,lactation,pregnancy:{weeks:Math.floor(days/7),days:days%7,
+                dueDate:formatDate(hasRegistration?registeredDate+280-registration.days:conception+266),stage,stageName,description,baby:DEFAULT_PREGNANCY_BABY[stage],
+                ageKind:'exact',months:null,elapsedDays:last===null?null:last-anchor,displayMonths:Math.max(1,Math.round(days/30.44)),
+                lastKnown:true,lastKnownDate:formatDate(last??anchor)}};
+    }
+    if (today===null) return null;
     const gestation = hasRegistration ? registration.days+today-registeredDate
         : conception !== null && today >= conception ? today - conception + 14 : null;
     if (cycle.pregnancy?.enabled === true && hasRegistration && gestation < 14) return null;
@@ -359,6 +383,10 @@ function sharedFacts(state, includeCycle = true) {
 function cycleFacts(info, cycle, hideDates = false, partnerName = '角色', owner = 'user') {
     const lactation=info.lactation ? `泌乳：${info.lactation}` : '';
     if (info.pregnancy) {
+        // Without a current story day, a recorded age is historical, not today's age.
+        if (info.pregnancy.lastKnown && info.pregnancy.ageKind==='unknown' && !info.pregnancy.lastKnownDate
+            && cycle.pregnancy?.story?.historical!==true) return '';
+        if (info.pregnancy.lastKnown) return '已怀孕';
         const discoveryDate=cycle.pregnancy?.registration?.date || cycle.pregnancy?.story?.date;
         const discoveryCycle=discoveryDate ? {...cycle,pregnancy:{...cycle.pregnancy,conceivedDate:discoveryDate}} : cycle;
         const discovery = discoveryInstruction(discoveryCycle,partnerName,owner);
