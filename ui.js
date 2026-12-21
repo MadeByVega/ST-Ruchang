@@ -1,10 +1,10 @@
 // 潮汐月信 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.21';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.22';
 // 命名空间读取可选导出（如 DEFAULT_LACTATION_DESCRIPTION）：周期模块未提供时不影响加载
-import * as cycleModule from './cycle.js?v=0.1.21';
+import * as cycleModule from './cycle.js?v=0.1.22';
 // 命名空间导入：主线的 sceneWeatherPeople 只用于显示分组；缺失时按各人原地区分组。
 // hasSeparateOutdoorScenes(people) 判断这一批人是否确认异地；缺失时只按真实地区保守判断
-import * as weatherContext from './weather-context.js?v=0.1.21';
+import * as weatherContext from './weather-context.js?v=0.1.22';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -146,13 +146,20 @@ const WEATHER_SWITCHES = [
 // 人物气候（宿主 people[].climate）；auto 即清除
 const CLIMATE_LABELS = { auto: '自动', temperate: '温和', hot: '炎热', cold: '寒冷', wet: '湿润', dry: '干燥', custom: '自定义' };
 const CLIMATE_WEATHER = { clear: '晴', cloudy: '多云', overcast: '阴', rain: '雨', snow: '雪', storm: '雷雨', fog: '雾' };
-// 月历小图标：单色文字符号（\uFE0E 取文字样式），颜色跟随主题
-const WX_ICONS = [[/雷|storm|thunder/i, '⚡'], [/雪|snow|sleet/i, '❄'], [/雨|rain|shower/i, '☂'], [/雾|霾|沙|fog|haze/i, '≋'], [/晴|sun|clear/i, '☀'], [/云|阴|cloud|overcast/i, '☁']];
-export function weatherIcon(text) {
+// 月历小图标：单色文字符号（\uFE0E 取文字样式），颜色跟随主题。
+// 类别写在 data-wx 上，样式表用不依赖字体的单色遮罩图形画出；浏览器不支持遮罩时仍显示文字符号
+const WX_ICONS = [[/雷|storm|thunder/i, '⚡', 'storm'], [/雪|snow|sleet/i, '❄', 'snow'], [/雨|rain|shower/i, '☂', 'rain'], [/雾|霾|沙|fog|haze/i, '≋', 'fog'], [/晴|sun|clear/i, '☀', 'clear'], [/云|阴|cloud|overcast/i, '☁', 'cloud']];
+const wxHit = text => {
     const s = typeof text === 'string' ? text.trim() : '';
-    if (!s) return '';
-    const hit = WX_ICONS.find(([re]) => re.test(s));
-    return (hit ? hit[1] : '•') + '\uFE0E';
+    return s ? WX_ICONS.find(([re]) => re.test(s)) || [null, '•', 'other'] : null;
+};
+export function weatherIcon(text) {
+    const hit = wxHit(text);
+    return hit ? hit[1] + '\uFE0E' : '';
+}
+/** 月历图标类别（storm/snow/rain/fog/clear/cloud/other）；没有天气为空串。 */
+export function weatherKind(text) {
+    return wxHit(text)?.[2] || '';
 }
 const WEEK = ['日', '一', '二', '三', '四', '五', '六'];
 const DAY_MS = 86400000;
@@ -444,6 +451,29 @@ export function dayWeather(data) {
     if (groups.length !== 1 || separateOutdoor(all)) return '';
     const located = groups[0].list.some(p => { const v = view(p); return !!(str(v.region) || str(v.place) || p.outdoorLocationKind === 'region' || p.outdoorLocationKind === 'place'); });
     return located ? '' : str(groups[0].sky.weather);
+}
+/**
+ * 月历格子显示的天气（只用于显示，不改数据）：先用 dayWeather（玩家的或确认共同的天气）。
+ * 没有时，与天候详情取同一份：详情按 sharedGroup 只放一份室外天气（日期时刻后的 nowSky），
+ * 格子也画这一份，避免点开有天气、格子却空着。只有角色有地点（含城市、被开关隐藏的城市）不算确认异地，
+ * 照样画同一份，来源写进 title。仍然不画：确认异地；多组且玩家没有天气；这份天气只属于配角/路人。
+ * 只是显示层：dayWeather、细栏、状态栏与注入照旧不把角色的城市或天气算给玩家。
+ * by：天气不是玩家所在组时写来源人名（只放进格子的 title），否则为空串。
+ */
+export function calendarWeather(data) {
+    const own = dayWeather(data);
+    const none = { weather: '', by: '' };
+    if (own) return { weather: own, by: '' };
+    const all = Array.isArray(data?.people) ? data.people : [];
+    if (!all.length || separateOutdoor(all)) return none;
+    const one = sharedGroup(outdoorGroups(factPeople(data), all), all);
+    const weather = one ? str(one.sky.weather) : '';
+    if (!weather) return none;
+    if (one.list.some(p => p.id === 'user')) return { weather, by: '' };
+    if (!one.list.some(p => p.id === 'character')) return none;
+    const view = sceneLookup(all);
+    const src = one.list.find(p => str(view(p).weather) === weather) || one.list.find(p => p.id === 'character');
+    return { weather, by: str(src?.name) || (src?.id === 'character' ? '角色' : String(src?.id || '').replace(/^person:/, '')) };
 }
 /**
  * 按场景分组。场景副本（主线 sceneWeatherPeople，按完整名单 all 计算）已按来源把同组读数归一，这里不再改写：
@@ -1731,6 +1761,9 @@ export function mountUI(api) {
             const due = cp && pregExact(cp) && toDays(cp.dueDate) != null ? cp.dueDate : null;
             if (due) marks.set(toDays(due), 'due');
             const viewYear = +ui.view.slice(0, 4);
+            // 剧情今天的天候（日期须与剧情今天一致）；这天在月数据里有单日校正、天气锁或确认异地时不用它覆盖
+            const todayWx = storyOk && state?.weather && typeof state.weather === 'object' && state.weather.date === storyOk ? state.weather : null;
+            const ownDay = data => { const all = Array.isArray(data?.people) ? data.people : []; return all.some(p => p && (p.dayOverride || p.locks?.weather)) || separateOutdoor(all); };
             const evDays = new Set();
             if (s.calendarEnabled !== false) {
                 for (const e of events) {
@@ -1755,11 +1788,14 @@ export function mountUI(api) {
                     const onclick = picking
                         ? () => act(async () => { await api.setStoryDate(d); ui.storyPick = null; ui.selected = null; }, '已设为剧情今天')
                         : () => { ui.selected = ui.selected === d ? null : d; refresh(); };
-                    // 格子天气只按这一天自己的名单取：玩家的或确认共同的室外天气（见 dayWeather）
-                    const wx = month ? dayWeather(month[d]) : '';
-                    return el('button', { type: 'button', class: cls.join(' '), 'aria-label': d, title: wx || null, onclick },
+                    // 格子天气只按这一天自己的名单取：玩家的或确认共同的室外天气，或与详情同一份的唯一场景天气（见 calendarWeather）
+                    let cw = month && s.weatherCondition !== false ? calendarWeather(month[d]) : null;
+                    // 剧情今天点开时详情读 state.weather：月数据里这天缺失或没有可用天气时，格子也用同一份（只限今天这一格）
+                    if (cw && !cw.weather && todayWx && d === storyOk && !ownDay(month[d])) cw = calendarWeather(todayWx);
+                    const wx = cw?.weather || '';
+                    return el('button', { type: 'button', class: cls.join(' '), 'aria-label': d, title: wx ? (cw.by ? `${wx}（${cw.by}）` : wx) : null, onclick },
                         String(+d.slice(8)), evDays.has(d) ? el('i', { class: 'rc-dot' }) : null,
-                        wx ? el('i', { class: 'rc-wx-ico', 'aria-hidden': 'true', text: weatherIcon(wx) }) : null);
+                        wx ? el('i', { class: 'rc-wx-ico', 'data-wx': weatherKind(wx), 'aria-hidden': 'true', text: weatherIcon(wx) }) : null);
                 }));
             const canDay = wxOn && typeof api.setWeatherDay === 'function' && (s.weatherCondition !== false || s.weatherTemperature !== false);
             if (ui.wDay && ui.wDay.date !== ui.selected) ui.wDay = null;

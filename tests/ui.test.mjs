@@ -1779,11 +1779,11 @@ test('current profile: weather merges people at the same place with the same wea
     t2.ui.destroy();
 });
 
-test('ui.js imports cycle.js and weather-context.js with the 0.1.21 cache key', async () => {
+test('ui.js imports cycle.js and weather-context.js with the 0.1.22 cache key', async () => {
     const { readFile } = await import('node:fs/promises');
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
-    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.21'/);
-    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.21'/);
+    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.22'/);
+    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.22'/);
     assert.doesNotMatch(src, /\?v=0\.1\.(?:[6-9]|1[0123456])'/);
 });
 
@@ -6002,7 +6002,9 @@ test('0.1.17 month cells: each day uses its own people, never today\'s grouping;
     t.ui.open('calendar');
     const title = d => cellOf(t.doc, d).attributes.title ?? '';
     assert.equal(title('2025-06-14'), '雨', 'that day\'s player weather, not the character today\'s group');
-    assert.equal(title('2025-06-15'), '', 'the player is unknown and the character is in an explicit city: not borrowed');
+    // 0.1.21 起：只有角色在明确城市、玩家没有天气时，详情把角色这一份放在日期后，格子也画同一份并在 title 注明来源（不算作玩家的天气，细栏仍不借）
+    assert.equal(title('2025-06-15'), '晴（沈知远）', 'the player is unknown and only the character is in an explicit city: same single weather as the detail, source in the title');
+    assert.deepEqual(wxBarTexts(t.form), [], 'the bar still does not borrow the character\'s weather');
     assert.equal(title('2025-06-16'), '雾', 'no player record and one place-less scene: kept as before');
     assert.equal(title('2025-06-17'), '晴', 'different cities: the player\'s own');
     assert.equal(byAria(overlays(t.doc)[0], '看谁的天气'), undefined);
@@ -6322,4 +6324,276 @@ test('0.1.19 pregnancy preview: with only the last record, 会发给角色 lists
     assert.equal(profileOf(ov2, 'cycle'), undefined, 'nothing sent, nothing listed');
     assert.doesNotMatch(ov2.findAll(n => hasCls(n, 'rc-sendview'))[0].textContent, /孕早期|犯困|小豆子/);
     u.ui.destroy();
+});
+
+// ---------- 0.1.21 实机反馈：点开日期有天气，月历格子却没有图标 ----------
+const wxIco = cell => cell.findAll(n => hasCls(n, 'rc-wx-ico'))[0];
+// 详情日期时刻后那一份天气（nowSky 的 title 首项）；没有或只有温度时为空串
+const nowWeather = box => { const t = wxNow(box)?.attributes.title || ''; return t && !t.startsWith('室外') ? t.split(' · ')[0] : ''; };
+const cellWeather = cell => (cell.attributes.title || '').replace(/（[^）]*）$/, '');
+function calSetup(months, { story = '2025-06-15', today, settings = {}, mut } = {}) {
+    const t = setup(s => {
+        s.settings.onboardingDone = true; Object.assign(s.settings, settings);
+        s.weatherChatKey = 'chat-cal'; s.storyDate = story;
+        s.weather = structuredClone(today || months[story.slice(0, 7)]?.[story] || { date: story, time: null, people: [] });
+        mut?.(s);
+    });
+    t.api.getWeatherMonth = ym => { t.api.calls.push(['getWeatherMonth', ym]); return structuredClone(months[ym] || {}); };
+    t.api.setWeatherDay = async (...a) => { t.api.calls.push(['setWeatherDay', ...a]); };
+    t.api.setWeatherPerson = async (...a) => { t.api.calls.push(['setWeatherPerson', ...a]); };
+    t.ui.refresh();
+    return t;
+}
+// 逐日：先读没点开的格子（图标、类别、title），再点开比对下方天候那一份天气，最后取消选中
+async function checkCells(t, dates) {
+    const { weatherKind, weatherIcon } = await import('../ui.js');
+    const out = {};
+    for (const d of dates) {
+        const cell = cellOf(t.doc, d);
+        assert.ok(cell, d + ' cell');
+        assert.ok(!hasCls(cell, 'rc-sel'), d + ': read before it is opened');
+        const wx = cellWeather(cell), ico = wxIco(cell);
+        assert.equal(!!ico, !!wx, d + ': icon exactly when the cell has weather');
+        cell.dispatch('click');
+        const shown = nowWeather(weatherShown(t.doc));
+        assert.equal(wx, shown, d + ': unopened cell matches the opened day');
+        if (ico) {
+            assert.equal(ico.attributes['data-wx'], weatherKind(shown), d + ': icon kind');
+            assert.equal(ico.textContent, weatherIcon(shown), d + ': text fallback');
+            assert.equal(ico.attributes['aria-hidden'], 'true');
+        }
+        out[d] = cell.attributes.title || '';
+        cellOf(t.doc, d).dispatch('click');
+        assert.ok(!hasCls(cellOf(t.doc, d), 'rc-sel'), d + ': deselected');
+    }
+    return out;
+}
+const oneSide = (char, user = {}) => [
+    { id: 'user', name: '小满', region: '', place: '', room: '', weather: null, temperature: null, hasFacts: false, outdoorGroupId: null, outdoorLocationKind: null, locks: {}, ...user },
+    { id: 'character', name: '沈知远', region: '', place: '', room: '', weather: '雪', temperature: -1, hasFacts: true, hasHiddenPlace: true, outdoorGroupId: 'g1', outdoorLocationKind: 'place', outdoorSources: { weather: 'simulated', temperature: 'simulated' }, locks: {}, ...char },
+];
+const dayOf = (date, people, time = null) => ({ date, time, people });
+function juneMonths() {
+    const june = {
+        // 只有角色一侧有天气、场所被隐藏：详情只放这一份，格子也画，title 注明来源
+        '2025-06-12': dayOf('2025-06-12', oneSide({})),
+        // 单日手动校正（角色一侧、没有地点）
+        '2025-06-13': dayOf('2025-06-13', oneSide({ weather: '雾', temperature: 9, dayOverride: true, hasHiddenPlace: false, outdoorGroupId: null, outdoorLocationKind: null, outdoorSources: { weather: 'day', temperature: 'day' } })),
+        // 玩家单日改成雪，角色同场仍是雨：玩家优先
+        '2025-06-14': dayOf('2025-06-14', palacePeople({ weather: '雪', temperature: 0, dayOverride: true, outdoorSources: { weather: 'day', temperature: 'day' } }, { weather: '雨', outdoorGroupId: 'g1' })),
+        '2025-06-15': dayOf('2025-06-15', oneSide({ weather: '阴', temperature: 24 }), '戌时四刻'),
+        // 有可见场所、没有地区：仍是唯一场景
+        '2025-06-16': dayOf('2025-06-16', oneSide({ weather: '晴', temperature: 26, place: '茶馆', hasHiddenPlace: false })),
+        // 玩家有事实（地区）却没有天气，角色在另一城市：确认异地，不画，详情分人也没有共同天气
+        '2025-06-17': dayOf('2025-06-17', oneSide({ region: '东京', outdoorGroupId: 'g2', outdoorLocationKind: 'region', hasHiddenPlace: false }, { region: '上海', hasFacts: true, outdoorGroupId: 'g1', outdoorLocationKind: 'region' })),
+        '2025-06-18': dayOf('2025-06-18', []),
+        // 只有路人在隐藏场所有天气：不当作玩家的天气，不画
+        '2025-06-19': dayOf('2025-06-19', [oneSide({})[0], { ...oneSide({ weather: '雨' })[1], id: 'person:丙', name: '丙' }]),
+        // 只有角色在明确城市、玩家没有天气：没有确认异地，详情放这一份，格子也画并注明来源
+        '2025-06-20': dayOf('2025-06-20', oneSide({ weather: '晴', region: '东京', outdoorLocationKind: 'region', hasHiddenPlace: false })),
+    };
+    const july = { '2025-07-03': dayOf('2025-07-03', oneSide({ weather: '小雨', temperature: 18 })) };
+    return { '2025-06': june, '2025-07': july };
+}
+
+test('0.1.21 month cells: a single scene shown when a day is opened also shows on the unopened cell, with the same icon', async () => {
+    const months = juneMonths();
+    const before = structuredClone(months);
+    const t = calSetup(months, { settings: { weatherRegion: true, weatherPlace: true } });
+    t.ui.open('calendar');
+    const titles = await checkCells(t, ['2025-06-12', '2025-06-13', '2025-06-14', '2025-06-15', '2025-06-16', '2025-06-17', '2025-06-18', '2025-06-20']);
+    assert.deepEqual(titles, {
+        '2025-06-12': '雪（沈知远）', '2025-06-13': '雾', '2025-06-14': '雪', '2025-06-15': '阴（沈知远）',
+        '2025-06-16': '晴（沈知远）', '2025-06-17': '', '2025-06-18': '', '2025-06-20': '晴（沈知远）',
+    });
+    for (const d of ['2025-06-12', '2025-06-13', '2025-06-14', '2025-06-15', '2025-06-16', '2025-06-20']) assert.ok(wxIco(cellOf(t.doc, d)), d + ' has rc-wx-ico');
+    assert.equal(wxIco(cellOf(t.doc, '2025-06-12')).attributes['data-wx'], 'snow');
+    assert.equal(wxIco(cellOf(t.doc, '2025-06-14')).attributes['data-wx'], 'snow');
+    // 隐藏场所不露出；只有路人的天气不画到格子上
+    cellOf(t.doc, '2025-06-12').dispatch('click');
+    assert.doesNotMatch(weatherShown(t.doc).textContent, /g1|g2/);
+    cellOf(t.doc, '2025-06-12').dispatch('click');
+    for (const d of ['2025-06-19']) {
+        assert.equal(wxIco(cellOf(t.doc, d)), undefined, d + ': no icon');
+        assert.equal(cellOf(t.doc, d).attributes.title, undefined, d + ': no title');
+    }
+    // 细栏仍不借角色的天气；浏览不写数据，宿主给的月数据没被改动；整月只取一次
+    assert.deepEqual(wxBarTexts(t.form), []);
+    assert.equal(t.api.calls.filter(c => c[0] !== 'getWeatherMonth').length, 0, 'browsing never writes');
+    assert.deepEqual(months, before);
+    t.ui.destroy();
+});
+
+test('0.1.21 month cells: flipping months keeps icons per day; weather off or the weather type off draws none', async () => {
+    const t = calSetup(juneMonths(), { settings: { weatherRegion: true, weatherPlace: true } });
+    t.ui.open('calendar');
+    byAria(overlays(t.doc)[0], '下个月').dispatch('click');
+    const titles = await checkCells(t, ['2025-07-03', '2025-07-04']);
+    assert.deepEqual(titles, { '2025-07-03': '小雨（沈知远）', '2025-07-04': '' });
+    assert.equal(wxIco(cellOf(t.doc, '2025-07-03')).attributes['data-wx'], 'rain');
+    cellOf(t.doc, '2025-07-03').dispatch('click');
+    assert.match(weatherShown(t.doc).findAll(n => hasCls(n, 'rc-wx-when'))[0].children[0].textContent, /^所选日期 · 7月3日/);
+    byAria(overlays(t.doc)[0], '上个月').dispatch('click');
+    assert.ok(wxIco(cellOf(t.doc, '2025-06-12')), 'back in June the icon is still there');
+    t.ui.destroy();
+    for (const settings of [{ weatherEnabled: false }, { weatherCondition: false }]) {
+        const t2 = calSetup(juneMonths(), { settings: { weatherRegion: true, weatherPlace: true, ...settings } });
+        t2.ui.open('calendar');
+        const ov = overlays(t2.doc)[0];
+        assert.ok(cellOf(t2.doc, '2025-06-12'), JSON.stringify(settings) + ': calendar still shown');
+        assert.equal(ov.findAll(n => hasCls(n, 'rc-wx-ico')).length, 0, JSON.stringify(settings) + ': no icon');
+        assert.equal(ov.findAll(n => hasCls(n, 'rc-cell') && n.attributes.title).length, 0, JSON.stringify(settings) + ': no weather title');
+        t2.ui.destroy();
+    }
+});
+
+test('0.1.21 imperial calendar 0214-12: every unopened cell has the icon of the weather shown when it is opened', async () => {
+    const { deriveWeatherEngine } = await import('../weather-context.js');
+    const story = '0214-12-03';
+    const e = deriveWeatherEngine({
+        messages: [{ mes: '0214-12-03。NOW｜明月宫寝殿外间议事厅｜亥时初刻。' }], storyDate: story,
+        names: { user: '甲', character: '乙' }, seed: 'imperial-0214', options: { weatherRegion: false, weatherPlace: false },
+    });
+    const dates = monthGrid('0214-12', { noWeek: true }).filter(Boolean);
+    assert.equal(dates.length, 31);
+    const month = Object.fromEntries(dates.map(d => [d, e.forDate(d)]));
+    const t = calSetup({ '0214-12': month }, { story, today: e.current, settings: { weatherRegion: false, weatherPlace: false }, mut: s => { s.storyDateLabel = '帝国历214年12月3日'; } });
+    t.ui.open('calendar');
+    const ov = overlays(t.doc)[0];
+    assert.equal(ov.findAll(n => hasCls(n, 'rc-wd')).length, 0, 'fictional era: no weekday header');
+    const titles = await checkCells(t, dates);
+    for (const d of dates) assert.ok(titles[d], d + ': the cell has weather');
+    assert.equal(overlays(t.doc)[0].findAll(n => hasCls(n, 'rc-wx-ico')).length, 31, 'all 31 unopened cells have rc-wx-ico');
+    assert.doesNotMatch(overlays(t.doc)[0].textContent, /明月宫|议事厅/, 'hidden place stays hidden');
+    t.ui.destroy();
+});
+
+// 截图同形：0218 年 11 月 3 日 21:50，多云 7°；玩家没有天候信息，只有角色在城市（地区与场所开关关闭时主线清空地名，仍给天气）
+const LOCKS_OFF = { location: false, weather: false, temperature: false, indoorTemperature: false };
+const WX_CYCLE = ['晴', '阴', '多云', '小雨', '雾', '雪'];
+function cityMonth({ city = '', userLockFrom = null, extra = {} } = {}) {
+    const dates = monthGrid('0218-11', { noWeek: true }).filter(Boolean);
+    const month = {};
+    dates.forEach((d, i) => {
+        const day3 = d === '0218-11-03';
+        const locked = !!userLockFrom && d >= userLockFrom;
+        const user = { id: 'user', name: '小满', region: '', place: '', room: '', weather: locked ? '晴' : null, temperature: null, temperatureMin: null, temperatureMax: null,
+            hasFacts: locked, outdoorGroupId: null, outdoorLocationKind: null, outdoorManualPlace: false, outdoorSources: { weather: locked ? 'lock' : 'none', temperature: 'none' },
+            sharedOutdoor: false, hasHiddenPlace: false, simulated: { weather: false, temperature: false }, dayOverride: false, indoorTemperature: null,
+            // 主线：设了天气锁就标 locks.weather，锁起始日之前天气为空
+            locks: { ...LOCKS_OFF, weather: !!userLockFrom } };
+        const character = { id: 'character', name: '沈知远', region: city, place: '', room: '', weather: day3 ? '多云' : WX_CYCLE[i % WX_CYCLE.length], temperature: day3 ? 7 : 5 + (i % 4), temperatureMin: null, temperatureMax: null,
+            hasFacts: true, outdoorGroupId: 'g1', outdoorLocationKind: 'region', outdoorManualPlace: false, outdoorSources: { weather: day3 ? 'story' : 'simulated', temperature: day3 ? 'story' : 'simulated' },
+            sharedOutdoor: false, hasHiddenPlace: false, simulated: { weather: !day3, temperature: !day3 }, dayOverride: false, indoorTemperature: null, locks: { ...LOCKS_OFF } };
+        month[d] = { date: d, time: day3 ? '21:50' : null, people: extra[d] || [user, character] };
+    });
+    return { dates, month };
+}
+const imperialSetup = (month, settings) => calSetup({ '0218-11': month }, { story: '0218-11-03', settings, mut: s => { s.storyDateLabel = '帝国历218年11月3日'; } });
+
+test('0.1.21 0218-11 screenshot: only the character in a (hidden or visible) city, player empty: all 30 unopened cells show the detail\'s single weather', async () => {
+    for (const [label, city, settings] of [['hidden city', '', { weatherRegion: false, weatherPlace: false }], ['visible city', '长安', { weatherRegion: true, weatherPlace: true }]]) {
+        const { dates, month } = cityMonth({ city });
+        assert.equal(dates.length, 30, label);
+        const before = structuredClone(month);
+        const t = imperialSetup(month, settings);
+        t.ui.open('calendar');
+        const ov = () => overlays(t.doc)[0];
+        assert.equal(ov().findAll(n => hasCls(n, 'rc-wd')).length, 0, label + ': fictional era, no weekday header');
+        // 一格都没点开就有 30 个图标
+        assert.equal(ov().findAll(n => hasCls(n, 'rc-sel')).length, 0, label);
+        assert.equal(ov().findAll(n => hasCls(n, 'rc-wx-ico')).length, 30, label + ': 30 icons before any click');
+        assert.equal(cellOf(t.doc, '0218-11-03').attributes.title, '多云（沈知远）', label + ': source in the title only');
+        assert.equal(wxIco(cellOf(t.doc, '0218-11-03')).attributes['data-wx'], 'cloud', label);
+        // 3 日（剧情今天）：天气跟在日期时刻后，与格子一致
+        const box = weatherShown(t.doc);
+        assert.match(box.findAll(n => hasCls(n, 'rc-wx-when'))[0].children[0].textContent, /21:50$/, label);
+        assert.equal(wxNow(box).textContent, '多云 7°', label);
+        if (!city) assert.doesNotMatch(box.textContent, /长安|g1/, label + ': no hidden place or group id');
+        const titles = await checkCells(t, dates);
+        for (const d of dates) assert.match(titles[d], /（沈知远）$/, label + ' ' + d);
+        assert.doesNotMatch(ov().findAll(n => hasCls(n, 'rc-grid'))[0].textContent, /长安/, label + ': no city text in the grid');
+        assert.deepEqual(wxBarTexts(t.form), [], label + ': the bar still does not borrow the character\'s weather');
+        assert.equal(t.api.calls.filter(c => c[0] !== 'getWeatherMonth').length, 0, label + ': browsing never writes');
+        assert.deepEqual(month, before, label + ': host data untouched');
+        t.ui.destroy();
+    }
+});
+
+test('0.1.21 0218-11: a player weather lock from a later day keeps the earlier days\' character weather; locked days show the player\'s own', async () => {
+    const { dates, month } = cityMonth({ userLockFrom: '0218-11-25' });
+    const t = imperialSetup(month, { weatherRegion: false, weatherPlace: false });
+    t.ui.open('calendar');
+    assert.equal(overlays(t.doc)[0].findAll(n => hasCls(n, 'rc-wx-ico')).length, 30, 'no day lost before the lock starts');
+    const titles = await checkCells(t, dates);
+    for (const d of dates) assert.equal(titles[d], d >= '0218-11-25' ? '晴' : `${month[d].people[1].weather}（沈知远）`, d);
+    assert.equal(titles['0218-11-24'].endsWith('（沈知远）'), true, 'the 24 days before the lock are kept');
+    t.ui.destroy();
+});
+
+test('0.1.21 0218-11: side characters alone and confirmed separate cities are still not shown as the player\'s weather', async () => {
+    const base = cityMonth().month;
+    const [user, character] = base['0218-11-05'].people;
+    const extra = {
+        // 确认两地：两人各在一个城市（组号不同）
+        '0218-11-05': [{ ...user, region: '洛阳', hasFacts: true, outdoorGroupId: 'g2', outdoorLocationKind: 'region' }, { ...character, region: '长安' }],
+        // 只有配角有天气
+        '0218-11-06': [user, { ...character, id: 'person:丙', name: '丙' }],
+    };
+    const { month } = cityMonth({ extra });
+    const t = imperialSetup(month, { weatherRegion: true, weatherPlace: true });
+    t.ui.open('calendar');
+    for (const d of ['0218-11-05', '0218-11-06']) {
+        assert.equal(wxIco(cellOf(t.doc, d)), undefined, d + ': no icon');
+        assert.equal(cellOf(t.doc, d).attributes.title, undefined, d + ': no title');
+    }
+    assert.equal(overlays(t.doc)[0].findAll(n => hasCls(n, 'rc-wx-ico')).length, 28);
+    await checkCells(t, ['0218-11-05']);
+    t.ui.destroy();
+});
+
+test('0.1.21 story today: when the month entry is missing or has no weather, the today cell uses the same state.weather as its detail; never other days', async () => {
+    const today = dayOf('2025-06-15', oneSide({ weather: '阴', temperature: 24 }), '戌时四刻');
+    const empty = dayOf('2025-06-15', oneSide({ weather: null, temperature: null, hasFacts: false }));
+    for (const [label, june] of [['missing', {}], ['no weather', { '2025-06-15': empty }]]) {
+        const t = calSetup({ '2025-06': structuredClone(june) }, { today });
+        t.ui.open('calendar');
+        assert.equal(cellOf(t.doc, '2025-06-15').attributes.title, '阴（沈知远）', label);
+        await checkCells(t, ['2025-06-15']);
+        assert.equal(overlays(t.doc)[0].findAll(n => hasCls(n, 'rc-wx-ico')).length, 1, label + ': today\'s weather is not given to other days');
+        t.ui.destroy();
+    }
+    // 这天在月数据里有单日校正、天气锁或确认异地时不覆盖；state.weather 不是剧情今天时也不用
+    const blocked = {
+        override: dayOf('2025-06-15', oneSide({ weather: null, temperature: null, hasFacts: false }, { dayOverride: true })),
+        lock: dayOf('2025-06-15', oneSide({ weather: null, temperature: null, hasFacts: false }, { locks: { weather: true } })),
+        apart: dayOf('2025-06-15', oneSide({ weather: null, temperature: null, region: '上海', outdoorLocationKind: 'region' }, { region: '东京', hasFacts: true, outdoorGroupId: 'g2', outdoorLocationKind: 'region', hasHiddenPlace: false })),
+    };
+    for (const [label, day] of Object.entries(blocked)) {
+        const t = calSetup({ '2025-06': { '2025-06-15': day } }, { today });
+        t.ui.open('calendar');
+        assert.equal(wxIco(cellOf(t.doc, '2025-06-15')), undefined, label);
+        t.ui.destroy();
+    }
+    const t = calSetup({ '2025-06': {} }, { today: { ...today, date: '2025-06-14' } });
+    t.ui.open('calendar');
+    assert.equal(overlays(t.doc)[0].findAll(n => hasCls(n, 'rc-wx-ico')).length, 0, 'state.weather of another day is not used');
+    t.ui.destroy();
+});
+
+test('0.1.21 month icon style: font-free single-colour shapes following the theme, with the text symbol as fallback', async () => {
+    const { weatherKind } = await import('../ui.js');
+    assert.deepEqual(['雷阵雨', '小雪', '小雨', '雾', '晴', '多云', '热', ''].map(weatherKind), ['storm', 'snow', 'rain', 'fog', 'clear', 'cloud', 'other', '']);
+    const css = await (await import('node:fs/promises')).readFile(new URL('../style.css', import.meta.url), 'utf8');
+    const base = /\.rc-root \.rc-cell \.rc-wx-ico\s*\{([^}]*)\}/.exec(css)?.[1] || '';
+    assert.match(base, /position:\s*absolute/, 'still overlays the corner without changing the cell');
+    assert.match(base, /pointer-events:\s*none/);
+    const sup = css.slice(css.indexOf('@supports ((-webkit-mask-image'));
+    assert.ok(sup.length > 0, 'mask shapes only where masks are supported');
+    const shape = /\.rc-root \.rc-cell \.rc-wx-ico\[data-wx\]\s*\{([^}]*)\}/.exec(sup)?.[1] || '';
+    assert.match(shape, /background-color:\s*var\(--rc-muted\)/, 'colour follows the theme');
+    assert.match(shape, /-webkit-mask:/);
+    assert.match(shape, /text-indent:/, 'text symbol moved out of view, still present');
+    assert.doesNotMatch(shape, /font-family/);
+    for (const k of ['storm', 'snow', 'rain', 'fog', 'clear', 'cloud', 'other']) assert.match(sup, new RegExp(`\\[data-wx="${k}"\\]\\s*\\{\\s*--rc-wx-shape:\\s*url\\("data:image/svg\\+xml,`), k + ' shape');
 });
