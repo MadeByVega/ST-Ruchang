@@ -1,5 +1,5 @@
-import {parseDate, parseSceneClock, messagesHash, validDate} from './timeline.js?v=0.1.17';
-import {simulateWeather} from './weather.js?v=0.1.17';
+import {parseDate, parseSceneClock, messagesHash, validDate} from './timeline.js?v=0.1.18';
+import {simulateWeather} from './weather.js?v=0.1.18';
 
 const clean=v=>typeof v==='string' ? v.trim().slice(0,80) : '';
 const absent=/回忆|回想|想起|曾经|曾在|曾去|曾到|以前|从前|早年|当年|往事|梦见|梦中|做梦|计划|打算|准备(?:去|到|在|前往)|想去|(?:没有|并未|不|未曾|尚未|如果|假如)(?:在|到达|来到|抵达|去|前往)|将来|天气预报|预报|预计|预测|明天(?:去|到|会|要|见)|电话|视频通话|短信|出生|原籍|remembered|recalled|flashback|dream(?:ed|ing)?|planned|want to|born in|next (?:day|week)|tomorrow|phone|called|texted/i;
@@ -569,7 +569,7 @@ export function deriveWeatherEngine({messages=[],storyDate=null, names={}, card=
             indoorTemperature:indoor,
             locks:{location:!!loc,weather:!!saved.weather,temperature:!!saved.temperature,indoorTemperature:indoorLocked}};
     });
-    const sameSceneFlag=snapshot?snapshot.sharedNow:(currentView?sharedNow:false),mainPair=output.filter(p=>p.id==='user'||p.id==='character');
+    const sameSceneFlag=snapshot?snapshot.sharedNow:sharedNow,mainPair=output.filter(p=>p.id==='user'||p.id==='character');
     // sharedOutdoor is a presentation hint, never a claim about either person's address.
     const pairGroups=mainPair.map(p=>p.outdoorGroupId),differentGroups=pairGroups.every(Boolean)&&pairGroups[0]!==pairGroups[1];
     const mixedEvidence=differentGroups&&new Set(mainPair.map(p=>p.outdoorLocationKind)).size===2&&mainPair.some(p=>p.outdoorLocationKind==='region')&&mainPair.some(p=>p.outdoorLocationKind==='place');
