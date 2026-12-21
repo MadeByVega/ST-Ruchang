@@ -538,6 +538,22 @@ test('pregnancy probability: missing defaults to 20%, stored 0 kept', async () =
     assert.equal(t3.api.calls.at(-1)[1].pregnancy.probability, 0.2);
 });
 
+test('纪念日提醒只影响玩家，告诉角色纪念日单独控制', async () => {
+    const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; });
+    ui.open('settings');
+    const local = labelInput(overlays(doc)[0], '纪念日提醒');
+    local.checked = false; local.dispatch('change'); await tick();
+    assert.deepEqual(api.calls.at(-1), ['updateSettings', { remindersEnabled: false }]);
+    assert.equal(api.raw.settings.anniversaries.enabled, true);
+    ui.open('calendar');
+    const tell = labelInput(overlays(doc)[0], '告诉角色纪念日');
+    assert.equal(tell.checked, true); tell.checked = false; tell.dispatch('change'); await tick();
+    assert.equal(api.raw.settings.anniversaries.enabled, false);
+    assert.equal(api.raw.settings.remindersEnabled, false);
+    assert.equal(api.raw.settings.calendarEnabled, true);
+    ui.destroy();
+});
+
 test('settings: module toggles, preview, smart needs confirm with cost/scope', async () => {
     const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; });
     ui.open('settings');
@@ -562,7 +578,7 @@ test('settings: module toggles, preview, smart needs confirm with cost/scope', a
     assert.equal(profileOf(ov, 'anniversaries'), undefined, 'nothing today: not listed');
     assert.doesNotMatch(sendBox.textContent, /附：/, 'default templates add nothing');
     assert.doesNotMatch(profileOf(ov, 'date').textContent, /准备写入|当前剧情日期/);
-    for (const t of ['聊天日期', '纪念日', '周期', '天候', '提醒', '细栏', '发给角色', '告诉角色日期', '同一玩家人设共享周期']) {
+    for (const t of ['聊天日期', '纪念日', '周期', '天候', '纪念日提醒', '细栏', '发给角色', '告诉角色日期', '同一玩家人设共享周期']) {
         assert.ok(ov.findAll(n => n.tagName === 'LABEL' && n.textContent.startsWith(t)).length, t);
     }
     const inj = ov.findAll(n => n.tagName === 'LABEL' && n.textContent === '发给角色')[0].findAll(n => n.tagName === 'INPUT')[0];
@@ -1716,7 +1732,7 @@ test('sent content: only what is really sent; turning items off removes their ro
     assert.doesNotMatch(ov.findAll(n => hasCls(n, 'rc-sendview'))[0].textContent, /经期|卵泡|黄体|排卵|初遇/);
     ov = openAdvanced(t2.doc);
     assert.deepEqual(injParts(injRow(ov, 'cycle')), ['周期', '不发送', '选了“不告诉”']);
-    assert.deepEqual(injParts(injRow(ov, 'anniversaries')), ['纪念日', '不发送', '纪念日提醒已关闭']);
+    assert.deepEqual(injParts(injRow(ov, 'anniversaries')), ['纪念日', '不发送', '已关闭“告诉角色纪念日”']);
     t2.ui.destroy();
     // 关周期：周期、状态（含描述与反应）一起消失；纪念日提醒开着且今天有里程碑就出现
     const t3 = setup(s => { s.settings.onboardingDone = true; s.storyDate = '2025-04-10'; });
@@ -1779,11 +1795,11 @@ test('current profile: weather merges people at the same place with the same wea
     t2.ui.destroy();
 });
 
-test('ui.js imports cycle.js and weather-context.js with the 0.1.24 cache key', async () => {
+test('ui.js imports cycle.js and weather-context.js with the 0.1.25 cache key', async () => {
     const { readFile } = await import('node:fs/promises');
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
-    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.24'/);
-    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.24'/);
+    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.25'/);
+    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.25'/);
     assert.doesNotMatch(src, /\?v=0\.1\.(?:[6-9]|1[0123456])'/);
 });
 
@@ -2102,7 +2118,7 @@ test('diagnostic reasons: player only, no story date, module off, inject off', (
     let ov = openAdvanced(env.doc);
     assert.deepEqual(injParts(injRow(ov, 'date')), ['日期', '不发送', '“告诉角色日期”已关闭'], 'legacy player shown as off');
     assert.deepEqual(injParts(injRow(ov, 'cycle')), ['周期', '不发送', '选了“不告诉”']);
-    assert.deepEqual(injParts(injRow(ov, 'anniversaries')), ['纪念日', '不发送', '纪念日提醒已关闭']);
+    assert.deepEqual(injParts(injRow(ov, 'anniversaries')), ['纪念日', '不发送', '已关闭“告诉角色纪念日”']);
     // 什么都不发送：上半部开关下面直接说明，不列任何项
     for (const kind of ['date', 'cycle']) assert.equal(profileOf(ov, kind), undefined, kind);
     assert.equal(ov.findAll(n => hasCls(n, 'rc-sendview'))[0].findAll(n => hasCls(n, 'rc-none'))[0].textContent, '现在不发送任何内容。');
@@ -2807,9 +2823,9 @@ test('0.1.8: off / player / reminders off show only the switch, no explanation, 
     assert.equal(mode.findAll(n => hasCls(n, 'rc-hint')).length, 0, 'no hint under modes');
     ui.open('calendar');
     ov = overlays(doc)[0];
-    assert.equal(labelInput(ov, '纪念日提醒').checked, false);
+    assert.equal(labelInput(ov, '告诉角色纪念日').checked, false);
     assert.equal(ov.findAll(n => hasCls(n, 'rc-mode')).length, 0, 'reminders off: no mode block');
-    const cb = labelInput(ov, '纪念日提醒');
+    const cb = labelInput(ov, '告诉角色纪念日');
     cb.checked = true; cb.dispatch('change');
     await tick();
     ov = overlays(doc)[0];
@@ -5417,9 +5433,13 @@ test('0.1.15 settings top: two level columns in a fixed order, bar and story car
     let ctl = overlays(doc)[0].findAll(n => hasCls(n, 'rc-control'))[0];
     const grid = () => ctl.children.find(n => n.className === 'rc-toggles');
     const names = () => grid().children.map(n => n.textContent);
-    assert.deepEqual(names(), ['聊天日期', '天候', '纪念日', '提醒', '周期', '细栏', '剧情状态栏'], 'related switches together, bar and story card last as a pair');
+    const ORDER = ['聊天日期', '天候', '纪念日', '纪念日提醒', '周期进阶模式ABO 模式', '细栏', '剧情状态栏'];
+    assert.deepEqual(names(), ORDER, 'related switches together, 周期 shares its row with the two modes, bar and story card last as a pair');
+    const cycRow = grid().children[4];
+    assert.ok(hasCls(cycRow, 'rc-cycle-row'), '周期 row');
+    assert.deepEqual(cycRow.children.map(n => n.attributes['data-k']), ['cycleEnabled', 'advancedMode', 'aboMode'], '周期, 进阶模式 and ABO 模式 side by side, no orphan');
     assert.ok(hasCls(grid().children[5], 'rc-pair-start'), '细栏 starts its own row');
-    assert.ok(grid().children.every(n => n.findAll(x => hasCls(x, 'rc-hint')).length === 0), 'no notes inside switches');
+    assert.ok(grid().findAll(n => hasCls(n, 'rc-switch')).every(n => n.findAll(x => hasCls(x, 'rc-hint')).length === 0), 'no notes inside switches');
     assert.ok(hasCls(ctl.children[0], 'rc-master'), 'master switch first');
     assert.ok(hasCls(ctl.children.at(-1), 'rc-sendview'), 'preview last in the card');
     assert.ok(hasCls(ctl.children.at(-2), 'rc-send'), 'send switches right before the preview');
@@ -5433,7 +5453,7 @@ test('0.1.15 settings top: two level columns in a fixed order, bar and story car
     assert.equal(grid().children[0].textContent, '聊天日期');
     const note = ctl.children.find(n => hasCls(n, 'rc-row-note'));
     assert.ok(note && ctl.children.indexOf(note) === ctl.children.indexOf(grid()) + 1, 'note right under the switch grid');
-    assert.deepEqual(names(), ['聊天日期', '天候', '纪念日', '提醒', '周期', '细栏', '剧情状态栏'], 'order unchanged when off');
+    assert.deepEqual(names(), ORDER, 'order unchanged when off');
     // 剧情状态栏仍只改自己的开关
     const sc = labelInput(grid(), '剧情状态栏'); sc.checked = true; sc.dispatch('change');
     await tick();
@@ -5445,6 +5465,8 @@ test('0.1.15 settings top: two level columns in a fixed order, bar and story car
     assert.match(/\.rc-control > \.rc-toggles > \.rc-switch\s*\{([^}]*)\}/.exec(css)?.[1] || '', /min-height:\s*32px/, 'same row height, touchable');
     assert.match(/\.rc-control > \.rc-toggles \.rc-switch-text\s*\{([^}]*)\}/.exec(css)?.[1] || '', /white-space:\s*nowrap/, 'labels on one baseline');
     assert.match(/\.rc-control > \.rc-toggles > \.rc-pair-start\s*\{([^}]*)\}/.exec(css)?.[1] || '', /grid-column:\s*1/);
+    assert.doesNotMatch(css.split('\n').filter(l => /^\.rc-(control|guide|sendview|toggles)\b/.test(l)).join('\n'), /dashed/, 'no dashed divider lines in the control card');
+    assert.match(/\.rc-control > \.rc-toggles > \.rc-cycle-row\s*\{([^}]*)\}/.exec(css)?.[1] || '', /grid-column:\s*1 \/ -1/, '周期 row spans the card');
 });
 
 // 天候截图场景：地区和场所全关，只有角色有天气，玩家无记录
@@ -6766,4 +6788,99 @@ test('regions: calendar cell shows only the main region icon; history day editor
     await tick(); await tick();
     assert.deepEqual(t.api.calls.filter(c => c[0] === 'setWeatherDay').at(-1), ['setWeatherDay', 'region:b2', '2025-06-12', { weather: '晴' }]);
     t.ui.destroy();
+});
+
+// ---------- 会发给角色：只列宿主 weatherPromptRegions 真正发送的地区 ----------
+const sentNote = doc => overlays(doc)[0].findAll(n => hasCls(n, 'rc-wx-sent-note'))[0];
+test('regions preview: names hidden sends only the main scene with a short note outside the sent rows; the calendar keeps every region', async () => {
+    const day = regionDay('2025-06-15', [R('region:a1', '北京', { place: '公寓' }), R('region:b2', '上海', { weather: '小雨', temperature: 20 }), R('region:c3', '广州', { weather: '多云', temperature: 17 })]);
+    const t = regionSetup(day, { settings: { weatherRegion: false, weatherPlace: false }, preview: '当前场景：晴，室外15℃。' });
+    t.ui.open('calendar');
+    assert.deepEqual(wxNames(t.doc), ['地区一', '地区二', '地区三'], 'calendar keeps all regions for correction');
+    t.ui.open('settings');
+    const ov = overlays(t.doc)[0];
+    assert.deepEqual(profileText(ov, 'weather'), ['晴 15°'], 'only the main scene, as sent');
+    const note = sentNote(t.doc);
+    assert.ok(note, 'short note shown');
+    assert.match(note.textContent, /只告诉角色主场景；另 2 处/);
+    assert.ok(!ov.findAll(n => hasCls(n, 'rc-profile'))[0].contains(note), 'note is not one of the sent rows');
+    assert.doesNotMatch(ov.findAll(n => hasCls(n, 'rc-sendview'))[0].textContent, /北京|上海|广州|公寓|小雨|多云/, 'no hidden names or unsent rows');
+    t.ui.destroy();
+});
+
+test('regions preview: real names keep every named region and no note; unnamed regions with names on send one scene', async () => {
+    const two = regionSetup(regionDay('2025-06-15', [R('region:a1', '北京'), R('region:b2', '上海', { weather: '小雨' })]),
+        { preview: '北京：晴，室外15℃；上海：小雨，室外15℃。' });
+    two.ui.open('settings');
+    assert.deepEqual(profileText(overlays(two.doc)[0], 'weather'), ['北京：晴 15°', '上海：小雨 15°']);
+    assert.equal(sentNote(two.doc), undefined);
+    two.ui.destroy();
+    const anon = regionSetup(regionDay('2025-06-15', [R('region:x1', '', { region: '' }), R('region:x2', '', { region: '', weather: '雪' })]),
+        { preview: '当前场景：晴，室外15℃。' });
+    anon.ui.open('settings');
+    assert.deepEqual(profileText(overlays(anon.doc)[0], 'weather'), ['晴 15°']);
+    assert.match(sentNote(anon.doc).textContent, /另 1 处/);
+    anon.ui.destroy();
+    // 不发送天候时不出现说明
+    const off = regionSetup(regionDay('2025-06-15', [R('region:a1', '北京'), R('region:b2', '上海')]), { settings: { weatherRegion: false, weatherInject: false } });
+    off.ui.open('settings');
+    assert.equal(sentNote(off.doc), undefined);
+    off.ui.destroy();
+});
+
+// ---------- 设置页直达：正在用的周期、剧情今天的天候校正 ----------
+const shortcut = (doc, key) => overlays(doc)[0].findAll(n => n.attributes['data-go'] === key)[0];
+const sheetTab = doc => overlays(doc)[0].querySelector('rc-sheet').attributes['data-tab'];
+const backBtn = doc => byAria(overlays(doc)[0], '返回设置');
+test('settings shortcuts: weather opens today’s main-region correction in the calendar, back returns to settings; tabs drop the back link', async () => {
+    const t = regionSetup(regionDay('2025-06-15', [R('region:a1', '北京'), R('region:b2', '上海', { weather: '小雨' })]));
+    t.ui.open('settings');
+    const nav = overlays(t.doc)[0].findAll(n => hasCls(n, 'rc-shortcuts'))[0];
+    const cards = overlays(t.doc)[0].querySelector('rc-body').children;
+    assert.ok(nav && cards.indexOf(nav) < cards.findIndex(n => hasCls(n, 'rc-control')), 'shortcuts above the control card');
+    assert.equal(nav.closest('rc-fold'), null);
+    const w = shortcut(t.doc, 'weather');
+    assert.equal(w.attributes['aria-label'], '校正天候：北京 晴 15°', 'shows the main region like the bar');
+    assert.equal(backBtn(t.doc), undefined, 'no back link on settings');
+    w.dispatch('click');
+    assert.equal(sheetTab(t.doc), 'calendar');
+    const edit = overlays(t.doc)[0].findAll(n => hasCls(n, 'rc-wx-edit'))[0];
+    assert.ok(edit && edit.attributes['data-region'] === 'region:a1', 'the same calendar editor, main region open');
+    assert.deepEqual(wxNames(t.doc), ['北京', '上海'], 'other regions still correctable');
+    const draft = byAria(edit, '地区');
+    draft.value = '草稿城'; draft.dispatch('input');
+    backBtn(t.doc).dispatch('click');
+    shortcut(t.doc, 'weather').dispatch('click');
+    const reopened = overlays(t.doc)[0].findAll(n => hasCls(n, 'rc-wx-edit'))[0];
+    assert.equal(byAria(reopened, '地区').value, '草稿城');
+    assert.deepEqual(t.api.calls.filter(c => c[0] === 'setWeatherPerson'), [], 'opening writes nothing');
+    backBtn(t.doc).dispatch('click');
+    assert.equal(sheetTab(t.doc), 'settings');
+    assert.equal(backBtn(t.doc), undefined);
+    // 周期直达；点页签离开后不再显示返回
+    shortcut(t.doc, 'cycle').dispatch('click');
+    assert.equal(sheetTab(t.doc), 'cycle');
+    assert.ok(backBtn(t.doc));
+    overlays(t.doc)[0].findAll(n => hasCls(n, 'rc-tab') && n.textContent === '日历')[0].dispatch('click');
+    assert.equal(backBtn(t.doc), undefined, 'tab click drops the back link');
+    t.ui.destroy();
+});
+
+test('settings shortcuts: weather off is a disabled, labelled button; cycle off still leads to the cycle page with its switch; narrow phones keep labels', async () => {
+    const t = regionSetup(regionDay('2025-06-15', [R('region:a1', '北京')]), { settings: { weatherEnabled: false, cycleEnabled: false } });
+    t.ui.open('settings');
+    const w = shortcut(t.doc, 'weather');
+    assert.equal(w.attributes.disabled, '', 'disabled');
+    assert.equal(w.attributes['aria-label'], '天候：已关闭');
+    const c = shortcut(t.doc, 'cycle');
+    assert.equal(c.attributes['aria-label'], '周期：未开启');
+    c.dispatch('click');
+    assert.equal(sheetTab(t.doc), 'cycle');
+    assert.ok(labelInput(overlays(t.doc)[0], '开启周期'), 'off state with its switch');
+    t.ui.destroy();
+    const css = await (await import('node:fs/promises')).readFile(new URL('../style.css', import.meta.url), 'utf8');
+    assert.match(/\.rc-sc-k\s*\{([^}]*)\}/.exec(css)?.[1] || '', /white-space:\s*nowrap/, 'label never wraps or clips');
+    assert.match(/\.rc-sc-k\s*\{([^}]*)\}/.exec(css)?.[1] || '', /flex:\s*0 0 auto/);
+    assert.match(/\.rc-sc-v\s*\{([^}]*)\}/.exec(css)?.[1] || '', /text-overflow:\s*ellipsis/, 'only the value ellipsizes');
+    assert.match(/\.rc-shortcuts\s*\{([^}]*)\}/.exec(css)?.[1] || '', /minmax\(0, 1fr\)/);
 });

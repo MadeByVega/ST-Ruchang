@@ -1,9 +1,9 @@
-import { discoveryInstruction } from './discovery.js?v=0.1.24';
-import { SPECIAL_PRESETS, CHARACTER_TEMPLATES } from './profile-copy.js?v=0.1.24';
-import { getAboSettings, getAboProfile, getAboContext, getAboPhase } from './abo-cycle.js?v=0.1.24';
-export { getAboSettings, getAboProfile } from './abo-cycle.js?v=0.1.24';
-export { SPECIAL_PRESETS, ABO_PRESETS, CHARACTER_TEMPLATES, CHARACTER_DISCOVERY_TEXTS } from './profile-copy.js?v=0.1.24';
-export { DEFAULT_DISCOVERY_TEXTS } from './discovery.js?v=0.1.24';
+import { discoveryInstruction } from './discovery.js?v=0.1.25';
+import { SPECIAL_PRESETS, CHARACTER_TEMPLATES } from './profile-copy.js?v=0.1.25';
+import { getAboSettings, getAboProfile, getAboContext, getAboPhase } from './abo-cycle.js?v=0.1.25';
+export { getAboSettings, getAboProfile } from './abo-cycle.js?v=0.1.25';
+export { SPECIAL_PRESETS, ABO_PRESETS, CHARACTER_TEMPLATES, CHARACTER_DISCOVERY_TEXTS } from './profile-copy.js?v=0.1.25';
+export { DEFAULT_DISCOVERY_TEXTS } from './discovery.js?v=0.1.25';
 
 // Fictional story simulation. All dates are story dates in UTC day units.
 const DAY = 86400000;
@@ -355,16 +355,28 @@ function anniversaryNotes(events, storyDate) {
     });
 }
 
-function profileFor(state, owner = state?.settings?.advancedMode === true && state?.cycleOwner === 'character' ? 'character' : 'user') {
-    const advanced = state?.settings?.advancedMode === true;
-    if (!advanced && owner === 'character') return null;
-    if (state?.cycleProfiles && typeof state.cycleProfiles === 'object') {
-        const profile = state.cycleProfiles[owner];
-        return profile && profile.available !== false ? { ...profile, owner, identified: advanced,
-            cycle: !advanced && profile.cycle ? { ...profile.cycle, kind: 'regular' } : profile.cycle } : null;
-    }
-    return owner === 'user' && state?.cycle ? { ...state, owner, identified: false,
-        cycle: !advanced ? { ...state.cycle, kind: 'regular' } : state.cycle } : null;
+// Old dual profiles could mix ABO and custom kinds. Keep that choice until an explicit mode switch.
+export function cycleModeOf(settings) {
+    if (settings?.aboMode === true) return 'abo';
+    if (settings?.advancedMode !== true) return 'regular';
+    return settings.aboMode === undefined ? 'legacy' : 'advanced';
+}
+
+export function effectiveCycleKind(mode, storedKind) {
+    if (mode === 'abo' || (mode === 'legacy' && storedKind === 'abo')) return 'abo';
+    if ((mode === 'advanced' || mode === 'legacy') && storedKind === 'custom') return 'custom';
+    return 'regular';
+}
+
+function profileFor(state, owner) {
+    const mode = cycleModeOf(state?.settings), dual = mode !== 'regular';
+    if (owner === undefined) owner = dual && state?.cycleOwner === 'character' ? 'character' : 'user';
+    if (!dual && owner === 'character') return null;
+    const profile = state?.cycleProfiles?.[owner] ?? (!state?.cycleProfiles && owner === 'user' ? state : null);
+    if (!profile?.cycle || profile.available === false) return null;
+    const kind = effectiveCycleKind(mode, profile.cycle.kind);
+    return { ...profile, owner, identified: dual && !!state.cycleProfiles,
+        cycle: profile.cycle.kind === kind ? profile.cycle : { ...profile.cycle, kind } };
 }
 
 function profileLabel(profile, identifyUser) {

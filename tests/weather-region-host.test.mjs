@@ -6,7 +6,7 @@ test('地区校正、逐日覆盖与退回剧情日期保持地域归属',async(
  const handlers={},shared={};let active;
  const mk=id=>({chatId:id,characterId:0,groupId:null,characters:[{name:'乙',avatar:'card.png'}],name1:'甲',name2:'乙',
   chat:[{mes:'2026-01-01。地点：北京。天气：晴。',is_user:false},{mes:'2026-01-02。地点：上海。天气：雨。',is_user:false}],chatMetadata:{},extensionSettings:shared,
-  mainApi:'openai',eventTypes:{CHAT_CHANGED:'chat',MESSAGE_EDITED:'edited',MESSAGE_DELETED:'deleted',MESSAGE_SWIPED:'swiped'},eventSource:{on:(k,fn)=>handlers[k]=fn},saveSettingsDebounced(){},saveMetadataDebounced(){},setExtensionPrompt(){}});
+  mainApi:'openai',eventTypes:{CHAT_CHANGED:'chat',MESSAGE_EDITED:'edited',MESSAGE_DELETED:'deleted',MESSAGE_SWIPED:'swiped'},eventSource:{on:(k,fn)=>handlers[k]=fn},saveSettingsDebounced(){},saveMetadataDebounced(){},setExtensionPrompt(key,text){this.sent=text;}});
  const a=mk('a'),b=mk('b');active=a;
  globalThis.SillyTavern={getContext:()=>active};globalThis.document={readyState:'complete',addEventListener(){},removeEventListener(){},querySelector(){return null;},querySelectorAll(){return [];}};
  globalThis.location={reload(){}};globalThis.localStorage={getItem(){return null;},setItem(){},removeItem(){}};
@@ -18,7 +18,7 @@ test('地区校正、逐日覆盖与退回剧情日期保持地域归属',async(
   .replace("'/script.js'", "'data:text/javascript,export%20function%20isGenerating()%7Breturn%20false%7D'")
   .replace("'/scripts/group-chats.js'", "'data:text/javascript,export%20const%20is_group_generating%3Dfalse'")
   .replace(/'\.\/ui\.js\?v=[^']+'/, "'data:text/javascript,export%20function%20mountUI(api)%7BglobalThis.__regionHostApi%3Dapi%3Breturn%20%7Brefresh()%7B%7D%7D%7D'");
- for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.24'`,`'${new URL('../'+name+'?v=0.1.24',import.meta.url).href}'`);
+ for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.25'`,`'${new URL('../'+name+'?v=0.1.25',import.meta.url).href}'`);
  await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
  const api=globalThis.__regionHostApi;
  const bj=api.getWeatherForDate('2026-01-01').regions.find(x=>x.region==='北京').id;
@@ -48,6 +48,14 @@ test('地区校正、逐日覆盖与退回剧情日期保持地域归属',async(
  const multi=mk('multiple');multi.chat=[{mes:'2026-01-05。北京下雨，上海晴。',is_user:false}];active=multi;handlers.chat();
  let regions=api.getState().weather.regions;
  const beijing=regions.find(x=>x.region==='北京').id,shanghai=regions.find(x=>x.region==='上海').id;
+ for(const weatherRegion of [false,true]) {
+  api.updateSettings({weatherRegion,weatherPlace:false});
+  const state=api.getState(),line=api.getPromptView('weather','notice').actual;
+  assert.ok(line && state.preview.includes(line));assert.equal(multi.sent,state.preview);
+  assert.equal(api.getWeatherForDate('2026-01-05').regions.length,2);
+  if(weatherRegion)assert.match(line,/北京.*雨.*上海.*晴/);
+  else {assert.match(line,/当前场景.*雨/);assert.doesNotMatch(line,/地区|北京|上海|晴/);}
+ }
  api.setWeatherPerson(beijing,{region:'东京'});regions=api.getState().weather.regions;
  const tokyoId=regions.find(x=>x.region==='东京').id;assert.ok(regions.some(x=>x.region==='上海'));
  api.setWeatherPerson(shanghai,{region:'伦敦'});regions=api.getState().weather.regions;

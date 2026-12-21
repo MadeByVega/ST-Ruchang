@@ -1,10 +1,10 @@
 // 潮汐月信 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.24';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.25';
 // 命名空间读取可选导出（如 DEFAULT_LACTATION_DESCRIPTION）：周期模块未提供时不影响加载
-import * as cycleModule from './cycle.js?v=0.1.24';
+import * as cycleModule from './cycle.js?v=0.1.25';
 // 命名空间导入：主线的 sceneWeatherPeople 只用于显示分组；缺失时按各人原地区分组。
 // hasSeparateOutdoorScenes(people) 判断这一批人是否确认异地；缺失时只按真实地区保守判断
-import * as weatherContext from './weather-context.js?v=0.1.24';
+import * as weatherContext from './weather-context.js?v=0.1.25';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -168,7 +168,7 @@ const MODULES = [
     ['calendarEnabled', '纪念日'],
     ['cycleEnabled', '周期'],
     ['weatherEnabled', '天候'],
-    ['remindersEnabled', '提醒'],
+    ['remindersEnabled', '纪念日提醒'],
     ['barEnabled', '细栏'],
 ];
 // 天候：注入方式沿用四种模式，“主动关心”在天候里叫“参与剧情”
@@ -899,13 +899,19 @@ export function mountUI(api) {
     const dayText = date => [shortDate(date), wkOf(date)].filter(Boolean).join(' ');
     const withTime = text => [text, storyTime()].filter(Boolean).join(' ');
     const C = () => state?.cycle || {};
-    // 进阶模式（settings.advancedMode===true）才开放角色档案与自定义周期；关闭时界面与原来一样，只有玩家的常规周期
-    const advOf = st => st?.settings?.advancedMode === true;
+    // 周期模式：进阶模式（settings.advancedMode===true）与 ABO 模式（settings.aboMode===true）平级，同时只开一个；都关是常规，只有玩家的常规周期。
+    // 进阶：角色档案 + 常规/自定义；ABO：角色档案 + 直接编辑 ABO（宿主把 cycle.kind 与各档案 kind 投影为 'abo'）。
+    // 旧存档进阶开着且没有 aboMode 字段（undefined）时，周期类型仍是常规/自定义/ABO 三选一
+    const aboOnlyOf = st => st?.settings?.aboMode === true && aboReady();
+    const advOf = st => st?.settings?.advancedMode === true && !aboOnlyOf(st);
+    const legacyMixOf = st => advOf(st) && st?.settings?.aboMode === undefined;
+    const multiOf = st => advOf(st) || aboOnlyOf(st);
     const adv = () => advOf(state);
-    // 双人档案（宿主 state.cycleProfiles）：进阶模式开启、宿主能切换编辑对象、且当前单张角色卡可用时才出现；群聊、无卡、旧宿主只有玩家
+    const aboOnly = () => aboOnlyOf(state);
+    // 双人档案（宿主 state.cycleProfiles）：进阶或 ABO 模式开启、宿主能切换编辑对象、且当前单张角色卡可用时才出现；群聊、无卡、旧宿主只有玩家
     const profiles = () => (state?.cycleProfiles && typeof state.cycleProfiles === 'object' ? state.cycleProfiles : null);
-    const dual = () => adv() && typeof api.selectCycleOwner === 'function' && profiles()?.character?.available === true;
-    const ownerOf = st => (advOf(st) && st?.cycleOwner === 'character' && st?.cycleProfiles?.character?.available === true ? 'character' : 'user');
+    const dual = () => multiOf(state) && typeof api.selectCycleOwner === 'function' && profiles()?.character?.available === true;
+    const ownerOf = st => (multiOf(st) && st?.cycleOwner === 'character' && st?.cycleProfiles?.character?.available === true ? 'character' : 'user');
     const isChar = () => ownerOf(state) === 'character';
     const rawName = id => str(profiles()?.[id]?.name);
     // 档案显示名：两人同名（或缺名）时带身份，“玩家（小雪）”“角色（小雪）”，两栏不混
@@ -925,7 +931,7 @@ export function mountUI(api) {
      */
     function shownProfile() {
         const none = { info: null, cycle: {}, name: '', owner: 'user' };
-        if (!adv() || !profiles()) return { info: state?.cycleInfo || null, cycle: C(), name: '', owner: 'user' };
+        if (!multiOf(state) || !profiles()) return { info: state?.cycleInfo || null, cycle: C(), name: '', owner: 'user' };
         const u = pOf('user'), ch = pOf('character');
         if (u && profileOn('user', u.cycle)) return { info: u.cycleInfo || null, cycle: u.cycle || {}, name: '', owner: 'user' };
         if (dual() && profileOn('character', ch?.cycle) && ch.cycleInfo) return { info: ch.cycleInfo, cycle: ch.cycle, name: profileName('character'), owner: 'character' };
@@ -946,8 +952,8 @@ export function mountUI(api) {
     const noticeDays = (cycle = C()) => { const n = cycle?.periodNoticeDays; return typeof n === 'number' && Number.isFinite(n) ? Math.max(0, Math.min(90, Math.round(n))) : 3; };
     const setS = patch => act(() => api.updateSettings(patch), '', { queue: true });
     // 周期作用域：聊天（weatherChatKey）+ 人设（personaKey：宿主 cycleSchemeScope 含聊天、人设、档案与角色卡；旧宿主退回人设名）
-    // + 编辑档案 + 进阶模式。写入绑定点击时（或控件建出时）的作用域，排队期间任一变化就不再写，免得旧改动落到另一份档案上
-    const scopeOf = st => JSON.stringify([st && typeof st === 'object' ? wxScope(st) : null, personaKey(st), ownerOf(st), advOf(st)]);
+    // + 编辑档案 + 进阶/ABO 模式。写入绑定点击时（或控件建出时）的作用域，排队期间任一变化就不再写，免得旧改动落到另一份档案或另一种模式上
+    const scopeOf = st => JSON.stringify([st && typeof st === 'object' ? wxScope(st) : null, personaKey(st), ownerOf(st), advOf(st), aboOnlyOf(st)]);
     const cycleToken = () => scopeOf(state);
     const STALE_CYCLE = '档案已切换，这次修改没有保存，请重新操作。';
     function guardCycle(fn) {
@@ -990,7 +996,7 @@ export function mountUI(api) {
         ui.where = where === 'inline' ? 'inline' : 'popup';
         if (ui.where === 'inline') ui.scrollTo = true;
         if (tab && tab !== ui.tab) closeStoryPick(); // 换页不带走剧情今天的输入与它的报错
-        if (tab) ui.tab = tab;
+        if (tab) { ui.tab = tab; ui.back = null; }
         refresh();
     }
     function closePanel() {
@@ -1000,7 +1006,7 @@ export function mountUI(api) {
         ui.editing = null; ui.confirmDel = null; ui.smartAsk = false;
         ui.conn = null; ui.confirmConn = null; ui.modelDrafts = {}; // 关闭面板即丢弃未保存的密钥与模型草稿
         ui.anchor = null; ui.storyPick = null; ui.storyAsk = false; ui.pregResult = null; ui.pregReg = null; ui.pregEnd = false; ui.discOpen = false; ui.scheme = null; ui.specialAsk = null; ui.aboSupDays = undefined; // 收起小月历；验孕棒结果与孕周草稿不跨次保留
-        ui.wEdit = null; ui.wDay = null; ui.wHist = null; ui.focusWeather = false;
+        ui.wEdit = null; ui.wDay = null; ui.wHist = null; ui.focusWeather = false; ui.back = null;
         refresh();
         // 内嵌面板收起后把焦点交还给抽屉按钮，不滚动页面
         if (inlineFocus) { try { q(drawer, 'rc-open-main')?.focus?.({ preventScroll: true }); } catch { /* 忽略 */ } }
@@ -1117,11 +1123,21 @@ export function mountUI(api) {
         return { common: same ? all[0] : '', each: same ? g.list.map(() => '') : all };
     }
     const indoorText = p => (indoorOn() && tempOf(p.indoorTemperature) != null ? `室内${tempText(p.indoorTemperature)}` : '');
+    // 实际发给角色的地区行：以宿主 weatherPromptRegions 为准，再限于可显示的地区行；旧模块没有该函数时沿用全部地区
+    function promptRegions(w, s) {
+        const all = regionRows(w);
+        if (typeof weatherContext.weatherPromptRegions !== 'function') return all;
+        try {
+            const pick = weatherContext.weatherPromptRegions(w, s);
+            return Array.isArray(pick) ? all.filter(r => pick.includes(r)) : all;
+        } catch (err) { globalThis.console?.warn?.('[潮汐月信] 读取发送地区失败', err); return all; }
+    }
     // 天候档案：与细栏同一写法。只有一个场景时不带名字；多个场景各带人名；成员房间/室温差异另起一行
     function weatherProfile(w) {
         if (regionMode(w)) {
-            // 按地区：一个地区一行；只有一个地区时不加行名（真实地区名写在开头），两个地区各写完整一份，不合并
-            const s = S(), rows = regionRows(w), n = rows.length;
+            // 按地区：只列宿主真正发送的地区行（weatherPromptRegions：地区名关闭或都无名时只发主场景）；日历仍列全部地区。
+            // 一个地区一行；只有一个地区时不加行名（真实地区名写在开头），两个地区各写完整一份，不合并
+            const s = S(), rows = promptRegions(w, s), n = rows.length;
             return rows.map((r, i) => {
                 const indoor = indoorText(r);
                 const body = [n > 1 ? '' : regionRealName(r, s), regionSpot(r, s), skyText(regionSky(r, s)), indoor].filter(Boolean).join(' · ');
@@ -2122,7 +2138,7 @@ export function mountUI(api) {
             const ann = s.anniversaries || {};
             const annOn = ann.enabled !== false;
             list.appendChild(el('div', { class: 'rc-ann-tell' },
-                toggle('纪念日提醒', annOn, v => setS({ anniversaries: { ...ann, enabled: v } })),
+                toggle('告诉角色纪念日', annOn, v => setS({ anniversaries: { ...ann, enabled: v } })),
                 annOn ? modeBlock('anniversaries', ann.mode || 'notice',
                     t => api.updateSettings({ anniversaries: { ...ann, templates: withTemplate(ann.templates, ann.mode || 'notice', t) } }), MODE_LABELS, '怎么告诉角色') : null));
             out.push(list);
@@ -2273,12 +2289,20 @@ export function mountUI(api) {
     }
     const cycleModeLabels = () => (isChar() ? CHAR_MODE_LABELS : MODE_LABELS);
     const specialReady = () => typeof cycleModule.getSpecialProfile === 'function' || !!cycleModule.SPECIAL_PRESETS;
-    // 周期类型：常规 / 自定义 / ABO；只在进阶模式出现，周期模块不支持的类型不出现。只写 kind，各自的设置互不覆盖
-    const kindLabels = () => Object.fromEntries(Object.entries(CYCLE_KIND_LABELS).filter(([k]) => k === 'regular' || (k === 'custom' && specialReady()) || (k === 'abo' && aboReady())));
+    // 周期类型：进阶模式里常规 / 自定义；旧存档（进阶开、无 aboMode 字段）仍有 ABO。ABO 模式不出现类型行。
+    // 周期模块不支持的类型不出现。只写 kind，各自的设置互不覆盖
+    const kindLabels = () => Object.fromEntries(Object.entries(CYCLE_KIND_LABELS).filter(([k]) => k === 'regular' || (k === 'custom' && specialReady()) || (k === 'abo' && aboReady() && legacyMixOf(state))));
+    // 当前页面类型：ABO 模式直接是 ABO；新版进阶里残留的 ABO 按常规显示；都关是常规
+    const pageKind = c => {
+        if (aboOnly()) return 'abo';
+        if (!adv()) return 'regular';
+        const k = kindOf(c);
+        return k === 'abo' && !legacyMixOf(state) ? 'regular' : k;
+    };
     function kindRow(c) {
         const labels = adv() ? kindLabels() : null;
         if (!labels || Object.keys(labels).length < 2) return null;
-        const k = kindOf(c);
+        const k = pageKind(c);
         return optRow('周期类型', k, labels, x => { ui.anchor = null; ui.specialAsk = null; setC({ kind: x }); }, 'rc-kind');
     }
     function renderCycleBody() {
@@ -2293,8 +2317,8 @@ export function mountUI(api) {
         ui.pregEnd = false; ui.discOpen = false; // 不在孕期时不保留“确认结束”与已孕时展开的发现方式
         // 无剧情日时 cycleInfo 为空，按宿主 lactation.postpartum 仍视为产后暂停
         const postpartum = info?.postpartum === true || (!info && c.lactation?.postpartum === true);
-        // 自定义周期另有一页（仅进阶模式）：不显示经期、排卵、经期提醒与阶段概率
-        const kind = adv() ? kindOf(c) : 'regular';
+        // 自定义周期另有一页（仅进阶模式）：不显示经期、排卵、经期提醒与阶段概率；ABO 模式直接进 ABO 页
+        const kind = pageKind(c);
         if (kind === 'abo') return renderAbo(c, info, preg, story, postpartum);
         if (kind !== 'regular' && specialOf(c, kind)) return renderSpecial(c, kind, info, preg, story, postpartum);
         if (postpartum) {
@@ -3224,7 +3248,7 @@ export function mountUI(api) {
                 s.timeEnabled === false ? '聊天日期已关闭' : null, '没有剧情日期'],
             ...cycleDefs,
             ['anniversaries', ann.mode ?? 'notice',
-                s.calendarEnabled === false ? '纪念日已关闭' : ann.enabled !== true ? '纪念日提醒已关闭' : null, '今天没有纪念日'],
+                s.calendarEnabled === false ? '纪念日已关闭' : ann.enabled !== true ? '已关闭“告诉角色纪念日”' : null, '今天没有纪念日'],
             ['weather', s.weatherMode || 'notice',
                 s.weatherEnabled === false ? '天候已关闭' : s.weatherInject === false ? '天候选了不告诉角色' : null, '暂无天候内容'],
         ];
@@ -3249,9 +3273,13 @@ export function mountUI(api) {
     function sendView(rows) {
         const s = S();
         const items = s.enabled === false ? [] : sentProfile(rows);
+        // 多个地区但只发送主场景（地区名关闭或都无名）：一行短提示放在预览外，不混进发送内容，也不写地名
+        const w = state?.weather, wxSent = rows.some(r => r.kind === 'weather' && r.sent);
+        const left = wxSent && regionMode(w) && items.some(x => x.key === 'weather') ? regionRows(w).length - promptRegions(w, s).length : 0;
         return el('div', { class: 'rc-sendview', 'aria-live': 'polite' },
             el('div', { class: 'rc-sub', text: '会发给角色' }),
             items.length ? profileView(items) : el('small', { class: 'rc-hint rc-none', text: '现在不发送任何内容。' }),
+            left > 0 ? el('small', { class: 'rc-hint rc-wx-sent-note', text: `地区名未显示，只告诉角色主场景；另 ${left} 处只在日历里查看。` }) : null,
             guidanceBlock(items.length > 0));
     }
     // 共同叙事提示：全插件一条，放在预览末尾直接可改。settings.backgroundGuidance：缺省/null 用默认，'' 停用，其它为自定义；
@@ -3285,12 +3313,13 @@ export function mountUI(api) {
         return el('div', { class: 'rc-guide', 'data-on': 'true' },
             sw,
             area,
-            // 只有本次真的附带时才说“附在末尾”；没有要发的内容时直说暂不附带
-            el('small', { class: 'rc-hint rc-guide-note', text: sentNow ? '附在发送内容末尾一次。' : hasItems ? '本次未附带。' : '有内容发给角色时才附带。' }),
-            el('div', { class: 'rc-row rc-end' },
-                revert,
-                custom ? btn('恢复默认', () => act(async () => { await api.updateSettings({ backgroundGuidance: null }); ui.bgDraft = undefined; }, '已恢复默认'), 'rc-ghost') : null,
-                btn('保存', save, 'rc-primary')));
+            // 说明与按钮同一行：只有本次真的附带时才说“附在末尾”；没有要发的内容时直说暂不附带
+            el('div', { class: 'rc-row rc-center rc-between rc-guide-foot' },
+                el('small', { class: 'rc-hint rc-guide-note', text: sentNow ? '附在发送内容末尾一次。' : hasItems ? '本次未附带。' : '有内容发给角色时才附带。' }),
+                el('div', { class: 'rc-row rc-center rc-end rc-guide-btns' },
+                    revert,
+                    custom ? btn('恢复默认', () => act(async () => { await api.updateSettings({ backgroundGuidance: null }); ui.bgDraft = undefined; }, '已恢复默认'), 'rc-ghost') : null,
+                    btn('保存', save, 'rc-primary'))));
     }
     // 故障排查：每项一行（项目 · 状态 · 原文或原因 · 上次组装），不再嵌套折叠
     function diagnostics(rows) {
@@ -3403,25 +3432,91 @@ export function mountUI(api) {
             rows.length ? el('div', { class: 'rc-scheme-list' }, rows) : null,
             el('small', { class: 'rc-hint', text: '只存周期、阶段、反应、怀孕概率、发现方式、模板和泌乳开始月，ABO 另存身份、信息素和月经开关；不含日期、标记、抑制剂、孕期记录和发送开关。套用的是副本。' }));
     }
+    // ---------- 设置页直达：正在用的周期编辑、剧情今天的天候校正 ----------
+    // 复用周期页与日历页原有的编辑器；进入后页顶有“返回设置”，页签切换或关闭面板即取消
+    function shortcutBtn(key, label, value, onClick, disabled = false) {
+        const b = el('button', { type: 'button', class: 'rc-btn rc-ghost rc-shortcut', 'data-go': key, 'aria-label': `${label}：${value}`, title: `${label}：${value}`, disabled, onclick: onClick },
+            el('span', { class: 'rc-sc-k', text: label }),
+            el('span', { class: 'rc-sc-v', text: value }),
+            disabled ? null : el('span', { class: 'rc-sc-go', 'aria-hidden': 'true', text: '›' }));
+        return b;
+    }
+    // 周期按钮上的“正在用”：模式与类型，双人档案时带正在编辑的名字；未开启时如实写出
+    function cycleUsing() {
+        if (S().cycleEnabled === false) return '未开启';
+        const kind = aboOnly() ? 'ABO' : adv() ? `进阶 · ${CYCLE_KIND_LABELS[pageKind(C())] || '常规'}` : '常规';
+        if (!dual()) return kind;
+        const id = ownerOf(state);
+        return [profileName(id), profileOn(id, C()) ? kind : '未开启'].join(' · ');
+    }
+    function settingsShortcuts() {
+        const s = S();
+        if (s.enabled === false) return null;
+        const wOn = weatherOn();
+        const main = wOn ? barWeather(state?.weather, s)[0]?.text : '';
+        const canFix = wOn && typeof api.setWeatherPerson === 'function';
+        return el('div', { class: 'rc-shortcuts', role: 'group', 'aria-label': '直达' },
+            shortcutBtn('cycle', '周期', cycleUsing(), () => goFromSettings('cycle')),
+            shortcutBtn('weather', canFix ? '校正天候' : '天候', wOn ? (str(main) || '剧情今天') : '已关闭', () => goWeatherToday(), !wOn));
+    }
+    function goFromSettings(tab) {
+        closeStoryPick();
+        ui.back = 'settings'; ui.tab = tab; ui.msg = ''; ui.editing = null; ui.anchor = null; ui.specialAsk = null;
+        if (tab === 'cycle') refresh();
+    }
+    function goWeatherToday() {
+        if (!weatherOn()) return;
+        goFromSettings('calendar');
+        // 看剧情今天：选中的另一天与单日修改都收起，月份回到剧情今天
+        ui.selected = null; ui.wDay = null; ui.wHist = null; ui.focusWeather = true;
+        const story = toDays(state?.storyDate) != null ? state.storyDate : null;
+        if (story) { ui.view = story.slice(0, 7); ui.viewManual = false; }
+        const cur = state?.weather && typeof state.weather === 'object' ? state.weather : null;
+        // 能校正时直接展开主地区（天候第一行）的校正；旧宿主按人物时只滚到天候
+        if (typeof api.setWeatherPerson === 'function' && regionMode(cur)) {
+            const main = editRegions(cur)[0];
+            if (ui.wEdit?.id !== main.id) { openWeatherEdit(main); return; }
+        }
+        refresh();
+    }
+    function backBar() {
+        if (ui.back !== 'settings' || ui.tab === 'settings') return null;
+        return el('div', { class: 'rc-row rc-center rc-back' },
+            btn('‹ 返回设置', () => { ui.back = null; ui.tab = 'settings'; ui.msg = ''; refresh(); }, 'rc-link rc-back-btn', '返回设置'));
+    }
+
     function renderSettings() {
         const s = S();
         const out = [];
         const up = updateHint();
         if (up) out.push(fillUpdate(settingsUpdateCard(), up));
+        const nav = settingsShortcuts();
+        if (nav) out.push(nav);
         const date = dateModeOf(s);
         const rows = sendRows();
         // 一个控制区：总开关 → 功能开关（两列平齐，细栏与剧情状态栏成对）→ 发给角色两开关 → 常显“会发给角色”的预览
         // 说明不塞进单个开关里（会把一列撑高），需要时以整行小字放在开关组下面
         const sw = (k, t, on, set, cls) => { const n = toggle(t, on, set); if (cls) n.className += ' ' + cls; n.setAttribute('data-k', k); return n; };
         const mod = k => { const t = MODULES.find(([x]) => x === k)[1]; return sw(k, t, s[k] !== false, v => setS({ [k]: v })); };
+        // 周期模式：进阶与 ABO 平级，紧跟“周期”一行；开一个时才顺带关掉另一个（一次写入），关进阶保持原样
+        const setAdvanced = v => { clearOwnerLocal(); setS(!v ? { advancedMode: false } : s.aboMode === true ? { advancedMode: true, aboMode: false } : { advancedMode: true }); };
+        const setAboMode = v => { clearOwnerLocal(); setS(v ? { aboMode: true, advancedMode: false } : { aboMode: false }); };
+        const cycleRow = el('div', { class: 'rc-cycle-row', role: 'group', 'aria-label': '周期与模式' },
+            mod('cycleEnabled'),
+            sw('advancedMode', '进阶模式', adv(), setAdvanced),
+            aboReady() ? sw('aboMode', 'ABO 模式', aboOnly(), setAboMode) : null);
+        const modeNote = aboOnly() ? 'ABO 模式：周期页直接编辑 ABO，可分别设玩家和当前角色。'
+            : adv() ? '进阶模式：可为当前角色卡单独记录周期，并自定义阶段。' : '';
         out.push(el('div', { class: 'rc-card rc-control' },
             sw('enabled', '启用潮汐月信', s.enabled !== false, v => setS({ enabled: v }), 'rc-master'),
             el('div', { class: 'rc-toggles' },
-                ['timeEnabled', 'weatherEnabled', 'calendarEnabled', 'remindersEnabled', 'cycleEnabled'].map(mod),
+                ['timeEnabled', 'weatherEnabled', 'calendarEnabled', 'remindersEnabled'].map(mod),
+                cycleRow,
                 // 显示：细栏与剧情状态栏同一行，互不影响，也不影响发送
                 sw('barEnabled', '细栏', s.barEnabled !== false, v => setS({ barEnabled: v }), 'rc-pair-start'),
                 sw('storyCardEnabled', '剧情状态栏', s.storyCardEnabled === true, v => setS({ storyCardEnabled: v }))),
             s.timeEnabled === false ? el('small', { class: 'rc-hint rc-row-note', text: '聊天日期已关：日历照常；聊天不显示，不发给角色。' }) : null,
+            modeNote ? el('small', { class: 'rc-hint rc-row-note rc-mode-note', text: modeNote }) : null,
             // 发给角色：总开关与“告诉角色日期”（settings.dateMode）分开，不影响日历本身
             el('div', { class: 'rc-toggles rc-send' },
                 sw('injectEnabled', '发给角色', s.injectEnabled !== false, v => setS({ injectEnabled: v })),
@@ -3435,16 +3530,15 @@ export function mountUI(api) {
             toggle('同一玩家人设共享周期', !!s.personaSharing, v => setS({ personaSharing: v }), '换角色或聊天时沿用同一玩家人设的周期。'),
             // 双人档案：共享只作用于玩家；方案的保存与套用跟随周期页正在编辑的档案
             dual() ? el('small', { class: 'rc-hint rc-share-owner', text: `共享只管玩家的周期；方案作用于周期页正在编辑的${profileName(ownerOf(state))}。` }) : null,
-            schemeBlock(),
-            // 进阶模式：开了才有角色档案与自定义周期；关闭只收起，资料都保留
-            el('div', { class: 'rc-advanced-mode' },
-                toggle('进阶模式', adv(), v => { clearOwnerLocal(); setS({ advancedMode: v }); }, '可为当前角色卡单独记录周期，并自定义阶段。'))));
+            schemeBlock()));
         if (weatherOn()) out.push(weatherSettings());
 
         const smart = smartParts(s);
         // 读取记忆插件：独立开关，默认关；只读已安装插件的本地内容，不调用模型。开启后只显示实际读到的来源
         const memOn = s.readMemoryPlugins === true;
         const memSrc = memOn ? str(state?.memorySource) : '';
+        // 以下是不常改的项：一行淡色小标题与上面的日常设置分开
+        out.push(el('div', { class: 'rc-sub rc-more-head', role: 'heading', 'aria-level': '3', text: '更多设置' }));
         out.push(el('div', { class: 'rc-card rc-memory' },
             toggle('读取记忆插件', memOn, v => setS({ readMemoryPlugins: v })),
             memOn ? el('small', { class: 'rc-hint rc-memory-src', role: 'status', text: memSrc ? `已读取：${memSrc}` : '暂未读到' }) : null));
@@ -3475,7 +3569,9 @@ export function mountUI(api) {
 
     function panelBody() {
         try {
-            return ui.tab === 'cycle' ? renderCycle() : ui.tab === 'settings' ? renderSettings() : renderCalendar();
+            const page = ui.tab === 'cycle' ? renderCycle() : ui.tab === 'settings' ? renderSettings() : renderCalendar();
+            const back = backBar();
+            return back ? [back, ...[page].flat()] : page;
         } catch (err) {
             // 某页渲染异常时仍打开面板并显示原因，其他页可切换
             return [el('div', { class: 'rc-card rc-error', role: 'alert' },
@@ -3494,7 +3590,7 @@ export function mountUI(api) {
             el('div', { class: 'rc-head' },
                 el('b', { class: 'rc-title', text: '潮汐月信' }),
                 el('div', { class: 'rc-tabs', role: 'tablist' },
-                    Object.entries(tabs).map(([k, t]) => el('button', { type: 'button', role: 'tab', 'aria-selected': String(ui.tab === k), class: 'rc-tab' + (ui.tab === k ? ' rc-on' : ''), text: t, onclick: () => { ui.tab = k; ui.msg = ''; ui.editing = null; ui.anchor = null; ui.storyPick = null; ui.storyAsk = false; ui.pregResult = null; ui.pregReg = null; ui.pregEnd = false; ui.specialAsk = null; refresh(); } }))),
+                    Object.entries(tabs).map(([k, t]) => el('button', { type: 'button', role: 'tab', 'aria-selected': String(ui.tab === k), class: 'rc-tab' + (ui.tab === k ? ' rc-on' : ''), text: t, onclick: () => { ui.tab = k; ui.back = null; ui.msg = ''; ui.editing = null; ui.anchor = null; ui.storyPick = null; ui.storyAsk = false; ui.pregResult = null; ui.pregReg = null; ui.pregEnd = false; ui.specialAsk = null; refresh(); } }))),
                 btn('×', closePanel, 'rc-icon rc-close', '关闭')),
             notes.length ? el('div', { class: 'rc-msg rc-error', role: 'alert', text: notes.join('；') + '（详情见控制台 [潮汐月信]）' }) : null,
             ui.msg ? el('div', { class: 'rc-msg', role: 'status', text: ui.msg }) : null,
@@ -3528,7 +3624,9 @@ export function mountUI(api) {
             ui.focusWeather = false;
             const root = ui.where === 'inline' ? q(drawer, 'rc-inline') : (popup && !popup.closing ? popup.host : overlay);
             const target = q(root, 'rc-weather');
-            try { target?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); } catch { /* 旧 WebView 忽略 */ }
+            // 从设置直达校正时滚到展开的那一行（不自动聚焦输入框，手机上不弹键盘）
+            const row = target && ui.wEdit ? q(target, 'rc-cur') : null;
+            try { (row || target)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); } catch { /* 旧 WebView 忽略 */ }
         }
     }
     function renderPanelInner() {

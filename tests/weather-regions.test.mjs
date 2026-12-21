@@ -5,6 +5,43 @@ const options={enabled:true,weatherEnabled:true,weatherAuto:true,weatherRegion:t
 const make=(messages,extra={})=>deriveWeatherEngine({messages:messages.map(m=>typeof m==='string'?{mes:m}:m),storyDate:'2026-01-03',storyTime:'19:15',seed:'region-test',options,...extra});
 const region=(day,name)=>day.regions.find(x=>x.region===name);
 
+test('旧校正不创建额外地区；原地点回来仍能命中，单个旧地区可兜底',()=>{
+ const manual={user:{location:{region:'北京'},weather:{value:'雪'}},character:{location:{region:'上海'}},other:{location:{region:'东京'}}};
+ const original=structuredClone(manual);
+ const current=make(['2026-01-03。地点：北京。天气：晴。'],{manual}).current;
+ assert.deepEqual(current.regions.map(r=>r.region),['北京']);assert.equal(current.regions[0].weather,'雪');
+ assert.deepEqual(make(['普通对白'],{manual}).current.regions.map(r=>r.region),['']);
+ assert.deepEqual(make(['普通对白'],{manual:{user:manual.user}}).current.regions.map(r=>r.region),['北京']);
+ assert.deepEqual(make(['北京下雨，上海晴。'],{manual}).current.regions.map(r=>r.region),['北京','上海']);
+ assert.deepEqual(manual,original);
+});
+
+test('Info 与结尾 NOW 指向场景，同一城市不同楼层不产生多份天气',()=>{
+ const info='[Info|2026/01/03|13:50|松岚市西苑公寓二楼书房|秋日晴朗|访客|店员]';
+ const now='NOW｜松岚市西山别墅三楼大主卧（有人下楼）·2026/01/03 13:50·秋日晴朗';
+ for(const text of [info,now,'我在北京。他在上海。\n'+info+'\n'+now]) {
+  const weather=make([text]).current;assert.deepEqual(weather.regions.map(r=>r.region),['松岚市']);
+  assert.match(weather.regions[0].weather,/晴/);assert.doesNotMatch(getWeatherPromptView({weather},'notice').actual,/Info|访客|上海|北京/);
+ }
+ const weather=make([info+'\nNOW｜青岛·八大关·2026/01/03 13:50·晴朗']).current;
+ assert.deepEqual(weather.regions.map(r=>r.region),['青岛']);
+});
+
+test('明确天气温度优先，隐藏地名只发主场景，日历仍保留各地',()=>{
+ const settings={...options,weatherRegion:false,weatherPlace:false};
+ for(const prefix of ['','2026-01-03。']) {
+  const lines=[prefix+'北京晴14℃，上海晴15度，广州多云17℃。'];
+  const weather=make(lines,{options:settings}).current;
+  assert.deepEqual(weather.regions.map(r=>[r.weather,r.temperature]),[['晴',14],['晴',15],['多云',17]]);
+  const line=getWeatherPromptView({settings,weather},'notice').actual;
+  assert.match(line,/当前场景：晴，室外14℃/);assert.doesNotMatch(line,/北京|上海|广州|地区|15℃|17℃|多云/);
+  const visible=getWeatherPromptView({weather:make(lines).current},'notice').actual;
+  assert.match(visible,/北京.*14℃.*上海.*15℃.*广州.*17℃/);
+ }
+ const weather=make(['地点：上海。'],{options:{...options,weatherCondition:false,weatherTemperature:false}}).current;
+ assert.equal(getWeatherPromptView({weather},'notice').actual,'当前天候：上海。');
+});
+
 test('明确多地按地区各显示一次，不需人名；名字变化不改变结果',()=>{
  const lines=['2026-01-03。北京下雨，上海晴。'];
  const a=make(lines,{names:{user:'甲',character:'乙'}}),b=make(lines,{names:{user:'新名字',character:'另一张卡'}});

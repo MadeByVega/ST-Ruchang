@@ -18,12 +18,15 @@ test('地点关闭时同城给同一短编号，提示不重复且不泄露地�
  assert.doesNotMatch(text,/首尔|办公室|公寓|g\d+/);
 });
 
-test('异地即使温度天气一致也使用不同编号和各自提示',()=>{
+test('异地同温仍独立校正，显示地名时分别提示，隐藏地名时只发主场景',()=>{
  const manual={user:{weather:{value:'晴'},temperature:{value:8}},character:{weather:{value:'晴'},temperature:{value:8}}};
  const regionManual=Object.fromEntries(['首尔','东京'].map(name=>[weatherRegionId(name),{weather:{value:'晴'},temperature:{value:8}}]));
  const e=make(['2026-01-10。小满在首尔。沈知远在东京。'],{manual,regionManual});
  const a=by(e,'user'),b=by(e,'character'),text=prompt(e);
- assert.notEqual(a.outdoorGroupId,b.outdoorGroupId);assert.equal((text.match(/室外8℃/g)||[]).length,2);
+ assert.notEqual(a.outdoorGroupId,b.outdoorGroupId);assert.equal(e.current.regions.length,2);
+ assert.equal((text.match(/室外8℃/g)||[]).length,1);
+ const named=make(['2026-01-10。小满在首尔。沈知远在东京。'],{manual,regionManual,options:{weatherRegion:true,weatherPlace:false}});
+ assert.equal((prompt(named).match(/室外8℃/g)||[]).length,2);assert.match(prompt(named),/首尔.*东京/);
  assert.doesNotMatch(text,/室外信息相同|首尔|东京|g\d+/);
 });
 

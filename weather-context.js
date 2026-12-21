@@ -1,7 +1,7 @@
-import {deriveRegions,weatherRegionId} from './weather-regions.js?v=0.1.24';
-export {weatherRegionId} from './weather-regions.js?v=0.1.24';
-import {parseDate, parseSceneClock, messagesHash, validDate} from './timeline.js?v=0.1.24';
-import {simulateWeather} from './weather.js?v=0.1.24';
+import {deriveRegions,weatherRegionId} from './weather-regions.js?v=0.1.25';
+export {weatherRegionId} from './weather-regions.js?v=0.1.25';
+import {parseDate, parseSceneClock, messagesHash, validDate} from './timeline.js?v=0.1.25';
+import {simulateWeather} from './weather.js?v=0.1.25';
 
 const clean=v=>typeof v==='string' ? v.trim().slice(0,80) : '';
 const absent=/回忆|回想|想起|曾经|曾在|曾去|曾到|以前|从前|早年|当年|往事|梦见|梦中|做梦|计划|打算|准备(?:去|到|在|前往)|想去|(?:没有|并未|不|未曾|尚未|如果|假如)(?:在|到达|来到|抵达|去|前往)|将来|天气预报|预报|预计|预测|明天(?:去|到|会|要|见)|电话|视频通话|短信|出生|原籍|remembered|recalled|flashback|dream(?:ed|ing)?|planned|want to|born in|next (?:day|week)|tomorrow|phone|called|texted/i;
@@ -726,6 +726,12 @@ export function hasSeparateOutdoorScenes(people) {
     return false;
 }
 
+// When names are private the first (calendar) scene is all the model can identify.
+// Keep every region in the local calendar for corrections and day history.
+export function weatherPromptRegions(weather,settings) {
+    const rows=(weather?.regions || []).filter(r=>r && r.hasFacts!==false);
+    return settings?.weatherRegion===false || (rows.length>1 && rows.every(r=>!r.region)) ? rows.slice(0,1) : rows;
+}
 export const DEFAULT_WEATHER_TEMPLATE='当前天候：{内容}。';
 export function getWeatherPromptView(state,mode) {
     if(!['player','notice','care','custom'].includes(mode))return {template:'',defaultTemplate:'',actual:'',example:''};
@@ -735,14 +741,15 @@ export function getWeatherPromptView(state,mode) {
     const template=saved||fallback;
     const render=value=>!value||!template?'':(template.includes('{内容}')?template.replaceAll('{内容}',value):`${value} ${template}`)+(mode==='care'?' 可结合天候自然参与剧情。':'');
     if(Array.isArray(state?.weather?.regions)) {
-        const facts=state.weather.regions.map(region=>{
-            const location=[cleanAutoLocation(region.region),cleanAutoLocation(region.place),cleanAutoLocation(region.room)].filter(Boolean);
+        const facts=weatherPromptRegions(state.weather,s).map(region=>{
+            const location=[s.weatherRegion===false?'':cleanAutoLocation(region.region),
+                ...(s.weatherPlace===false?[]:[cleanAutoLocation(region.place),cleanAutoLocation(region.room)])].filter(Boolean);
             const outdoor=[region.weather,Number.isFinite(region.temperature)?`室外${region.temperature}℃`:''].filter(Boolean);
             const indoor=Number.isFinite(region.indoorTemperature)?`室内${region.indoorTemperature}℃`:'';
             if(!location.length && !outdoor.length && !indoor)return '';
-            const label=cleanAutoLocation(region.name) || '当前场景';
-            const items=[...location,...outdoor,indoor].filter(Boolean);
-            return `${label}：${items.filter((x,i)=>i!==0||x!==label).join('，')}`;
+            const label=s.weatherRegion===false || !region.region?'当前场景':cleanAutoLocation(region.name) || cleanAutoLocation(region.region) || '当前场景';
+            const items=[...location,...outdoor,indoor].filter(Boolean).filter((x,i)=>i!==0||x!==label);
+            return items.length ? `${label}：${items.join('，')}` : label;
         }).filter(Boolean).join('；');
         const enabled=s.enabled!==false&&s.injectEnabled!==false&&s.weatherEnabled!==false&&s.weatherInject!==false&&(s.weatherMode||'notice')===mode&&mode!=='player';
         return {template,defaultTemplate:fallback,actual:enabled?render(facts):'',example:mode==='player'?'仅玩家查看，不发送提示词。':render('当前场景：晴，22℃')};
