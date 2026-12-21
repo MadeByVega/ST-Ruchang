@@ -9,6 +9,22 @@ export const SPECIAL_PRESETS = Object.freeze({
     ]) }),
 });
 
+// ABO 预设（仅进阶模式的“ABO”周期类型）：首阶段是特殊期，恢复期、平稳期依次接上，合计为一轮。
+// intensity 是简短强度，description 只写当下的身体与情绪，可自由修改；身份与性别无关，Beta 没有特殊周期
+export const ABO_PRESETS = Object.freeze({
+    alpha: Object.freeze({ stages: freezeStages([
+        { name: '易感期', days: 7, intensity: '强烈', description: '信息素浓烈外溢，体温偏高，情绪起伏大，占有欲和不安感都比平时明显。' },
+        { name: '恢复期', days: 5, intensity: '减弱', description: '信息素慢慢收敛，身体还有些乏，情绪逐渐平复。' },
+        { name: '平稳期', days: 168, intensity: '平稳', description: '信息素平稳，状态和平常一样。' },
+    ]) }),
+    omega: Object.freeze({ stages: freezeStages([
+        { name: '发情期', days: 5, intensity: '强烈', description: '体温升高，信息素甜而浓，身体发软、心跳偏快，对气味格外敏感，情绪容易起伏。' },
+        { name: '恢复期', days: 3, intensity: '减弱', description: '热度退去，身体倦怠，想多休息，对气味仍有些敏感。' },
+        { name: '平稳期', days: 22, intensity: '平稳', description: '信息素平稳，状态和平常一样。' },
+    ]) }),
+    beta: Object.freeze({ stages: freezeStages([]) }),
+});
+
 // 角色档案“告诉角色”的默认模板：写的是角色自己的状态与感受，不替玩家决定，也不把玩家的身体状态算到角色头上
 export const CHARACTER_TEMPLATES = Object.freeze({
     notice: '{内容}',

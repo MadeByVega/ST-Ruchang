@@ -4,6 +4,7 @@ const STAGES=['early','middle','late'];
 const DISCOVERY=['self','partner','friend','accident'];
 const MODES=['player','notice','care','custom'];
 const SPECIAL=['custom'];
+const ABO_ROLES=['omega','alpha','beta'];
 const record=value=>value && typeof value==='object' && !Array.isArray(value) ? value : {};
 const strings=(value,keys)=>Object.fromEntries(keys.flatMap(key=>typeof record(value)[key]==='string'?[[key,record(value)[key]]]:[]));
 const numeric=(value,keys)=>Object.fromEntries(keys.flatMap(key=>typeof record(value)[key]==='number' && Number.isFinite(record(value)[key])?[[key,record(value)[key]]]:[]));
@@ -21,10 +22,25 @@ function specialPreferences(value) {
     }));
 }
 
+function aboPreferences(value) {
+    const abo=record(value),profiles=record(abo.profiles),result={
+        role:ABO_ROLES.includes(abo.role)?abo.role:'omega',withPeriod:abo.withPeriod===true,profiles:{}};
+    // Effective auto-detected scent belongs to its own card, not a reusable scheme.
+    const flags=record(abo.manual);
+    const manual=Object.hasOwn(flags,'scent') ? flags.scent===true : Object.hasOwn(abo,'scent');
+    if(manual)result.scent=text(abo.scent);
+    for(const role of ABO_ROLES) {
+        const profile=record(profiles[role]);if(!Array.isArray(profile.stages))continue;
+        const stages=profile.stages.slice(0,12).map(stage=>({name:text(stage?.name),days:Math.max(1,Math.min(365,Math.round(num(stage?.days,1)))),description:text(stage?.description),intensity:text(stage?.intensity)}));
+        result.profiles[role]={length:stages.reduce((sum,stage)=>sum+stage.days,0),stages};
+    }
+    return result;
+}
 export function cycleSchemeSnapshot(cycle,startMonth=4) {
     const c=record(cycle),p=record(c.pregnancy);
     return {
-        kind:SPECIAL.includes(c.kind)?c.kind:'regular',specialProfiles:specialPreferences(c.specialProfiles),
+        kind:c.kind==='abo'?'abo':SPECIAL.includes(c.kind)?c.kind:'regular',specialProfiles:specialPreferences(c.specialProfiles),
+        ...(c.kind==='abo'?{abo:aboPreferences(c.abo)}:{}),
         length:num(c.length,28),periodLength:num(c.periodLength,5),regularity:text(c.regularity)||'regular',
         ovulationEnabled:c.ovulationEnabled===true,periodPreference:text(c.periodPreference),periodNoticeDays:num(c.periodNoticeDays,3),
         phaseNames:strings(c.phaseNames,PHASES),phaseDescriptions:strings(c.phaseDescriptions,PHASES),
@@ -43,10 +59,17 @@ export function cycleSchemeSnapshot(cycle,startMonth=4) {
 
 export function applyCycleSchemeSnapshot(target,snapshot) {
     const safe=cycleSchemeSnapshot(snapshot,snapshot?.lactationStartMonth),pregnancy={...record(target.pregnancy),...safe.pregnancy};
-    const {lactationStartMonth,specialProfiles,...preferences}=safe;
+    const {lactationStartMonth,specialProfiles,abo,...preferences}=safe;
     const existing=record(target.specialProfiles), merged={...existing};
     for (const kind of SPECIAL) if (specialProfiles[kind]) {
         merged[kind]={...specialProfiles[kind],anchorDate:record(existing[kind]).anchorDate??null};
+    }
+    if(abo) {
+        const current=record(target.abo),profiles={...record(current.profiles)};
+        for(const role of ABO_ROLES)if(abo.profiles[role]) {
+            const prior=record(profiles[role]);profiles[role]={...prior,...abo.profiles[role]};
+        }
+        target.abo={...current,role:abo.role,...(Object.hasOwn(abo,'scent')?{scent:abo.scent}:{}),withPeriod:abo.withPeriod,profiles};
     }
     Object.assign(target,preferences,{pregnancy});
     if (Object.keys(merged).length) target.specialProfiles=merged;

@@ -242,13 +242,11 @@ test('specialOf: custom only, normalized copy with summed length', () => {
     assert.equal(saved.length, 2);
 });
 
-test('ui.js and style.css: no new static import, no Alpha/Omega/scent leftovers', async () => {
+test('ui.js and style.css: no new static import; ABO data comes through the cycle module', async () => {
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
-    const css = await readFile(new URL('../style.css', import.meta.url), 'utf8');
     const imports = [...src.matchAll(/^import[^;]*from\s+'([^']+)'/gm)].map(m => m[1]);
-    assert.deepEqual([...new Set(imports)].sort(), ['./cycle.js?v=0.1.22', './weather-context.js?v=0.1.22']);
+    assert.deepEqual([...new Set(imports)].sort(), ['./cycle.js?v=0.1.23', './weather-context.js?v=0.1.23']);
     assert.doesNotMatch(src, /profile-copy/);
-    for (const s of [src, css]) assert.doesNotMatch(s, /alpha|omega|scent|信息素|易感|发情|ABO/i);
 });
 
 // ---------- 进阶模式关闭：原版体验 ----------
@@ -524,7 +522,7 @@ const custom = s => { s.user.cycle.kind = 'custom'; s.user.cycle.specialProfiles
 test('custom: choosing 自定义 writes only kind; page shows stage, day and next stage without period items', async () => {
     const { doc, api, ui } = setup();
     ui.open('cycle');
-    assert.deepEqual(segBtns(ovOf(doc), '周期类型'), ['常规', '自定义']);
+    assert.deepEqual(segBtns(ovOf(doc), '周期类型'), ['常规', '自定义', 'ABO']);
     byText(byAria(ovOf(doc), '周期类型'), '自定义').dispatch('click');
     await settle();
     assert.deepEqual(writes(api).at(-1), ['updateCycle', 'user', { kind: 'custom' }]);

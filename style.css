@@ -758,10 +758,29 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 .rc-root .rc-legend .rc-btn.rc-lg-owner { min-height: 0; padding: 0 2px; font: inherit; color: var(--rc-fg); }
 /* 进阶模式开关：方案下面一行，与上面分隔 */
 .rc-advanced-mode { padding-top: 6px; border-top: 1px solid var(--rc-line); }
+/* ABO：首阶段用顶部色条加淡底；与同一天的经期叠加时保留经期底色，色条照样可见 */
+.rc-root .rc-cell.rc-abo { background: color-mix(in srgb, var(--rc-special) 20%, transparent); box-shadow: inset 0 3px 0 var(--rc-special); }
+.rc-root .rc-cell.rc-abopred { box-shadow: inset 0 3px 0 color-mix(in srgb, var(--rc-special) 50%, transparent); }
+.rc-root .rc-cell.rc-abo.rc-period, .rc-root .rc-cell.rc-abopred.rc-period { background: color-mix(in srgb, var(--rc-period) 26%, transparent); }
+.rc-root .rc-cell.rc-abo.rc-pred { background: color-mix(in srgb, var(--rc-period) 11%, transparent); }
+.rc-lg.rc-abo::before { background: color-mix(in srgb, var(--rc-special) 30%, transparent); box-shadow: inset 0 2px 0 var(--rc-special); }
+.rc-lg.rc-abopred::before { box-shadow: inset 0 2px 0 color-mix(in srgb, var(--rc-special) 50%, transparent); }
+.rc-abo-head { flex-wrap: nowrap; }
+.rc-abo-head .rc-tag { flex: 0 0 auto; }
+.rc-root .rc-abo-scent-row, .rc-root .rc-abo-mark-row, .rc-root .rc-abo-sup-row, .rc-root .rc-abo-until { gap: 6px; }
+.rc-root .rc-abo-scent-row > .rc-abo-scent { flex: 1 1 auto; width: auto; min-width: 0; }
+.rc-abo-mark-row .rc-opt { flex: 1 1 auto; flex-direction: row; align-items: center; gap: 8px; }
+.rc-abo-sup-state { flex: 1 1 auto; color: var(--rc-muted); }
+.rc-root .rc-abo-sup-row input.rc-input.rc-num, .rc-root .rc-abo-until input.rc-input.rc-num { width: 3.6em; max-width: 3.6em; flex: 0 0 3.6em; }
+.rc-root .rc-stage > input.rc-stage-intensity { width: 100%; }
+.rc-abo-stages { display: flex; flex-direction: column; gap: 2px; }
 @supports not (color: color-mix(in srgb, red 50%, transparent)) {
     .rc-root .rc-cell.rc-special { background: rgba(143, 127, 209, 0.26); }
     .rc-root .rc-cell.rc-spred { background: rgba(143, 127, 209, 0.11); border-color: rgba(143, 127, 209, 0.45); }
     .rc-lg.rc-special::before { background: rgba(143, 127, 209, 0.55); }
+    .rc-root .rc-cell.rc-abo { background: rgba(143, 127, 209, 0.2); }
+    .rc-root .rc-cell.rc-abopred { box-shadow: inset 0 3px 0 rgba(143, 127, 209, 0.5); }
+    .rc-lg.rc-abo::before { background: rgba(143, 127, 209, 0.3); }
 }
 @media (max-width: 380px) {
     .rc-root .rc-kind .rc-seg .rc-btn { padding: 2px 5px; font-size: 0.92em; }

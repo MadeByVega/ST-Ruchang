@@ -1,7 +1,9 @@
-import { discoveryInstruction } from './discovery.js?v=0.1.22';
-import { SPECIAL_PRESETS, CHARACTER_TEMPLATES } from './profile-copy.js?v=0.1.22';
-export { SPECIAL_PRESETS, CHARACTER_TEMPLATES, CHARACTER_DISCOVERY_TEXTS } from './profile-copy.js?v=0.1.22';
-export { DEFAULT_DISCOVERY_TEXTS } from './discovery.js?v=0.1.22';
+import { discoveryInstruction } from './discovery.js?v=0.1.23';
+import { SPECIAL_PRESETS, CHARACTER_TEMPLATES } from './profile-copy.js?v=0.1.23';
+import { getAboSettings, getAboProfile, getAboContext, getAboPhase } from './abo-cycle.js?v=0.1.23';
+export { getAboSettings, getAboProfile } from './abo-cycle.js?v=0.1.23';
+export { SPECIAL_PRESETS, ABO_PRESETS, CHARACTER_TEMPLATES, CHARACTER_DISCOVERY_TEXTS } from './profile-copy.js?v=0.1.23';
+export { DEFAULT_DISCOVERY_TEXTS } from './discovery.js?v=0.1.23';
 
 // Fictional story simulation. All dates are story dates in UTC day units.
 const DAY = 86400000;
@@ -82,6 +84,7 @@ function cleanText(value, fallback = '') {
 
 /** Return an independent, normalized copy. Each kind keeps its own anchor and stages. */
 export function getSpecialProfile(cycle, kind = cycle?.kind) {
+    if (kind==='abo') return getAboProfile(cycle);
     if (!SPECIAL_KINDS.has(kind)) return null;
     const saved = cycle?.specialProfiles?.[kind], preset = SPECIAL_PRESETS[kind];
     const source = Array.isArray(saved?.stages) && saved.stages.length ? saved.stages : preset.stages;
@@ -129,15 +132,16 @@ export function lactationTiming(record, pregnancy, postpartum, available) {
 }
 
 /** Return story-derived information only; never modifies the stored cycle. */
-export function getCycleInfo(cycle, storyDate, pregnancyVariationKey = '') {
+export function getCycleInfo(cycle, storyDate, pregnancyVariationKey = '', owner = 'user') {
     const today = parseDate(storyDate);
     if (!cycle || cycle.enabled === false) return null;
     const lactation=cycle.lactation?.available && cycle.lactation.enabled && cycle.lactation.active!==false
         ? cleanText(cycle.lactation.description) || (cycle.lactation.postpartum ? DEFAULT_POSTPARTUM_LACTATION_DESCRIPTION : DEFAULT_LACTATION_DESCRIPTION) : '';
+    const pausedAbo=cycle.kind==='abo'?{kind:'abo',abo:getAboContext(cycle,today,owner),menstrual:null}:{};
     if (cycle.postpartumPaused || (today===null && cycle.lactation?.postpartum)) {
         return {date:storyDate || null,day:null,length:null,phase:null,phaseName:cycle.postpartumPaused?'产后':null,description:'',
             periodStart:null,nextPeriodDate:null,daysUntilNextPeriod:null,ovulationDate:null,nextPhaseName:null,nextPhaseDate:null,
-            reactions:[],pregnancy:null,postpartum:!!cycle.postpartumPaused,lactation};
+            reactions:[],pregnancy:null,postpartum:!!cycle.postpartumPaused,lactation,...pausedAbo};
     }
     const registration=cycle.pregnancy?.registration;
     const monthRegistration=registration?.ageKind==='approximate' && parseDate(registration.date)!==null
@@ -169,7 +173,7 @@ export function getCycleInfo(cycle, storyDate, pregnancyVariationKey = '') {
                 stage,stageName,description,baby:stage?DEFAULT_PREGNANCY_BABY[stage]:'',ageKind:exact?'exact':estimated?'approximate':'unknown',
                 months:estimated?story.months:null,elapsedDays:elapsed,displayMonths,
                 ...(today===null && (anchor!==null || story.historical===true)
-                    ? {lastKnown:true,lastKnownDate:anchor!==null?formatDate(last??anchor):null} : {})}};
+                    ? {lastKnown:true,lastKnownDate:anchor!==null?formatDate(last??anchor):null} : {})},...pausedAbo};
     }
     const conception = parseDate(cycle.pregnancy?.conceivedDate);
     const registeredDate=parseDate(registration?.date);
@@ -180,7 +184,7 @@ export function getCycleInfo(cycle, storyDate, pregnancyVariationKey = '') {
         if (!hasRegistration && last===null) return {date:null,day:null,length:null,phase:null,phaseName:'孕期',description:'',
             periodStart:null,nextPeriodDate:null,daysUntilNextPeriod:null,ovulationDate:null,nextPhaseName:null,nextPhaseDate:null,
             reactions:[],postpartum:false,lactation,pregnancy:{weeks:null,days:null,dueDate:null,stage:null,stageName:null,
-                description:'',baby:'',ageKind:'unknown',months:null,elapsedDays:null,displayMonths:null,lastKnown:true,lastKnownDate:null}};
+                description:'',baby:'',ageKind:'unknown',months:null,elapsedDays:null,displayMonths:null,lastKnown:true,lastKnownDate:null},...pausedAbo};
         const days=(hasRegistration?registration.days:14)+((last??anchor)-anchor);
         const stage=days<98?'early':days<196?'middle':'late';
         const stageName={early:'孕早期',middle:'孕中期',late:'孕晚期'}[stage];
@@ -190,9 +194,16 @@ export function getCycleInfo(cycle, storyDate, pregnancyVariationKey = '') {
             reactions:[],postpartum:false,lactation,pregnancy:{weeks:Math.floor(days/7),days:days%7,
                 dueDate:formatDate(hasRegistration?registeredDate+280-registration.days:conception+266),stage,stageName,description,baby:DEFAULT_PREGNANCY_BABY[stage],
                 ageKind:'exact',months:null,elapsedDays:last===null?null:last-anchor,displayMonths:Math.max(1,Math.round(days/30.44)),
-                lastKnown:true,lastKnownDate:formatDate(last??anchor)}};
+                lastKnown:true,lastKnownDate:formatDate(last??anchor)},...pausedAbo};
     }
-    if (today===null) return null;
+    const aboPhase=()=>{
+        const info=getAboPhase(cycle,storyDate,today,owner);
+        info.lactation=lactation;
+        if(getAboSettings(cycle,owner).withPeriod && today!==null)
+            info.menstrual=getCycleInfo({...cycle,kind:'regular',pregnancy:null},storyDate,pregnancyVariationKey,owner);
+        return info;
+    };
+    if (today===null) return cycle.kind==='abo'?aboPhase():null;
     const gestation = hasRegistration ? registration.days+today-registeredDate
         : conception !== null && today >= conception ? today - conception + 14 : null;
     if (cycle.pregnancy?.enabled === true && hasRegistration && gestation < 14) return null;
@@ -212,9 +223,10 @@ export function getCycleInfo(cycle, storyDate, pregnancyVariationKey = '') {
             periodStart: null, nextPeriodDate: null, daysUntilNextPeriod: null, ovulationDate: null, nextPhaseName: null, nextPhaseDate: null, reactions: [],
             pregnancy: { weeks: Math.floor(gestation / 7), days: gestation % 7,
                 dueDate: formatDate(hasRegistration ? registeredDate+280-registration.days : conception+266), stage, stageName, description, baby,
-                ageKind:'exact',months:null,elapsedDays:null,displayMonths:Math.max(1,Math.round(gestation/30.44)) }, postpartum:false,lactation,
+                ageKind:'exact',months:null,elapsedDays:null,displayMonths:Math.max(1,Math.round(gestation/30.44)) }, postpartum:false,lactation,...pausedAbo,
         };
     }
+    if (cycle.kind==='abo') return aboPhase();
     if (SPECIAL_KINDS.has(cycle.kind)) return specialCycleInfo(cycle, storyDate, today, lactation);
     const seed = typeof cycle.seed === 'string' ? cycle.seed : 'ruchang';
     const baseLength = integer(cycle.length, 28, 14, 90);
@@ -276,7 +288,7 @@ export function getCycleInfo(cycle, storyDate, pregnancyVariationKey = '') {
 export function pregnancyChance(cycle, storyDate) {
     const pregnancy = cycle?.pregnancy;
     // Special cycles never inherit the regular cycle's phase weights.
-    if (SPECIAL_KINDS.has(cycle?.kind)) return { phase: null, probability: probability(pregnancy?.probability) };
+    if (SPECIAL_KINDS.has(cycle?.kind) || cycle?.kind==='abo') return { phase: null, probability: probability(pregnancy?.probability) };
     const phase = cycle && parseDate(storyDate) !== null
         ? getCycleInfo({ ...cycle, enabled: true, ovulationEnabled: true, pregnancy: null }, storyDate)?.phase ?? null : null;
     if (pregnancy?.mode !== 'phase') return { phase, probability: probability(pregnancy?.probability) };
@@ -364,7 +376,7 @@ function profileLabel(profile, identifyUser) {
 function profileFacts(state, profile) {
     if (!profile || state?.settings?.enabled === false || state?.settings?.injectEnabled === false
         || state?.settings?.cycleEnabled === false) return '';
-    const info = getCycleInfo(profile.cycle, state.storyDate, profile.pregnancyVariationKey);
+    const info = getCycleInfo(profile.cycle, state.storyDate, profile.pregnancyVariationKey, profile.owner);
     if (!info || (profile.cycleSharingSuppressed && info.phase)) return '';
     return cycleFacts(info, profile.cycle, !!state.storyDateLabel, profile.discoveryPartnerName, profile.owner);
 }
@@ -380,13 +392,21 @@ function sharedFacts(state, includeCycle = true) {
     return facts;
 }
 
+function aboIdentity(abo) {
+    if (!abo) return [];
+    const role={alpha:'Alpha',omega:'Omega',beta:'Beta'}[abo.role];
+    const mark={temporary:'临时标记',permanent:'永久标记'}[abo.mark];
+    return [role?`身份：${role}`:'',abo.scent?`信息素：${abo.scent}`:'',mark?`标记：${mark}`:''].filter(Boolean);
+}
+
 function cycleFacts(info, cycle, hideDates = false, partnerName = '角色', owner = 'user') {
     const lactation=info.lactation ? `泌乳：${info.lactation}` : '';
+    const identity=aboIdentity(info.abo);
     if (info.pregnancy) {
         // Without a current story day, a recorded age is historical, not today's age.
         if (info.pregnancy.lastKnown && info.pregnancy.ageKind==='unknown' && !info.pregnancy.lastKnownDate
             && cycle.pregnancy?.story?.historical!==true) return '';
-        if (info.pregnancy.lastKnown) return '已怀孕';
+        if (info.pregnancy.lastKnown) return ['已怀孕',...identity].join('；');
         const discoveryDate=cycle.pregnancy?.registration?.date || cycle.pregnancy?.story?.date;
         const discoveryCycle=discoveryDate ? {...cycle,pregnancy:{...cycle.pregnancy,conceivedDate:discoveryDate}} : cycle;
         const discovery = discoveryInstruction(discoveryCycle,partnerName,owner);
@@ -395,7 +415,20 @@ function cycleFacts(info, cycle, hideDates = false, partnerName = '角色', owne
         const monthText=Number.isInteger(months) ? `${months}个月` : `${Math.floor(months)}个半月`;
         const age=pregnancy.ageKind==='approximate' ? `约${monthText}` : `${pregnancy.weeks}周${pregnancy.days}天`;
         const pregnancyLine=pregnancy.ageKind==='unknown' ? '已怀孕' : `孕期：${age}`;
-        return [pregnancyLine,pregnancy.stageName,pregnancy.description,pregnancy.baby,lactation,discovery].filter(Boolean).join('；');
+        return [pregnancyLine,pregnancy.stageName,pregnancy.description,pregnancy.baby,lactation,discovery,...identity].filter(Boolean).join('；');
+    }
+    if (info.kind==='abo' && info.abo) {
+        const details=[...identity];
+        if (info.abo.suppressed) details.push('抑制剂生效，周期反应被压低');
+        else if (info.phase==='special') {
+            details.push(`当前阶段：${info.phaseName}，阶段第${info.phaseDay}天`);
+            if (info.abo.intensity) details.push(`强度：${info.abo.intensity}`);
+            if (info.description) details.push(info.description);
+        }
+        if (info.menstrual) details.push(cycleFacts({...info.menstrual,lactation:''},cycle,hideDates,partnerName,owner));
+        if (info.postpartum) details.push('产后');
+        if (lactation) details.push(lactation);
+        return details.filter(Boolean).join('；');
     }
     if (!info.phase) return info.postpartum ? ['产后',lactation].filter(Boolean).join('；') : lactation;
     const details = [];

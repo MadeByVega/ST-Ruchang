@@ -1,3 +1,4 @@
+export { detectAboStory, detectProfileScent, extractAboTableSchema } from './abo-story.js?v=0.1.23';
 export const defaults = { enabled:true,advancedMode:false,timeEnabled:true,dateMode:'notice',dateTemplate:'当前剧情日期：{内容}。',calendarEnabled:true,cycleEnabled:true,barEnabled:true,storyCardEnabled:false,remindersEnabled:true,injectEnabled:true,smartEnabled:false,smartProfileId:'',smartModels:{},readMemoryPlugins:false,personaSharing:false,onboardingDone:false,weatherEnabled:true,weatherAuto:true,weatherRegion:true,weatherPlace:false,weatherCondition:true,weatherTemperature:true,weatherIndoor:true,weatherInject:true,weatherMode:'notice',weatherTemplate:'',anniversaries:{enabled:true,mode:'notice',customInstruction:''} };
 export function globalData(context) {
     const root=context.extensionSettings;
@@ -16,7 +17,8 @@ export function cycleData(context, persona) {
     if (shared && global.personas[persona]==null) {
         const initial=structuredClone(local.cycle || {});
         if(initial.pregnancy && typeof initial.pregnancy==='object')initial.pregnancy.conceivedDate=null;
-        if(settings(context).advancedMode!==true){delete initial.kind;delete initial.specialProfiles;}
+        if(settings(context).advancedMode!==true){delete initial.kind;delete initial.specialProfiles;delete initial.abo;}
+        else if(initial.abo && typeof initial.abo==='object') {const {mark,suppressant,manual,inferredAnchorDate,...preferences}=initial.abo;initial.abo=preferences;}
         global.personas[persona]=initial;
     }
     const cycle=shared ? global.personas[persona] : (local.cycle ??= {});
@@ -49,4 +51,62 @@ export function characterCycleData(context, identity, create=false) {
     if(cycle.pregnancy && typeof cycle.pregnancy==='object' && !Object.hasOwn(cycle.pregnancy,'mode'))cycle.pregnancy.mode=cycle.pregnancy.enabled || cycle.pregnancy.conceivedDate ? 'fixed' : 'phase';
     if(!cycle.seed)cycle.seed=`character:${identity}`;
     return cycle;
+}
+
+// Manual story facts are local to this chat and the selected profile. Presence
+// matters: null and the empty string are deliberate overrides, not auto mode.
+export function readAboManual(data,persona) {
+    return (data.aboManual || []).find(entry=>entry.persona===persona)?.values || {};
+}
+export function writeAboManual(data,persona,patch) {
+    const values={...readAboManual(data,persona)};
+    for(const [key,value] of Object.entries(patch)) {
+        if(value==='auto')delete values[key];else values[key]=value;
+    }
+    data.aboManual=(data.aboManual||[]).filter(entry=>entry.persona!==persona);
+    if(Object.keys(values).length)data.aboManual.push({persona,values});
+}
+
+const ABO_ROLES=['alpha','omega','beta'];
+// Returns a new preference object and the independent per-chat fact patch.
+export function mergeAboPatch(existing,patch,validDate) {
+    if(!patch || typeof patch!=='object' || Array.isArray(patch))throw new Error('ABO 设置无效');
+    const current=existing && typeof existing==='object' && !Array.isArray(existing) ? existing : {};
+    const {mark:ignoredMark,suppressant:ignoredSuppression,manual:ignoredManual,inferredAnchorDate:ignoredInference,...next}=current;
+    const manual={};
+    if(Object.hasOwn(patch,'role')) {if(!ABO_ROLES.includes(patch.role))throw new Error('ABO 身份无效');next.role=patch.role;}
+    if(Object.hasOwn(patch,'scent')) {
+        if(patch.scent==='auto')delete next.scent;
+        else if(typeof patch.scent==='string')next.scent=patch.scent;
+        else throw new Error('信息素气味无效');
+    }
+    if(Object.hasOwn(patch,'withPeriod')) {if(typeof patch.withPeriod!=='boolean')throw new Error('周期叠加设置无效');next.withPeriod=patch.withPeriod;}
+    if(Object.hasOwn(patch,'mark')) {if(!['auto','none','temporary','permanent'].includes(patch.mark))throw new Error('标记状态无效');manual.mark=patch.mark;}
+    if(Object.hasOwn(patch,'suppressant')) {
+        const value=patch.suppressant;
+        if(value!=='auto' && value!==null && (!value || typeof value!=='object' || !validDate(value.date) || !Number.isSafeInteger(value.days) || value.days<=0))throw new Error('抑制剂日期或天数无效');
+        manual.suppressant=value && typeof value==='object' ? {date:value.date,days:value.days} : value;
+    }
+    if(Object.hasOwn(patch,'profiles')) {
+        if(!patch.profiles || typeof patch.profiles!=='object' || Array.isArray(patch.profiles))throw new Error('ABO 周期资料无效');
+        const profiles={...(current.profiles||{})};
+        for(const [role,profile] of Object.entries(patch.profiles)) {
+            if(!ABO_ROLES.includes(role) || !profile || typeof profile!=='object' || Array.isArray(profile))throw new Error('ABO 周期资料无效');
+            const partial={};
+            if(Object.hasOwn(profile,'anchorDate')) {if(profile.anchorDate!==null && !validDate(profile.anchorDate))throw new Error('周期起始日无效');partial.anchorDate=profile.anchorDate;}
+            if(Object.hasOwn(profile,'length')) {if(!Number.isSafeInteger(profile.length) || profile.length<0)throw new Error('周期天数无效');partial.length=profile.length;}
+            if(Object.hasOwn(profile,'stages')) {
+                if(!Array.isArray(profile.stages) || profile.stages.length>12)throw new Error('周期阶段无效');
+                partial.stages=profile.stages.map(stage=>{
+                    if(!stage || typeof stage!=='object' || !Number.isSafeInteger(stage.days) || stage.days<1 || stage.days>365
+                        || (stage.name!==undefined && typeof stage.name!=='string') || (stage.description!==undefined && typeof stage.description!=='string')
+                        || (stage.intensity!==undefined && typeof stage.intensity!=='string'))throw new Error('周期阶段无效');
+                    return {name:stage.name||'',days:stage.days,description:stage.description||'',intensity:stage.intensity||''};
+                });
+            }
+            profiles[role]={...(profiles[role]||{}),...partial};
+        }
+        next.profiles=profiles;
+    }
+    return {preferences:next,manual};
 }

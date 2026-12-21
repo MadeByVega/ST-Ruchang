@@ -1779,11 +1779,11 @@ test('current profile: weather merges people at the same place with the same wea
     t2.ui.destroy();
 });
 
-test('ui.js imports cycle.js and weather-context.js with the 0.1.22 cache key', async () => {
+test('ui.js imports cycle.js and weather-context.js with the 0.1.23 cache key', async () => {
     const { readFile } = await import('node:fs/promises');
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
-    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.22'/);
-    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.22'/);
+    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.23'/);
+    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.23'/);
     assert.doesNotMatch(src, /\?v=0\.1\.(?:[6-9]|1[0123456])'/);
 });
 

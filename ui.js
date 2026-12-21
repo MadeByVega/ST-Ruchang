@@ -1,10 +1,10 @@
 // 潮汐月信 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.22';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.23';
 // 命名空间读取可选导出（如 DEFAULT_LACTATION_DESCRIPTION）：周期模块未提供时不影响加载
-import * as cycleModule from './cycle.js?v=0.1.22';
+import * as cycleModule from './cycle.js?v=0.1.23';
 // 命名空间导入：主线的 sceneWeatherPeople 只用于显示分组；缺失时按各人原地区分组。
 // hasSeparateOutdoorScenes(people) 判断这一批人是否确认异地；缺失时只按真实地区保守判断
-import * as weatherContext from './weather-context.js?v=0.1.22';
+import * as weatherContext from './weather-context.js?v=0.1.23';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -80,10 +80,35 @@ function pregAgeText(p, form = 'full') {
 // 剧情识别出已孕（cycle.pregnancy.story）且已开启怀孕
 const storyPreg = cycle => cycle?.pregnancy?.enabled === true && !!cycle.pregnancy.story;
 // 周期类型（cycle.kind，缺省常规）：自定义是可自由修改的架空阶段，与经期、排卵无关；只在进阶模式里出现
-const CYCLE_KIND_LABELS = { regular: '常规', custom: '自定义' };
+// ABO 与自定义分开：有身份、信息素、标记、抑制剂，各身份的阶段与起始日各存一份（cycle.abo）；周期模块提供 ABO 接口时才出现
+const CYCLE_KIND_LABELS = { regular: '常规', custom: '自定义', abo: 'ABO' };
 const SPECIAL_KINDS = ['custom'];
-const kindOf = c => (SPECIAL_KINDS.includes(c?.kind) ? c.kind : 'regular');
+const aboReady = () => typeof cycleModule.getAboSettings === 'function' && typeof cycleModule.getAboProfile === 'function' && !!cycleModule.ABO_PRESETS;
+const kindOf = c => (c?.kind === 'abo' ? (aboReady() ? 'abo' : 'regular') : SPECIAL_KINDS.includes(c?.kind) ? c.kind : 'regular');
 const STAGE_MAX = 12, STAGE_DAYS_MAX = 365;
+const ABO_ROLE_LABELS = { omega: 'Omega', alpha: 'Alpha', beta: 'Beta' };
+const ABO_MARK_LABELS = { none: '无', temporary: '临时', permanent: '永久' };
+const ABO_MARK_TEXT = { temporary: '临时标记', permanent: '永久标记' };
+// 这份 info 是否 ABO 的结果（孕期、产后时宿主同样带 kind:'abo' 与 abo 身份）
+const aboInfo = info => info?.kind === 'abo' && !!info.abo && typeof info.abo === 'object';
+/** ABO 设置的规范化副本：周期模块 getAboSettings 为准；owner 决定缺省身份（玩家 Omega、角色 Alpha），与性别无关。 */
+export function aboSettingsOf(cycle, owner = 'user') {
+    if (aboReady()) {
+        try { const v = cycleModule.getAboSettings(cycle, owner); if (v && Object.hasOwn(ABO_ROLE_LABELS, v.role)) return v; } catch (err) { globalThis.console?.warn?.('[潮汐月信] 读取 ABO 设置失败', err); }
+    }
+    return { role: owner === 'character' ? 'alpha' : 'omega', scent: '', mark: 'none', suppressant: null, withPeriod: false };
+}
+/** 某个身份的阶段副本 { anchorDate(仅手填), length, stages:[{name,days,description,intensity}] }；Beta 没有阶段。 */
+export function aboProfileOf(cycle, role) {
+    if (!aboReady() || !Object.hasOwn(ABO_ROLE_LABELS, role)) return null;
+    try {
+        const p = cycleModule.getAboProfile(cycle, role);
+        if (p && Array.isArray(p.stages)) return { anchorDate: toDays(p.anchorDate) != null ? p.anchorDate : null, length: Number(p.length) || 0, stages: p.stages };
+    } catch (err) { globalThis.console?.warn?.('[潮汐月信] 读取 ABO 阶段失败', err); }
+    return null;
+}
+// 当前身份：宿主算出的 info.abo.role 优先，其次按档案取设置
+const aboRoleOf = (cycle, info, owner) => (Object.hasOwn(ABO_ROLE_LABELS, info?.abo?.role) ? info.abo.role : aboSettingsOf(cycle, owner).role);
 // 角色档案的告知方式：“主动关心”改为“自然流露”（角色表达自己的感受，不是去关心玩家）
 const CHAR_MODE_LABELS = { player: '不告诉', notice: '仅告知', care: '自然流露', custom: '自定义' };
 // 角色档案的“谁先发现”：本人即角色自己，partner 是玩家
@@ -120,6 +145,18 @@ function specialMarks(info, cycle, storyDate) {
     if (!p || today == null || !(p.length > p.stages[0].days)) return marks;
     const start = today - (Math.round(info.day) - 1), first = p.stages[0].days;
     for (let k = -1; k <= 2; k++) for (let i = 0; i < first; i++) marks.set(start + k * p.length + i, k > 0 ? 'spred' : 'special');
+    return marks;
+}
+// ABO 在月历上同样只标首阶段（本轮与前后各一轮），用自己的标记类，和同一天的经期标记分开叠加；孕期、产后、Beta 不标
+function aboMarks(info, cycle, storyDate) {
+    const marks = new Map();
+    if (!aboInfo(info) || info.phase !== 'special' || info.pregnancy || info.postpartum === true || !Number.isFinite(info.day)) return marks;
+    const p = aboProfileOf(cycle, info.abo.role);
+    const today = toDays(info.date) ?? toDays(storyDate);
+    const len = Number.isFinite(info.length) && info.length > 0 ? Math.round(info.length) : p?.length;
+    if (!p?.stages?.length || today == null || !(len > p.stages[0].days)) return marks;
+    const start = today - (Math.round(info.day) - 1), first = p.stages[0].days;
+    for (let k = -1; k <= 2; k++) for (let i = 0; i < first; i++) marks.set(start + k * len + i, k > 0 ? 'abopred' : 'abo');
     return marks;
 }
 // 设置顶部：各功能本地开关（发给角色的总开关与日期开关另列）
@@ -891,7 +928,7 @@ export function mountUI(api) {
         ui.msg = '';
         ui.editing = null; ui.confirmDel = null; ui.smartAsk = false;
         ui.conn = null; ui.confirmConn = null; ui.modelDrafts = {}; // 关闭面板即丢弃未保存的密钥与模型草稿
-        ui.anchor = null; ui.storyPick = null; ui.storyAsk = false; ui.pregResult = null; ui.pregReg = null; ui.pregEnd = false; ui.discOpen = false; ui.scheme = null; ui.specialAsk = null; // 收起小月历；验孕棒结果与孕周草稿不跨次保留
+        ui.anchor = null; ui.storyPick = null; ui.storyAsk = false; ui.pregResult = null; ui.pregReg = null; ui.pregEnd = false; ui.discOpen = false; ui.scheme = null; ui.specialAsk = null; ui.aboSupDays = undefined; // 收起小月历；验孕棒结果与孕周草稿不跨次保留
         ui.wEdit = null; ui.wDay = null; ui.wHist = null; ui.focusWeather = false;
         refresh();
         // 内嵌面板收起后把焦点交还给抽屉按钮，不滚动页面
@@ -1037,7 +1074,8 @@ export function mountUI(api) {
     function cycleSent(info, actual = '', cycle = C()) {
         const p = pregOf(info, cycle);
         // 只有上次记录（缺完整日期）：宿主只发“已怀孕”，没有可信日期时不发；历史阶段、状态、宝宝、孕龄、泌乳与发现安排都不列为已发送
-        if (p?.lastKnown === true) return /怀孕/.test(String(actual || '')) ? [{ key: 'cycle', label: '周期', lines: ['已怀孕'] }] : [];
+        // ABO 身份、信息素与标记不随日期失效：原文里写了才补一行身份
+        if (p?.lastKnown === true) return /怀孕/.test(String(actual || '')) ? withAboId([{ key: 'cycle', label: '周期', lines: ['已怀孕'] }], info, actual) : [];
         if (p) {
             // 孕期：孕龄与阶段一行，状态一行；预产期不发给角色，这里也不列
             const rows = [{ key: 'cycle', label: '周期', lines: [[sentAge(p, actual), stageNameOf(p)].filter(Boolean).join(' · ')] }];
@@ -1045,7 +1083,7 @@ export function mountUI(api) {
             if (desc) rows.push({ key: 'state', label: '状态', lines: [desc] });
             const baby = dropTail(str(p.baby));
             if (baby) rows.push({ key: 'baby', label: '宝宝', lines: [baby] });
-            return withLact(rows, info, actual);
+            return withLact(withAboId(rows, info, actual), info, actual);
         }
         if (!info) return [];
         if (info.postpartum === true) {
@@ -1053,8 +1091,9 @@ export function mountUI(api) {
             const rows = [{ key: 'cycle', label: '周期', lines: [str(info.phaseName) || '产后'] }];
             const desc = dropTail(str(info.description));
             if (desc) rows.push({ key: 'state', label: '状态', lines: [desc] });
-            return withLact(rows, info, actual);
+            return withLact(withAboId(rows, info, actual), info, actual);
         }
+        if (aboInfo(info)) return withLact(aboSent(info, actual, cycle), info, actual);
         if (info.phase === 'special') {
             // 自定义周期：当前阶段与阶段第几天，状态一行
             const rows = [{ key: 'cycle', label: '周期', lines: [specialChip(info)] }];
@@ -1079,6 +1118,31 @@ export function mountUI(api) {
         const pref = info.phase === 'period' ? { avoid: '避免插入式情节', allow: '可接受插入式情节' }[cycle?.periodPreference] : '';
         if (pref) rows.push({ key: 'pref', label: '偏好', lines: [pref] });
         return withLact(rows, info, actual);
+    }
+    // ABO：当前阶段（抑制剂生效时只说生效）、状态、身份；同时开着的月经另列，标签分开，不和 ABO 阶段混在一行
+    function aboSent(info, actual, cycle) {
+        const a = info.abo, rows = [];
+        if (a.suppressed === true) rows.push({ key: 'cycle', label: '周期', lines: ['抑制剂生效'] });
+        else if (info.phase === 'special') {
+            rows.push({ key: 'cycle', label: '周期', lines: [[specialChip(info), str(a.intensity)].filter(Boolean).join(' · ')] });
+            const desc = dropTail(str(info.description));
+            if (desc) rows.push({ key: 'state', label: '状态', lines: [desc] });
+        }
+        withAboId(rows, info, actual);
+        const m = info.menstrual && typeof info.menstrual === 'object' ? info.menstrual : null;
+        if (m) for (const r of cycleSent({ ...m, lactation: '' }, actual, cycle)) rows.push({ ...r, key: 'menstrual-' + r.key, label: r.key === 'cycle' ? '月经' : r.key === 'state' ? '月经状态' : r.label });
+        return rows;
+    }
+    // 身份一行：只列本次原文里真的写了的身份、信息素与标记；插在周期行之后
+    function withAboId(rows, info, actual) {
+        if (!aboInfo(info)) return rows;
+        const a = info.abo, s = String(actual || ''), role = ABO_ROLE_LABELS[a.role];
+        if (!role || !s.includes(role)) return rows;
+        const scent = a.role !== 'beta' && str(a.scent) && s.includes(str(a.scent)) ? `信息素 ${str(a.scent)}` : '';
+        const mark = ABO_MARK_TEXT[a.mark] && s.includes(ABO_MARK_TEXT[a.mark]) ? ABO_MARK_TEXT[a.mark] : '';
+        const i = rows.findIndex(r => r.key === 'cycle');
+        rows.splice(i < 0 ? 0 : i + 1, 0, { key: 'abo', label: '身份', lines: [[role, scent, mark].filter(Boolean).join(' · ')] });
+        return rows;
     }
     // 泌乳：宿主 cycleInfo.lactation 为已启用的状态文字；只有真的写进本次发送内容时列一次
     function withLact(rows, info, actual) {
@@ -1204,7 +1268,8 @@ export function mountUI(api) {
     // 特殊周期：阶段名 · 阶段第几天
     const specialChip = info => [str(info.phaseName) || '周期', Number.isFinite(info.phaseDay) ? `第${info.phaseDay}天` : ''].filter(Boolean).join(' · ');
     // 细栏：经期显示第几天；其他阶段显示距下次经期天数，避免“D23”被看成日期
-    function cycleChipText(info, cycle = C()) {
+    function cycleChipText(info, cycle = C(), wide = false) {
+        if (aboInfo(info)) return aboChipText(info, cycle, wide);
         if (info.phase === 'special') return specialChip(info);
         const name = phaseText(info);
         if (info.phase === 'period' && Number.isFinite(info.day)) return `${name} · 第${info.day}天`;
@@ -1212,6 +1277,24 @@ export function mountUI(api) {
         return name;
     }
     const pregChip = p => pregAgeText(p, 'short');
+    // ABO 细栏：首阶段写第几天（状态栏再附强度），其余阶段写距下次首阶段几天；抑制剂生效时写“抑制中”。
+    // 同时开着月经且正在经期时附一句；Beta 没有特殊周期，只有身份或月经
+    const aboFirst = (cycle, role) => str(aboProfileOf(cycle, role)?.stages?.[0]?.name) || '首阶段';
+    const mensesOf = info => (info?.menstrual && typeof info.menstrual === 'object' && !info.menstrual.pregnancy ? info.menstrual : null);
+    const periodNow = info => info?.phase === 'period' || mensesOf(info)?.phase === 'period';
+    function aboChipText(info, cycle, wide) {
+        const a = info.abo, role = ABO_ROLE_LABELS[a.role] || '', m = mensesOf(info);
+        let main = '';
+        if (a.suppressed === true) main = `${role} · 抑制中`;
+        else if (info.phase === 'special') {
+            main = a.daysUntil === 0 || a.active === true || !Number.isFinite(a.daysUntil)
+                ? [specialChip(info), wide ? str(a.intensity) : ''].filter(Boolean).join(' · ')
+                : `${str(info.phaseName) || '周期'} · 距${aboFirst(cycle, a.role)}${a.daysUntil}天`;
+        }
+        if (!main && m?.phase) return cycleChipText(m, cycle);
+        const period = m?.phase === 'period' && Number.isFinite(m.day) ? `${phaseText(m)}第${m.day}天` : '';
+        return [main || role, period].filter(Boolean).join(' · ');
+    }
     function renderBar() {
         const s = S();
         const want = s.enabled !== false && s.barEnabled !== false;
@@ -1244,7 +1327,7 @@ export function mountUI(api) {
             const p = pregOf(info, shown.cycle);
             const text = p ? pregChip(p) : cycleChipText(info, shown.cycle);
             // 玩家关闭、只显示角色时带上角色名，点开直接编辑这份档案
-            const b = actBtn(shown.name ? `${shown.name} · ${text}` : text, 'popup', 'cycle', 'rc-chip rc-cycle' + (info.phase === 'period' && !p ? ' rc-period' : ''), shown.name ? `${shown.name}的周期` : '周期');
+            const b = actBtn(shown.name ? `${shown.name} · ${text}` : text, 'popup', 'cycle', 'rc-chip rc-cycle' + (periodNow(info) && !p ? ' rc-period' : ''), shown.name ? `${shown.name}的周期` : '周期');
             if (shown.owner === 'character') b.setAttribute('data-rc-owner', 'character');
             chips.push(b);
         }
@@ -1275,8 +1358,8 @@ export function mountUI(api) {
         if (info && typeof info === 'object') {
             const p = pregOf(info, shown.cycle);
             // 状态栏比细栏宽松：孕周后附阶段名；只显示角色时带名
-            const text = p ? [pregChip(p), stageNameOf(p)].filter(Boolean).join(' · ') : cycleChipText(info, shown.cycle);
-            main.push(['cycle', shown.name ? `${shown.name} · ${text}` : text, 'cycle', shown.name ? `${shown.name}的周期` : '周期', info.phase === 'period' && !p, shown.owner]);
+            const text = p ? [pregChip(p), stageNameOf(p)].filter(Boolean).join(' · ') : cycleChipText(info, shown.cycle, true);
+            main.push(['cycle', shown.name ? `${shown.name} · ${text}` : text, 'cycle', shown.name ? `${shown.name}的周期` : '周期', periodNow(info) && !p, shown.owner]);
         }
         if (weatherOn()) {
             const w = barWeather(state?.weather)[0];
@@ -1755,7 +1838,10 @@ export function mountUI(api) {
             // 月历：平时与细栏同一份（玩家优先）；进阶模式两份都开时跟随正在编辑的档案并标名，可在图例上一键改看另一人
             const shown = s.cycleEnabled !== false ? calendarProfile() : { info: null, cycle: {}, name: '' };
             const sInfo = shown.info;
-            const marks = !sInfo ? new Map() : sInfo.phase === 'special' ? specialMarks(sInfo, shown.cycle, story) : cycleMarks(sInfo, shown.cycle);
+            const isAbo = aboInfo(sInfo);
+            const marks = !sInfo ? new Map() : isAbo ? aboMarks(sInfo, shown.cycle, story) : sInfo.phase === 'special' ? specialMarks(sInfo, shown.cycle, story) : cycleMarks(sInfo, shown.cycle);
+            // ABO 同时开着月经：经期另用一份标记，同一天两种标记叠加显示，不互相覆盖
+            const mMarks = isAbo && mensesOf(sInfo) ? cycleMarks(mensesOf(sInfo), shown.cycle) : new Map();
             // 孕期不标经期与排卵，只在月历上标出预产期；孕龄不精确时不标
             const cp = sInfo ? pregOf(sInfo, shown.cycle) : null;
             const due = cp && pregExact(cp) && toDays(cp.dueDate) != null ? cp.dueDate : null;
@@ -1781,6 +1867,8 @@ export function mountUI(api) {
                     const cls = ['rc-cell'];
                     const mk = marks.get(toDays(d));
                     if (mk) cls.push('rc-' + mk);
+                    const mk2 = mMarks.get(toDays(d));
+                    if (mk2 && !cp) cls.push('rc-' + mk2);
                     if (d === story) cls.push('rc-today');
                     if (d === ui.selected && !picking) cls.push('rc-sel');
                     if (picking && d === ymdDate(ui.storyPick)) cls.push('rc-sel');
@@ -1828,6 +1916,10 @@ export function mountUI(api) {
                     : cp
                         ? (due ? el('span', { class: 'rc-lg rc-due', text: `预产期 ${shortDate(due)}` }) : null)
                         : sInfo.postpartum === true ? null
+                        : isAbo
+                            ? [marks.size ? [el('span', { class: 'rc-lg rc-abo', text: aboFirst(shown.cycle, sInfo.abo.role) }), el('span', { class: 'rc-lg rc-abopred', text: '预计' })] : null,
+                                mMarks.size ? [el('span', { class: 'rc-lg rc-period', text: '经期' }), el('span', { class: 'rc-lg rc-pred', text: '预计经期' }),
+                                    shown.cycle?.ovulationEnabled ? el('span', { class: 'rc-lg rc-ovu', text: '排卵' }) : null] : null]
                         : sInfo.phase === 'special'
                             ? (marks.size ? [el('span', { class: 'rc-lg rc-special', text: str(specialOf(shown.cycle, SPECIAL_KINDS.includes(sInfo.kind) ? sInfo.kind : kindOf(shown.cycle))?.stages[0]?.name) || '首阶段' }), el('span', { class: 'rc-lg rc-spred', text: '预计' })] : null)
                         : [el('span', { class: 'rc-lg rc-period', text: '经期' }), el('span', { class: 'rc-lg rc-pred', text: '预计' }),
@@ -1880,7 +1972,8 @@ export function mountUI(api) {
         });
     }
     // 起始日字段（经期开始、特殊周期首阶段开始共用）：草稿 ui.anchor 带 key，只在同一字段上展开，换类型或档案即收起
-    function datePicker({ key, label, saved, write }) {
+    // auto：未手填时显示的自动起点（只显示，不写入）；follow：清除手填后恢复跟随；extra(a, save)：展开时附加的一行（如 ABO 的“距下次几天”）
+    function datePicker({ key, label, saved, write, auto = null, follow = false, extra = null }) {
         const story = toDays(state?.storyDate) != null ? state.storyDate : null;
         const a = ui.anchor && ui.anchor.key === key ? ui.anchor : null;
         const close = () => { ui.anchor = null; refresh(); };
@@ -1891,8 +1984,8 @@ export function mountUI(api) {
         if (!a) {
             return el('div', { class: 'rc-anchor' },
                 el('button', { type: 'button', class: 'rc-datefield', 'aria-expanded': 'false', 'aria-label': label,
-                    onclick: () => { ui.anchor = { ...ymdParts(saved || story, defaultStoryYear(state)), key }; refresh(); } },
-                    el('span', { class: 'rc-field-label', text: `${label} ` + (fullDate(saved) || '未填') }),
+                    onclick: () => { ui.anchor = { ...ymdParts(saved || auto || story, defaultStoryYear(state)), key }; refresh(); } },
+                    el('span', { class: 'rc-field-label', text: `${label} ` + (fullDate(saved) || (fullDate(auto) ? `${fullDate(auto)}（自动）` : '未填')) }),
                     el('span', { class: 'rc-datefield-icon', 'aria-hidden': 'true', text: '▾' })),
                 eraNote);
         }
@@ -1901,9 +1994,10 @@ export function mountUI(api) {
             el('div', { class: 'rc-row rc-center rc-anchor-row' },
                 ymdInputs(a, null, label),
                 btn('保存', () => { const d = ymdDate(a); if (!d) { ui.msg = YMD_MSG; refresh(); return; } save(d); }, 'rc-primary')),
+            extra ? extra(a, save) : null,
             eraNote,
             el('div', { class: 'rc-row rc-end' },
-                saved ? btn('清除', () => actC(async () => { await write(null); ui.anchor = null; }, '已清除'), 'rc-link') : null,
+                saved ? btn(follow ? '清除手填' : '清除', () => actC(async () => { await write(null); ui.anchor = null; }, follow ? '已恢复跟随' : '已清除'), 'rc-link') : null,
                 story ? btn('剧情今天', () => save(story), 'rc-ghost', '使用剧情今天') : null,
                 btn('取消', close, 'rc-ghost')));
     }
@@ -1992,7 +2086,7 @@ export function mountUI(api) {
     }
     // 切换编辑对象：只换编辑档案，不改实际发送；先丢掉另一人的未保存草稿与对话框。排队执行，先前的保存仍落在原档案
     function clearOwnerLocal() {
-        ui.anchor = null; ui.pregReg = null; ui.pregEnd = false; ui.pregResult = null; ui.discOpen = false; ui.scheme = null; ui.specialAsk = null;
+        ui.anchor = null; ui.pregReg = null; ui.pregEnd = false; ui.pregResult = null; ui.discOpen = false; ui.scheme = null; ui.specialAsk = null; ui.aboSupDays = undefined;
         if (ui.drafts) for (const k of Object.keys(ui.drafts)) if (k.startsWith('cycle:')) delete ui.drafts[k];
     }
     function selectOwner(id) {
@@ -2008,11 +2102,13 @@ export function mountUI(api) {
     }
     const cycleModeLabels = () => (isChar() ? CHAR_MODE_LABELS : MODE_LABELS);
     const specialReady = () => typeof cycleModule.getSpecialProfile === 'function' || !!cycleModule.SPECIAL_PRESETS;
-    // 周期类型：常规 / 自定义；只在进阶模式出现，周期模块不支持时也不出现。只写 kind，各自的设置互不覆盖
+    // 周期类型：常规 / 自定义 / ABO；只在进阶模式出现，周期模块不支持的类型不出现。只写 kind，各自的设置互不覆盖
+    const kindLabels = () => Object.fromEntries(Object.entries(CYCLE_KIND_LABELS).filter(([k]) => k === 'regular' || (k === 'custom' && specialReady()) || (k === 'abo' && aboReady())));
     function kindRow(c) {
-        if (!adv() || !specialReady()) return null;
+        const labels = adv() ? kindLabels() : null;
+        if (!labels || Object.keys(labels).length < 2) return null;
         const k = kindOf(c);
-        return optRow('周期类型', k, CYCLE_KIND_LABELS, x => { if (x !== k) { ui.anchor = null; ui.specialAsk = null; setC({ kind: x }); } }, 'rc-kind');
+        return optRow('周期类型', k, labels, x => { if (x !== k) { ui.anchor = null; ui.specialAsk = null; setC({ kind: x }); } }, 'rc-kind');
     }
     function renderCycleBody() {
         const s = S(), c = C(), info = state?.cycleInfo;
@@ -2028,6 +2124,7 @@ export function mountUI(api) {
         const postpartum = info?.postpartum === true || (!info && c.lactation?.postpartum === true);
         // 自定义周期另有一页（仅进阶模式）：不显示经期、排卵、经期提醒与阶段概率
         const kind = adv() ? kindOf(c) : 'regular';
+        if (kind === 'abo') return renderAbo(c, info, preg, story, postpartum);
         if (kind !== 'regular' && specialOf(c, kind)) return renderSpecial(c, kind, info, preg, story, postpartum);
         if (postpartum) {
             // 产后尚未恢复：不推算经期与排卵；在下面“上次经期开始”填出生当天或之后的新经期即恢复
@@ -2257,6 +2354,188 @@ export function mountUI(api) {
         out.push(tell);
         out.push(pregCard(c, preg, story, true));
         return out;
+    }
+    // ---------- ABO（仅进阶模式） ----------
+    // 设置按字段小量写入 cycle.abo；信息素、标记、抑制剂传 'auto' 恢复自动识别
+    const setAbo = patch => setC({ abo: patch });
+    // 某个身份的阶段：只传 abo.profiles[role]（手填起始日 + 阶段 + 各段天数之和）；执行时才读最新状态，连续修改不互相覆盖
+    function aboWrite(role, fn) {
+        const cur = role === 'beta' ? null : aboProfileOf(C(), role);
+        if (!cur || !cur.stages.length) return Promise.resolve();
+        const next = fn({ ...cur, stages: cur.stages.map(x => ({ ...x })) });
+        const stages = next.stages.slice(0, STAGE_MAX).map(x => ({ name: str(x.name) || '阶段', days: clampNum(x.days, 1, STAGE_DAYS_MAX, 1), description: str(x.description), intensity: str(x.intensity) }));
+        return api.updateCycle({ abo: { profiles: { [role]: { anchorDate: toDays(next.anchorDate) != null ? next.anchorDate : null, length: stages.reduce((n, x) => n + x.days, 0), stages } } } });
+    }
+    const setAboStages = (role, fn) => act(guardCycle(() => aboWrite(role, fn)), '', { queue: true });
+    const aboStageList = s => JSON.stringify((Array.isArray(s) ? s : []).map(x => [str(x?.name), Number(x?.days), str(x?.description), str(x?.intensity)]));
+    // 已改成手动的项旁边放“恢复自动”
+    const autoBtn = (key, label) => btn('恢复自动', () => setAbo({ [key]: 'auto' }), 'rc-link rc-abo-auto', `${label}恢复自动`);
+    function renderAbo(c, info, preg, story, postpartum) {
+        const out = [], owner = ownerOf(state);
+        const set = aboSettingsOf(c, owner);
+        const role = aboRoleOf(c, info, owner);
+        const live = aboInfo(info) && !postpartum ? info : null;
+        const a = live?.abo || {};
+        const prof = role === 'beta' ? null : aboProfileOf(c, role);
+        const stages = prof?.stages || [];
+        const first = str(stages[0]?.name) || '首阶段';
+        const manual = c.abo?.manual && typeof c.abo.manual === 'object' ? c.abo.manual : {};
+        const m = mensesOf(live);
+        const withPeriod = set.withPeriod === true;
+        const needDate = role !== 'beta' || withPeriod;
+        if (postpartum) {
+            out.push(el('div', { class: 'rc-card rc-sum rc-postpartum' },
+                el('div', { class: 'rc-big', text: str(info?.phaseName) || '产后' }),
+                str(info?.description) ? el('div', { class: 'rc-preg-desc', text: str(info.description) }) : null,
+                (prof && stages.length) || withPeriod ? el('small', { class: 'rc-hint', text: '新一轮开始时，在下面填开始日，周期就恢复推算。' }) : null));
+        } else {
+            const special = live?.phase === 'special';
+            const lines = [];
+            if (a.suppressed === true) lines.push(`抑制剂生效${toDays(a.suppressantUntil) != null ? ` · 至${shortDate(a.suppressantUntil)}` : ''}`);
+            if (special) {
+                const day = [Number.isFinite(live.phaseDay) ? `本阶段第${live.phaseDay}天` : '', a.suppressed === true ? '' : str(a.intensity)].filter(Boolean).join(' · ');
+                if (day) lines.push(day);
+                const nextName = str(live.nextPhaseName);
+                if (nextName && toDays(live.nextPhaseDate) != null) lines.push(`下一阶段 ${nextName} · ${shortDate(live.nextPhaseDate)}`);
+                if (Number.isFinite(a.daysUntil) && a.daysUntil > 0 && nextName !== first) lines.push(`距下次${first} ${a.daysUntil} 天`);
+            }
+            if (m?.phase) lines.push(`月经 · ${cycleChipText(m, c)}`);
+            out.push(el('div', { class: 'rc-card rc-sum rc-abo-sum', 'data-role': role },
+                el('div', { class: 'rc-row rc-center rc-between rc-abo-head' },
+                    el('div', { class: 'rc-big', text: special ? str(live.phaseName) || first : ABO_ROLE_LABELS[role] }),
+                    special ? el('span', { class: 'rc-tag rc-abo-role', text: ABO_ROLE_LABELS[role] }) : null),
+                lines.map(t => el('div', { class: 'rc-cycle-line', text: t })),
+                special && a.suppressed !== true && str(live.description) ? el('div', { class: 'rc-preg-desc', text: str(live.description) }) : null,
+                !story && needDate ? el('small', { class: 'rc-hint', text: '有剧情日后即可推算。' }) : null,
+                !story && needDate ? el('div', { class: 'rc-row' }, btn('去设剧情日', goStory, 'rc-ghost')) : null));
+        }
+        const lact = lactationBlock(c);
+        if (lact) out.push(lact);
+        // 常用项：类型、身份、首阶段开始日与抑制剂
+        const inferred = toDays(c.abo?.inferredAnchorDate) != null ? c.abo.inferredAnchorDate : null;
+        out.push(el('div', { class: 'rc-card rc-basics rc-abo-basics', 'data-role': role },
+            kindRow(c),
+            optRow('身份', role, ABO_ROLE_LABELS, x => { if (x !== role) { ui.anchor = null; ui.specialAsk = null; setAbo({ role: x }); } }, 'rc-abo-role-opt'),
+            prof && stages.length ? datePicker({ key: `abo:${role}`, label: `${first}开始`, saved: prof.anchorDate, auto: inferred, follow: true,
+                write: d => aboWrite(role, p => ({ ...p, anchorDate: d })),
+                extra: (draft, save) => (story ? el('div', { class: 'rc-row rc-center rc-abo-until' },
+                    el('span', { class: 'rc-field-label', text: '距下次还有' }),
+                    labeled(el('input', { class: 'rc-input rc-num', type: 'text', inputmode: 'numeric', maxlength: '3', placeholder: '0', value: draft.until ?? '',
+                        oninput: e => {
+                            const v = String(e.target.value ?? '').replace(/\D/g, '').slice(0, 3);
+                            if (v !== e.target.value) e.target.value = v;
+                            draft.until = v; draft.touched = true;
+                        } }), '距下次天数'),
+                    el('span', { class: 'rc-unit', text: '天' }),
+                    btn('按天数设', () => {
+                        const raw = String(draft.until ?? '').trim(), n = /^\d{1,3}$/.test(raw) ? +raw : NaN;
+                        if (!(n >= 0 && n < prof.length)) { ui.msg = `请填 0 到 ${prof.length - 1} 的整数，0 表示今天开始。`; refresh(); return; }
+                        save(addDays(story, n));
+                    }, 'rc-ghost', '按距下次天数设开始日')) : null) }) : null,
+            prof && !prof.anchorDate && !inferred && !postpartum ? el('small', { class: 'rc-hint', text: '不填也会先按默认起点推算。' }) : null,
+            role !== 'beta' ? aboSuppressBlock(set, a, manual, story) : null));
+        // 信息素与标记：自动识别的值直接显示，改了即为手动，可恢复自动
+        const scentIn = role !== 'beta' ? labeled(el('input', { class: 'rc-input rc-grow rc-abo-scent', type: 'text', maxlength: '40', placeholder: '如：雪松、白桃', value: set.scent || '',
+            onchange: e => {
+                const v = String(e.target.value || '').trim().slice(0, 40);
+                if (v !== (set.scent || '')) setAbo({ scent: v });
+            } }), '信息素') : null;
+        out.push(el('div', { class: 'rc-card rc-abo-id', 'data-role': role },
+            scentIn ? el('div', { class: 'rc-row rc-center rc-abo-scent-row' },
+                el('span', { class: 'rc-field-label', text: '信息素' }), scentIn,
+                manual.scent === true ? autoBtn('scent', '信息素') : set.scent ? el('span', { class: 'rc-tag', text: '自动' }) : null) : null,
+            el('div', { class: 'rc-row rc-center rc-abo-mark-row' },
+                optRow('标记', Object.hasOwn(ABO_MARK_LABELS, set.mark) ? set.mark : 'none', ABO_MARK_LABELS, x => { if (x !== set.mark) setAbo({ mark: x }); }, 'rc-abo-mark'),
+                manual.mark === true ? autoBtn('mark', '标记') : null)));
+        // 月经：默认关；开启后按这份档案的常规经期设置单独推算，与 ABO 阶段可以重合
+        out.push(el('div', { class: 'rc-card rc-abo-menses' },
+            toggle('同时有月经', withPeriod, v => setAbo({ withPeriod: v })),
+            withPeriod ? [anchorPicker(c),
+                el('div', { class: 'rc-row' },
+                    field('周期(天)', el('input', { class: 'rc-input', type: 'number', min: '14', max: '90', inputmode: 'numeric', value: c.length ?? 28, onchange: e => setC({ length: clampNum(e.target.value, 14, 90, 28) }) })),
+                    field('经期(天)', el('input', { class: 'rc-input', type: 'number', min: '1', max: '14', inputmode: 'numeric', value: c.periodLength ?? 5, onchange: e => setC({ periodLength: clampNum(e.target.value, 1, 14, 5) }) })))] : null));
+        const cMode = c.mode || 'notice';
+        const tell = el('div', { class: 'rc-card rc-tell' },
+            el('b', { text: '怎么告诉角色' }),
+            modeBlock('cycle', cMode, t => api.updateCycle({ templates: withTemplate(c.templates, cMode, t) }), cycleModeLabels()));
+        out.push(tell);
+        if (postpartum) return out;
+        if (prof && stages.length) out.push(aboStagesFold(role, prof, live));
+        out.push(pregCard(c, preg, story, true));
+        return out;
+    }
+    // 抑制剂：从剧情今天起生效，可填持续天数；生效中可停止；手动改过可恢复自动
+    function aboSuppressBlock(set, a, manual, story) {
+        const on = a.suppressed === true;
+        const dflt = Number.isInteger(set.suppressant?.days) && set.suppressant.days > 0 ? set.suppressant.days : 1;
+        const status = on ? '生效中' : '未用';
+        return el('div', { class: 'rc-abo-sup' },
+            el('div', { class: 'rc-row rc-center rc-abo-sup-row' },
+                el('span', { class: 'rc-field-label', text: '抑制剂' }),
+                el('span', { class: 'rc-abo-sup-state', role: 'status', text: status }),
+                on ? btn('停止', () => setAbo({ suppressant: null }), 'rc-ghost', '停止抑制剂') : [
+                    labeled(el('input', { class: 'rc-input rc-num rc-abo-sup-days', type: 'number', min: '1', max: '365', step: '1', inputmode: 'numeric', value: String(ui.aboSupDays ?? dflt),
+                        oninput: e => { ui.aboSupDays = e.target.value; } }), '抑制剂天数'),
+                    el('span', { class: 'rc-unit', 'aria-hidden': 'true', text: '天' }),
+                    btn('今天起用', () => {
+                        if (!story) { ui.msg = '先设剧情日期'; refresh(); return; }
+                        const n = clampNum(ui.aboSupDays ?? dflt, 1, 365, dflt);
+                        ui.aboSupDays = undefined;
+                        setAbo({ suppressant: { date: story, days: n } });
+                    }, 'rc-ghost', '从剧情今天起用抑制剂')],
+                manual.suppressant === true ? autoBtn('suppressant', '抑制剂') : null));
+    }
+    // ABO 阶段（低频，默认收起）：名称、天数、强度、状态都可改；1–12 段，每段 1–365 天；可恢复本身份的预设
+    function aboStagesFold(role, prof, live) {
+        const stages = prof.stages;
+        let cur = -1;
+        if (live?.phase === 'special' && Number.isFinite(live.day)) {
+            let acc = 0;
+            for (let i = 0; i < stages.length; i++) { acc += stages[i].days; if (live.day <= acc) { cur = i; break; } }
+        }
+        const preset = Array.isArray(cycleModule.ABO_PRESETS?.[role]?.stages) ? cycleModule.ABO_PRESETS[role].stages : null;
+        const isPreset = !preset || aboStageList(stages) === aboStageList(preset);
+        const edit = (i, k, v) => setAboStages(role, p => { if (p.stages[i]) p.stages[i][k] = v; return p; });
+        const stageRow = (s, i) => el('div', { class: 'rc-stage' + (i === cur ? ' rc-cur' : ''), 'data-stage': String(i) },
+            el('div', { class: 'rc-row rc-center rc-stage-row' },
+                labeled(el('input', { class: 'rc-input rc-grow rc-stage-name', type: 'text', maxlength: '12', placeholder: preset?.[i]?.name || `阶段${i + 1}`, value: s.name,
+                    onchange: e => {
+                        const v = String(e.target.value || '').trim().slice(0, 12);
+                        if (!v) { e.target.value = s.name; ui.msg = '阶段名称不能为空'; refresh(); return; }
+                        if (v !== s.name) edit(i, 'name', v);
+                    } }), '阶段名称'),
+                labeled(el('input', { class: 'rc-input rc-num rc-stage-days', type: 'number', min: '1', max: String(STAGE_DAYS_MAX), step: '1', inputmode: 'numeric', value: s.days,
+                    onchange: e => {
+                        const v = clampNum(e.target.value, 1, STAGE_DAYS_MAX, s.days);
+                        e.target.value = String(v);
+                        if (v !== s.days) edit(i, 'days', v);
+                    } }), '阶段天数'),
+                el('span', { class: 'rc-unit', 'aria-hidden': 'true', text: '天' }),
+                btn('×', () => setAboStages(role, p => { if (p.stages.length > 1) p.stages.splice(i, 1); return p; }), 'rc-icon', `删除${s.name}`, stages.length <= 1)),
+            labeled(el('input', { class: 'rc-input rc-stage-intensity', type: 'text', maxlength: '12', placeholder: '强度，如：强烈', value: s.intensity || '',
+                onchange: e => {
+                    const v = String(e.target.value || '').trim().slice(0, 12);
+                    if (v !== (s.intensity || '')) edit(i, 'intensity', v);
+                } }), '阶段强度'),
+            labeled(el('textarea', { class: 'rc-input rc-desc-input', rows: '2', maxlength: '160', placeholder: '这段时间的状态，可留空', value: s.description || '',
+                onchange: e => {
+                    const v = String(e.target.value || '').trim().slice(0, 160);
+                    if (v !== (s.description || '')) edit(i, 'description', v);
+                } }), '阶段描述'));
+        const askKey = `abo:${role}`, ask = ui.specialAsk === askKey;
+        const reset = () => { ui.specialAsk = null; setAboStages(role, p => ({ ...p, stages: preset.map(x => ({ name: x.name, days: x.days, description: x.description, intensity: x.intensity })) })); };
+        return foldAs('abo-stages', `阶段 · 一轮 ${prof.length} 天`,
+            el('div', { class: 'rc-abo-stages', 'data-role': role },
+                stages.map(stageRow),
+                el('div', { class: 'rc-row rc-center rc-between rc-stage-acts' },
+                    btn('＋ 添加阶段', () => setAboStages(role, p => { if (p.stages.length < STAGE_MAX) p.stages.push({ name: `阶段${p.stages.length + 1}`, days: 3, description: '', intensity: '' }); return p; }), 'rc-ghost', null, stages.length >= STAGE_MAX),
+                    !isPreset && !ask ? btn('恢复预设', () => { ui.specialAsk = askKey; refresh(); }, 'rc-link', '恢复预设阶段') : null),
+                ask && !isPreset ? el('div', { class: 'rc-confirm', role: 'group', 'aria-label': '确认恢复预设' },
+                    el('span', { text: '把阶段换回预设？起始日不变。' }),
+                    el('div', { class: 'rc-row rc-end' },
+                        btn('取消', () => { ui.specialAsk = null; refresh(); }, 'rc-ghost'),
+                        btn('恢复', reset, 'rc-primary'))) : null,
+                el('small', { class: 'rc-hint', text: `每段 1–${STAGE_DAYS_MAX} 天，最多 ${STAGE_MAX} 段。` })));
     }
     // 验孕棒结果只属于点击时的聊天、剧情日与档案；换日、换聊天、换档案、改设置或结束后不再显示
     const pregResultNow = () => (ui.pregResult && ui.pregResult.scope === ui.wxScope && ui.pregResult.date === (state?.storyDate ?? null)
@@ -2903,7 +3182,7 @@ export function mountUI(api) {
             el('div', { class: 'rc-row rc-center rc-scheme-new' }, name, btn('保存当前', saveNew, 'rc-primary')),
             sc.note ? el('small', { class: 'rc-hint rc-scheme-note', role: 'status', text: sc.note }) : null,
             rows.length ? el('div', { class: 'rc-scheme-list' }, rows) : null,
-            el('small', { class: 'rc-hint', text: '只存周期、阶段、反应、怀孕概率、发现方式、模板和泌乳开始月；不含日期、孕期记录和发送开关。套用的是副本。' }));
+            el('small', { class: 'rc-hint', text: '只存周期、阶段、反应、怀孕概率、发现方式、模板和泌乳开始月，ABO 另存身份、信息素和月经开关；不含日期、标记、抑制剂、孕期记录和发送开关。套用的是副本。' }));
     }
     function renderSettings() {
         const s = S();
@@ -3293,6 +3572,7 @@ export function mountUI(api) {
         return eventDirty(ui.editing) || connDirty(ui.conn) || draftsDirty() || onboardDirty() || modelDraftsDirty() || weatherDirty()
             || !!ui.anchor?.touched || !!ui.storyPick?.touched || !!ui.pregReg?.touched // 已输入但未保存的年月日与孕周
             || !!String(ui.scheme?.name ?? '').trim() // 未保存的方案名称
+            || (ui.aboSupDays !== undefined && String(ui.aboSupDays).trim() !== '') // 未用的抑制剂天数
             || (typeof ui.bgDraft === 'string' && ui.bgDraft.trim() !== (typeof S().backgroundGuidance === 'string' && S().backgroundGuidance.trim() ? S().backgroundGuidance.trim() : str(state?.defaultBackgroundGuidance))); // 叙事提示草稿
     }
     function modelDraftsDirty() {

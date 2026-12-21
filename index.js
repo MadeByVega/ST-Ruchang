@@ -4,21 +4,21 @@ import * as stScript from '/script.js';
 import * as stGroup from '/scripts/group-chats.js';
 import * as stExtensions from '/scripts/extensions.js';
 import * as stOpenAI from '/scripts/openai.js';
-import * as uiModule from './ui.js?v=0.1.22';
-import { getCycleInfo, buildInjection, getPromptView, lactationTiming } from './cycle.js?v=0.1.22';
-import { deriveTimeline, deriveTimelineWithMessageDates, fingerprint, messagesHash, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.22';
-import { settings, globalData, chatData, cycleData, characterProfileData, characterCycleData } from './storage.js?v=0.1.22';
-import { recognize, CUSTOM_PREFIX } from './smart.js?v=0.1.22';
-import { createCustomConnections } from './custom-connections.js?v=0.1.22';
-import { currentPregnancySnapshot, currentPregnancyIdentity, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, tryManualPregnancy, pregnancyOpportunityOwner } from './pregnancy.js?v=0.1.22';
-import { getDatePromptView } from './date-prompt.js?v=0.1.22';
-import { createUpdateReloadGuard } from './update-reload.js?v=0.1.22';
-import { expectedLines, checkAssembled } from './request-check.js?v=0.1.22';
-import { createUpdateChecker } from './update-check.js?v=0.1.22';
-import { listModels, getSavedProfile } from './models.js?v=0.1.22';
-import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints } from './weather-context.js?v=0.1.22';
-import { readMemoryScene } from './memory-source.js?v=0.1.22';
-import { cycleSchemeSnapshot, applyCycleSchemeSnapshot } from './cycle-schemes.js?v=0.1.22';
+import * as uiModule from './ui.js?v=0.1.23';
+import { getCycleInfo, buildInjection, getPromptView, lactationTiming } from './cycle.js?v=0.1.23';
+import { deriveTimeline, deriveTimelineWithMessageDates, fingerprint, messagesHash, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.23';
+import { settings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, detectProfileScent, extractAboTableSchema } from './storage.js?v=0.1.23';
+import { recognize, CUSTOM_PREFIX } from './smart.js?v=0.1.23';
+import { createCustomConnections } from './custom-connections.js?v=0.1.23';
+import { currentPregnancySnapshot, currentPregnancyIdentity, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, tryManualPregnancy, pregnancyOpportunityOwner } from './pregnancy.js?v=0.1.23';
+import { getDatePromptView } from './date-prompt.js?v=0.1.23';
+import { createUpdateReloadGuard } from './update-reload.js?v=0.1.23';
+import { expectedLines, checkAssembled } from './request-check.js?v=0.1.23';
+import { createUpdateChecker } from './update-check.js?v=0.1.23';
+import { listModels, getSavedProfile } from './models.js?v=0.1.23';
+import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints } from './weather-context.js?v=0.1.23';
+import { readMemoryScene } from './memory-source.js?v=0.1.23';
+import { cycleSchemeSnapshot, applyCycleSchemeSnapshot } from './cycle-schemes.js?v=0.1.23';
 
 const context = () => SillyTavern.getContext();
 const customConnections=createCustomConnections(context,()=>stUser.accountsEnabled && !stUser.currentUser ? null : (stUser.getCurrentUserHandle?.() || stUser.currentUser?.handle || 'default-user'));
@@ -69,7 +69,7 @@ function putLactationPreference(data,c,startMonth,persona=user_avatar) {
 }
 function cycleSchemes(c) {
     const schemes=globalData(c).cycleSchemes;
-    return Array.isArray(schemes)?schemes.filter(x=>x && typeof x.id==='string' && typeof x.name==='string' && x.snapshot && typeof x.snapshot==='object' && (x.snapshot.kind==null || x.snapshot.kind==='regular' || (settings(c).advancedMode===true && x.snapshot.kind==='custom'))):[];
+    return Array.isArray(schemes)?schemes.filter(x=>x && typeof x.id==='string' && typeof x.name==='string' && x.snapshot && typeof x.snapshot==='object' && (x.snapshot.kind==null || x.snapshot.kind==='regular' || (settings(c).advancedMode===true && ['custom','abo'].includes(x.snapshot.kind)))):[];
 }
 function relevantLactation(record,identity) {
     if(!record)return null;
@@ -86,6 +86,7 @@ export const DEFAULT_BACKGROUND_GUIDANCE='这些状态只作剧情背景，不�
 let view, cachedKey='', cachedTimeline, weatherKey='', weatherEngine=null, weatherMonths=new Map(), seenChat=null, seenEvents=new Set(), observedChat=null, observedCount=0, recognizing=0, reloadGuard, updateChecker, requestCheck=null, requestCheckChat=null, activeRequest=null;
 let memoryKey='', memoryScene=null, memoryRevision=0, memoryEventKey='', memoryRefreshPending=false, memoryReading=false;
 const storyPregnancyCache={user:{key:'',value:null},character:{key:'',value:null}};
+let aboStoryCacheKey='',aboStoryCache=null;
 let pregnancyDateScope='',pregnancyDateCache={user:null,character:null};
 let publishedTail='',lateRefreshPending=false;
 function tailSignature(c) {
@@ -170,6 +171,18 @@ function state() {
     const key=JSON.stringify([chatKey(c),hash,roles,anchor,anchorSource,lock,memory,birthdayNames]);
     if (cachedKey!==key) { cachedTimeline=deriveTimelineWithMessageDates(c.chat,anchor,anchorSource,lock,true,memory,birthdayNames); cachedKey=key; }
     const result=cachedTimeline;
+    // One cached local pass for both profiles; it never writes inferred facts.
+    function aboInference() {
+        const userCycle=ownerAccess(c,false,'user').target;
+        const charCycle=characterIdentity(c) ? ownerAccess(c,false,'character').target : null;
+        const roleFor=(cycle,fallback)=>cycle && cycle.enabled!==false && cycle.kind==='abo'
+            ? (['alpha','omega','beta'].includes(cycle.abo?.role)?cycle.abo.role:fallback) : null;
+        const roles={user:roleFor(userCycle,'omega'),character:roleFor(charCycle,'alpha')};
+        const bookSchema=extractAboTableSchema(character?.data?.character_book?.entries);
+        const cacheKey=JSON.stringify([key,user_avatar,characterIdentity(c),names,roles,card,bookSchema]);
+        if(cacheKey!==aboStoryCacheKey) {aboStoryCache=detectAboStory({messages:c.chat,dates:result.messageDates,names,roles,card,bookSchema,today:result.storyDate});aboStoryCacheKey=cacheKey;}
+        return aboStoryCache;
+    }
     function makeProfile(id) {
         const profileAvailable=id==='user' || (opts.advancedMode===true && !!characterIdentity(c));
         if(!profileAvailable)return {id,name:names.character,available:false,cycle:{enabled:false},cycleInfo:null,pregnancyVariationKey:null,cycleSharingSuppressed:false,discoveryPartnerName:names.user};
@@ -187,11 +200,27 @@ function state() {
                 && Number.isInteger(story.index) && result.lastStoryTimeAdvance>story.index)story={...story,historical:true};
         }
         // Advanced data remains stored; the ordinary view never exposes or changes it.
-        const {kind:storedKind,specialProfiles:storedSpecial,...ordinaryCycle}=baseCycle;
+        const {kind:storedKind,specialProfiles:storedSpecial,abo:storedAbo,...ordinaryCycle}=baseCycle;
         const custom=storedSpecial?.custom;
         const cleanCustom=custom && typeof custom==='object' && !Array.isArray(custom)
             ? Object.fromEntries(['anchorDate','length','stages'].filter(k=>Object.hasOwn(custom,k)).map(k=>[k,k==='stages' && Array.isArray(custom[k]) ? custom[k].map(stage=>Object.fromEntries(['name','days','description'].filter(field=>Object.hasOwn(stage || {},field)).map(field=>[field,stage[field]]))) : custom[k]])) : null;
-        const visibleCycle=opts.advancedMode===true ? {...ordinaryCycle,kind:storedKind==='custom'?'custom':'regular',...(cleanCustom?{specialProfiles:{custom:cleanCustom}}:{})} : {...ordinaryCycle,kind:'regular'};
+        const visibleCycle=opts.advancedMode===true ? {...ordinaryCycle,kind:['custom','abo'].includes(storedKind)?storedKind:'regular',...(cleanCustom?{specialProfiles:{custom:cleanCustom}}:{})} : {...ordinaryCycle,kind:'regular'};
+        if(opts.advancedMode===true) {
+            const preferences=storedAbo && typeof storedAbo==='object' && !Array.isArray(storedAbo) ? storedAbo : {};
+            const {mark:ignoredMark,suppressant:ignoredSuppression,manual:ignoredManual,inferredAnchorDate:ignoredInference,...safe}=preferences;
+            const manual=readAboManual(profileData,persona),enabled=visibleCycle.enabled!==false && visibleCycle.kind==='abo';
+            const inferred=enabled ? aboInference()?.[id] : null;
+            const description=id==='user' ? (typeof c.personaDescription==='string'?c.personaDescription:'')
+                : [character?.description,character?.personality,character?.data?.description,character?.data?.personality].filter(x=>typeof x==='string').join('\n');
+            const autoScent=enabled ? detectProfileScent(description,id==='user'?names.user:names.character,id==='user'?names.character:names.user) : '';
+            visibleCycle.abo={...safe,role:['omega','alpha','beta'].includes(safe.role)?safe.role:(id==='user'?'omega':'alpha'),
+                scent:Object.hasOwn(safe,'scent')?safe.scent:autoScent,withPeriod:safe.withPeriod===true,
+                profiles:safe.profiles && typeof safe.profiles==='object'?structuredClone(safe.profiles):{},
+                mark:Object.hasOwn(manual,'mark')?manual.mark:(inferred?.mark||'none'),
+                suppressant:structuredClone(Object.hasOwn(manual,'suppressant')?manual.suppressant:(inferred?.suppressant||null)),
+                inferredAnchorDate:inferred?.inferredAnchorDate||null,
+                manual:{scent:Object.hasOwn(safe,'scent'),mark:Object.hasOwn(manual,'mark'),suppressant:Object.hasOwn(manual,'suppressant')}};
+        }
         const cycle={...visibleCycle,pregnancy:{...baseCycle.pregnancy,conceivedDate:pregnancySnapshot.conceivedDate,registration,story,lastKnownDate:null}};
         const pregnancyVariationKey=fingerprint(JSON.stringify(id==='user' ? [profileChatKey(profileData,c),persona] : [profileChatKey(profileData,c),characterIdentity(c),'character']));
         const pregnancyIdentity=pregnancySnapshot.identity || story?.identity || null;
@@ -226,7 +255,7 @@ function state() {
         cycle.lactation={available,postpartum,enabled:available && savedLactation?.enabled===true,description:available ? savedLactation?.description || '' : '',...timing,
             nextStartMonth:savedLactation?.enabled===true && preferredMonth!==null && preferredMonth!==timing.startMonth ? preferredMonth : null};
         cycle.postpartumPaused=postpartum && !savedLactation.periodResumed;
-        const activeSpecialAnchor=cycle.kind && cycle.kind!=='regular' ? cycle.specialProfiles?.[cycle.kind]?.anchorDate : null;
+        const activeSpecialAnchor=cycle.kind==='abo' ? cycle.abo?.profiles?.[cycle.abo.role]?.anchorDate : cycle.kind==='custom' ? cycle.specialProfiles?.custom?.anchorDate : null;
         const manualPeriod=validDate(activeSpecialAnchor) || validDate(profileData.cycle?.anchorDate) || (profileData.periodManualAnchors||[]).some(x=>x.persona===persona && validDate(x.date));
         const cycleSharingSuppressed=!!(opts.enabled && opts.cycleEnabled && cycle.enabled!==false && cycle.pregnancy?.enabled===true
             && !pregnancyIdentity && !postpartum && !manualPeriod && id==='user' && hasSuspectedStoryPregnancy(c.chat,names));
@@ -366,12 +395,21 @@ const api={
     deleteEvent(id) { const c=requireChat(), d=chatData(c); d.events=(d.events||[]).filter(e=>e.id!==id); d.tombstones ??=[]; if (!d.tombstones.includes(id)) d.tombstones.push(id); c.saveMetadataDebounced(); refresh(); },
     updateCycle(patch) {
         const c=requireChat(),opts=settings(c),before=state(),{shared,target,data,persona}=ownerAccess(c,true);
-        if(opts.advancedMode!==true) {const {kind:ignoredKind,specialProfiles:ignoredSpecial,...ordinaryPatch}=patch;patch=ordinaryPatch;}
-        else if(Object.hasOwn(patch,'kind') && !['regular','custom'].includes(patch.kind))throw new Error('周期类型无效');
+        if(opts.advancedMode!==true) {const {kind:ignoredKind,specialProfiles:ignoredSpecial,abo:ignoredAbo,...ordinaryPatch}=patch;patch=ordinaryPatch;}
+        else if(Object.hasOwn(patch,'kind') && !['regular','custom','abo'].includes(patch.kind))throw new Error('周期类型无效');
+        const inputAbo=patch.abo,aboPatch=Object.hasOwn(patch,'abo') ? mergeAboPatch(target.abo,inputAbo,validDate) : null;
+        if(aboPatch) {
+            const {abo:ignored,...remaining}=patch;patch=remaining;
+            if(['role','scent','withPeriod','profiles'].some(k=>Object.hasOwn(inputAbo,k)))patch={...patch,abo:aboPatch.preferences};
+        }
         let metadataChanged=false;
         const previousLactation=lactationRecord(data,c,persona);
         const activeKind=opts.advancedMode===true ? (patch.kind ?? target.kind) : 'regular';
-        const specialAnchor=activeKind && activeKind!=='regular' ? patch.specialProfiles?.[activeKind]?.anchorDate : undefined;
+        const activeRole=patch.abo?.role || target.abo?.role || (before.cycleOwner==='user'?'omega':'alpha');
+        const incomingAboAnchor=inputAbo?.profiles?.[activeRole]?.anchorDate;
+        const currentAboAnchor=target.abo?.profiles?.[activeRole]?.anchorDate ?? null;
+        const specialAnchor=activeKind==='abo' ? (incomingAboAnchor!==currentAboAnchor ? incomingAboAnchor : undefined)
+            : activeKind==='custom' ? patch.specialProfiles?.custom?.anchorDate : undefined;
         const periodAnchor=Object.hasOwn(patch,'anchorDate') ? patch.anchorDate : specialAnchor;
         if(previousLactation?.postpartum && validDate(periodAnchor) && periodAnchor<previousLactation.birthDate)
             throw new Error('经期开始日不能早于宝宝出生那天');
@@ -424,6 +462,7 @@ const api={
             }
         }
         if(Object.keys(patch).length) {Object.assign(target,patch);shared ? c.saveSettingsDebounced() : c.saveMetadataDebounced();}
+        if(aboPatch && Object.keys(aboPatch.manual).length) {writeAboManual(data,persona,aboPatch.manual);metadataChanged=true;}
         if(metadataChanged)c.saveMetadataDebounced();
         refresh();
     },
