@@ -24,17 +24,19 @@ test('隐藏场所时局部修改地区保留已锁场所，显示和提示不�
   .replace("'/script.js'",`'data:text/javascript,export%20function%20isGenerating()%7Breturn%20false%7D'`)
   .replace("'/scripts/group-chats.js'",`'data:text/javascript,export%20const%20is_group_generating%3Dfalse'`)
   .replace(/'\.\/ui\.js\?v=[^']+'/,`'data:text/javascript,export%20function%20mountUI(api)%7BglobalThis.__weatherApi%3Dapi%3Breturn%20%7Brefresh()%7B%7D%7D%7D'`);
- for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.25'`,`'${new URL('../'+name+'?v=0.1.25',import.meta.url).href}'`);
+ for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.26'`,`'${new URL('../'+name+'?v=0.1.26',import.meta.url).href}'`);
  await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
  const api=globalThis.__weatherApi,person=()=>api.getState().weather.people.find(p=>p.id==='character');
  assert.equal(api.getState().settings.weatherPlace,false);assert.equal(api.getState().settings.weatherRegion,true);
  api.updateSettings({weatherPlace:true});api.setWeatherPerson('character',{region:'首尔',place:'公寓',room:'卧室'});
- assert.equal(person().place,'公寓');assert.equal(person().room,'卧室');
+ assert.equal(person().place,'');assert.equal(person().room,'');
+ assert.equal(api.getState().settings.weatherPlace,false);
  api.updateSettings({weatherPlace:false});assert.equal(person().place,'');assert.equal(person().room,'');
  assert.equal(api.getWeatherForDate('2026-01-10').people.find(p=>p.id==='character').place,'');assert.equal(api.getWeatherForDate('2026-01-10').people.find(p=>p.id==='character').room,'');
  const prompt=api.getPromptView('weather','notice').actual;assert.equal(prompt.includes('公寓'),false);assert.equal(prompt.includes('卧室'),false);
  api.setWeatherPerson('character',{region:'东京'});const saved=a.chatMetadata.ruchang.weatherManual.character.location;
  assert.equal(saved.region,'东京');assert.equal(saved.place,'公寓');assert.equal(saved.room,'卧室');assert.equal(person().region,'东京');assert.equal(person().place,'');assert.equal(person().room,'');
- api.updateSettings({weatherPlace:true});assert.equal(person().place,'公寓');assert.equal(person().room,'卧室');
+ api.updateSettings({weatherPlace:true});assert.equal(person().place,'');assert.equal(person().room,'');
+ assert.doesNotMatch(injected.get('ruchang')[1],/公寓|卧室/);
  api.setWeatherPerson('character',{place:null});assert.equal(a.chatMetadata.ruchang.weatherManual.character.location.place,'');assert.equal(a.chatMetadata.ruchang.weatherManual.character.location.room,'卧室');
 });

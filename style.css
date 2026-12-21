@@ -259,20 +259,19 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 .rc-switch input:focus-visible + .rc-switch-track { outline: 2px solid var(--rc-accent); outline-offset: 2px; }
 .rc-switch .rc-hint { grid-column: 2; }
 .rc-toggles { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); column-gap: 8px; }
-/* 设置顶部：固定两列，每格同高、开关与文字同一基线；周期与两种模式同一行（三格），细栏与剧情状态栏另起一行成对，组间不画线 */
+/* 设置顶部：固定两列，每格同高、开关与文字同一基线；总启用｜发给角色一行，四个功能两两成对，细栏｜剧情状态栏收尾；不画分隔线，用间距分组 */
 .rc-control > .rc-toggles { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 12px; row-gap: 2px; align-items: center; }
 .rc-control > .rc-toggles > .rc-switch { min-height: 32px; min-width: 0; }
 .rc-control > .rc-toggles .rc-switch-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rc-control > .rc-toggles > .rc-pair-start { grid-column: 1; }
-.rc-control > .rc-toggles > .rc-cycle-row { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 8px; align-items: center; }
-.rc-control > .rc-toggles > .rc-cycle-row > .rc-switch { min-height: 32px; min-width: 0; column-gap: 6px; }
-/* 窄屏：三格按内容宽度分开，不截断“ABO 模式” */
-@media (max-width: 360px) {
-    .rc-control > .rc-toggles > .rc-cycle-row { grid-template-columns: repeat(3, auto); justify-content: space-between; }
-}
-.rc-control > .rc-master { padding-bottom: 6px; border-bottom: 1px solid var(--rc-line); }
-.rc-control > .rc-master .rc-switch-text { font-weight: 600; }
+.rc-control > .rc-toggles.rc-global { padding-bottom: 4px; }
+.rc-control .rc-master .rc-switch-text { font-weight: 600; }
 .rc-row-note { margin-top: -2px; }
+/* 周期页顶部的模式单选：常规｜进阶｜ABO 等宽一行 */
+.rc-cycle-mode { gap: 4px; }
+.rc-root .rc-mode-opt .rc-seg .rc-btn { flex: 1 1 0; min-width: 0; }
+/* 各项“告诉角色X”：开关在上，开着时下面选怎么说；日期、天候、纪念日同一写法 */
+.rc-tell-block { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid var(--rc-line); }
+.rc-story .rc-date-tell { padding-top: 6px; }
 /* 共享周期与我的方案 */
 .rc-share { gap: 6px; }
 .rc-scheme { display: flex; flex-direction: column; gap: 6px; padding-top: 6px; border-top: 1px solid var(--rc-line); }
@@ -329,8 +328,14 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 /* 周期页与日历页的“怎么告诉角色” */
 .rc-tell { gap: 6px; }
 .rc-ann-tell { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid var(--rc-line); }
-/* 设置顶部：发给角色的两个开关紧接功能开关，与预览之间只有预览上沿一条线 */
-.rc-toggles.rc-send { margin-top: 2px; }
+/* 天候卡底部的显示开关：两列；温度（室内 → 室外）一格 */
+.rc-wx-settings > .rc-wx-toggles { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 12px; row-gap: 2px; }
+.rc-wx-settings > .rc-wx-toggles > .rc-switch { min-width: 0; }
+.rc-wx-settings > .rc-wx-toggles .rc-switch-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 校正：室内 → 室外两个读数同一行，各自标注 */
+.rc-wx-temps { flex-wrap: nowrap; align-items: flex-end; }
+.rc-root .rc-wx-temps > .rc-field { flex: 1 1 0; min-width: 0; }
+.rc-wx-arrow { flex: 0 0 auto; color: var(--rc-muted); padding-bottom: 7px; }
 
 /* 月历 */
 .rc-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; text-align: center; }
@@ -552,8 +557,11 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 .rc-back { margin: -4px 0 -2px; }
 /* 低频项小标题 */
 .rc-more-head { margin: 4px 2px -4px; }
-/* 共同叙事提示：预览末尾一处，开关、一个编辑框，说明与按钮同一行；与预览之间用间距分开，不再画虚线 */
+/* 共同叙事提示：预览末尾一处；默认只有开关和一行说明，点“编辑”才在原位展开编辑框 */
 .rc-guide { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
+.rc-guide-head { flex-wrap: nowrap; gap: 6px; }
+.rc-guide-head > .rc-switch { flex: 1 1 auto; min-width: 0; }
+.rc-root .rc-guide-edit { flex: 0 0 auto; }
 .rc-root textarea.rc-guide-text { min-height: 44px; line-height: 1.35; overflow-wrap: anywhere; }
 .rc-guide-foot { flex-wrap: nowrap; gap: 6px; }
 .rc-guide-foot > .rc-guide-note { flex: 1 1 auto; min-width: 0; }

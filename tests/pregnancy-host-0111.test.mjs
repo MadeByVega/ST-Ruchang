@@ -24,7 +24,7 @@ test('手动怀孕试算持久化在当前聊天且不污染共享周期',async(
   .replace("'/script.js'",`'data:text/javascript,export%20function%20isGenerating()%7Breturn%20false%7D'`)
   .replace("'/scripts/group-chats.js'",`'data:text/javascript,export%20const%20is_group_generating%3Dfalse'`)
   .replace(/'\.\/ui\.js\?v=[^']+'/,`'data:text/javascript,export%20function%20mountUI(api)%7BglobalThis.__weatherApi%3Dapi%3Breturn%20%7Brefresh()%7B%7D%7D%7D'`);
- for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.25'`,`'${new URL('../'+name+'?v=0.1.25',import.meta.url).href}'`);
+ for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.26'`,`'${new URL('../'+name+'?v=0.1.26',import.meta.url).href}'`);
  await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
  const api=globalThis.__weatherApi;
  api.updateSettings({personaSharing:true});api.updateCycle({pregnancy:{enabled:true,mode:'fixed',probability:1,conceivedDate:null}});
@@ -83,7 +83,7 @@ test('手动怀孕试算持久化在当前聊天且不污染共享周期',async(
  fictional.chat[0].mes='<bbs_end>岚星纪二百六十八年夏·酉时初刻</bbs_end>';
  handlers.chat();state=api.getState();assert.equal(state.storyDate,null);assert.match(state.storyDateLabel,/岚星纪/);assert.equal(state.storyTime,'酉时初刻');
  fictional.chat[0].mes='NOW｜云汀·望月楼 21:45 晴 7℃';api.updateSettings({weatherPlace:true});handlers.chat();state=api.getState();
- assert.equal(state.storyTime,'21:45');assert.match(JSON.stringify(state.weather.people),/云汀/);assert.match(JSON.stringify(state.weather.people),/望月楼/);assert.equal(requests.length,0);
+ assert.equal(state.storyTime,'21:45');assert.match(JSON.stringify(state.weather.people),/云汀/);assert.doesNotMatch(JSON.stringify(state.weather.people),/望月楼/);assert.doesNotMatch(state.preview,/望月楼/);assert.equal(requests.length,0);
  const oldShared={ruchang:{settings:{personaSharing:false},personas:{}}};
  const oldA=mk('old-a',[{mes:'2026-01-10。'}]),oldB=mk('old-b',[{mes:'2026-01-10。'}]);oldA.extensionSettings=oldShared;oldB.extensionSettings=oldShared;
  oldA.chatMetadata.ruchang={cycle:{seed:'old',enabled:true,pregnancy:{enabled:true,conceivedDate:'2026-01-01'}},events:[]};

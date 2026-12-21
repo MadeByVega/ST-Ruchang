@@ -47,8 +47,9 @@ test('当前剧情日与日历一致，保留小数、零和智能日期',()=>{
 test('相同地点天气的提示合并人名，不串异地或隐藏内容',()=>{
  const people=[{name:'小满',region:'首尔',place:'公寓',room:'卧室',weather:'雨',temperature:12},{name:'沈知远',region:'首尔',place:'公寓',room:'卧室',weather:'雨',temperature:12},{name:'林乔',region:'东京',place:'',room:'',weather:'晴',temperature:20}];
  const view=getWeatherPromptView({weather:{people},settings:{weatherMode:'notice'}},'notice').actual;
- assert.equal(view.includes('小满、沈知远：首尔，公寓，卧室，雨，室外12℃'),true);assert.equal(view.includes('林乔：东京，晴，室外20℃'),true);
- const custom=getWeatherPromptView({weather:{people},settings:{weatherMode:'custom',weatherTemplate:'天气记录：{内容}'}},'custom').actual;assert.equal(custom.startsWith('天气记录：'),true);
+ assert.equal(view.includes('小满、沈知远：首尔，雨，室外12℃'),true);assert.equal(view.includes('林乔：东京，晴，室外20℃'),true);
+ assert.doesNotMatch(view,/公寓|卧室/);
+ const custom=getWeatherPromptView({weather:{people},settings:{weatherMode:'custom',weatherTemplate:'天气记录：{内容}'}},'custom').actual;assert.equal(custom.startsWith('天气记录：'),true);assert.doesNotMatch(custom,/公寓|卧室/);
  const anonymous=people.slice(0,2).map(p=>({...p,region:'',place:'',room:''}));const hidden=getWeatherPromptView({weather:{people:anonymous},settings:{weatherMode:'notice'}},'notice').actual;assert.equal(hidden.includes('小满、沈知远'),false);
 });
 

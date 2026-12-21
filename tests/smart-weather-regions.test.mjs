@@ -20,7 +20,7 @@ test('智能天气按地区去重，不发送人物名，温度分室内外',asy
         {region:'玉京',place:'书院',weather:'阴',temperature:7},
     ]);
     const instructions=prompt.split('剧情：\n')[0];
-    assert.match(instructions,/weatherRegions/);assert.doesNotMatch(instructions,/林乔|小满|weatherPeople/);
+    assert.match(instructions,/weatherRegions/);assert.doesNotMatch(instructions,/林乔|小满|weatherPeople|"place"|"room"/);
     assert.deepEqual(data.weatherRegions,[
         {region:'楼兰',place:'王宫',room:'',weather:'晴',temperature:-3,indoorTemperature:24},
         {region:'玉京',place:'书院',room:'',weather:'阴',temperature:7},

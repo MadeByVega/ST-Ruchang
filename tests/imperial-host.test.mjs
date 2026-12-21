@@ -22,17 +22,19 @@ test('未摘要跨午夜剧情、周期、天气使用同一天和时刻，读�
   .replace("'/script.js'", "'data:text/javascript,export%20function%20isGenerating()%7Breturn%20false%7D'")
   .replace("'/scripts/group-chats.js'", "'data:text/javascript,export%20const%20is_group_generating%3Dfalse'")
   .replace(/'\.\/ui\.js\?v=[^']+'/, "'data:text/javascript,export%20function%20mountUI(api)%7BglobalThis.__imperialHostApi%3Dapi%3Breturn%20%7Brefresh()%7B%7D%7D%7D'");
- for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.25'`,`'${new URL('../'+name+'?v=0.1.25',import.meta.url).href}'`);
+ for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.26'`,`'${new URL('../'+name+'?v=0.1.26',import.meta.url).href}'`);
  await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
  const api=globalThis.__imperialHostApi;api.updateSettings({timeEnabled:false,weatherPlace:true});api.updateCycle({anchorDate:'0214-12-20'});
  let state=api.getState();assert.equal(reads,0);assert.equal(state.storyDate,'0214-12-25');assert.equal(state.storyTime,'00:20');
  assert.equal(state.cycleInfo.date,'0214-12-25');assert.equal(state.weather.date,'0214-12-25');assert.equal(state.weather.time,'00:20');
  api.updateSettings({readMemoryPlugins:true});state=api.getState();assert.ok(reads>0);assert.equal(state.storyDate,'0214-12-25');assert.equal(state.storyTime,'00:20');
- assert.match(JSON.stringify(state.weather.people.find(p=>p.id==='user')),/奥斯顿府邸/);
+ assert.equal(state.weather.people.find(p=>p.id==='user').hasHiddenPlace,true);
+ assert.doesNotMatch(JSON.stringify(state.weather.people.find(p=>p.id==='user')),/奥斯顿府邸/);
  assert.doesNotMatch(JSON.stringify(state.weather.people.find(p=>p.id==='character')),/奥斯顿府邸/);
  summarized=true;listeners['st-baibai-book:changed']({type:'st-baibai-book:changed',detail:{chatId:'fictional-chat',revision:1}});await Promise.resolve();
  state=api.getState();assert.equal(state.storyDate,'0214-12-25');assert.equal(state.storyTime,'00:20');assert.equal(state.weather.time,'00:20');
- assert.match(JSON.stringify(state.weather.people.find(p=>p.id==='user')),/奥斯顿府邸/);
+ assert.equal(state.weather.people.find(p=>p.id==='user').hasHiddenPlace,true);
+ assert.doesNotMatch(state.preview,/奥斯顿府邸/);
  c.chat.push({mes:'<bbs_end>300/01/01 08:00</bbs_end>',is_user:false,extra:{bbs_omit:true}});handlers.edited();state=api.getState();
  assert.equal(state.storyDate,'0214-12-25');assert.equal(state.weather.date,'0214-12-25');assert.equal(state.weather.time,'00:20');
 });

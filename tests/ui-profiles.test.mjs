@@ -206,6 +206,7 @@ const barText = doc => doc.body.findAll(n => hasCls(n, 'rc-bar'))[0]?.textConten
 const cycleChip = doc => doc.body.findAll(n => hasCls(n, 'rc-bar'))[0]?.findAll(n => hasCls(n, 'rc-cycle'))[0];
 const change = (n, v) => { n.value = String(v); n.dispatch('input'); n.dispatch('change'); };
 const segBtns = (root, label) => byAria(root, label).children.map(b => b.textContent);
+const picked = (root, label) => byAria(root, label).children.find(b => b.getAttribute('aria-checked') === 'true')?.textContent;
 const writes = api => api.calls.filter(c => c[0] === 'updateCycle' || c[0] === 'updateSettings');
 const cycleSecs = doc => ovOf(doc).findAll(n => n.attributes['data-profile'] === 'cycle');
 const cell = (doc, d) => ovOf(doc).findAll(n => n.attributes['aria-label'] === d && hasCls(n, 'rc-cell'))[0];
@@ -245,12 +246,12 @@ test('specialOf: custom only, normalized copy with summed length', () => {
 test('ui.js and style.css: no new static import; ABO data comes through the cycle module', async () => {
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
     const imports = [...src.matchAll(/^import[^;]*from\s+'([^']+)'/gm)].map(m => m[1]);
-    assert.deepEqual([...new Set(imports)].sort(), ['./cycle.js?v=0.1.25', './weather-context.js?v=0.1.25']);
+    assert.deepEqual([...new Set(imports)].sort(), ['./cycle.js?v=0.1.26', './weather-context.js?v=0.1.26']);
     assert.doesNotMatch(src, /profile-copy/);
 });
 
 // ---------- 进阶模式关闭：原版体验 ----------
-test('advanced off (missing flag): player UI as before, only one new 进阶模式 switch in settings', async () => {
+test('advanced off (missing flag): player UI as before, mode picker on the cycle page reads 常规, no mode switch in settings', async () => {
     const { doc, api, ui } = setup(s => { delete s.settings.advancedMode; s.character.cycle.enabled = true; s.user.cycle.kind = 'custom'; s.owner = 'character'; });
     ui.open('cycle');
     const ov = ovOf(doc);
@@ -260,12 +261,13 @@ test('advanced off (missing flag): player UI as before, only one new 进阶模�
     assert.doesNotMatch(ov.textContent, /阿岚|小雪|自定义周期|阶段第/);
     for (const a of ['上次经期开始', '规律', '浴血奋战']) assert.ok(byAria(ov, a), a);
     assert.ok(segBtns(ov, '怎么告诉角色').includes('主动关心'));
+    // 周期模式在周期页顶部，缺字段时选中常规
+    assert.equal(picked(ov, '周期模式'), '常规', 'mode off by default');
     assert.match(barText(doc), /^.*经期 · 第3天/);
     assert.doesNotMatch(barText(doc), /阿岚/);
     ui.open('settings');
     await settle();
-    const sw = switchInput(ovOf(doc), '进阶模式');
-    assert.ok(sw && !sw.checked, 'switch off by default');
+    assert.equal(switchInput(ovOf(doc), '进阶模式'), undefined, 'no mode switch in settings');
     assert.equal(cycleSecs(doc).length, 1);
     assert.doesNotMatch(cycleSecs(doc)[0].textContent, /小雪|阿岚/);
     assert.ok(!api.calls.some(c => c[0] === 'getPromptView' && c[3]), 'no per-owner queries');
@@ -286,20 +288,20 @@ test('old host without cycleProfiles/selectCycleOwner: no profile picker even in
 
 test('advanced on/off: switch only toggles the setting; off hides the archive, keeps its data and leaves no residue', async () => {
     const { doc, api, ui } = setup(s => { s.settings.advancedMode = false; s.character.cycle.enabled = true; s.character.cycle.anchorDate = '2025-03-01'; });
-    ui.open('settings');
-    await checkOn(switchInput(ovOf(doc), '进阶模式'), true);
-    assert.deepEqual(writes(api), [['updateSettings', { advancedMode: true }]]);
     ui.open('cycle');
     await settle();
+    byText(byAria(ovOf(doc), '周期模式'), '进阶').dispatch('click');
+    await settle();
+    assert.deepEqual(writes(api), [['updateSettings', { advancedMode: true }]]);
+    assert.equal(api.raw.character.cycle.enabled, true, 'mode pick never touches the character switch');
     ownerBtn(doc, 'character').dispatch('click');
     await settle();
-    // 角色页留一份未保存的年月日草稿，再关掉进阶模式
+    // 角色页留一份未保存的年月日草稿，再改回常规
     byAria(ovOf(doc), '上次经期开始').dispatch('click');
     const y = byAria(ovOf(doc), '上次经期开始').findAll(n => n.attributes['aria-label'] === '年')[0];
     y.value = '2024'; y.dispatch('input');
-    ui.open('settings');
+    byText(byAria(ovOf(doc), '周期模式'), '常规').dispatch('click');
     await settle();
-    await checkOn(switchInput(ovOf(doc), '进阶模式'), false);
     assert.deepEqual(writes(api).at(-1), ['updateSettings', { advancedMode: false }]);
     assert.equal(writes(api).filter(c => c[0] === 'updateCycle').length, 0, 'turning off never writes a cycle');
     assert.equal(api.raw.character.cycle.anchorDate, '2025-03-01', 'data kept');

@@ -1,4 +1,4 @@
-import { validDate, fingerprint, hasBirthdayEvidence } from './timeline.js?v=0.1.25';
+import { validDate, fingerprint, hasBirthdayEvidence } from './timeline.js?v=0.1.26';
 export const CUSTOM_PREFIX = 'ruchang-custom:';
 const OVERRIDE_CHAT_SOURCES=new Set(['openai','openrouter','custom','mistralai','groq','deepseek','xai','chutes','electronhub','nanogpt','aimlapi','moonshot','claude','makersuite']);
 const OVERRIDE_TEXT_TYPES=new Set(['generic','vllm','ollama','openrouter','featherless','togetherai','infermaticai','aphrodite','huggingface','dreamgen','mancer']);
@@ -121,7 +121,7 @@ export async function recognize(context, settings, messages, customConnection = 
     if (!excerpt) throw new Error('没有可识别的聊天内容');
     const scopedNames=Array.isArray(weatherScope?.names)?weatherScope.names.filter(x=>typeof x==='string'&&x.trim()).slice(0,12):[];
     const weatherOn=settings.weatherEnabled!==false&&settings.weatherAuto!==false;
-    const weatherInstruction=weatherOn?' 同时只按明确的当前地区提取天候，一地一条；不同地区分别列出，不写人物姓名。没有地区名但当前场所或天候明确时可留空地区。忽略回忆、梦、计划、电话对面、预报和示例；不确定的字段留空。weatherRegions 为 [{"region":"地区","place":"场所","room":"房间","weather":"天气或null","temperature":"室外摄氏数值或null","indoorTemperature":"室内摄氏数值或null"}]。':'';
+    const weatherInstruction=weatherOn?' 同时只按明确的当前地区提取天候，一地一条；不同地区分别列出，不写人物姓名。只写城市或地区，不能用建筑或房间名代替；没有地区名但天候明确时留空地区。忽略回忆、梦、计划、电话对面、预报和示例；不确定的字段留空。weatherRegions 为 [{"region":"地区","weather":"天气或null","temperature":"室外摄氏数值或null","indoorTemperature":"室内摄氏数值或null"}]。':'';
     const prompt='只从以下剧情提取明确的当前剧情日期和已经发生的初见、初次约会、交往、生日等事件。忽略回忆和猜测。不足则填 null 或空数组。只返回 JSON：{"storyDate":"YYYY-MM-DD或null","events":[{"title":"名称","date":"YYYY-MM-DD","type":"first_meet|first_date|relationship|birthday|anniversary|other"}]}。'+weatherInstruction+'剧情：\n'+excerpt;
     pending=true;
     try {

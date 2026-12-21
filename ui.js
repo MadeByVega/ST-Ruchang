@@ -1,10 +1,10 @@
 // 潮汐月信 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.25';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.26';
 // 命名空间读取可选导出（如 DEFAULT_LACTATION_DESCRIPTION）：周期模块未提供时不影响加载
-import * as cycleModule from './cycle.js?v=0.1.25';
+import * as cycleModule from './cycle.js?v=0.1.26';
 // 命名空间导入：主线的 sceneWeatherPeople 只用于显示分组；缺失时按各人原地区分组。
 // hasSeparateOutdoorScenes(people) 判断这一批人是否确认异地；缺失时只按真实地区保守判断
-import * as weatherContext from './weather-context.js?v=0.1.25';
+import * as weatherContext from './weather-context.js?v=0.1.26';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -162,27 +162,25 @@ function aboMarks(info, cycle, storyDate) {
     for (let k = -1; k <= 2; k++) for (let i = 0, n = k === 0 ? now : base; i < n; i++) marks.set(start + k * len + i, k > 0 ? 'abopred' : 'abo');
     return marks;
 }
-// 设置顶部：各功能本地开关（发给角色的总开关与日期开关另列）
+// 设置顶部：各功能本地开关，两两成对（发给角色的总开关与总启用成对另列）；纪念日提醒不再单设开关
 const MODULES = [
     ['timeEnabled', '聊天日期'],
+    ['weatherEnabled', '天候'],
     ['calendarEnabled', '纪念日'],
     ['cycleEnabled', '周期'],
-    ['weatherEnabled', '天候'],
-    ['remindersEnabled', '纪念日提醒'],
-    ['barEnabled', '细栏'],
 ];
 // 天候：注入方式沿用四种模式，“主动关心”在天候里叫“参与剧情”
 const WEATHER_MODE_LABELS = { player: '不告诉', notice: '仅告知', care: '参与剧情', custom: '自定义' };
-// 天候各项显示/识别开关（宿主 settings 字段，默认开）
+// 告诉角色由“告诉角色X”开关决定；开关下面的发送方式不再重复“不告诉”
+const withoutPlayer = labels => Object.fromEntries(Object.entries(labels).filter(([k]) => k !== 'player'));
+// 天候各项显示/识别开关（宿主 settings 字段，默认开）；温度（室内 → 室外）合成一个开关另列，场所与房间已撤掉
 const WEATHER_SWITCHES = [
     ['weatherRegion', '地区'],
-    ['weatherPlace', '场所'],
     ['weatherCondition', '天气'],
-    ['weatherTemperature', '室外温度'],
-    ['weatherIndoor', '室内温度'],
     ['weatherAuto', '自动识别'],
-    ['weatherInject', '告诉角色'],
 ];
+// 周期模式：常规（只有玩家常规周期）/ 进阶 / ABO，平级单选
+const CYCLE_MODE_LABELS = { regular: '常规', advanced: '进阶', abo: 'ABO' };
 // 人物气候（宿主 people[].climate）；auto 即清除
 const CLIMATE_LABELS = { auto: '自动', temperate: '温和', hot: '炎热', cold: '寒冷', wet: '湿润', dry: '干燥', custom: '自定义' };
 const CLIMATE_WEATHER = { clear: '晴', cloudy: '多云', overcast: '阴', rain: '雨', snow: '雪', storm: '雷雨', fog: '雾' };
@@ -405,6 +403,11 @@ export function rangeText(p) {
     const lo = roundTemp(p?.temperatureMin), hi = roundTemp(p?.temperatureMax);
     return lo == null || hi == null || !(lo < hi) ? '' : `${lo}°至${hi}°`;
 }
+/** 室内与室外温度合成一行：“室内 22° → 室外 14°”；只有一项时只写那一项，缺的不补造。 */
+export function tempPair(indoor, outdoor) {
+    const i = tempText(indoor), o = tempText(outdoor);
+    return i && o ? `室内 ${i} → 室外 ${o}` : i ? `室内 ${i}` : o ? `室外 ${o}` : '';
+}
 /** 位置：地区 · 场所 · 房间（房间仅在明确时有值）。 */
 export function placeText(p) {
     return [str(p?.region), str(p?.place), str(p?.room)].filter(Boolean).join(' · ');
@@ -568,10 +571,10 @@ const groupSpot = g => g.loc.filter(Boolean).join(' · ');
  */
 export function barWeather(weather, settings = {}) {
     if (regionMode(weather)) {
-        // 按地区：只放主地区（第一行）；地名用场所（开着时）或真实地区名，未知地区只写天气
+        // 按地区：只放主地区（第一行）；地名只用真实地区名（场所已撤掉），未知地区只写天气
         const rows = regionRows(weather), r = rows[0];
         if (!r) return [];
-        const spot = (settings.weatherPlace !== false ? str(r.place) : '') || regionRealName(r, settings);
+        const spot = regionRealName(r, settings);
         const text = [spot, skyText(regionSky(r, settings))].filter(Boolean).join(' ');
         return text ? [{ id: r.id, text }] : [];
     }
@@ -612,9 +615,9 @@ export function regionSky(r, settings = {}) {
         temperatureMax: t ? roundTemp(r?.temperatureMax) : null,
     };
 }
-/** 场所与房间：场所开关关闭时为空串。 */
-export function regionSpot(r, settings = {}) {
-    return settings.weatherPlace === false ? '' : [str(r?.place), str(r?.room)].filter(Boolean).join(' · ');
+/** 场所与房间已撤掉：不再显示，始终为空串（旧数据保留在宿主，不在界面露出）。 */
+export function regionSpot() {
+    return '';
 }
 /** 月历格子：只画主地区（第一行）的天气，与下方详情第一行一致；多个地区时 by 为地区名（只进 title）。 */
 export function regionCalendarWeather(data, settings = {}) {
@@ -1136,11 +1139,12 @@ export function mountUI(api) {
     function weatherProfile(w) {
         if (regionMode(w)) {
             // 按地区：只列宿主真正发送的地区行（weatherPromptRegions：地区名关闭或都无名时只发主场景）；日历仍列全部地区。
-            // 一个地区一行；只有一个地区时不加行名（真实地区名写在开头），两个地区各写完整一份，不合并
+            // 一个地区一行；只有一个地区时不加行名（真实地区名写在开头），两个地区各写完整一份，不合并。
+            // 温度与日历同一写法：“室内 22° → 室外 14°”，只有一项时只写那一项
             const s = S(), rows = promptRegions(w, s), n = rows.length;
             return rows.map((r, i) => {
-                const indoor = indoorText(r);
-                const body = [n > 1 ? '' : regionRealName(r, s), regionSpot(r, s), skyText(regionSky(r, s)), indoor].filter(Boolean).join(' · ');
+                const sky = regionSky(r, s);
+                const body = [n > 1 ? '' : regionRealName(r, s), str(sky.weather), tempPair(indoorOn() ? r.indoorTemperature : null, sky.temperature)].filter(Boolean).join(' · ');
                 return n > 1 ? (body ? `${regionLabel(r, i, n, s)}：${body}` : '') : body;
             }).filter(Boolean);
         }
@@ -1625,8 +1629,18 @@ export function mountUI(api) {
             optRow('剧情日期', mode, STORY_MODE_LABELS, k => setStoryMode(k)),
             row,
             note ? el('small', { class: 'rc-hint rc-story-note', text: note }) : null,
-            // 聊天日期关闭：日历照常可调，只说明不进聊天也不发送
-            S().timeEnabled === false ? el('small', { class: 'rc-hint rc-story-private', text: '聊天日期已关闭：聊天里不显示，也不告诉角色。' }) : null);
+            // 聊天日期关闭：日历照常可调，只说明不进聊天也不发送；开着时“告诉角色日期”就在日期区
+            S().timeEnabled === false ? el('small', { class: 'rc-hint rc-story-private', text: '聊天日期已关闭：聊天里不显示，也不告诉角色。' }) : dateTell());
+    }
+    // 告诉角色日期（settings.dateMode notice/off；旧的 player 视为关）：开关在日期区，开着时日期模板收在下面一行
+    function dateTell() {
+        const date = dateModeOf(S());
+        return el('div', { class: 'rc-tell-block rc-date-tell' },
+            toggle('告诉角色日期', date === 'notice', v => {
+                const m = v ? 'notice' : 'off';
+                if (m !== date) switchMode('date', m, v ? '告诉角色日期' : '不告诉角色日期');
+            }),
+            date === 'notice' ? lazyFold('date-tpl', '日期模板', () => templateEditor('date', 'notice', t => api.updateSettings({ dateTemplate: t }), '日期模板'), 'rc-date-tpl-fold') : null);
     }
     // ---------- 天候（日历页里的折叠入口，不另开页） ----------
     // 月历一次取整月（宿主按聊天与月份缓存）；没有该接口时退回逐日读取
@@ -1695,7 +1709,7 @@ export function mountUI(api) {
             ] : null);
     }
     // 小锁：只放在真的手动固定的字段旁；没锁不显示。可点时解锁该项
-    const LOCK_NAMES = { location: '位置', weather: '天气', temperature: '室外温度', indoorTemperature: '室温' };
+    const LOCK_NAMES = { location: '地区', weather: '天气', temperature: '室外温度', indoorTemperature: '室温' };
     function lockIcon(field, onUnlock) {
         const name = LOCK_NAMES[field];
         if (!onUnlock) return el('span', { class: 'rc-lock', role: 'img', 'aria-label': `${name}已手动固定`, title: `${name}已手动固定`, 'data-lock': field });
@@ -1705,9 +1719,9 @@ export function mountUI(api) {
     // region：按地区校正时的地区名（不用人名）；p.id 原样传给宿主，校正后宿主可能换新 id，下次按新快照的 id
     function weatherEditor(p, region = null) {
         const s = S(), d = ui.wEdit;
-        // 地区与场所各自受开关控制；场所默认关闭时仍能只改地区
-        const regionOk = s.weatherRegion !== false, placeOk = s.weatherPlace !== false;
-        const locKeys = [regionOk ? 'region' : null, placeOk ? 'place' : null, placeOk ? 'room' : null].filter(Boolean);
+        // 只有地区（场所与房间已撤掉，不显示也不提交，旧数据留在宿主）
+        const regionOk = s.weatherRegion !== false;
+        const locKeys = regionOk ? ['region'] : [];
         const wxOk = s.weatherCondition !== false, tOk = s.weatherTemperature !== false, inOk = indoorOn();
         const unlock = field => (p.locks?.[field] && (field !== 'indoorTemperature' || inOk)
             ? lockIcon(field, typeof api.unlockWeatherPerson === 'function' ? () => act(async () => { await api.unlockWeatherPerson(p.id, field); ui.wEdit = null; }, `${LOCK_NAMES[field]}已恢复自动`) : null) : null);
@@ -1720,7 +1734,7 @@ export function mountUI(api) {
         const changed = k => String(d.vals[k] ?? '').trim() !== String(d.orig[k] ?? '').trim();
         const save = () => {
             const patch = {};
-            // 位置只提交看得见的字段；隐藏的场所/房间不带上，避免被清空
+            // 位置只提交地区；隐藏的场所/房间不带上，避免被清空
             if (locKeys.some(changed)) for (const k of locKeys) patch[k] = String(d.vals[k] ?? '').trim();
             if (wxOk && changed('weather')) patch.weather = String(d.vals.weather ?? '').trim();
             for (const [k, ok] of [['temperature', tOk], ['indoorTemperature', inOk]]) {
@@ -1742,16 +1756,15 @@ export function mountUI(api) {
             act(async () => { await api.setWeatherPerson(p.id, patch); ui.wEdit = null; }, '已校正');
         };
         const locLock = unlock('location');
+        // 第一行地区与天气；第二行室内 → 室外两个读数，各有标注、各自的锁，互不覆盖
         return el('div', { class: 'rc-card rc-edit rc-wx-edit', 'data-person': region == null ? p.id : null, 'data-region': region == null ? null : p.id, role: 'group', 'aria-label': `校正${region ?? personName(p)}的天候` },
-            locKeys.length ? el('div', { class: 'rc-row' },
+            regionOk || wxOk ? el('div', { class: 'rc-row' },
                 regionOk ? input('region', '地区', {}, locLock) : null,
-                placeOk ? input('place', '场所', { placeholder: '如 公寓' }, regionOk ? null : locLock) : null,
-                placeOk ? input('room', '房间', { placeholder: '明确时再填' }) : null)
-                : null,
-            wxOk || tOk || inOk ? el('div', { class: 'rc-row' },
-                wxOk ? input('weather', '天气', { maxlength: '20', placeholder: '如 小雨' }, unlock('weather')) : null,
-                tOk ? input('temperature', '室外°C', numAttrs, unlock('temperature')) : null,
-                inOk ? input('indoorTemperature', '室内°C', { ...numAttrs, placeholder: '仅当前场景' }, unlock('indoorTemperature')) : null) : null,
+                wxOk ? input('weather', '天气', { maxlength: '20', placeholder: '如 小雨' }, unlock('weather')) : null) : null,
+            tOk || inOk ? el('div', { class: 'rc-row rc-wx-temps' },
+                inOk ? input('indoorTemperature', '室内°C', { ...numAttrs, placeholder: '仅当前场景' }, unlock('indoorTemperature')) : null,
+                inOk && tOk ? el('span', { class: 'rc-wx-arrow', 'aria-hidden': 'true', text: '→' }) : null,
+                tOk ? input('temperature', '室外°C', numAttrs, unlock('temperature')) : null) : null,
             el('small', { class: 'rc-hint', text: '保存后固定，旁边会出现小锁，点锁恢复自动。室温换地点或换日失效。' }),
             climateBlock(d),
             el('div', { class: 'rc-row rc-end' },
@@ -1762,7 +1775,7 @@ export function mountUI(api) {
     function openWeatherEdit(p) {
         const v = k => str(p[k]);
         const n = k => (tempOf(p[k]) == null ? '' : String(tempOf(p[k])));
-        const vals = { region: v('region'), place: v('place'), room: v('room'), weather: v('weather'), temperature: n('temperature'), indoorTemperature: n('indoorTemperature') };
+        const vals = { region: v('region'), weather: v('weather'), temperature: n('temperature'), indoorTemperature: n('indoorTemperature') };
         const climate = climateOf(p);
         ui.wEdit = { id: p.id, vals: { ...vals }, orig: vals, climate: { ...climate, weatherTypes: [...climate.weatherTypes] }, origClimate: climate };
         refresh();
@@ -1785,21 +1798,20 @@ export function mountUI(api) {
                 fix),
             editing ? weatherEditor(p) : null);
     }
-    // 按地区一行：“地区名　晴 · 室外15° · 今日10°至18°　校正”；场所、房间（开着时）与室温另附，被关掉的不露出
+    // 按地区一行：“地区名　晴 · 室内 22° → 室外 15° · 今日10°至18°　校正”；温度只有一项时只写那一项，缺的不补造
     function regionRow(r, label, editable) {
         const s = S(), editing = editable && ui.wEdit?.id === r.id;
         const fix = editable ? btn('校正', () => openWeatherEdit(r), 'rc-ghost rc-wx-fix' + (editing ? ' rc-on' : ''), `校正${label}`) : null;
         if (fix) fix.setAttribute('aria-expanded', String(!!editing));
-        const sky = skyLine(regionSky(r, s)), spot = regionSpot(r, s), indoor = indoorText(r);
-        const rs = regionSky(r, s), skyTitle = [str(rs.weather), tempText(rs.temperature) ? `室外${tempText(rs.temperature)}` : ''].filter(Boolean).join(' · ');
-        const locks = ['weather', 'temperature'].filter(k => r.locks?.[k]).map(k => lockIcon(k));
+        const rs = regionSky(r, s), temps = tempPair(indoorOn() ? r.indoorTemperature : null, rs.temperature), range = rangeText(rs);
+        const sky = [str(rs.weather), temps, range ? `今日${range}` : ''].filter(Boolean).join(' · ');
+        const skyTitle = [str(rs.weather), temps].filter(Boolean).join(' · ');
+        const locks = ['weather', 'temperature', 'indoorTemperature'].filter(k => r.locks?.[k] && (k !== 'indoorTemperature' || indoorOn())).map(k => lockIcon(k));
         return el('div', { class: 'rc-wx-person rc-wx-region' + (editing ? ' rc-cur' : ''), 'data-region': r.id },
             el('div', { class: 'rc-wx-prow' },
                 el('span', { class: 'rc-wx-name', 'data-region': r.id, title: label, text: label }, r.locks?.location && regionRealName(r, s) ? lockIcon('location') : null),
                 el('span', { class: 'rc-wx-info' },
-                    sky ? el('span', { class: 'rc-wx-sky', title: skyTitle || null }, sky, locks) : null,
-                    spot ? el('span', { class: 'rc-wx-spot', text: spot }) : null,
-                    indoor ? el('span', { class: 'rc-wx-extra', text: indoor }) : null),
+                    sky ? el('span', { class: 'rc-wx-sky', title: skyTitle || null }, sky, locks) : null),
                 fix),
             editing ? weatherEditor(r, label) : null);
     }
@@ -1912,7 +1924,7 @@ export function mountUI(api) {
         const head = date ? `所选日期 · ${when}` : when ? `剧情今天 · ${when}` : '剧情今天';
         const empty = !note && !facts.length;
         const hidden = empty && (Array.isArray(data?.regions) ? data.regions : []).some(r => r?.hasHiddenPlace === true);
-        const locOn = s.weatherRegion !== false || s.weatherPlace !== false;
+        const locOn = s.weatherRegion !== false;
         const skyOn = s.weatherCondition !== false || s.weatherTemperature !== false;
         const unseen = `还没识别到${!locOn ? '天候' : skyOn ? '天候和地点' : '地点'}。`;
         const emptyText = hidden ? '' : date ? '这天没有可靠记录。' : s.weatherAuto === false ? '自动识别已关闭，可手动校正。' : unseen;
@@ -1925,6 +1937,24 @@ export function mountUI(api) {
             el('div', { class: 'rc-wx-list rc-wx-regions' + (rows.length === 1 ? ' rc-wx-one' : '') },
                 rows.map((r, i) => regionRow(r, regionLabel(r, i, rows.length, s), editable)))));
         return d;
+    }
+    // 天候卡底部：显示什么与告诉角色天候，就近设置（与纪念日卡的“告诉角色纪念日”同一写法）
+    // 温度（室内 → 室外）一个开关一次同写两项；旧档只开一项时如实显示那一项并提示，点开关才统一
+    function weatherControls() {
+        const s = S();
+        const mode = Object.hasOwn(WEATHER_MODE_LABELS, s.weatherMode) ? s.weatherMode : 'notice';
+        const tIn = s.weatherIndoor !== false, tOut = s.weatherTemperature !== false;
+        const temp = toggle('室内外温度', tIn || tOut, v => setS({ weatherIndoor: v, weatherTemperature: v }));
+        temp.setAttribute('data-k', 'weatherTemp');
+        const partial = tIn === tOut ? '' : `现只开了${tOut ? '室外' : '室内'}温度；点开关后室内、室外一起开或关。`;
+        const sws = WEATHER_SWITCHES.map(([k, t]) => { const n = toggle(t, s[k] !== false, v => setS({ [k]: v })); n.setAttribute('data-k', k); return n; });
+        // 告诉角色：旧的“不告诉”（weatherMode:'player'）显示为关；打开时一并改为“仅告知”，关闭只写 weatherInject，原发送方式保留
+        const tellOn = s.weatherInject !== false && mode !== 'player';
+        return el('div', { class: 'rc-tell-block rc-wx-settings', role: 'group', 'aria-label': '天候设置' },
+            el('div', { class: 'rc-toggles rc-wx-toggles' }, sws[0], sws[1], temp, sws[2]),
+            partial ? el('small', { class: 'rc-hint rc-wx-partial', text: partial }) : null,
+            toggle('告诉角色天候', tellOn, v => setS(!v ? { weatherInject: false } : mode === 'player' ? { weatherInject: true, weatherMode: 'notice' } : { weatherInject: true })),
+            tellOn ? modeBlock('weather', mode, t => api.updateSettings({ weatherTemplate: t }), withoutPlayer(WEATHER_MODE_LABELS), '怎么告诉角色') : null);
     }
     function weatherFold(story, month) {
         const date = ui.selected && ui.selected !== story ? ui.selected : null;
@@ -1951,8 +1981,8 @@ export function mountUI(api) {
         const empty = !note && !people.some(has);
         // 完全空但有场所被开关隐藏（只读 hasHiddenPlace）：不说“没识别到”，也不露出场所
         const hidden = empty && (Array.isArray(data?.people) ? data.people : []).some(p => p?.hasHiddenPlace === true);
-        // 地区与场所都关闭时不提“地点”，天气与温度都关闭时不提“天候”
-        const locOn = S().weatherRegion !== false || S().weatherPlace !== false;
+        // 地区关闭时不提“地点”，天气与温度都关闭时不提“天候”
+        const locOn = S().weatherRegion !== false;
         const skyOn = S().weatherCondition !== false || S().weatherTemperature !== false;
         const unseen = `还没识别到${!locOn ? '天候' : skyOn ? '天候和地点' : '地点'}。`;
         const emptyText = hidden ? '' : date ? '这天没有可靠记录。' : S().weatherAuto === false ? '自动识别已关闭，可手动校正。' : unseen;
@@ -2115,7 +2145,7 @@ export function mountUI(api) {
                     s.calendarEnabled !== false ? btn('添加纪念日', () => { ui.editing = { date: ui.selected, type: 'anniversary', title: '' }; refresh(); }, 'rc-ghost') : null) : null,
                 ui.selected && !picking && canDay && ui.wDay ? dayEditor(month) : null));
         }
-        if (wxOn) out.push(weatherFold(story, month));
+        if (wxOn) { const wf = weatherFold(story, month); wf.appendChild(weatherControls()); out.push(wf); }
         if (s.calendarEnabled !== false) {
             const list = el('div', { class: 'rc-card' },
                 el('div', { class: 'rc-row rc-center rc-between' }, el('b', { text: '纪念日' }),
@@ -2136,11 +2166,13 @@ export function mountUI(api) {
                         : btn('删', () => { ui.confirmDel = ev.id; refresh(); }, 'rc-ghost', '删除')));
             }
             const ann = s.anniversaries || {};
-            const annOn = ann.enabled !== false;
-            list.appendChild(el('div', { class: 'rc-ann-tell' },
-                toggle('告诉角色纪念日', annOn, v => setS({ anniversaries: { ...ann, enabled: v } })),
-                annOn ? modeBlock('anniversaries', ann.mode || 'notice',
-                    t => api.updateSettings({ anniversaries: { ...ann, templates: withTemplate(ann.templates, ann.mode || 'notice', t) } }), MODE_LABELS, '怎么告诉角色') : null));
+            // 告诉角色纪念日：开关决定发不发，下面只选怎么说；旧的“不告诉”（mode:'player'）显示为关，打开时一并改为“仅告知”
+            const annMode = ann.mode || 'notice';
+            const annOn = ann.enabled !== false && annMode !== 'player';
+            list.appendChild(el('div', { class: 'rc-tell-block rc-ann-tell' },
+                toggle('告诉角色纪念日', annOn, v => setS({ anniversaries: { ...ann, enabled: v, ...(v && annMode === 'player' ? { mode: 'notice' } : {}) } })),
+                annOn ? modeBlock('anniversaries', annMode,
+                    t => api.updateSettings({ anniversaries: { ...ann, templates: withTemplate(ann.templates, annMode, t) } }), withoutPlayer(MODE_LABELS), '怎么告诉角色') : null));
             out.push(list);
         }
         return out;
@@ -2245,11 +2277,43 @@ export function mountUI(api) {
                 el('small', { class: 'rc-hint', text: '周期未开启。' }),
                 toggle('开启周期', false, v => setS({ cycleEnabled: v })))];
         }
+        // 页顶：周期模式（常规/进阶/ABO 平级单选）；页底：共享周期与我的方案（只和周期有关，从设置页移到这里）
+        const mode = cycleModeCard(), share = shareCard();
         const head = ownerCard();
-        // 双人档案里当前档案关闭：只留档案选择与开关；关闭不清记录，再开即恢复
-        if (head && !profileOn(ownerOf(state), C())) return [head];
+        // 双人档案里当前档案关闭：只留模式、档案选择与开关；关闭不清记录，再开即恢复
+        if (head && !profileOn(ownerOf(state), C())) return [mode, head, share];
         const body = renderCycleBody();
-        return head ? [head, ...body] : body;
+        return [mode, head, ...body, share].filter(Boolean);
+    }
+    // 周期模式：常规、进阶、ABO 同一组单选，一次 updateSettings 原子写入；不改角色档案开关，不清任何记录。
+    // 常规只关掉当前开着的那个（旧档 aboMode 未写过时保持未写，再选进阶仍是旧版混合类型）
+    function cycleModeCard() {
+        const cur = aboOnly() ? 'abo' : adv() ? 'advanced' : 'regular';
+        const labels = Object.fromEntries(Object.entries(CYCLE_MODE_LABELS).filter(([k]) => k !== 'abo' || aboReady()));
+        const pickMode = k => {
+            clearOwnerLocal();
+            // 执行时按最新设置算出这一次的写入，连续快点改回原值也照样写对
+            act(() => {
+                const now = S();
+                const patch = k === 'abo' ? { aboMode: true, advancedMode: false }
+                    : k === 'advanced' ? (now.aboMode === true ? { advancedMode: true, aboMode: false } : { advancedMode: true })
+                        : { ...(now.advancedMode === true ? { advancedMode: false } : {}), ...(now.aboMode === true ? { aboMode: false } : {}) };
+                return Object.keys(patch).length ? api.updateSettings(patch) : undefined;
+            }, '', { queue: true });
+        };
+        const note = cur === 'abo' ? 'ABO：玩家和当前角色各自选身份，分别记录。'
+            : cur === 'advanced' ? '进阶：可为当前角色卡单独记录周期，并自定义阶段。' : '只记录玩家的常规周期。';
+        return el('div', { class: 'rc-card rc-cycle-mode', 'data-mode': cur },
+            optRow('周期模式', cur, labels, pickMode, 'rc-mode-opt'),
+            el('small', { class: 'rc-hint rc-mode-note', text: note }));
+    }
+    // 共享周期与我的方案：双人档案时共享只管玩家，方案跟随正在编辑的档案
+    function shareCard() {
+        const s = S();
+        return el('div', { class: 'rc-card rc-share' },
+            toggle('同一玩家人设共享周期', !!s.personaSharing, v => setS({ personaSharing: v }), '换角色或聊天时沿用同一玩家人设的周期。'),
+            dual() ? el('small', { class: 'rc-hint rc-share-owner', text: `共享只管玩家的周期；方案作用于正在编辑的${profileName(ownerOf(state))}。` }) : null,
+            schemeBlock());
     }
     // 档案卡：选择编辑谁的周期，以及这份档案自己的开关。只在进阶模式且有单张角色卡时出现
     function ownerCard() {
@@ -3250,13 +3314,13 @@ export function mountUI(api) {
             ['anniversaries', ann.mode ?? 'notice',
                 s.calendarEnabled === false ? '纪念日已关闭' : ann.enabled !== true ? '已关闭“告诉角色纪念日”' : null, '今天没有纪念日'],
             ['weather', s.weatherMode || 'notice',
-                s.weatherEnabled === false ? '天候已关闭' : s.weatherInject === false ? '天候选了不告诉角色' : null, '暂无天候内容'],
+                s.weatherEnabled === false ? '天候已关闭' : s.weatherInject === false ? '已关闭“告诉角色天候”' : null, '暂无天候内容'],
         ];
         return defs.map(([kind, mode, off, empty, who = {}]) => {
             let reason = globalOff || off;
             const view = reason ? null : promptView(kind, mode, who.owner);
             if (!reason && mode === 'off') reason = '“告诉角色日期”已关闭';
-            if (!reason && mode === 'player') reason = '选了“不告诉”';
+            if (!reason && mode === 'player') reason = kind === 'weather' ? '已关闭“告诉角色天候”' : kind === 'anniversaries' ? '已关闭“告诉角色纪念日”' : '选了“不告诉”';
             // 天候不依赖日期；只有纪年原文或时刻时，日期项照样能发送；周期已写进本次内容（如没有剧情日的明确孕期）时照常算发送
             if (!reason && noDate && kind !== 'weather' && !(kind === 'date' && (dateLabel() || storyTime()))
                 && !(kind === 'cycle' && view?.actual && preview.includes(String(view.actual)))) reason = '没有剧情日期';
@@ -3293,10 +3357,20 @@ export function mountUI(api) {
         const saved = typeof raw === 'string' && raw.trim() ? raw.trim() : dflt;
         // 关闭时宿主会把非空自定义存进 backgroundGuidanceSaved；重新打开时恢复它，没有则用默认（null）
         const back = typeof s.backgroundGuidanceSaved === 'string' && s.backgroundGuidanceSaved.trim() ? s.backgroundGuidanceSaved : null;
-        const sw = toggle('共同叙事提示', on, v => { ui.bgDraft = undefined; setS({ backgroundGuidance: v ? back : '' }); });
+        const sw = toggle('共同叙事提示', on, v => { ui.bgDraft = undefined; ui.guideOpen = false; setS({ backgroundGuidance: v ? back : '' }); });
         sw.className += ' rc-guide-switch';
         if (!on) return el('div', { class: 'rc-guide', 'data-on': 'false' }, sw);
         const sentNow = str(state?.backgroundGuidance);
+        const note = el('small', { class: 'rc-hint rc-guide-note', text: sentNow ? '附在发送内容末尾一次。' : hasItems ? '本次未附带。' : '有内容发给角色时才附带。' });
+        // 默认只有开关和一行说明，点“修改”才在原位展开编辑框；收起不丢未保存的草稿
+        const open = ui.guideOpen === true;
+        const toggleEdit = btn(open ? '收起' : '修改', () => { ui.guideOpen = !open; refresh(); }, 'rc-link rc-guide-edit', open ? '收起共同叙事提示' : '修改共同叙事提示');
+        toggleEdit.setAttribute('aria-expanded', String(open));
+        if (!open) {
+            return el('div', { class: 'rc-guide', 'data-on': 'true' },
+                el('div', { class: 'rc-row rc-center rc-between rc-guide-head' }, sw, toggleEdit),
+                note);
+        }
         const value = typeof ui.bgDraft === 'string' ? ui.bgDraft : saved;
         const same = v => String(v ?? '').trim() === saved;
         const revert = btn('撤销', () => { ui.bgDraft = undefined; refresh(); }, 'rc-link', '撤销未保存的修改');
@@ -3311,11 +3385,11 @@ export function mountUI(api) {
         };
         const custom = typeof raw === 'string' && !!raw.trim() && raw.trim() !== dflt;
         return el('div', { class: 'rc-guide', 'data-on': 'true' },
-            sw,
+            el('div', { class: 'rc-row rc-center rc-between rc-guide-head' }, sw, toggleEdit),
             area,
             // 说明与按钮同一行：只有本次真的附带时才说“附在末尾”；没有要发的内容时直说暂不附带
             el('div', { class: 'rc-row rc-center rc-between rc-guide-foot' },
-                el('small', { class: 'rc-hint rc-guide-note', text: sentNow ? '附在发送内容末尾一次。' : hasItems ? '本次未附带。' : '有内容发给角色时才附带。' }),
+                note,
                 el('div', { class: 'rc-row rc-center rc-end rc-guide-btns' },
                     revert,
                     custom ? btn('恢复默认', () => act(async () => { await api.updateSettings({ backgroundGuidance: null }); ui.bgDraft = undefined; }, '已恢复默认'), 'rc-ghost') : null,
@@ -3339,28 +3413,12 @@ export function mountUI(api) {
             })),
             el('small', { class: 'rc-hint rc-inject-note', text: check ? '“上次组装”只表示酒馆组装请求时包含了这段，不代表角色已读。' : '上次组装：尚未核对。' }));
     }
-    // 高级设置：日期模板直接可改；故障排查集中在这里，按需展开才读取
+    // 高级设置：故障排查集中在这里，按需展开才读取（日期模板已回到日历的日期区）
     function advancedBody(rows) {
-        const s = S();
         return [
-            s.timeEnabled !== false ? el('div', { class: 'rc-date-tpl' },
-                el('div', { class: 'rc-sub', text: '日期模板' }),
-                templateEditor('date', 'notice', t => api.updateSettings({ dateTemplate: t }), '日期模板')) : null,
             el('div', { class: 'rc-sub', text: '故障排查' }),
             diagnostics(rows),
         ];
-    }
-    // 天候细项：启用开关在顶部；这里只放各项显示开关与怎么告诉角色，常显不折叠
-    function weatherSettings() {
-        const s = S();
-        const mode = Object.hasOwn(WEATHER_MODE_LABELS, s.weatherMode) ? s.weatherMode : 'notice';
-        return el('div', { class: 'rc-card rc-wx-settings', role: 'group', 'aria-label': '天候与地点' },
-            el('b', { class: 'rc-wx-title', text: '天候与地点' }),
-            el('div', { class: 'rc-toggles rc-wx-toggles' }, WEATHER_SWITCHES.map(([k, t]) => toggle(t, s[k] !== false, v => setS({ [k]: v })))),
-            el('small', { class: 'rc-hint', text: '各地区的位置和天气在日历里校正。' }),
-            s.weatherInject !== false
-                ? modeBlock('weather', mode, t => api.updateSettings({ weatherTemplate: t }), WEATHER_MODE_LABELS, '怎么告诉角色')
-                : null);
     }
     // 我的方案：宿主 state.cycleSchemes=[{id,name}]；列表只读名字，套用/更新/删除都先就地确认
     function schemesOf() { return Array.isArray(state?.cycleSchemes) ? state.cycleSchemes.filter(x => x && (typeof x.id === 'string' || typeof x.id === 'number')) : []; }
@@ -3491,48 +3549,24 @@ export function mountUI(api) {
         const up = updateHint();
         if (up) out.push(fillUpdate(settingsUpdateCard(), up));
         const nav = settingsShortcuts();
-        if (nav) out.push(nav);
-        const date = dateModeOf(s);
         const rows = sendRows();
-        // 一个控制区：总开关 → 功能开关（两列平齐，细栏与剧情状态栏成对）→ 发给角色两开关 → 常显“会发给角色”的预览
-        // 说明不塞进单个开关里（会把一列撑高），需要时以整行小字放在开关组下面
+        // 一个控制区，只放全局和成对的开关：总启用｜发给角色，聊天日期｜天候，纪念日｜周期，细栏｜剧情状态栏；下面常显“会发给角色”。
+        // 各项怎么告诉角色放在各自的页面（日历的日期区、天候卡、纪念日卡，周期页）；周期模式在周期页顶部，这里的直达按钮写着当前模式
         const sw = (k, t, on, set, cls) => { const n = toggle(t, on, set); if (cls) n.className += ' ' + cls; n.setAttribute('data-k', k); return n; };
         const mod = k => { const t = MODULES.find(([x]) => x === k)[1]; return sw(k, t, s[k] !== false, v => setS({ [k]: v })); };
-        // 周期模式：进阶与 ABO 平级，紧跟“周期”一行；开一个时才顺带关掉另一个（一次写入），关进阶保持原样
-        const setAdvanced = v => { clearOwnerLocal(); setS(!v ? { advancedMode: false } : s.aboMode === true ? { advancedMode: true, aboMode: false } : { advancedMode: true }); };
-        const setAboMode = v => { clearOwnerLocal(); setS(v ? { aboMode: true, advancedMode: false } : { aboMode: false }); };
-        const cycleRow = el('div', { class: 'rc-cycle-row', role: 'group', 'aria-label': '周期与模式' },
-            mod('cycleEnabled'),
-            sw('advancedMode', '进阶模式', adv(), setAdvanced),
-            aboReady() ? sw('aboMode', 'ABO 模式', aboOnly(), setAboMode) : null);
-        const modeNote = aboOnly() ? 'ABO 模式：周期页直接编辑 ABO，可分别设玩家和当前角色。'
-            : adv() ? '进阶模式：可为当前角色卡单独记录周期，并自定义阶段。' : '';
         out.push(el('div', { class: 'rc-card rc-control' },
-            sw('enabled', '启用潮汐月信', s.enabled !== false, v => setS({ enabled: v }), 'rc-master'),
-            el('div', { class: 'rc-toggles' },
-                ['timeEnabled', 'weatherEnabled', 'calendarEnabled', 'remindersEnabled'].map(mod),
-                cycleRow,
-                // 显示：细栏与剧情状态栏同一行，互不影响，也不影响发送
-                sw('barEnabled', '细栏', s.barEnabled !== false, v => setS({ barEnabled: v }), 'rc-pair-start'),
+            el('div', { class: 'rc-toggles rc-global' },
+                sw('enabled', '启用潮汐月信', s.enabled !== false, v => setS({ enabled: v }), 'rc-master'),
+                sw('injectEnabled', '发给角色', s.injectEnabled !== false, v => setS({ injectEnabled: v }), 'rc-master')),
+            el('div', { class: 'rc-toggles rc-modules' },
+                MODULES.map(([k]) => mod(k)),
+                // 显示：细栏与剧情状态栏成对，互不影响，也不影响发送
+                sw('barEnabled', '细栏', s.barEnabled !== false, v => setS({ barEnabled: v })),
                 sw('storyCardEnabled', '剧情状态栏', s.storyCardEnabled === true, v => setS({ storyCardEnabled: v }))),
             s.timeEnabled === false ? el('small', { class: 'rc-hint rc-row-note', text: '聊天日期已关：日历照常；聊天不显示，不发给角色。' }) : null,
-            modeNote ? el('small', { class: 'rc-hint rc-row-note rc-mode-note', text: modeNote }) : null,
-            // 发给角色：总开关与“告诉角色日期”（settings.dateMode）分开，不影响日历本身
-            el('div', { class: 'rc-toggles rc-send' },
-                sw('injectEnabled', '发给角色', s.injectEnabled !== false, v => setS({ injectEnabled: v })),
-                s.timeEnabled !== false ? sw('dateMode', '告诉角色日期', date === 'notice', v => {
-                    const m = v ? 'notice' : 'off';
-                    if (m !== date) switchMode('date', m, v ? '告诉角色日期' : '不告诉角色日期');
-                }) : null),
             sendView(rows)));
-        // 周期共享与我的方案：在预览之后一起；方案默认收起为一行
-        out.push(el('div', { class: 'rc-card rc-share' },
-            toggle('同一玩家人设共享周期', !!s.personaSharing, v => setS({ personaSharing: v }), '换角色或聊天时沿用同一玩家人设的周期。'),
-            // 双人档案：共享只作用于玩家；方案的保存与套用跟随周期页正在编辑的档案
-            dual() ? el('small', { class: 'rc-hint rc-share-owner', text: `共享只管玩家的周期；方案作用于周期页正在编辑的${profileName(ownerOf(state))}。` }) : null,
-            schemeBlock()));
-        if (weatherOn()) out.push(weatherSettings());
-
+        // 直达：周期（写着当前模式）与剧情今天的天候
+        if (nav) out.push(nav);
         const smart = smartParts(s);
         // 读取记忆插件：独立开关，默认关；只读已安装插件的本地内容，不调用模型。开启后只显示实际读到的来源
         const memOn = s.readMemoryPlugins === true;

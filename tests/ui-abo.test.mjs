@@ -285,7 +285,10 @@ test('advanced off: an ABO kind saved earlier still shows the regular page, no A
     const ov = ovOf(doc);
     assert.equal(byAria(ov, '周期类型'), undefined);
     assert.equal(byAria(ov, '身份'), undefined);
-    assert.doesNotMatch(ov.textContent, /ABO|Omega|Alpha|信息素|抑制剂/);
+    // 只有页顶的周期模式单选里有“ABO”这一项（当前选中常规），其余内容没有 ABO 控件
+    assert.equal(picked(ov, '周期模式'), '常规');
+    const body = ov.findAll(n => hasCls(n, 'rc-card') && !hasCls(n, 'rc-cycle-mode')).map(n => n.textContent).join('');
+    assert.doesNotMatch(body, /ABO|Omega|Alpha|信息素|抑制剂/);
     assert.ok(byAria(ov, '上次经期开始'));
     assert.match(barText(doc), /经期 · 第3天/);
     assert.deepEqual(writes(api), []);
@@ -1105,34 +1108,42 @@ test('owner switch: marked at once, one host read and one render; the other arch
     ui.destroy();
 });
 
-// ---------- 进阶模式与 ABO 模式平级 ----------
+// ---------- 常规、进阶与 ABO：周期页顶部同一组平级单选 ----------
 const modeSw = (doc, text) => switchInput(ovOf(doc).findAll(n => hasCls(n, 'rc-control'))[0], text);
-test('settings: 进阶模式 and ABO 模式 are sibling switches on the top card; each write is one atomic updateSettings', async () => {
+const pickMode = async (doc, t) => { byText(byAria(ovOf(doc), '周期模式'), t).dispatch('click'); await settle(); };
+test('cycle page: 常规｜进阶｜ABO are one radio group at the top; each pick is one atomic updateSettings; settings has no mode switches', async () => {
     const { doc, api, ui } = setup(s => { s.settings.advancedMode = false; });
     ui.open('settings');
     await settle();
-    const row = ovOf(doc).findAll(n => hasCls(n, 'rc-cycle-row'))[0];
-    assert.ok(row && row.closest('rc-control'), 'mode row on the top control card');
-    assert.equal(row.closest('rc-fold'), null, 'not folded');
-    assert.ok(row.contains(modeSw(doc, '周期')) && row.contains(modeSw(doc, '进阶模式')) && row.contains(modeSw(doc, 'ABO 模式')), '周期, 进阶模式 and ABO 模式 in one row');
-    assert.equal(ovOf(doc).findAll(n => hasCls(n, 'rc-share'))[0].findAll(n => n.tagName === 'LABEL' && n.textContent.startsWith('进阶模式')).length, 0, 'no second 进阶 switch in the share card');
-    assert.equal(modeSw(doc, '进阶模式').checked, false);
-    assert.equal(modeSw(doc, 'ABO 模式').checked, false, 'both off by default: regular');
+    assert.equal(modeSw(doc, '进阶模式'), undefined, 'no 进阶 switch in settings');
+    assert.equal(modeSw(doc, 'ABO 模式'), undefined, 'no ABO switch in settings');
+    assert.equal(ovOf(doc).findAll(n => hasCls(n, 'rc-cycle-row')).length, 0, 'no mixed 3-column row');
+    ui.open('cycle');
+    await settle();
+    const card = ovOf(doc).findAll(n => hasCls(n, 'rc-cycle-mode'))[0];
+    assert.ok(card, 'mode card');
+    assert.equal(ovOf(doc).findAll(n => hasCls(n, 'rc-card'))[0], card, 'mode card first on the cycle page');
+    assert.equal(card.closest('rc-fold'), null, 'not folded');
+    assert.deepEqual(segBtns(ovOf(doc), '周期模式'), ['常规', '进阶', 'ABO']);
+    assert.equal(picked(ovOf(doc), '周期模式'), '常规', 'both off: regular');
     const steps = [
-        ['ABO 模式', true, { aboMode: true, advancedMode: false }, [false, true]],
-        ['进阶模式', true, { advancedMode: true, aboMode: false }, [true, false]],
-        ['ABO 模式', true, { aboMode: true, advancedMode: false }, [false, true]],
-        ['ABO 模式', false, { aboMode: false }, [false, false]],
-        ['进阶模式', true, { advancedMode: true }, [true, false]],
-        ['进阶模式', false, { advancedMode: false }, [false, false]],
+        ['ABO', { aboMode: true, advancedMode: false }],
+        ['进阶', { advancedMode: true, aboMode: false }],
+        ['ABO', { aboMode: true, advancedMode: false }],
+        ['常规', { aboMode: false }],
+        ['进阶', { advancedMode: true }],
+        ['常规', { advancedMode: false }],
     ];
-    for (const [t, v, patch, [advOn, aboOn]] of steps) {
+    for (const [t, patch] of steps) {
         const n = writes(api).length;
-        await checkOn(modeSw(doc, t), v);
-        assert.deepEqual(writes(api).slice(n), [['updateSettings', patch]], `${t} → ${v}`);
-        assert.equal(modeSw(doc, '进阶模式').checked, advOn, `${t} → ${v}: 进阶`);
-        assert.equal(modeSw(doc, 'ABO 模式').checked, aboOn, `${t} → ${v}: ABO`);
+        await pickMode(doc, t);
+        assert.deepEqual(writes(api).slice(n), [['updateSettings', patch]], `→ ${t}`);
+        assert.equal(picked(ovOf(doc), '周期模式'), t, `→ ${t}: marked`);
     }
+    // 再点当前项不写
+    const n = writes(api).length;
+    await pickMode(doc, '常规');
+    assert.equal(writes(api).length, n, 'same mode writes nothing');
     assert.equal(cycleWrites(api).length, 0, 'switching modes never writes a cycle');
     ui.destroy();
 });
@@ -1165,7 +1176,11 @@ test('ABO mode alone: cycle page goes straight to ABO with no kind row; player/c
     ui.open('settings');
     await settle();
     assert.match(ovOf(doc).findAll(n => hasCls(n, 'rc-sendview'))[0].textContent, /Omega/, 'preview lists the ABO identity actually sent');
-    assert.match(ovOf(doc).textContent, /ABO 模式：周期页直接编辑 ABO/);
+    assert.equal(ovOf(doc).findAll(n => n.attributes['data-go'] === 'cycle')[0].attributes['aria-label'], '周期：阿岚 · ABO', 'shortcut names the mode');
+    ui.open('cycle');
+    await settle();
+    assert.equal(picked(ovOf(doc), '周期模式'), 'ABO');
+    assert.match(ovOf(doc).findAll(n => hasCls(n, 'rc-cycle-mode'))[0].textContent, /ABO：玩家和当前角色各自选身份/);
     ui.destroy();
 });
 
@@ -1198,9 +1213,7 @@ test('mode switch drops a queued cycle write bound to the old mode', async () =>
     let release;
     const orig = api.updateSettings;
     api.updateSettings = p => new Promise(r => { release = () => r(orig(p)); });
-    ui.open('settings');
-    await settle();
-    modeSw(doc, 'ABO 模式').checked = true; modeSw(doc, 'ABO 模式').dispatch('change');
+    byText(byAria(ovOf(doc), '周期模式'), 'ABO').dispatch('click');
     change(scent, '雪松');
     await tick();
     release();
@@ -1217,13 +1230,17 @@ test('settings shortcut: the cycle button names the mode and the archive being e
     await settle();
     const go = () => ovOf(doc).findAll(n => n.attributes['data-go'] === 'cycle')[0];
     assert.equal(go().attributes['aria-label'], '周期：小雪 · ABO');
-    await checkOn(modeSw(doc, '进阶模式'), true);
-    assert.equal(go().attributes['aria-label'], '周期：小雪 · 进阶 · 常规');
-    await checkOn(modeSw(doc, 'ABO 模式'), true);
     go().dispatch('click');
     await settle();
+    await pickMode(doc, '进阶');
+    byAria(ovOf(doc), '返回设置').dispatch('click');
+    await settle();
+    assert.equal(go().attributes['aria-label'], '周期：小雪 · 进阶 · 常规');
+    go().dispatch('click');
+    await settle();
+    await pickMode(doc, 'ABO');
     assert.equal(picked(ovOf(doc), '身份'), 'Omega', 'the ABO editor itself');
-    assert.ok(byAria(ovOf(doc), '返回设置'));
+    assert.ok(byAria(ovOf(doc), '返回设置'), 'back link kept after a mode pick');
     ownerBtn(doc, 'character').dispatch('click');
     await settle();
     byAria(ovOf(doc), '返回设置').dispatch('click');
