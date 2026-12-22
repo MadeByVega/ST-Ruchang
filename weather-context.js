@@ -1,7 +1,7 @@
-import {deriveRegions,weatherRegionId} from './weather-regions.js?v=0.1.27';
-export {weatherRegionId} from './weather-regions.js?v=0.1.27';
-import {parseDate, parseSceneClock, messagesHash, validDate} from './timeline.js?v=0.1.27';
-import {simulateWeather} from './weather.js?v=0.1.27';
+import {deriveRegions,weatherRegionId} from './weather-regions.js?v=0.1.28';
+export {weatherRegionId} from './weather-regions.js?v=0.1.28';
+import {parseDate, parseSceneClock, messagesHash, validDate} from './timeline.js?v=0.1.28';
+import {simulateWeather} from './weather.js?v=0.1.28';
 
 const clean=v=>typeof v==='string' ? v.trim().slice(0,80) : '';
 const absent=/回忆|回想|想起|曾经|曾在|曾去|曾到|以前|从前|早年|当年|往事|梦见|梦中|做梦|计划|打算|准备(?:去|到|在|前往)|想去|(?:没有|并未|不|未曾|尚未|如果|假如)(?:在|到达|来到|抵达|去|前往)|将来|天气预报|预报|预计|预测|明天(?:去|到|会|要|见)|电话|视频通话|短信|出生|原籍|remembered|recalled|flashback|dream(?:ed|ing)?|planned|want to|born in|next (?:day|week)|tomorrow|phone|called|texted/i;
@@ -753,12 +753,12 @@ export function getWeatherPromptView(state,mode) {
             const temperature=[
                 s.weatherIndoor!==false && Number.isFinite(region.indoorTemperature)?`室内${region.indoorTemperature}℃`:'',
                 s.weatherTemperature!==false && Number.isFinite(region.temperature)?`室外${region.temperature}℃`:'',
-            ].filter(Boolean).join(' → ');
+            ].filter(Boolean).join(' ');
             const items=[s.weatherCondition===false?'':sceneWeatherLabel(region.weather),temperature].filter(Boolean);
             return items.length ? `${label||'当前场景'}：${items.join('，')}` : label;
         }).filter(Boolean).join('；');
         const enabled=s.enabled!==false&&s.injectEnabled!==false&&s.weatherEnabled!==false&&s.weatherInject!==false&&(s.weatherMode||'notice')===mode&&mode!=='player';
-        return {template,defaultTemplate:fallback,actual:enabled?render(facts):'',example:mode==='player'?'仅玩家查看，不发送提示词。':render('当前场景：晴，室内22℃ → 室外16℃')};
+        return {template,defaultTemplate:fallback,actual:enabled?render(facts):'',example:mode==='player'?'仅玩家查看，不发送提示词。':render('当前场景：晴，室内22℃ 室外16℃')};
     }
     const people=sceneWeatherPeople(state?.weather?.people),groups=new Map();
     const separate=hasSeparateOutdoorScenes(state?.weather?.people),player=people.find(p=>p.id==='user');

@@ -1,4 +1,4 @@
-import { advanceDateForTimeRange, parseDate } from './timeline.js?v=0.1.27';
+import { advanceDateForTimeRange, parseDate } from './timeline.js?v=0.1.28';
 // Read only current-chat, current-floor scene facts; no plugin-owned state is modified.
 const LIMIT=12;
 const num='[0-9零〇一二两三四五六七八九十百元]';

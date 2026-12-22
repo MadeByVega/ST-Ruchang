@@ -1845,11 +1845,11 @@ test('current profile: weather merges people at the same place with the same wea
     t2.ui.destroy();
 });
 
-test('ui.js imports cycle.js and weather-context.js with the 0.1.27 cache key', async () => {
+test('ui.js imports cycle.js and weather-context.js with the 0.1.28 cache key', async () => {
     const { readFile } = await import('node:fs/promises');
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
-    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.27'/);
-    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.27'/);
+    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.28'/);
+    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.28'/);
     assert.doesNotMatch(src, /\?v=0\.1\.(?:[6-9]|1[0123456])'/);
 });
 
@@ -3281,7 +3281,8 @@ test('weather detail: same place and weather merged with separate edit entries; 
     chip.dispatch('click');
     const box = () => overlays(doc)[0].findAll(n => hasCls(n, 'rc-weather'))[0];
     assert.doesNotMatch(box().textContent, /模拟|约-?\d/, 'no simulated tag or approximate mark');
-    assert.match(box().findAll(n => hasCls(n, 'rc-wx-head'))[0].textContent, /^剧情今天 · 3月10日 周一 18:00/);
+    assert.match(box().findAll(n => hasCls(n, 'rc-wx-head'))[0].textContent, /^剧情今天 · 3月10日 周一/);
+    assert.doesNotMatch(box().findAll(n => hasCls(n, 'rc-wx-head'))[0].textContent, /18:00/);
     const group = box().findAll(n => hasCls(n, 'rc-wx-scene'));
     assert.equal(group.length, 2, 'one block per scene');
     assert.equal(group[0].attributes['data-people'], 'user,character', 'same place and weather merged');
@@ -3639,7 +3640,7 @@ test('0.1.12 locks: a small lock sits beside each locked field only, with accura
     ui.open('calendar');
     weatherShown(doc);
     const box = () => overlays(doc)[0].findAll(n => hasCls(n, 'rc-weather'))[0];
-    // 只有一个人时可准确标：天气与室外温度旁各一把锁（共同场景的天气在日期时刻后），地点没锁就没有
+    // 只有一个人时可准确标：天气与室外温度旁各一把锁（共同场景的天气在日期后），地点没锁就没有
     const scene = box().findAll(n => hasCls(n, 'rc-wx-scene'))[0];
     const now = box().findAll(n => hasCls(n, 'rc-wx-head'))[0].findAll(n => hasCls(n, 'rc-wx-now'))[0];
     const shown = box().findAll(n => hasCls(n, 'rc-lock'));
@@ -3649,7 +3650,7 @@ test('0.1.12 locks: a small lock sits beside each locked field only, with accura
     assert.ok(shown.every(n => n.attributes.role === 'img' && n.textContent === ''), 'icon, not text or emoji');
     assert.equal(scene.findAll(n => hasCls(n, 'rc-item-title'))[0].findAll(n => hasCls(n, 'rc-lock')).length, 0, 'location not locked: no lock');
     assert.doesNotMatch(box().findAll(n => hasCls(n, 'rc-wx-body'))[0].textContent, /手动固定|恢复/, 'no text labels');
-    // 校正页：每个锁住的字段旁一把可点的锁，各自解锁；温度按“室内 → 室外”排在同一行
+    // 校正页：每个锁住的字段旁一把可点的锁，各自解锁；温度按“室内和室外”排在同一行
     const open = () => { byAria(box(), '校正我').dispatch('click'); return box().findAll(n => hasCls(n, 'rc-wx-edit'))[0]; };
     let ed = open();
     assert.deepEqual(ed.findAll(n => hasCls(n, 'rc-lock')).map(n => n.attributes['data-lock']), ['weather', 'indoorTemperature', 'temperature']);
@@ -4263,7 +4264,7 @@ test('0.1.13 story label: calendar, bar and settings show the original era and t
     assert.match(bar.textContent, /今天 阿青生日/, 'real birthday title, not just 生日');
     ui.open('calendar');
     let ov = overlays(doc)[0];
-    assert.match(byAria(ov, '剧情今天').textContent, /剧情今天 天星历417年6月15日 辰时/);
+    assert.match(byAria(ov, '剧情今天').textContent, /剧情今天 天星历417年6月15日$/);
     assert.doesNotMatch(ov.textContent, /0417|0400|\b1900\b/, 'internal years never shown');
     assert.doesNotMatch(ov.textContent, WEEKDAY, 'no weekday imposed');
     assert.equal(ov.findAll(n => hasCls(n, 'rc-wd')).length, 0, 'no weekday header');
@@ -4318,7 +4319,7 @@ test('0.1.13 plain Gregorian dates keep year and weekday; time added when presen
     assert.equal(form.children[0].findAll(n => n.attributes['data-rc-tab'] === 'calendar')[0].textContent, '3月10日 周一 21:05');
     ui.open('calendar');
     const ov = overlays(doc)[0];
-    assert.match(byAria(ov, '剧情今天').textContent, /2025-03-10 周一 21:05/);
+    assert.match(byAria(ov, '剧情今天').textContent, /2025-03-10 周一$/);
     assert.ok(ov.findAll(n => hasCls(n, 'rc-wd')).length === 7);
     ui.destroy();
 });
@@ -5140,9 +5141,9 @@ test('0.1.13 story date: manual without a date shows the lock and the way back t
     assert.equal(scTexts(scCards(c.doc)[0])[0], '14:20');
     c.ui.open('calendar');
     ov = overlays(c.doc)[0];
-    assert.match(byAria(ov, '剧情今天').textContent, /剧情今天 14:20/);
+    assert.match(byAria(ov, '剧情今天').textContent, /剧情今天 未设定/);
     assert.match(ov.findAll(n => hasCls(n, 'rc-story'))[0].textContent, /还缺完整年月日/);
-    assert.doesNotMatch(ov.findAll(n => hasCls(n, 'rc-story'))[0].textContent, /记忆|未设定/);
+    assert.doesNotMatch(ov.findAll(n => hasCls(n, 'rc-story'))[0].textContent, /记忆|14:20/);
     c.api.raw.dateMode = 'manual'; c.ui.refresh();
     assert.match(overlays(c.doc)[0].findAll(n => hasCls(n, 'rc-story'))[0].textContent, /还缺完整年月日[\s\S]*已手动锁定/);
     c.ui.destroy();
@@ -5432,7 +5433,8 @@ test('0.1.14 real weather engine: place hidden, chat date and memory off; bar, s
     assert.ok(box.textContent.includes(temp));
     assert.doesNotMatch(box.textContent, /场所已隐藏|没识别|地点未知/, 'no placeholder: just the scene weather');
     assert.doesNotMatch(doc.documentElement.textContent, SECRET, 'hidden place never shown anywhere');
-    assert.match(storyCard(ov).textContent, /天星历四百一十七年夏 酉时初刻/);
+    assert.match(storyCard(ov).textContent, /天星历四百一十七年夏/);
+    assert.doesNotMatch(storyCard(ov).textContent, /酉时初刻/);
     ov.findAll(n => n.attributes['aria-label'] === '0417-06-20')[0].dispatch('click');
     byText(overlays(doc)[0], '设为剧情今天').dispatch('click');
     await tick();
@@ -6035,7 +6037,7 @@ test('0.1.16 same scene with places hidden and different readings of the same le
     const box = weatherShown(t.doc);
     const head = box.findAll(n => hasCls(n, 'rc-wx-head'))[0];
     const when = head.findAll(n => hasCls(n, 'rc-wx-when'))[0];
-    assert.match(when.children[0].textContent, /^剧情今天 · 6月15日.*戌时三刻$/);
+    assert.match(when.children[0].textContent, /^剧情今天 · 6月15日(?: 周.)?$/);
     assert.equal(when.children[1].textContent, '晴 22°', 'shared weather and outdoor temperature right after the time');
     assert.ok(hasCls(when.children[1], 'rc-wx-now'));
     assert.equal(box.findAll(n => hasCls(n, 'rc-wx-scene')).length, 1, 'one scene');
@@ -6142,7 +6144,7 @@ test('0.1.17 palace screenshot: different groups without confirmed separation sh
         t.ui.open('calendar');
         const box = weatherShown(t.doc);
         const when = box.findAll(n => hasCls(n, 'rc-wx-when'))[0];
-        assert.match(when.children[0].textContent, /^剧情今天 · 6月15日.*戌时四刻$/, label);
+        assert.match(when.children[0].textContent, /^剧情今天 · 6月15日(?: 周.)?$/, label);
         assert.equal(when.children[1].textContent, '晴 22°', label + ': the player\'s weather right after the time');
         assert.ok(hasCls(when.children[1], 'rc-wx-now'), label);
         const scenes = box.findAll(n => hasCls(n, 'rc-wx-scene'));
@@ -6231,7 +6233,7 @@ test('0.1.17 month cells: each day uses its own people, never today\'s grouping;
     // 选日：所选日期一样只放一份玩家的天气
     cellOf(t.doc, '2025-06-14').dispatch('click');
     const box = weatherShown(t.doc);
-    assert.match(box.findAll(n => hasCls(n, 'rc-wx-when'))[0].children[0].textContent, /^所选日期 · 6月14日.*午时$/);
+    assert.match(box.findAll(n => hasCls(n, 'rc-wx-when'))[0].children[0].textContent, /^所选日期 · 6月14日(?: 周.)?$/);
     assert.equal(wxNow(box).textContent, '雨 19°');
     assert.doesNotMatch(box.textContent, /阴|24°/);
     for (const id of ['user', 'character']) assert.equal(rowOf(t.doc, id).findAll(n => hasCls(n, 'rc-wx-sky')).length, 0, id);
@@ -6366,7 +6368,7 @@ test('0.1.19 story date: era and time without a full date keep the label, the mo
     api.raw.storyDate = null; api.raw.storyDateLabel = '赫炎历四百一十七年夏'; api.raw.storyTime = '子时二刻'; api.raw.storyEraYear = 417; api.raw.dateSource = 'auto';
     ui.refresh();
     let ov = overlays(doc)[0];
-    assert.match(byAria(ov, '剧情今天').textContent, /剧情今天 赫炎历四百一十七年夏 子时二刻/);
+    assert.match(byAria(ov, '剧情今天').textContent, /剧情今天 赫炎历四百一十七年夏$/);
     assert.match(storyCard(ov).textContent, /还缺完整年月日/);
     assert.doesNotMatch(storyCard(ov).textContent, /月历/, 'does not claim the month is gone while showing it');
     assert.equal(ymdGroup(ov, '剧情今天'), undefined, 'auto does not open inputs');
@@ -6542,7 +6544,7 @@ test('0.1.19 pregnancy preview: with only the last record, 会发给角色 lists
 
 // ---------- 0.1.21 实机反馈：点开日期有天气，月历格子却没有图标 ----------
 const wxIco = cell => cell.findAll(n => hasCls(n, 'rc-wx-ico'))[0];
-// 详情里那一份天气：旧宿主读日期时刻后的 nowSky；按地区时读主地区（第一行）的天气，与格子同一份。
+// 详情里那一份天气：旧宿主读日期后的 nowSky；按地区时读主地区（第一行）的天气，与格子同一份。
 // 两处都取 title 首项；没有或只有温度时为空串
 const skyTitleWeather = n => { const t = n?.attributes.title || ''; return t && !/^(?:室外|室内|-?\d)/.test(t) ? t.split(' · ')[0] : ''; };
 const nowWeather = box => {
@@ -6725,9 +6727,9 @@ test('0.1.21 0218-11 screenshot: only the character in a (hidden or visible) cit
         assert.equal(ov().findAll(n => hasCls(n, 'rc-wx-ico')).length, 30, label + ': 30 icons before any click');
         assert.equal(cellOf(t.doc, '0218-11-03').attributes.title, '多云（沈知远）', label + ': source in the title only');
         assert.equal(wxIco(cellOf(t.doc, '0218-11-03')).attributes['data-wx'], 'cloud', label);
-        // 3 日（剧情今天）：天气跟在日期时刻后，与格子一致
+        // 3 日（剧情今天）：天气跟在日期后，与格子一致
         const box = weatherShown(t.doc);
-        assert.match(box.findAll(n => hasCls(n, 'rc-wx-when'))[0].children[0].textContent, /21:50$/, label);
+        assert.doesNotMatch(box.findAll(n => hasCls(n, 'rc-wx-when'))[0].children[0].textContent, /21:50/, label);
         assert.equal(wxNow(box).textContent, '多云 7°', label);
         if (!city) assert.doesNotMatch(box.textContent, /长安|g1/, label + ': no hidden place or group id');
         const titles = await checkCells(t, dates);
@@ -6946,13 +6948,13 @@ test('regions: region switched off and old place data never leak; climate still 
     p.ui.destroy();
 });
 
-test('regions: indoor → outdoor on one line in the calendar and preview; only one shown when the other is missing; bar stays outdoor only; editor has both labelled in one row', async () => {
+test('regions: indoor and outdoor on one line in the calendar and preview; only one shown when the other is missing; bar stays outdoor only; editor has both labelled in one row', async () => {
     const day = regionDay('2025-06-15', [R('region:a1', '北京', { indoorTemperature: 22, temperature: 14, locks: { indoorTemperature: true } })]);
     const t = regionSetup(day, { preview: '北京，晴，室内22℃，室外14℃。' });
     t.api.raw.settings.weatherIndoor = true; t.ui.refresh();
     t.ui.open('calendar');
-    assert.equal(wxInfos(t.doc)[0], '晴 室内 22° → 室外 14° · 今日10~18°');
-    assert.deepEqual(wxBarTexts(t.form), ['北京 晴 内22°→外14°'], 'bar compact: both readings with their direction');
+    assert.equal(wxInfos(t.doc)[0], '晴 室内 22°　室外 14° · 今日10~18°');
+    assert.deepEqual(wxBarTexts(t.form), ['北京 晴 内22° 外14°'], 'bar compact: readings separated by a space');
     byAria(overlays(t.doc)[0], '校正北京').dispatch('click');
     const ed = overlays(t.doc)[0].findAll(n => hasCls(n, 'rc-wx-edit'))[0];
     const row = ed.findAll(n => hasCls(n, 'rc-wx-temps'))[0];
@@ -6965,7 +6967,7 @@ test('regions: indoor → outdoor on one line in the calendar and preview; only 
     await tick(); await tick();
     assert.deepEqual(t.api.calls.filter(c => c[0] === 'setWeatherPerson').at(-1), ['setWeatherPerson', 'region:a1', { temperature: 9 }], 'outdoor edit never rewrites the locked indoor value');
     t.ui.open('settings');
-    assert.deepEqual(profileText(overlays(t.doc)[0], 'weather'), ['北京 · 晴 室内 22° → 室外 14°']);
+    assert.deepEqual(profileText(overlays(t.doc)[0], 'weather'), ['北京 · 晴 室内 22°　室外 14°']);
     t.ui.destroy();
     // 缺室内：只写室外，不补造；只有室内：只写室内
     const o = regionSetup(regionDay('2025-06-15', [R('region:a1', '北京', { temperature: 14, temperatureMin: null, temperatureMax: null })]));
@@ -7143,7 +7145,7 @@ test('0.1.27 an opening without a written day reads like the story: no 推算 or
 
 test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newest first, plain words only', async () => {
     const { CHANGELOG } = await import('../ui.js');
-    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.27', '0.1.26', '0.1.25']);
+    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.28', '0.1.27', '0.1.26', '0.1.25']);
     const all = CHANGELOG.flatMap(x => x[1]).join('');
     // 不含私人信息或技术细节：路径、邮箱、网址、账号句柄、模型名
     assert.doesNotMatch(all, /[A-Za-z]:[\\/]|\/(?:home|Users)\/|@[\w-]+\.\w|https?:\/\/|\bwww\.|@\w{2,}|模型|Claude|GPT|聊天记录/);
@@ -7158,8 +7160,9 @@ test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newe
     fold.open = true; fold.dispatch('toggle');
     ov = overlays(t.doc)[0];
     const logs = ov.findAll(n => hasCls(n, 'rc-log'));
-    assert.deepEqual(logs.map(n => n.attributes['data-version']), ['0.1.27', '0.1.26', '0.1.25']);
-    assert.match(logs[0].textContent, /孕几个月（几周几天）/);
+    assert.deepEqual(logs.map(n => n.attributes['data-version']), ['0.1.28', '0.1.27', '0.1.26', '0.1.25']);
+    assert.match(logs[0].textContent, /室内外温度/);
+    assert.match(logs[1].textContent, /孕几个月（几周几天）/);
     const css = await (await import('node:fs/promises')).readFile(new URL('../style.css', import.meta.url), 'utf8');
     assert.match(/\.rc-log-list li\s*\{([^}]*)\}/.exec(css)?.[1] || '', /overflow-wrap:\s*anywhere/, 'wraps on narrow screens');
     t.ui.destroy();

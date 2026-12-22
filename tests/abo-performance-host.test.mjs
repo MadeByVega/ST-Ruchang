@@ -19,7 +19,7 @@ test('长聊天切周期选项复用同次输入并向界面交付状态，编�
   .replace("'/script.js'", "'data:text/javascript,export%20function%20isGenerating()%7Breturn%20false%7D'")
   .replace("'/scripts/group-chats.js'", "'data:text/javascript,export%20const%20is_group_generating%3Dfalse'")
   .replace(/'\.\/ui\.js\?v=[^']+'/, `'data:text/javascript;base64,${Buffer.from(`export function mountUI(api){globalThis.__perfHostApi=api;return {refresh(s){if(s)globalThis.__perfPublished=s;globalThis.__perfRenderHook?.();globalThis.__perfPreview=api.getPromptView('date','notice').actual;api.getWeatherMonth('2026-01')}}}`).toString('base64')}'`);
- for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.27'`,`'${new URL('../'+name+'?v=0.1.27',import.meta.url).href}'`);
+ for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.28'`,`'${new URL('../'+name+'?v=0.1.28',import.meta.url).href}'`);
  await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
  const api=globalThis.__perfHostApi;handlers.chat();assert.equal(api.getState().storyDate,'2026-01-01');
  reads=0;api.updateCycle({mode:'care'});assert.ok(reads<300,`应避免重复扫描聊天，实际读取 ${reads} 次`);

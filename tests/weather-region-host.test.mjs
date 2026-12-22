@@ -18,7 +18,7 @@ test('地区校正、逐日覆盖与退回剧情日期保持地域归属',async(
   .replace("'/script.js'", "'data:text/javascript,export%20function%20isGenerating()%7Breturn%20false%7D'")
   .replace("'/scripts/group-chats.js'", "'data:text/javascript,export%20const%20is_group_generating%3Dfalse'")
   .replace(/'\.\/ui\.js\?v=[^']+'/, "'data:text/javascript,export%20function%20mountUI(api)%7BglobalThis.__regionHostApi%3Dapi%3Breturn%20%7Brefresh()%7B%7D%7D%7D'");
- for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.27'`,`'${new URL('../'+name+'?v=0.1.27',import.meta.url).href}'`);
+ for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.28'`,`'${new URL('../'+name+'?v=0.1.28',import.meta.url).href}'`);
  await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
  const api=globalThis.__regionHostApi;
  const bj=api.getWeatherForDate('2026-01-01').regions.find(x=>x.region==='北京').id;
@@ -74,22 +74,22 @@ test('地区校正、逐日覆盖与退回剧情日期保持地域归属',async(
   assert.equal(indoor.sent,api.getState().preview);assert.ok(!line || indoor.sent.includes(line));
   assert.doesNotMatch(indoor.sent,/旧公寓|书房/);return line;
  };
- assert.match(sentWeather(),/室内22℃ → 室外0℃/);
+ assert.match(sentWeather(),/室内22℃ 室外0℃/);
  api.updateSettings({weatherIndoor:false});assert.match(sentWeather(),/室外0℃/);assert.doesNotMatch(sentWeather(),/室内|→/);
  api.updateSettings({weatherIndoor:true,weatherTemperature:false});assert.match(sentWeather(),/室内22℃/);assert.doesNotMatch(sentWeather(),/室外|→/);
  api.updateSettings({weatherIndoor:false,weatherTemperature:false});assert.doesNotMatch(sentWeather(),/℃|→/);
- api.updateSettings({weatherIndoor:true,weatherTemperature:true});assert.match(sentWeather(),/室内22℃ → 室外0℃/);
+ api.updateSettings({weatherIndoor:true,weatherTemperature:true});assert.match(sentWeather(),/室内22℃ 室外0℃/);
  api.updateSettings({weatherInject:false});assert.equal(sentWeather(),'');assert.doesNotMatch(indoor.sent,/室内22℃|室外0℃/);
  api.updateSettings({weatherInject:true,injectEnabled:false});assert.equal(sentWeather(),'');assert.equal(indoor.sent,'');
- api.updateSettings({injectEnabled:true});api.unlockWeatherPerson(city.id,'indoorTemperature');assert.match(sentWeather(),/室内\d+℃ → 室外0℃/);assert.doesNotMatch(sentWeather(),/室内22℃/,'unlocked: back to the automatic room temperature');
+ api.updateSettings({injectEnabled:true});api.unlockWeatherPerson(city.id,'indoorTemperature');assert.match(sentWeather(),/室内\d+℃ 室外0℃/);assert.doesNotMatch(sentWeather(),/室内22℃/,'unlocked: back to the automatic room temperature');
  // The temperature master switch hides both readings in the sent text, keeps the stored choices and restores them.
  api.updateSettings({weatherTempEnabled:false});assert.doesNotMatch(sentWeather(),/℃|→|室内|室外/);assert.match(sentWeather(),/晴/,'weather still sent');
  assert.equal(api.getState().settings.weatherTemperature,true);assert.equal(api.getState().settings.weatherIndoor,true);
  assert.ok(api.getState().weather.regions.every(r=>r.temperature==null&&r.indoorTemperature==null&&r.temperatureMin==null),'state carries no temperature');
- api.updateSettings({weatherTempEnabled:true});assert.match(sentWeather(),/室内\d+℃ → 室外0℃/);
+ api.updateSettings({weatherTempEnabled:true});assert.match(sentWeather(),/室内\d+℃ 室外0℃/);
  // Outdoor display off: the room value is still sent, never the outdoor one.
  api.updateSettings({weatherTemperature:false});assert.match(sentWeather(),/室内\d+℃/);assert.doesNotMatch(sentWeather(),/室外|→|0℃/);
- api.updateSettings({weatherTemperature:true,weatherAuto:false});assert.match(sentWeather(),/室内\d+℃ → 室外0℃/,'a legacy weatherAuto:false no longer blocks local weather');
+ api.updateSettings({weatherTemperature:true,weatherAuto:false});assert.match(sentWeather(),/室内\d+℃ 室外0℃/,'a legacy weatherAuto:false no longer blocks local weather');
  assert.equal(api.getState().settings.weatherAuto,true,'retired field projected on');
  api.updateSettings({weatherEnabled:false});assert.equal(sentWeather(),'');assert.deepEqual(api.getState().weather.regions,[],'the weather master switch still turns everything off');
  api.updateSettings({weatherEnabled:true,weatherAuto:true});

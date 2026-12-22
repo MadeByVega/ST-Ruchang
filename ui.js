@@ -1,10 +1,10 @@
 // 潮汐月信 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.27';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.28';
 // 命名空间读取可选导出（如 DEFAULT_LACTATION_DESCRIPTION）：周期模块未提供时不影响加载
-import * as cycleModule from './cycle.js?v=0.1.27';
+import * as cycleModule from './cycle.js?v=0.1.28';
 // 命名空间导入：主线的 sceneWeatherPeople 只用于显示分组；缺失时按各人原地区分组。
 // hasSeparateOutdoorScenes(people) 判断这一批人是否确认异地；缺失时只按真实地区保守判断
-import * as weatherContext from './weather-context.js?v=0.1.27';
+import * as weatherContext from './weather-context.js?v=0.1.28';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -189,6 +189,9 @@ const MODULES = [
 ];
 // 更新日志：随插件内置，离线可看；新版本在最前，每版几句用户能懂的话
 export const CHANGELOG = [
+    ['0.1.28', [
+        '日历页的日期和天候不再重复显示时刻，室内外温度用空格分开。',
+    ]],
     ['0.1.27', [
         '登记和校准孕期改为一行“孕几个月（几周几天）”，只填一侧即可，另一侧自动换算；各处显示如“约孕 3 个月（12 周 3 天）”。',
         '同一聊天里角色卡顺序变化后，玩家的孕期记录不再消失。',
@@ -212,7 +215,7 @@ export const CHANGELOG = [
 const WEATHER_MODE_LABELS = { player: '不告诉', notice: '仅告知', care: '参与剧情', custom: '自定义' };
 // 告诉角色由“告诉角色X”开关决定；开关下面的发送方式不再重复“不告诉”
 const withoutPlayer = labels => Object.fromEntries(Object.entries(labels).filter(([k]) => k !== 'player'));
-// 天候各项显示/识别开关（宿主 settings 字段，默认开）；温度（室内 → 室外）合成一个开关另列，场所与房间已撤掉
+// 天候各项显示/识别开关（宿主 settings 字段，默认开）；温度（室内和室外）合成一个开关另列，场所与房间已撤掉
 const WEATHER_SWITCHES = [
     ['weatherRegion', '地区'],
     ['weatherCondition', '天气'],
@@ -456,15 +459,15 @@ export function rangeText(p) {
     const lo = roundTemp(p?.temperatureMin), hi = roundTemp(p?.temperatureMax);
     return lo == null || hi == null || !(lo < hi) ? '' : `${lo}~${hi}°`;
 }
-/** 日历与预览的温度：都有时“室内 22° → 室外 14°”；只有室外写“14°”，只有室内写“室内 22°”，缺的不补造。 */
+/** 日历与预览的温度：都有时“室内 22°　室外 14°”；只有室外写“14°”，只有室内写“室内 22°”，缺的不补造。 */
 export function tempPair(indoor, outdoor) {
     const i = tempText(indoor), o = tempText(outdoor);
-    return i && o ? `室内 ${i} → 室外 ${o}` : i ? `室内 ${i}` : o;
+    return i && o ? `室内 ${i}　室外 ${o}` : i ? `室内 ${i}` : o;
 }
-/** 细栏的紧凑双值：“内22°→外14°”；只有一项时同 tempPair。 */
+/** 细栏的紧凑双值：“内22° 外14°”；只有一项时同 tempPair。 */
 export function tempCompact(indoor, outdoor) {
     const i = tempText(indoor), o = tempText(outdoor);
-    return i && o ? `内${i}→外${o}` : tempPair(indoor, outdoor);
+    return i && o ? `内${i} 外${o}` : tempPair(indoor, outdoor);
 }
 /** 温度总开关（weatherTempEnabled）关闭时室外、室内都不显示；分开关的勾选保留，再开总开关即恢复。 */
 export const tempMasterOn = (s = {}) => s?.weatherTempEnabled !== false;
@@ -476,7 +479,7 @@ export function wxLabel(w) {
     if (!v) return '';
     try { return typeof weatherContext.sceneWeatherLabel === 'function' ? str(weatherContext.sceneWeatherLabel(v)) || v : v; } catch { return v; }
 }
-/** 天气 + 温度一段，如“晴 14°”“晴 室内 22°”“晴 室内 22° → 室外 14°”；compact 用于细栏。 */
+/** 天气 + 温度一段，如“晴 14°”“晴 室内 22°”“晴 室内 22°　室外 14°”；compact 用于细栏。 */
 export function skyTempText(sky, compact = false) {
     return [str(sky?.weather), (compact ? tempCompact : tempPair)(sky?.indoorTemperature, sky?.temperature)].filter(Boolean).join(' ');
 }
@@ -572,7 +575,7 @@ export function dayWeather(data) {
 }
 /**
  * 月历格子显示的天气（只用于显示，不改数据）：先用 dayWeather（玩家的或确认共同的天气）。
- * 没有时，与天候详情取同一份：详情按 sharedGroup 只放一份室外天气（日期时刻后的 nowSky），
+ * 没有时，与天候详情取同一份：详情按 sharedGroup 只放一份室外天气（日期后的 nowSky），
  * 格子也画这一份，避免点开有天气、格子却空着。只有角色有地点（含城市、被开关隐藏的城市）不算确认异地，
  * 照样画同一份，来源写进 title。仍然不画：确认异地；多组且玩家没有天气；这份天气只属于配角/路人。
  * 只是显示层：dayWeather、细栏、状态栏与注入照旧不把角色的城市或天气算给玩家。
@@ -1217,7 +1220,7 @@ export function mountUI(api) {
         if (regionMode(w)) {
             // 按地区：只列宿主真正发送的地区行（weatherPromptRegions：地区名关闭或都无名时只发主场景）；日历仍列全部地区。
             // 一个地区一行；只有一个地区时不加行名（真实地区名写在开头），两个地区各写完整一份，不合并。
-            // 温度与日历同一写法：都有时“室内 22° → 室外 14°”，只有室外“晴 14°”，只有室内“晴 室内 22°”
+            // 温度与日历同一写法：都有时“室内 22°　室外 14°”，只有室外“晴 14°”，只有室内“晴 室内 22°”
             const s = S(), rows = promptRegions(w, s), n = rows.length;
             return rows.map((r, i) => {
                 const body = [n > 1 ? '' : regionRealName(r, s), skyTempText(regionSky(r, s))].filter(Boolean).join(' · ');
@@ -1683,7 +1686,8 @@ export function mountUI(api) {
         if (mode === 'manual') ui.storyAsk = false;
         const sp = ui.storyPick;
         const commit = d => act(async () => { if (d !== story || storyMode() !== 'manual') await api.setStoryDate(d); ui.storyPick = null; ui.view = d.slice(0, 7); ui.viewManual = false; }, '已设为剧情今天');
-        const label = el('span', { class: 'rc-field-label', text: dateLabel() || story || storyTime() ? `剧情今天 ${withTime(dateLabel() || [fullDate(story), wkOf(story)].filter(Boolean).join(' '))}` : '剧情今天 未设定' });
+        const dateText = dateLabel() || [fullDate(story), wkOf(story)].filter(Boolean).join(' ');
+        const label = el('span', { class: 'rc-field-label', text: `剧情今天 ${dateText || '未设定'}` });
         const estimatedNote = mode === 'auto' && state?.dateEstimated === true ? '开场没写明日子，可在“手动”里改。' : '';
         const row = sp
             ? el('div', { class: 'rc-row rc-center rc-story-row rc-editing' },
@@ -1835,7 +1839,7 @@ export function mountUI(api) {
             act(async () => { await api.setWeatherPerson(p.id, patch); ui.wEdit = null; }, '已校正');
         };
         const locLock = unlock('location');
-        // 第一行地区与天气；第二行室内 → 室外两个读数，各有标注、各自的锁，互不覆盖
+        // 第一行地区与天气；第二行室内和室外两个读数，各有标注、各自的锁，互不覆盖
         return el('div', { class: 'rc-card rc-edit rc-wx-edit', 'data-person': region == null ? p.id : null, 'data-region': region == null ? null : p.id, role: 'group', 'aria-label': `校正${region ?? personName(p)}的天候` },
             regionOk || wxOk ? el('div', { class: 'rc-row' },
                 regionOk ? input('region', '地区', {}, locLock) : null,
@@ -1877,7 +1881,7 @@ export function mountUI(api) {
                 fix),
             editing ? weatherEditor(p) : null);
     }
-    // 按地区一行：“地区名　晴 · 室内 22° → 室外 15° · 今日10°至18°　校正”；温度只有一项时只写那一项，缺的不补造
+    // 按地区一行：“地区名　晴 · 室内 22°　室外 15° · 今日10~18°　校正”；温度只有一项时只写那一项，缺的不补造
     function regionRow(r, label, editable) {
         const s = S(), editing = editable && ui.wEdit?.id === r.id;
         const fix = editable ? btn('校正', () => openWeatherEdit(r), 'rc-ghost rc-wx-fix' + (editing ? ' rc-on' : ''), `校正${label}`) : null;
@@ -1904,7 +1908,7 @@ export function mountUI(api) {
         const solo = g.list.length === 1 ? g.list[0] : null;
         return solo ? ['weather', 'temperature'].filter(k => solo.locks?.[k]).map(k => lockIcon(k)) : [];
     };
-    // 共同场景：天气与现在室外温度紧接在日期时刻后，只写一次（如“晴 22°”）；没有读数时不占位
+    // 共同场景：天气与现在室外温度紧接在日期后，只写一次（如“晴 22°”）；没有读数时不占位
     function nowSky(g) {
         const text = skyText(g.sky);
         if (!text) return null;
@@ -1912,7 +1916,7 @@ export function mountUI(api) {
         return el('span', { class: 'rc-wx-sky rc-wx-now', title: [str(g.sky.weather), t ? `室外${t}` : ''].filter(Boolean).join(' · ') }, text, skyLocks(g));
     }
     // 场景这一行：地点（有才写，不写“地点未知”等占位）旁边是共同的室外天气。
-    // shared 时天气与室外温度已在日期时刻后，这一行只留今日低高温、地点与共同差异
+    // shared 时天气与室外温度已在日期后，这一行只留今日低高温、地点与共同差异
     function sceneParts(g, common, shared = false) {
         const r = rangeText(g.sky);
         const sky = shared ? '' : skyLine(g.sky);
@@ -1926,7 +1930,7 @@ export function mountUI(api) {
             common ? el('span', { class: 'rc-wx-common', text: common }) : null,
         ].filter(Boolean);
     }
-    // 一个场景一块。shared：全场只有这一份室外天气，天气与室外温度在日期时刻后（见 weatherFold），
+    // 一个场景一块。shared：全场只有这一份室外天气，天气与室外温度在日期后（见 weatherFold），
     // 场景行只留地点、今日低高温和共同差异，不归到某个人名下；
     // 多个场景时，单人场景把地点和天气直接放在名字旁，多人场景先写一行场景再列人
     function sceneBlock(g, editable, shared, rest = []) {
@@ -1999,7 +2003,7 @@ export function mountUI(api) {
         // 正在校正的地区已不在快照里（如把当前场景改成上海后宿主换了新 id）：收起旧编辑，不按旧 id 写入
         if (ui.wEdit && !rows.some(r => r.id === ui.wEdit.id)) ui.wEdit = null;
         const day = date || (toDays(data?.date) != null ? data.date : story);
-        const when = [day ? (!date && day === story && dateEstimated() && dateLabel() ? dateLabel() : dayText(day)) : '', str(data?.time)].filter(Boolean).join(' ');
+        const when = !date && day === story && dateEstimated() && dateLabel() ? dateLabel() : dayText(day);
         const head = date ? `所选日期 · ${when}` : when ? `剧情今天 · ${when}` : '剧情今天';
         const empty = !note && !facts.length;
         const hidden = empty && (Array.isArray(data?.regions) ? data.regions : []).some(r => r?.hasHiddenPlace === true);
@@ -2061,7 +2065,7 @@ export function mountUI(api) {
         // 只列有事实的人；当天可校正时另补用户（空聊天里留当前角色），没识别时只显示“未识别”，不编造内容
         const people = editable ? editPeople(data) : factPeople(data);
         const day = date || (toDays(data?.date) != null ? data.date : story);
-        const when = [day ? (!date && day === story && dateEstimated() && dateLabel() ? dateLabel() : dayText(day)) : '', str(data?.time)].filter(Boolean).join(' ');
+        const when = !date && day === story && dateEstimated() && dateLabel() ? dateLabel() : dayText(day);
         // 明确标出是哪一天：剧情今天与月历上另选的日子是两个日期
         const head = date ? `所选日期 · ${when}` : when ? `剧情今天 · ${when}` : '剧情今天';
         const has = sceneFacts(data?.people);
@@ -2075,7 +2079,7 @@ export function mountUI(api) {
         const emptyText = hidden ? '' : date ? '这天没有可靠记录。' : unseen;
         const groups = outdoorGroups(people.filter(has), data?.people);
         // 只放一份室外天气：只有一组（含另一人没有记录），或多组但没有确认异地（取玩家的读数）。
-        // 这一份按“当前场景”展示在日期时刻后，不算作某人独享，也不给没记录的人补地点；确认异地才分人
+        // 这一份按“当前场景”展示在日期后，不算作某人独享，也不给没记录的人补地点；确认异地才分人
         const one = sharedGroup(groups, data?.people);
         const shared = !!one;
         const rest = editable ? people.filter(p => !has(p)) : [];

@@ -34,7 +34,7 @@ test('明确天气温度优先，隐藏地名只发主场景，日历仍保留�
   const weather=make(lines,{options:settings}).current;
   assert.deepEqual(weather.regions.map(r=>[r.weather,r.temperature]),[['晴',14],['晴',15],['多云',17]]);
   const line=getWeatherPromptView({settings,weather},'notice').actual;
-  assert.match(line,/当前场景：晴，室内\d+℃ → 室外14℃/);assert.doesNotMatch(line,/北京|上海|广州|地区|15℃|17℃|多云/);
+  assert.match(line,/当前场景：晴，室内\d+℃ 室外14℃/);assert.doesNotMatch(line,/北京|上海|广州|地区|15℃|17℃|多云/);
   const visible=getWeatherPromptView({weather:make(lines).current},'notice').actual;
   assert.match(visible,/北京.*14℃.*上海.*15℃.*广州.*17℃/);
  }
