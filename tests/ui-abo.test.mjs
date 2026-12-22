@@ -319,7 +319,7 @@ test('kind row offers 常规｜自定义｜ABO; ABO settings appear only after c
     assert.equal(byAria(ovOf(doc), '身份'), undefined);
     byText(byAria(ovOf(doc), '周期类型'), '常规').dispatch('click');
     await settle();
-    assert.match(byAria(ovOf(doc), '上次经期开始').textContent, /2025-03-08/);
+    assert.match(byAria(ovOf(doc), '上次经期开始').textContent, /3月8日/);
     assert.equal(api.raw.user.cycle.specialProfiles.custom.anchorDate, '2025-03-01');
     assert.equal(api.raw.user.cycle.pregnancy.enabled, false);
     assert.ok(writes(api).every(c => !('abo' in c[2]) && !('pregnancy' in c[2])), 'switching never writes ABO or pregnancy data');
@@ -350,7 +350,7 @@ test('ABO page: summary, bar and status follow the stage; Beta hides pheromone, 
     // Beta 可选常规月经：开启后按常规经期设置推算
     await checkOn(switchInput(ovOf(doc), '同时有月经'), true);
     assert.deepEqual(writes(api).at(-1), ['updateCycle', 'user', { abo: { withPeriod: true } }]);
-    assert.match(byAria(ovOf(doc), '上次经期开始').textContent, /2025-03-08/);
+    assert.match(byAria(ovOf(doc), '上次经期开始').textContent, /3月8日/);
     assert.match(barText(doc), /经期 · 第3天/);
     ui.destroy();
 });

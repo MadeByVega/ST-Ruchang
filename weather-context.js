@@ -1,7 +1,7 @@
-import {deriveRegions,weatherRegionId} from './weather-regions.js?v=0.1.26';
-export {weatherRegionId} from './weather-regions.js?v=0.1.26';
-import {parseDate, parseSceneClock, messagesHash, validDate} from './timeline.js?v=0.1.26';
-import {simulateWeather} from './weather.js?v=0.1.26';
+import {deriveRegions,weatherRegionId} from './weather-regions.js?v=0.1.27';
+export {weatherRegionId} from './weather-regions.js?v=0.1.27';
+import {parseDate, parseSceneClock, messagesHash, validDate} from './timeline.js?v=0.1.27';
+import {simulateWeather} from './weather.js?v=0.1.27';
 
 const clean=v=>typeof v==='string' ? v.trim().slice(0,80) : '';
 const absent=/回忆|回想|想起|曾经|曾在|曾去|曾到|以前|从前|早年|当年|往事|梦见|梦中|做梦|计划|打算|准备(?:去|到|在|前往)|想去|(?:没有|并未|不|未曾|尚未|如果|假如)(?:在|到达|来到|抵达|去|前往)|将来|天气预报|预报|预计|预测|明天(?:去|到|会|要|见)|电话|视频通话|短信|出生|原籍|remembered|recalled|flashback|dream(?:ed|ing)?|planned|want to|born in|next (?:day|week)|tomorrow|phone|called|texted/i;
@@ -610,9 +610,16 @@ function deriveLegacyWeatherEngine({messages=[],storyDate=null,storyTime=null, n
     return {current:forDate(storyDate||date,true),forDate,sceneKey(id){const p=current.find(x=>x.id===id);if(!p)return null;const loc=manual[id]?.location;return sceneKey(loc?{...p,...loc}:p,storyDate||date);}};
 }
 
+// The temperature master switch hides both readings without changing the
+// stored outdoor/indoor choices, so turning it back on restores them as they were.
+export function effectiveWeatherOptions(options) {
+    const s=options && typeof options==='object' ? options : {};
+    return s.weatherTempEnabled===false ? {...s,weatherTemperature:false,weatherIndoor:false} : s;
+}
 // The primary path is region-based. Legacy people are calculated only for
 // callers that still ask for them, so the new interface does not identify people.
 export function deriveWeatherEngine(args={}) {
+    args={...args,options:effectiveWeatherOptions(args.options)};
     const regional=deriveRegions(args,{currentClauses,factOf,sceneSeason,outdoorRegion,messagesHash});
     let legacy=null;const old=()=>legacy ||= deriveLegacyWeatherEngine(args);
     const combine=(snapshot,current)=>{
@@ -627,7 +634,7 @@ export function deriveWeatherEngine(args={}) {
 
 // Presentation-only: preserve each person's stored and filtered fields. sceneRegion is
 // a grouping hint, not a claim that an unknown person has a confirmed location.
-function sceneWeatherLabel(value) {
+export function sceneWeatherLabel(value) {
     if(typeof value!=='string')return value??null;
     const text=value.trim(), key=text.toLowerCase();
     const aliases={'晴':'晴','晴天':'晴','晴朗':'晴','sunny':'晴','clear':'晴','clear skies':'晴',
@@ -735,7 +742,7 @@ export function weatherPromptRegions(weather,settings) {
 export const DEFAULT_WEATHER_TEMPLATE='当前天候：{内容}。';
 export function getWeatherPromptView(state,mode) {
     if(!['player','notice','care','custom'].includes(mode))return {template:'',defaultTemplate:'',actual:'',example:''};
-    const s=state?.settings||{};
+    const s=effectiveWeatherOptions(state?.settings);
     const fallback=mode==='custom'?'':DEFAULT_WEATHER_TEMPLATE;
     const saved=typeof s.weatherTemplate==='string'?s.weatherTemplate.trim():'';
     const template=saved||fallback;
@@ -747,7 +754,7 @@ export function getWeatherPromptView(state,mode) {
                 s.weatherIndoor!==false && Number.isFinite(region.indoorTemperature)?`室内${region.indoorTemperature}℃`:'',
                 s.weatherTemperature!==false && Number.isFinite(region.temperature)?`室外${region.temperature}℃`:'',
             ].filter(Boolean).join(' → ');
-            const items=[s.weatherCondition===false?'':region.weather,temperature].filter(Boolean);
+            const items=[s.weatherCondition===false?'':sceneWeatherLabel(region.weather),temperature].filter(Boolean);
             return items.length ? `${label||'当前场景'}：${items.join('，')}` : label;
         }).filter(Boolean).join('；');
         const enabled=s.enabled!==false&&s.injectEnabled!==false&&s.weatherEnabled!==false&&s.weatherInject!==false&&(s.weatherMode||'notice')===mode&&mode!=='player';

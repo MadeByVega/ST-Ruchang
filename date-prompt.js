@@ -10,7 +10,8 @@ export function getDatePromptView(state,mode) {
     const template=configured || DEFAULT_DATE_TEMPLATE;
     const enabled=s.enabled!==false && s.injectEnabled!==false && s.timeEnabled!==false;
     const selected=s.dateMode || 'notice';
-    const date=state?.storyDateLabel || state?.storyDate;
+    const raw=state?.storyDate;
+    const date=state?.storyDateLabel || (state?.dateEstimated && /^\d{4}-\d{2}-\d{2}$/.test(raw || '') ? `${+raw.slice(5,7)}月某日` : raw);
     const content=[date,state?.storyTime].filter(Boolean).join(' ');
     return {template,defaultTemplate:DEFAULT_DATE_TEMPLATE,
         actual:enabled && selected===mode && mode!=='player' && mode!=='off' ? render(template,content) : '',

@@ -246,7 +246,7 @@ test('specialOf: custom only, normalized copy with summed length', () => {
 test('ui.js and style.css: no new static import; ABO data comes through the cycle module', async () => {
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
     const imports = [...src.matchAll(/^import[^;]*from\s+'([^']+)'/gm)].map(m => m[1]);
-    assert.deepEqual([...new Set(imports)].sort(), ['./cycle.js?v=0.1.26', './weather-context.js?v=0.1.26']);
+    assert.deepEqual([...new Set(imports)].sort(), ['./cycle.js?v=0.1.27', './weather-context.js?v=0.1.27']);
     assert.doesNotMatch(src, /profile-copy/);
 });
 
@@ -298,8 +298,8 @@ test('advanced on/off: switch only toggles the setting; off hides the archive, k
     await settle();
     // 角色页留一份未保存的年月日草稿，再改回常规
     byAria(ovOf(doc), '上次经期开始').dispatch('click');
-    const y = byAria(ovOf(doc), '上次经期开始').findAll(n => n.attributes['aria-label'] === '年')[0];
-    y.value = '2024'; y.dispatch('input');
+    const y = byAria(ovOf(doc), '上次经期开始').findAll(n => n.attributes['aria-label'] === '月')[0];
+    y.value = '11'; y.dispatch('input');
     byText(byAria(ovOf(doc), '周期模式'), '常规').dispatch('click');
     await settle();
     assert.deepEqual(writes(api).at(-1), ['updateSettings', { advancedMode: false }]);
@@ -310,7 +310,7 @@ test('advanced on/off: switch only toggles the setting; off hides the archive, k
     await settle();
     assert.equal(ownerSeg(doc), undefined);
     assert.doesNotMatch(ovOf(doc).textContent, /阿岚/);
-    assert.match(byAria(ovOf(doc), '上次经期开始').textContent, /2025-03-08/, 'back on the player archive');
+    assert.match(byAria(ovOf(doc), '上次经期开始').textContent, /3月8日/, 'back on the player archive');
     ui.destroy();
 });
 
@@ -379,8 +379,8 @@ test('dual: a change made before switching lands on the old archive; drafts do n
     assert.deepEqual(api.calls.filter(c => c[0] === 'updateCycle' || c[0] === 'selectCycleOwner').slice(0, 2), [['updateCycle', 'user', { length: 30 }], ['selectCycleOwner', 'character']]);
     assert.equal(api.raw.character.cycle.length, 28);
     byAria(ovOf(doc), '上次经期开始').dispatch('click');
-    const y = byAria(ovOf(doc), '上次经期开始').findAll(n => n.attributes['aria-label'] === '年')[0];
-    y.value = '2024'; y.dispatch('input');
+    const y = byAria(ovOf(doc), '上次经期开始').findAll(n => n.attributes['aria-label'] === '月')[0];
+    y.value = '11'; y.dispatch('input');
     const tpl = ovOf(doc).findAll(n => n.tagName === 'TEXTAREA' && n.attributes['aria-label'] === '提示词模板')[0];
     tpl.value = '阿岚的草稿'; tpl.dispatch('input');
     assert.equal(ui.hasUnsavedWork(), true);
@@ -536,7 +536,7 @@ test('custom: choosing 自定义 writes only kind; page shows stage, day and nex
     byText(byAria(ov, '周期类型'), '常规').dispatch('click');
     await settle();
     assert.deepEqual(writes(api).at(-1), ['updateCycle', 'user', { kind: 'regular' }]);
-    assert.match(byAria(ovOf(doc), '上次经期开始').textContent, /2025-03-08/);
+    assert.match(byAria(ovOf(doc), '上次经期开始').textContent, /3月8日/);
     ui.destroy();
 });
 

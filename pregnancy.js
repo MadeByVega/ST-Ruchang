@@ -1,16 +1,27 @@
-import { evaluatePregnancy, isPregnancyOpportunity } from './cycle.js?v=0.1.26';
-import { fingerprint, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.26';
-import { pregnancyStoryFloorKey } from './pregnancy-story.js?v=0.1.26';
-export { detectStoryPregnancy, hasSuspectedStoryPregnancy } from './pregnancy-story.js?v=0.1.26';
+import { evaluatePregnancy, isPregnancyOpportunity } from './cycle.js?v=0.1.27';
+import { fingerprint, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.27';
+import { pregnancyStoryFloorKey } from './pregnancy-story.js?v=0.1.27';
+export { detectStoryPregnancy, hasSuspectedStoryPregnancy } from './pregnancy-story.js?v=0.1.27';
 
 // A result belongs to the exact visible character message in this chat/persona.
 function token(message,index) { return `${message.is_user?'user':'character'}:${fingerprint(message.send_date || `index:${index}`)}:${fingerprint(message.mes || '')}`; }
 function visibleTokens(chat) { return new Set(chat.flatMap((m,i)=>m && !m.is_system && typeof m.mes==='string' ? [token(m,i)] : [])); }
+function referenceOf(record) {
+    return record && Number.isInteger(record.refIndex) && record.refIndex >= 0 && validDate(record.refDate)
+        ? {index:record.refIndex,date:record.refDate,era:typeof record.refEra==='string'?record.refEra:null} : null;
+}
+function referenceFields(meta,date) {
+    if (!meta || !Number.isInteger(meta.index) || meta.index < 0 || meta.date !== date || !validDate(meta.date)) return {};
+    return {refIndex:meta.index,refDate:meta.date,refEra:typeof meta.era==='string'?meta.era:null};
+}
 export function currentPregnancySnapshot(data, chat, chatId, persona, fallback=null) {
     const registration=currentRegistration(data,chatId,persona);
-    if(registration)return {registration,conceivedDate:null,identity:registration.ageKind==='approximate'
-        ? JSON.stringify(['registration-months',registration.date,registration.months])
-        : JSON.stringify(['registration',registration.date,registration.days])};
+    if(registration) {
+        const reference=referenceOf(registration);
+        return {registration,conceivedDate:null,identity:registration.ageKind==='approximate'
+            ? JSON.stringify(['registration-months',registration.date,registration.months])
+            : JSON.stringify(['registration',registration.date,registration.days]),...(reference?{reference}:{})};
+    }
     const manual=(data.pregnancyManual || []).find(a=>a.chat===chatId && a.persona===persona && validDate(a.date));
     const candidates=manual ? [] : (data.pregnancyAttempts || []).filter(a=>a.chat===chatId && a.persona===persona && a.conceived);
     const visible=candidates.length ? visibleTokens(chat) : null;
@@ -20,7 +31,8 @@ export function currentPregnancySnapshot(data, chat, chatId, persona, fallback=n
     const identity=manual ? JSON.stringify(['manual',manual.date])
         : found ? JSON.stringify(['attempt',found.token,found.date])
         : conceivedDate ? JSON.stringify(['legacy',conceivedDate]) : null;
-    return {registration,conceivedDate,identity};
+    const reference=manual ? referenceOf(manual) : null;
+    return {registration,conceivedDate,identity,...(reference?{reference}:{})};
 }
 export function currentConception(data, chat, chatId, persona, fallback=null) {
     return currentPregnancySnapshot(data,chat,chatId,persona,fallback).conceivedDate;
@@ -47,7 +59,7 @@ export function resetPregnancy(data, chat, chatId, persona) {
     data.pregnancyLegacySuppressed=(data.pregnancyLegacySuppressed || []).filter(a=>a.chat!==chatId || a.persona!==persona);
     data.pregnancyLegacySuppressed.push({chat:chatId,persona});
 }
-export function registerPregnancy(data, chat, chatId, persona, date, weeks, days) {
+export function registerPregnancy(data, chat, chatId, persona, date, weeks, days, reference=null) {
     if (!validDate(date)) throw new Error('先设好剧情日期，再登记孕周');
     if (!Number.isSafeInteger(weeks) || weeks<2 || !Number.isInteger(days) || days<0 || days>6)
         throw new Error('孕周至少 2 周，天数填 0 到 6');
@@ -55,13 +67,13 @@ export function registerPregnancy(data, chat, chatId, persona, date, weeks, days
     if (!Number.isSafeInteger(gestation) || !Number.isFinite(due.getTime()) || !/^\d{4}-/.test(due.toISOString()))
         throw new Error('这个孕周推不出预产期，请检查剧情日期');
     resetPregnancy(data,chat,chatId,persona);
-    data.pregnancyRegistrations.push({chat:chatId,persona,date,days:gestation});
+    data.pregnancyRegistrations.push({chat:chatId,persona,date,days:gestation,...referenceFields(reference,date)});
 }
-export function registerPregnancyMonths(data,chat,chatId,persona,date,months) {
+export function registerPregnancyMonths(data,chat,chatId,persona,date,months,reference=null) {
     if(!validDate(date))throw new Error('孕期从剧情今天算起，先设剧情日。');
     if(!Number.isInteger(months) || months<1 || months>10)throw new Error('月数 1 到 10');
     resetPregnancy(data,chat,chatId,persona);
-    data.pregnancyRegistrations.push({chat:chatId,persona,date,ageKind:'approximate',months});
+    data.pregnancyRegistrations.push({chat:chatId,persona,date,ageKind:'approximate',months,...referenceFields(reference,date)});
 }
 export function considerPregnancy(data, chat, chatId, persona, cycle, settings, date, index, type) {
     if (!settings.enabled || !settings.cycleEnabled || !cycle?.enabled || !cycle.pregnancy?.enabled || !date) return false;
@@ -80,12 +92,12 @@ export function considerPregnancy(data, chat, chatId, persona, cycle, settings, 
 }
 
 // An explicit player attempt persists only a success, scoped to this chat and persona.
-export function tryManualPregnancy(data,chat,chatId,persona,cycle,settings,date) {
+export function tryManualPregnancy(data,chat,chatId,persona,cycle,settings,date,reference=null) {
     if (!settings.enabled || !settings.cycleEnabled || !cycle?.enabled || !cycle.pregnancy?.enabled) return {eligible:false,conceived:false,reason:'disabled'};
     if (!validDate(date)) return {eligible:false,conceived:false,reason:'no-date'};
     if (cycle.pregnancy.story || currentRegistration(data,chatId,persona) || currentConception(data,chat,chatId,persona,cycle.pregnancy.conceivedDate)) return {eligible:false,conceived:false,reason:'already-conceived'};
     const result=evaluatePregnancy(cycle,{date,id:`${chatId}:${persona}:${date}`});
-    if(result.conceived) data.pregnancyManual=[...(data.pregnancyManual||[]),{chat:chatId,persona,date}];
+    if(result.conceived) data.pregnancyManual=[...(data.pregnancyManual||[]),{chat:chatId,persona,date,...referenceFields(reference,date)}];
     return result;
 }
 

@@ -198,6 +198,147 @@ function sameSeason(date, season) {
     const month=+date.slice(5,7);
     return ({春:[3,4,5],夏:[6,7,8],秋:[9,10,11],冬:[12,1,2]})[season].includes(month);
 }
+// Local, opt-in date completion for undated openings. The reference year is only
+// an internal coordinate; it is never reported as the story's real year.
+const FILL_REFERENCE_YEAR=2000;
+const SEASON_MONTHS={春:[3,4,5],夏:[6,7,8],秋:[9,10,11],冬:[12,1,2]};
+const SEASON_FIRST={初:0,孟:0,仲:1,季:2,暮:2};
+function fillUnit(seed,key){let h=2166136261;for(const c of `${seed}|${key}`){h^=c.charCodeAt(0);h=Math.imul(h,16777619);}h^=h>>>16;h=Math.imul(h,0x7feb352d);h^=h>>>15;h=Math.imul(h,0x846ca68b);h^=h>>>16;return (h>>>0)/4294967296;}
+function daysInMonth(y,m){if(m===2)return (y%4===0&&(y%100!==0||y%400===0))?29:28;return [31,28,31,30,31,30,31,31,30,31,30,31][m-1]||30;}
+function fillSeedMonth(seed){return 1+Math.min(11,Math.floor(fillUnit(seed,'month')*12));}
+function fillSeedDay(seed,y,m){return 1+Math.min(daysInMonth(y,m)-1,Math.floor(fillUnit(seed,`day:${y}-${m}`)*daysInMonth(y,m)));}
+function seasonMonthOf(season,word=''){
+    const range=SEASON_MONTHS[season];if(!range)return 0;
+    const first=/^[初孟]/.test(word)?range[0]:/^[仲]/.test(word)?range[1]:/^[季暮]/.test(word)?range[2]:range[1];
+    return first;
+}
+function seasonWordFrom(text){
+    const m=String(text||'').match(/(?:^|[｜|\s，,。；;：:])(?:时值|正值|已是|时逢|适逢|恰逢|现在是|正是)?\s*(初|仲|暮|孟|季)?([春夏秋冬])(?=天|季|日|时节|时分|之初|之际|末|初|·|[｜|\s，,。；;！!？?]|$)/);
+    return m ? {season:m[2],word:(m[1]||'')+m[2]} : null;
+}
+function seasonWordFromLabel(label,season){
+    if(!season)return '';
+    const tail=String(label||'').replace(/^.*?[年]/, '');
+    const m=tail.match(new RegExp(`(初|仲|暮|孟|季)?${season}`));
+    return m ? (m[1]||'')+season : season;
+}
+const PREGNANCY_MONTH=/(?:怀孕|怀有身孕|身孕|孕期|孕龄|有孕|已孕|孕)\s*(?:[零〇一二两三四五六七八九十\d]{1,2}\s*)?月|[零〇一二两三四五六七八九十\d半]{1,3}\s*个(?:半)?月/;
+function monthClue(part){
+    const p=String(part||'').normalize('NFKC');
+    if(PREGNANCY_MONTH.test(p))return null;
+    const re=/(?<![\d零〇一二两三四五六七八九十百元])(\d{1,2}|[零〇一二两三四五六七八九十正冬腊]{1,2})\s*月(?:\s*(初?)(\d{1,3}|[零〇一二两三四五六七八九十]{1,3})\s*[日号])?/g;
+    for(const m of p.matchAll(re)){
+        const before=p.slice(Math.max(0,m.index-10),m.index);
+        if(/[个每这那下上明去本当同隔几]/.test(before.slice(-1))||/(?:怀孕|怀有|已有|身孕|孕期|孕龄|孕周|有孕|已孕)[^，,。；;]{0,6}$/.test(before))continue;
+        const month=m[1]==='正'?1:m[1]==='冬'?11:m[1]==='腊'?12:num(m[1]);
+        if(!(month>=1&&month<=12))continue;
+        let day=0;
+        if(m[3]){day=num(String(m[3]).replace(/^初/,''));if(!(day>=1&&day<=daysInMonth(FILL_REFERENCE_YEAR,month)))day=0;}
+        return {month,day};
+    }
+    return null;
+}
+function hasExplicitDatePart(part){
+    return !!(fictionalDate(part)?.date || parseOrdinaryDate(part,null,true));
+}
+function hasVisibleStoryText(text){
+    if(typeof text!=='string')return false;
+    const cleaned=text.replace(/<!--[\s\S]*?-->/g,' ').replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g,' ')
+        .replace(/<(?:think|thinking|analysis|draft|character_card|character_description|world_info|lorebook|system|developer|examples?)(?:\s[^>]*)?>[\s\S]*?<\/(?:think|thinking|analysis|draft|character_card|character_description|world_info|lorebook|system|developer|examples?)\s*>/gi,' ')
+        .replace(/<(?:GM变量|GM笔记|GM暗线|GM调度|NEXT|CAL)(?:\s[^>]*)?>[\s\S]*?<\/(?:GM变量|GM笔记|GM暗线|GM调度|NEXT|CAL)\s*>/gi,' ')
+        .replace(/<[^>]*>/g,' ')
+        .replace(/^\s*(?:NEXT|CAL|GM笔记|GM暗线|GM调度|暗线)\s*[|｜:：].*$/gim,' ');
+    return cleaned.replace(/[\s\u3000]+/g,'').length>0;
+}
+const DATE_CONTEXT_REJECT=/(?:出生|生于|诞生|去世|逝世|卒于|故于|年龄|年纪|周岁|岁|毕业|入学|入职|退休|结婚|离婚|相识|认识|相处|交往|恋爱|周年|在一起|过去|经历|活了|那一年|小时候|童年|年轻时|上学|大学|回忆|回想|想起|曾经|当年|往事|计划|打算|将来|未来|预计|预期|明年|明天|后天|电话|新闻|报道)/;
+function fictionalYearClue(part){
+    const raw=String(part||'').normalize('NFKC');
+    const m=raw.match(/((?![零〇一二两三四五六七八九十百元])[\u4e00-\u9fff]{2,8}?)\s*([\d零〇一二三四五六七八九十百元]{1,8})年(?:\s*[·・]?\s*(?:(正|腊|冬|[\d一二两三四五六七八九十]{1,3})月|(初|仲|暮|孟|季)?([春夏秋冬])))?/);
+    if(!m)return null;
+    const era=m[1],y=num(m[2]);
+    if(!y||y>9999||DATE_CONTEXT_REJECT.test(era))return null;
+    const month=m[3]?({正:1,冬:11,腊:12}[m[3]]||num(m[3])):0;
+    return {era,y,yearText:`${era}${m[2]}年`,month:month>=1&&month<=12?month:0,season:m[4]||null,seasonWord:m[4]?m[4]+m[5]:null};
+}
+function clueParts(items){
+    let era=null,eraYear=null,eraYearText=null,season=null,seasonWord='',month=0,day=0,gregorianYear=null;
+    for(const item of items){
+        const part=typeof item==='string'?item:item.part;
+        const context=typeof item==='string'?part:(item.context??part);
+        if(hasExplicitDatePart(part))continue;
+        const normalized=part.normalize('NFKC');
+        if(DATE_CONTEXT_REJECT.test(context)||DATE_CONTEXT_REJECT.test(normalized))continue;
+        const fiction=fictionalDate(part);
+        let yearClue=null;
+        if(fiction){
+            if(!era&&fiction.y){era=fiction.era;eraYear=fiction.y;eraYearText=yearTextOf(fiction.label);}
+            if(!season&&fiction.season){season=fiction.season;seasonWord=seasonWordFromLabel(fiction.label,fiction.season);}
+        } else if(!era){
+            yearClue=fictionalYearClue(part);
+            if(yearClue){
+                era=yearClue.era;eraYear=yearClue.y;eraYearText=yearClue.yearText;
+                if(yearClue.season&&!season){season=yearClue.season;seasonWord=yearClue.seasonWord;}
+            }
+        }
+        if(!season){const sw=seasonWordFrom(part);if(sw){season=sw.season;seasonWord=sw.word;}}
+        if(!month){const mc=monthClue(part);if(mc){month=mc.month;if(mc.day)day=mc.day;}}
+        if(!month&&yearClue?.month)month=yearClue.month;
+        if(!era&&!gregorianYear){
+            const gy=normalized.match(/(?:公元)?(?<!\d)(\d{4})\s*年(?:\s*[·・]?\s*(?:(?:正|腊|冬|\d{1,2}|[一二两三四五六七八九十]{1,3})\s*月|(初|仲|暮|孟|季)?([春夏秋冬])))?/);
+            if(gy&&+gy[1]>0){gregorianYear=+gy[1];if(!season&&gy[3]){season=gy[3];seasonWord=(gy[2]||'')+gy[3];}}
+        }
+    }
+    return {era,eraYear,eraYearText,season,seasonWord,month,day,gregorianYear};
+}
+const CN_DIGITS=['〇','一','二','三','四','五','六','七','八','九'];
+function cnNumber(n){if(n<=10)return n===10?'十':CN_DIGITS[n];if(n<20)return `十${CN_DIGITS[n-10]}`;return `${CN_DIGITS[Math.floor(n/10)]}十${n%10?CN_DIGITS[n%10]:''}`;}
+// The filled date reads like the story's own calendar: no technical marker, no
+// internal reference year, and an invented day stays “某日”.
+function estimatedLabel(state,date){
+    const y=+date.slice(0,4),m=+date.slice(5,7),d=+date.slice(8,10);
+    const season=state.fiction?.season||state.season;
+    const keep=state.seasonWord&&season&&sameSeason(date,season)?state.seasonWord:'';
+    const year=state.fiction ? (state.fiction.yearText && state.fiction.yearOf===y ? state.fiction.yearText : `${state.fiction.era}${y}年`)
+        : state.yearKnown ? `${y}年` : '';
+    const cn=!!year && !/\d/.test(year);
+    const md=`${cn?cnNumber(m):m}月${state.dayKnown?`${cn?cnNumber(d):d}日`:'某日'}`;
+    return `${year}${keep?`${keep}·`:''}${md}`;
+}
+const yearTextOf=label=>String(label||'').match(/^[^年]*年/)?.[0] || null;
+function inferredStartState(clues,seed){
+    const era=clues.era&&clues.eraYear?clues.era:null,eraYear=era?clues.eraYear:null;
+    const gregorian=!era&&clues.gregorianYear>0?clues.gregorianYear:null;
+    const y=eraYear||gregorian||FILL_REFERENCE_YEAR,yearKnown=!!(eraYear||gregorian);
+    let month=clues.month||(clues.season?seasonMonthOf(clues.season,clues.seasonWord):0);
+    if(!(month>=1&&month<=12))month=fillSeedMonth(seed);
+    const dayKnown=clues.day>=1&&clues.day<=daysInMonth(y,month);
+    let day=clues.day;
+    if(!(day>=1&&day<=daysInMonth(y,month)))day=fillSeedDay(seed,y,month);
+    const date=dateOf(y,month,day)||dateOf(FILL_REFERENCE_YEAR,month,day);
+    if(!date)return null;
+    const state={date,fiction:era?{era,y:eraYear,date:null,season:clues.season||null,yearText:clues.eraYearText||null,yearOf:eraYear}:null,label:null,estimated:true,
+        yearKnown:yearKnown||!!era,season:clues.season||null,seasonWord:clues.seasonWord||'',dayKnown};
+    state.label=estimatedLabel(state,date);
+    return state;
+}
+function fillFictionState(previous,part,fiction,seed){
+    const sw=seasonWordFromLabel(fiction.label,fiction.season)||seasonWordFrom(part)?.word||'';
+    const mc=monthClue(part);
+    const y=fiction.y>0?fiction.y:FILL_REFERENCE_YEAR;
+    let month=mc?.month||(fiction.season?seasonMonthOf(fiction.season,sw):0);
+    if(!(month>=1&&month<=12))month=fillSeedMonth(seed);
+    const dayKnown=mc?.day>=1&&mc.day<=daysInMonth(y,month);
+    let day=mc?.day;
+    if(!(day>=1&&day<=daysInMonth(y,month)))day=fillSeedDay(seed,y,month);
+    const date=dateOf(y,month,day);
+    if(!date)return null;
+    const state={date,fiction:{era:fiction.era,y,date:null,season:fiction.season||null,yearText:yearTextOf(fiction.label),yearOf:y},label:null,estimated:true,yearKnown:true,
+        season:fiction.season||null,seasonWord:sw,dayKnown};
+    state.label=estimatedLabel(state,date);
+    return {...state,explicit:true,enrich:false};
+}
+// Clear a filled date once any later real date takes over; helpers above only
+// run on the opt-in path and leave the factual parser untouched.
 function eraTransition(previous,fiction) {
     return !!(fiction && previous.fiction && (fiction.era!==previous.fiction.era || fiction.y!==previous.fiction.y
         || (fiction.season && previous.fiction.season && fiction.season!==previous.fiction.season)
@@ -234,8 +375,13 @@ function advanceScene(state,part) {
     }
     if(next!==state.date && state.fiction && next) {
         const y=+next.slice(0,4), month=+next.slice(5,7), day=+next.slice(8,10);
-        return {date:next,fiction:{...state.fiction,y,season:null},label:`${state.fiction.era}${y}年${month}月${day}日`,explicit:false,enrich:false};
+        const estimated=!!state.estimated;
+        const season=estimated&&state.fiction.season&&sameSeason(next,state.fiction.season)?state.fiction.season:null;
+        const fiction={...state.fiction,y,season};
+        const label=estimated?estimatedLabel({...state,fiction},next):`${state.fiction.era}${y}年${month}月${day}日`;
+        return {...state,date:next,fiction,label,explicit:false,enrich:false};
     }
+    if(next!==state.date&&state.estimated)return {...state,date:next,explicit:false,enrich:false,label:estimatedLabel(state,next)};
     return {...state,date:next,explicit:false,enrich:false};
 }
 export function parseDate(text, base = null) {
@@ -272,12 +418,16 @@ function birthdayPerson(text, message, names) {
     }
     return null;
 }
-export function deriveTimeline(messages, calibration = null, anchorSource = 'manual', manualLock = null, anchorValidated = false, memoryScene = null, names = {}, messageDates = null) {
+export function deriveTimeline(messages, calibration = null, anchorSource = 'manual', manualLock = null, anchorValidated = false, memoryScene = null, names = {}, messageDates = null, options = {}) {
     let state={date:null,fiction:null,label:null}, year=null, storyTime=null, source='none', anchorEra=null, lastStoryTimeAdvance=-1; const events=[];
     const anchored = calibration && Number.isInteger(calibration.index) && calibration.index>=0 && calibration.index<=messages.length && validDate(calibration.date) && (anchorValidated || calibration.prefix === messagesHash(messages.slice(0, calibration.index)));
     const locked=manualLock && Number.isInteger(manualLock.index) && manualLock.index>=0;
     const lockAt=locked ? Math.min(manualLock.index,messages.length) : null;
     const lockDate=locked && validDate(manualLock.date) ? manualLock.date : null;
+    const fill=options?.autoFill===true && !locked && !anchored ? {seed:typeof options.seed==='string'?options.seed:''} : null;
+    const messageDateEstimated=messageDates ? Array(messages.length).fill(false) : null;
+    const messageDateEra=messageDates ? Array(messages.length).fill(null) : null;
+    let filledStart=false;
     const setAnchor=(newDate,newSource)=>{
         anchorEra=newSource==='manual' && newDate && state.fiction && +newDate.slice(0,4)===state.fiction.y && sameSeason(newDate,state.fiction.season) ? state.fiction.era : null;
         if(state.date!==newDate || state.fiction) storyTime=null;
@@ -288,11 +438,26 @@ export function deriveTimeline(messages, calibration = null, anchorSource = 'man
         if (afterLock && i===lockAt) setAnchor(lockDate,'manual');
         else if (!afterLock && anchored && i===calibration.index) setAnchor(calibration.date,anchorSource);
         const m=messages[i]; if (!m || m.is_system || m.extra?.bbs_omit || typeof m.mes !== 'string') continue;
-        const startState=state,parts=sceneParts(m.mes);
+        const visible=hasVisibleStoryText(m.mes),parts=sceneParts(m.mes);
+        if(fill&&!filledStart&&visible){
+            filledStart=true;
+            if(!state.date&&!parts.some(hasExplicitDatePart)){
+                const clueItems=[];
+                for(const sentence of sceneText(m.mes).split(/[。！？!?\n；;]+/))
+                    for(const part of partsOfClean(sentence))clueItems.push({part,context:sentence});
+                const seeded=inferredStartState(clueParts(clueItems),fill.seed);
+                if(seeded){state=seeded;source='auto';}
+            }
+        }
+        const startState=state;
         let bodyDate=false, bodyPreciseDate=false, bodyClock=false;
         const lockConflict=afterLock && parts.some(part=>{const fact=fictionalDate(part), explicit=parseOrdinaryDate(part,null,true);return !!fact || (!!explicit && explicit!==lockDate) || parseOrdinaryDate(part,lockDate,true)!==lockDate;});
         for(const part of parts) {
-            const next=advanceScene(state,part), clock=clockFromPart(part), fiction=fictionalDate(part);
+            let next=advanceScene(state,part); const clock=clockFromPart(part), fiction=fictionalDate(part);
+            if(fill&&next.fiction&&next.explicit&&!next.date){
+                const filledState=fillFictionState(state,part,next.fiction,fill.seed);
+                if(filledState)next=filledState;
+            }
             const ordinary=!fiction && parseOrdinaryDate(part,null,true);
             const relative=!fiction && parseOrdinaryDate(part,'2000-01-01',true)!=='2000-01-01';
             if(next.explicit || relative) bodyDate=true;
@@ -304,7 +469,7 @@ export function deriveTimeline(messages, calibration = null, anchorSource = 'man
             if (!afterLock) {
                 if((next.date!==state.date || (next.explicit && next.fiction?.era!==state.fiction?.era)) && !next.enrich) storyTime=null;
                 state=next;
-                if(next.explicit) source='auto';
+                if(next.explicit||next.estimated) source='auto';
                 if(clock) storyTime=clock;
             } else if(!lockConflict && clock && (!next.explicit || (!next.fiction && next.date===lockDate)) && next.date===lockDate) storyTime=clock;
         }
@@ -342,8 +507,11 @@ export function deriveTimeline(messages, calibration = null, anchorSource = 'man
             }
             if(memoryClock && !bodyClock && (!bodyDate || compatible || enrich) && (!afterLock || compatible)) storyTime=memoryClock;
         }
-        if(messageDates) messageDates[i]=state.date;
+        if(messageDates){messageDates[i]=state.date;messageDateEstimated[i]=!!state.estimated;messageDateEra[i]=state.fiction?.era||null;}
         year=parseStoryYear(m.mes,year);
+        // Dates supplied by local completion are not original evidence: never
+        // turn them into anniversaries or birthday proof.
+        if(state.estimated)continue;
         if (!state.date || state.date!==dateBeforeMemory || /回忆|回想|想起|曾经|当年|往事|remembered|recalled|flashback/i.test(m.mes)) continue;
         for (const [type,title,pattern] of eventPatterns) if(pattern.test(m.mes)) events.push({id:`auto-${type}-${fingerprint(m.send_date || `index:${i}`)}`,title,date:state.date,type,source:'auto'});
         const birthday=birthdayPerson(m.mes,m,names);
@@ -351,7 +519,9 @@ export function deriveTimeline(messages, calibration = null, anchorSource = 'man
     }
     if (locked && lockAt===messages.length) setAnchor(lockDate,'manual');
     else if (!locked && anchored && calibration.index===messages.length) setAnchor(calibration.date,anchorSource);
-    return {storyDate:state.date, storyYear:state.fiction ? null : (state.date?.slice(0,4) || year), storyEraYear:state.fiction ? String(state.fiction.y).padStart(4,'0') : null, storyEraName:state.fiction?.era || anchorEra || null, storyEraSeason:state.fiction?.season || null, lastStoryTimeAdvance, storyTime, storyDateLabel:state.label, dateSource:state.date ? source : 'none', events:[...new Map(events.map(e=>[e.id,e])).values()]};
+    const dateEstimated=!!state.estimated;
+    const storyYear=state.fiction ? null : (dateEstimated&&!state.yearKnown ? null : (state.date?.slice(0,4) || year));
+    return {storyDate:state.date, storyYear, storyEraYear:state.fiction ? String(state.fiction.y).padStart(4,'0') : null, storyEraName:state.fiction?.era || anchorEra || null, storyEraSeason:state.fiction?.season || null, lastStoryTimeAdvance, storyTime, storyDateLabel:state.label, dateSource:state.date ? source : 'none', dateEstimated, dateYearKnown:!dateEstimated || !!state.yearKnown || !!state.fiction, events:[...new Map(events.map(e=>[e.id,e])).values()], ...(messageDates?{messageDateEstimated,messageDateEra}:{})};
 }
 
 // Smart suggestions are accepted only when the current chat independently proves both owner and date.
@@ -361,8 +531,8 @@ export function hasBirthdayEvidence(messages,event,names={}) {
 }
 
 // A single forward pass preserves each visible message's own story day; future facts never backfill it.
-export function deriveTimelineWithMessageDates(messages, calibration = null, anchorSource = 'manual', manualLock = null, anchorValidated = false, memoryScene = null, names = {}) {
+export function deriveTimelineWithMessageDates(messages, calibration = null, anchorSource = 'manual', manualLock = null, anchorValidated = false, memoryScene = null, names = {}, options = {}) {
     const messageDates=Array(messages.length).fill(null);
-    const result=deriveTimeline(messages,calibration,anchorSource,manualLock,anchorValidated,memoryScene,names,messageDates);
+    const result=deriveTimeline(messages,calibration,anchorSource,manualLock,anchorValidated,memoryScene,names,messageDates,options);
     return {...result,messageDates};
 }

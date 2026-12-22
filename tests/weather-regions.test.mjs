@@ -34,12 +34,14 @@ test('明确天气温度优先，隐藏地名只发主场景，日历仍保留�
   const weather=make(lines,{options:settings}).current;
   assert.deepEqual(weather.regions.map(r=>[r.weather,r.temperature]),[['晴',14],['晴',15],['多云',17]]);
   const line=getWeatherPromptView({settings,weather},'notice').actual;
-  assert.match(line,/当前场景：晴，室外14℃/);assert.doesNotMatch(line,/北京|上海|广州|地区|15℃|17℃|多云/);
+  assert.match(line,/当前场景：晴，室内\d+℃ → 室外14℃/);assert.doesNotMatch(line,/北京|上海|广州|地区|15℃|17℃|多云/);
   const visible=getWeatherPromptView({weather:make(lines).current},'notice').actual;
   assert.match(visible,/北京.*14℃.*上海.*15℃.*广州.*17℃/);
  }
- const weather=make(['地点：上海。'],{options:{...options,weatherCondition:false,weatherTemperature:false}}).current;
+ const weather=make(['地点：上海。'],{options:{...options,weatherCondition:false,weatherTemperature:false,weatherIndoor:false}}).current;
  assert.equal(getWeatherPromptView({weather},'notice').actual,'当前天候：上海。');
+ const roomOnly=make(['地点：上海。'],{options:{...options,weatherCondition:false,weatherTemperature:false}}).current;
+ assert.match(getWeatherPromptView({weather:roomOnly},'notice').actual,/^当前天候：上海：室内\d+℃。$/,'room temperature stands alone when outdoor is hidden');
 });
 
 test('明确多地按地区各显示一次，不需人名；名字变化不改变结果',()=>{
@@ -104,4 +106,49 @@ test('关闭天气自动识别时不采纳新旧智能结果，手动校正仍�
 test('剧情正文日期回退时恢复当时地区，不沿用较晚地区',()=>{
  const e=make(['2026-01-01。地点：北京。天气：晴。','2026-01-02。地点：上海。天气：雨。','2026-01-01。'],{storyDate:'2026-01-01'});
  assert.equal(e.current.regions.length,1);assert.equal(e.current.regions[0].region,'北京');assert.match(e.current.regions[0].weather,/晴/);
+});
+
+test('室温：自动由室外读数稳定得出，明确室温与当日手动锁优先，手动 0℃ 有效，自动识别关闭不补',()=>{
+ const base=['2026-01-03。地点：北京。晴，-6℃。'];
+ const auto=make(base).current.regions[0];
+ assert.equal(auto.temperature,-6);assert.ok(Number.isFinite(auto.indoorTemperature));
+ assert.ok(auto.indoorTemperature>-6 && auto.indoorTemperature<22,'between outside and the neutral 22℃');
+ assert.equal(auto.simulated.indoorTemperature,true);
+ assert.deepEqual(make(base).current.regions[0],auto,'stable on recompute');
+ const heated=make(['2026-01-03。地点：北京。晴，-6℃。屋里烧着暖气。']).current.regions[0];
+ assert.ok(heated.indoorTemperature>=20,'explicit heating keeps the room warm');
+ const broken=make(['2026-01-03。地点：北京。晴，-6℃。暖气坏了。']).current.regions[0];
+ assert.ok(broken.indoorTemperature<20,'a broken heater is not heating');
+ for(const text of ['暖气没有开。','暖气没开。','暖气也没开。','暖气不热。','没开暖气。'])
+  assert.equal(make([`2026-01-03。地点：北京。晴，-6℃。${text}`]).current.regions[0].indoorTemperature,auto.indoorTemperature,text);
+ const hotBase=make(['2026-07-03。地点：广州。晴，36℃。'],{storyDate:'2026-07-03'}).current.regions[0];
+ for(const text of ['空调没有开。','空调没开。','空调坏了。','没开空调。'])
+  assert.equal(make([`2026-07-03。地点：广州。晴，36℃。${text}`],{storyDate:'2026-07-03'}).current.regions[0].indoorTemperature,hotBase.indoorTemperature,text);
+ const cooled=make(['2026-07-03。地点：广州。晴，36℃。开着空调。'],{storyDate:'2026-07-03'}).current.regions[0];
+ const hot=make(['2026-07-03。地点：广州。晴，36℃。'],{storyDate:'2026-07-03'}).current.regions[0];
+ assert.ok(cooled.indoorTemperature<=26 && cooled.indoorTemperature<hot.indoorTemperature);
+ const explicit=make(['2026-01-03。地点：北京。晴，-6℃，室内温度18℃。']).current.regions[0];
+ assert.equal(explicit.indoorTemperature,18);assert.equal(explicit.simulated.indoorTemperature,false);
+ const id=auto.id,scene=JSON.stringify([id,'北京','','']);
+ const locked=make(base,{regionManual:{[id]:{indoorTemperature:{value:0,scene,startDate:'2026-01-03'}}}}).current.regions[0];
+ assert.equal(locked.indoorTemperature,0,'manual 0℃ is a real value');
+ const lockedOverExplicit=make(['2026-01-03。地点：北京。晴，-6℃，室内温度18℃。'],{regionManual:{[id]:{indoorTemperature:{value:25,scene,startDate:'2026-01-03'}}}}).current.regions[0];
+ assert.equal(lockedOverExplicit.indoorTemperature,25);
+ assert.equal(make(base,{options:{...options,weatherAuto:false},regionManual:{[id]:{temperature:{value:-6}}}}).current.regions[0].indoorTemperature,null,'automatic recognition off: nothing filled');
+ const outdoorOff=make(base,{options:{...options,weatherTemperature:false}}).current.regions[0];
+ assert.equal(outdoorOff.temperature,null);assert.equal(outdoorOff.indoorTemperature,auto.indoorTemperature,'room shown on its own');
+ const line=getWeatherPromptView({settings:{...options,weatherTemperature:false},weather:make(base,{options:{...options,weatherTemperature:false}}).current},'notice').actual;
+ assert.match(line,/室内\d+℃/);assert.doesNotMatch(line,/室外|-6℃|→/);
+ assert.equal(make(base,{options:{...options,weatherIndoor:false}}).current.regions[0].indoorTemperature,null);
+ const master=make(base,{options:{...options,weatherTempEnabled:false}}).current.regions[0];
+ assert.equal(master.temperature,null);assert.equal(master.indoorTemperature,null);assert.equal(master.temperatureMax,null);assert.equal(master.weather,'晴');
+ assert.doesNotMatch(getWeatherPromptView({settings:{...options,weatherTempEnabled:false},weather:make(base).current},'notice').actual,/℃/,'prompt respects the master switch');
+});
+
+test('天气按预报写法简写，编辑数据保留原值',()=>{
+ const weather=make(['2026-01-03。地点：北京。天气晴朗。']).current;
+ assert.equal(weather.regions[0].weather,'晴朗','stored value kept for editing');
+ assert.match(getWeatherPromptView({weather},'notice').actual,/北京：晴，/);
+ assert.match(getWeatherPromptView({weather:make(['2026-01-03。地点：北京。阴天。']).current},'notice').actual,/北京：阴，/);
+ assert.match(getWeatherPromptView({weather:make(['2026-01-03。地点：北京。小雨。']).current},'notice').actual,/北京：小雨，/);
 });

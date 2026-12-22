@@ -471,7 +471,7 @@ test('pregnancy: auto judged by host after enabling; pregnancy test registers a 
     assert.equal(api.raw.cycle.pregnancy.conceivedDate, '2025-03-10', 'hit registered on story today');
     assert.equal(result().textContent, '已怀孕');
     assert.match(ov.textContent, /受孕 2025-03-10/);
-    assert.match(ov.textContent, /孕 3 周 2 天/);
+    assert.match(ov.textContent, /（3 周 2 天）/);
     assert.ok(byText(ov, '结束孕期'), 'end visible');
     assert.equal(byText(ov, '重置'), undefined, 'old reset button replaced by a confirmed end');
     assert.equal(byText(ov, '验孕棒'), undefined, 'no second test once pregnant');
@@ -486,7 +486,7 @@ test('pregnancy: auto judged by host after enabling; pregnancy test registers a 
     api.raw.cycle.pregnancy.conceivedDate = '2025-03-01';
     ui.refresh();
     ov = overlays(doc)[0];
-    assert.match(ov.textContent, /孕 3 周 2 天/);
+    assert.match(ov.textContent, /（3 周 2 天）/);
     assert.match(ov.textContent, /预产期 2025-11-22/);
     assert.equal(result(), undefined, 'auto conception has no test result');
     await endPreg(doc);
@@ -567,7 +567,7 @@ test('纪念日提醒开关已撤掉；告诉角色纪念日在日历纪念日�
     b.ui.destroy();
 });
 
-test('settings: module toggles, preview, smart needs confirm with cost/scope', async () => {
+test('settings: module toggles, preview, smart recognition one switch writes both fields, no per-turn button', async () => {
     const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; });
     ui.open('settings');
     let ov = overlays(doc)[0];
@@ -604,21 +604,24 @@ test('settings: module toggles, preview, smart needs confirm with cost/scope', a
     await tick();
     assert.deepEqual(api.calls.at(-1), ['updateSettings', { injectEnabled: false }]);
     ov = overlays(doc)[0];
-    assert.equal(byText(ov, '识别一次'), undefined, 'smart hidden until enabled');
+    assert.equal(byText(ov, '识别一次'), undefined, 'no per-turn button');
     const sm = ov.findAll(n => n.tagName === 'LABEL' && n.textContent === '允许智能识别')[0].findAll(n => n.tagName === 'INPUT')[0];
+    assert.equal(sm.checked, false);
     sm.checked = true; sm.dispatch('change');
     await tick();
+    assert.deepEqual(api.calls.at(-1), ['updateSettings', { smartEnabled: true, smartAutoEnabled: true }], 'one write for both fields');
+    api.raw.settings.smartAutoEnabled = true; ui.refresh();
     ov = overlays(doc)[0];
     const sel = ov.findAll(n => n.tagName === 'SELECT').at(-1);
     assert.deepEqual(sel.children.map(o => o.value), ['', 'p1']);
-    byText(ov, '识别一次').dispatch('click');
-    assert.ok(!api.calls.some(c => c[0] === 'recognizeOnce'));
-    ov = overlays(doc)[0];
-    assert.match(ov.textContent, /酒馆当前模型/);
-    assert.match(ov.textContent, /计费/);
-    byText(ov, '确认发送').dispatch('click');
+    for (const gone of ['识别一次', '确认发送']) assert.equal(byText(ov, gone), undefined, gone);
+    assert.doesNotMatch(ov.textContent, /计费|收费|6000|最近 4 条|仅在你确认后/);
+    assert.match(ov.textContent, /每次角色回复后，自动用所选模型识别一次。/);
+    assert.ok(!api.calls.some(c => c[0] === 'recognizeOnce'), 'the page never calls the model itself');
+    const sm2 = ov.findAll(n => n.tagName === 'LABEL' && n.textContent === '允许智能识别')[0].findAll(n => n.tagName === 'INPUT')[0];
+    sm2.checked = false; sm2.dispatch('change');
     await tick();
-    assert.deepEqual(api.calls.at(-1), ['recognizeOnce']);
+    assert.deepEqual(api.calls.at(-1), ['updateSettings', { smartEnabled: false, smartAutoEnabled: false }]);
 });
 
 test('disabled plugin hides bar; api errors shown, not thrown', async () => {
@@ -693,7 +696,7 @@ test('works with real cycle.js shapes (phase keys, 0..1 probabilities, pregnancy
     ov = overlays(env.doc)[0];
     assert.equal(api.raw.cycle.pregnancy.conceivedDate, '2025-03-10', 'hit is registered at once');
     assert.equal(ov.findAll(n => hasCls(n, 'rc-preg-result'))[0].textContent, '已怀孕');
-    assert.match(ov.textContent, /孕 2 周 0 天/);
+    assert.match(ov.textContent, /（2 周 0 天）/);
     assert.match(ov.textContent, /预产期 2025-12-01/);
     assert.doesNotMatch(ov.textContent, /试算|不写入剧情|虚构/);
     ui.open('settings');
@@ -703,7 +706,7 @@ test('works with real cycle.js shapes (phase keys, 0..1 probabilities, pregnancy
     // 发送档案按真实 actual：有孕周时默认提示始终给模型精确周天（不足一个月也一样）；档案页上面已核对精确周天
     const sentCycle = api.getPromptView('cycle', 'notice').actual;
     assert.match(sentCycle, /2\s*周\s*0\s*天/, 'default prompt sends the exact weeks and days');
-    assert.match(cycleProfile.textContent, /约孕 1 个月（孕 2 周 0 天） · 孕早期/, 'profile follows the conceived state as actually sent');
+    assert.match(cycleProfile.textContent, /约孕 1 个月（2 周 0 天） · 孕早期/, 'profile follows the conceived state as actually sent');
     assert.equal(profileOf(ov, 'next-period'), undefined, 'no period dates while pregnant');
     const info = getCycleInfo(api.raw.cycle, api.raw.storyDate);
     assert.deepEqual(profileText(ov, 'state'), [info.pregnancy.description.replace(/[。.]+$/, '')], 'state is the pregnancy stage description, not a cycle phase');
@@ -1172,7 +1175,16 @@ test('anchor year helpers: story year only, nearest past date across year end', 
 
 const anchorHead = root => byAria(root, '上次经期开始');
 
-test('last period: one-line year/month/day, story today prefilled, no system or big calendar, open is not a write', async () => {
+function typeMd(root, label, m, d) {
+    const g = ymdGroup(root, label);
+    assert.ok(g, 'md group ' + label);
+    for (const [k, v] of [['月', m], ['日', d]]) {
+        const n = g.findAll(x => x.tagName === 'INPUT' && x.attributes['aria-label'] === k)[0];
+        n.value = String(v); n.dispatch('input');
+    }
+}
+
+test('last period: month/day only, story today prefilled, saved as the nearest date not after story today; no system or big calendar, open is not a write', async () => {
     const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; s.cycle.anchorDate = null; });
     ui.open('cycle');
     let ov = overlays(doc)[0];
@@ -1185,23 +1197,31 @@ test('last period: one-line year/month/day, story today prefilled, no system or 
     const anchor = ov.findAll(n => hasCls(n, 'rc-anchor'))[0];
     assert.equal(nativeDate(anchor).length + nativeSelect(anchor).length, 0, 'no system date picker or select');
     assert.equal(monthGrids(ov).length, 0, 'no month grid on the cycle page');
-    assert.deepEqual(ymdVals(ov, '上次经期开始'), ['2025', '3', '10'], 'story today prefilled');
-    // 输入只改草稿，不重建也不写入
-    typeYmd(ov, '上次经期开始', 2024, 12, 20);
+    assert.equal(byAria(anchor, '年'), undefined, 'no year box');
+    assert.deepEqual(ymdVals(ov, '上次经期开始'), ['3', '10'], 'story today prefilled');
+    // 12月20日晚于剧情今天（3月10日）所在年的同一天：按上一年
+    typeMd(ov, '上次经期开始', 12, 20);
     assert.equal(overlays(doc)[0].findAll(n => hasCls(n, 'rc-anchor'))[0], anchor, 'typing keeps the same nodes');
     assert.equal(api.calls.length, 0);
     byText(anchor, '保存').dispatch('click');
     await tick();
     assert.deepEqual(api.calls.at(-1), ['updateCycle', { anchorDate: '2024-12-20' }]);
     ov = overlays(doc)[0];
-    assert.match(ov.textContent, /上次经期开始 2024-12-20/);
+    assert.match(ov.textContent, /上次经期开始 12月20日/);
+    assert.doesNotMatch(ov.textContent, /上次经期开始 2024/);
     assert.equal(ymdGroup(ov, '上次经期开始'), undefined, 'closes after saving');
-    // 再次打开：已存日期优先，不被剧情今天覆盖
+    // 再次打开：已存日期优先
     anchorHead(ov).dispatch('click');
     ov = overlays(doc)[0];
-    assert.deepEqual(ymdVals(ov, '上次经期开始'), ['2024', '12', '20']);
+    assert.deepEqual(ymdVals(ov, '上次经期开始'), ['12', '20']);
+    // 同年更早的日子留在本年
+    typeMd(ov, '上次经期开始', 3, 1);
+    byText(ov.findAll(n => hasCls(n, 'rc-anchor'))[0], '保存').dispatch('click');
+    await tick();
+    assert.deepEqual(api.calls.at(-1), ['updateCycle', { anchorDate: '2025-03-01' }]);
     // 一键剧情今天
-    byText(ov, '剧情今天').dispatch('click');
+    anchorHead(overlays(doc)[0]).dispatch('click');
+    byText(overlays(doc)[0], '剧情今天').dispatch('click');
     await tick();
     assert.deepEqual(api.calls.at(-1), ['updateCycle', { anchorDate: '2025-03-10' }]);
     // 清除
@@ -1212,44 +1232,45 @@ test('last period: one-line year/month/day, story today prefilled, no system or 
     assert.match(overlays(doc)[0].textContent, /上次经期开始 未填/);
 });
 
-test('last period: saved record not overwritten by story; invalid input rejected; storyYear only; no date at all; cancel no write', async () => {
+test('last period: saved record not overwritten by story; Feb 30 rejected, Feb 29 finds the nearest leap year; no story date asks to set it first; cancel no write', async () => {
+    const { nearestMonthDay } = await import('../ui.js');
+    assert.equal(nearestMonthDay(1, 5, '2025-01-10'), '2025-01-05');
+    assert.equal(nearestMonthDay(12, 28, '2025-01-05'), '2024-12-28', 'across the year');
+    assert.equal(nearestMonthDay(2, 29, '2025-03-10'), '2024-02-29', 'nearest leap year');
+    assert.equal(nearestMonthDay(2, 29, '2024-02-28'), '2020-02-29');
+    assert.equal(nearestMonthDay(2, 30, '2025-03-10'), null);
+    assert.equal(nearestMonthDay(5, 6, null), null, 'no story date, no year guessed');
+    assert.equal(nearestMonthDay(6, 13, '0417-07-01'), '0417-06-13', 'era year kept');
+    assert.equal(nearestMonthDay(6, 13, '2000-05-12'), '1999-06-13', 'filled internal year used, never a real year');
     const t1 = setup(s => { s.settings.onboardingDone = true; });
     t1.ui.open('cycle');
     anchorHead(overlays(t1.doc)[0]).dispatch('click');
     t1.api.raw.storyDate = '2025-04-02'; // 剧情推进
     t1.ui.refresh();
     let ov = overlays(t1.doc)[0];
-    assert.deepEqual(ymdVals(ov, '上次经期开始'), ['2025', '3', '8'], 'saved anchor stays');
+    assert.deepEqual(ymdVals(ov, '上次经期开始'), ['3', '8'], 'saved anchor stays');
     assert.equal(t1.api.calls.length, 0, 'story change never rewrites the saved anchor');
-    typeYmd(ov, '上次经期开始', 2019, 2, 30);
+    typeMd(ov, '上次经期开始', 2, 30);
     byText(ov.findAll(n => hasCls(n, 'rc-anchor'))[0], '保存').dispatch('click');
     assert.equal(t1.api.calls.length, 0, 'invalid date not saved');
-    assert.match(overlays(t1.doc)[0].textContent, /请填写有效的年月日/);
+    assert.match(overlays(t1.doc)[0].textContent, /请填写有效的月日/);
     const n = t1.api.calls.length;
     byText(overlays(t1.doc)[0].findAll(n => hasCls(n, 'rc-anchor'))[0], '取消').dispatch('click');
     assert.equal(t1.api.calls.length, n);
     assert.equal(ymdGroup(overlays(t1.doc)[0], '上次经期开始'), undefined);
 
-    const t2 = setup(s => { s.settings.onboardingDone = true; s.storyDate = null; s.storyYear = '2031'; s.cycle.anchorDate = null; });
-    t2.ui.open('cycle');
-    anchorHead(overlays(t2.doc)[0]).dispatch('click');
-    ov = overlays(t2.doc)[0];
-    assert.deepEqual(ymdVals(ov, '上次经期开始'), ['2031', '', ''], 'storyYear prefills only the year');
-    assert.equal(byText(ov, '剧情今天'), undefined);
-    typeYmd(ov, '上次经期开始', 2031, 1, 2);
-    byText(ov.findAll(n => hasCls(n, 'rc-anchor'))[0], '保存').dispatch('click');
-    await tick();
-    assert.deepEqual(t2.api.calls.at(-1), ['updateCycle', { anchorDate: '2031-01-02' }]);
-
-    const t3 = setup(s => { s.settings.onboardingDone = true; s.storyDate = null; s.cycle.anchorDate = null; });
+    const t3 = setup(s => { s.settings.onboardingDone = true; s.storyDate = null; s.storyYear = '2031'; s.cycle.anchorDate = null; });
     t3.ui.open('cycle');
     anchorHead(overlays(t3.doc)[0]).dispatch('click');
     ov = overlays(t3.doc)[0];
-    assert.deepEqual(ymdVals(ov, '上次经期开始'), ['', '', ''], 'no real-world year default');
-    typeYmd(ov, '上次经期开始', 1998, 5, 6);
+    assert.deepEqual(ymdVals(ov, '上次经期开始'), ['', ''], 'no year or real date default');
+    assert.equal(byText(ov, '剧情今天'), undefined);
+    assert.ok(byText(ov, '去设剧情日'), 'leads to setting the story date');
+    typeMd(ov, '上次经期开始', 5, 6);
     byText(ov.findAll(n => hasCls(n, 'rc-anchor'))[0], '保存').dispatch('click');
     await tick();
-    assert.deepEqual(t3.api.calls.at(-1), ['updateCycle', { anchorDate: '1998-05-06' }]);
+    assert.ok(!t3.api.calls.some(c => c[0] === 'updateCycle'), 'no year guessed, nothing written');
+    assert.match(overlays(t3.doc)[0].textContent, /先设剧情日/);
 });
 
 test('plain Chinese copy: tell-character modes, sharing, pregnancy wording', async () => {
@@ -1316,7 +1337,7 @@ function setupCustom(stateMut, rows) {
     const env = makeDocument();
     globalThis.document = env.doc;
     const s = defaultState();
-    s.settings.onboardingDone = true; s.settings.smartEnabled = true;
+    s.settings.onboardingDone = true; s.settings.smartEnabled = true; s.settings.smartAutoEnabled = true;
     stateMut?.(s);
     const api = withCustomApi(makeApi(s), rows);
     const ui = mountUI(api);
@@ -1357,11 +1378,7 @@ test('custom API: add with hidden key and remember on by default, select, exact 
     await tick();
     assert.deepEqual(api.calls.at(-1), ['updateSettings', { smartProfileId: 'ruchang-custom:1' }]);
     assert.match(ov().textContent, /使用中/);
-    byText(ov(), '识别一次').dispatch('click');
-    assert.match(ov().textContent, /发给 独立 API「识别专用」（模型 mini-1，地址 api\.example\.com） 一次/);
-    byText(ov(), '确认发送').dispatch('click');
-    await tick();
-    assert.deepEqual(api.calls.at(-1), ['recognizeOnce']);
+    assert.equal(byText(ov(), '识别一次'), undefined, 'no per-turn button');
 });
 
 test('custom API: edit keeps key on empty, changed address needs key, remember off explained, delete needs confirm', async () => {
@@ -1399,35 +1416,31 @@ test('custom API: edit keeps key on empty, changed address needs key, remember o
     const sel = ov().findAll(n => n.tagName === 'SELECT').at(-1);
     assert.equal(sel.children.find(o => o.selected).value, 'c1');
     assert.match(ov().textContent, /原选连接已不存在.*不会自动改用酒馆主连接/);
-    assert.equal(byText(ov(), '识别一次').getAttribute('disabled'), '');
-    byText(ov(), '识别一次').dispatch('click');
-    assert.equal(byText(ov(), '确认发送'), undefined);
     assert.ok(!api.calls.some(c => c[0] === 'recognizeOnce'));
 });
 
 test('missing old profile and keyless custom API block sending; hosts without custom API still work', async () => {
     const t1 = setupCustom(s => { s.settings.smartProfileId = 'gone'; });
     assert.equal(t1.ov().findAll(n => n.tagName === 'SELECT').at(-1).children.find(o => o.selected).textContent, '原连接已不存在');
-    byText(t1.ov(), '识别一次').dispatch('click');
-    assert.equal(byText(t1.ov(), '确认发送'), undefined);
     pick(t1.ov().findAll(n => n.tagName === 'SELECT').at(-1), '');
     await tick();
     assert.deepEqual(t1.api.calls.at(-1), ['updateSettings', { smartProfileId: '' }], 'user chooses main model explicitly');
-    byText(t1.ov(), '识别一次').dispatch('click');
-    assert.match(t1.ov().textContent, /发给 酒馆当前模型 一次/);
 
     const t2 = setupCustom(s => { s.settings.smartProfileId = 'c2'; }, [{ id: 'c2', name: '乙', url: 'https://c.example', model: 'm', rememberKey: false }]);
     assert.match(t2.ov().textContent, /未填密钥（不记住，刷新后需重填）/);
     assert.match(t2.ov().textContent, /还没有密钥/);
-    byText(t2.ov(), '识别一次').dispatch('click');
-    assert.equal(byText(t2.ov(), '确认发送'), undefined);
 
-    const t3 = setup(s => { s.settings.onboardingDone = true; s.settings.smartEnabled = true; s.settings.smartProfileId = 'p1'; });
+    const t3 = setup(s => { s.settings.onboardingDone = true; s.settings.smartEnabled = true; s.settings.smartAutoEnabled = true; s.settings.smartProfileId = 'p1'; });
     t3.ui.open('settings');
     const ov = overlays(t3.doc)[0];
     assert.match(ov.textContent, /未提供独立 API 管理/);
-    byText(ov, '识别一次').dispatch('click');
-    assert.match(overlays(t3.doc)[0].textContent, /发给 已保存的连接「便宜连接」 一次/);
+    assert.equal(byText(ov, '识别一次'), undefined);
+    // 旧版只开了 smartEnabled：不当作同意自动调用，开关显示为关；已选连接保留
+    const legacy = setup(s => { s.settings.onboardingDone = true; s.settings.smartEnabled = true; s.settings.smartProfileId = 'p1'; });
+    legacy.ui.open('settings');
+    assert.equal(labelInput(overlays(legacy.doc)[0], '允许智能识别').checked, false, 'legacy smartEnabled alone is off');
+    assert.equal(legacy.api.raw.settings.smartProfileId, 'p1', 'chosen connection kept');
+    assert.ok(!legacy.api.calls.some(c => c[0] === 'updateSettings'), 'opening never rewrites');
 });
 
 // ---------- 提示词模板：选项下方原位一份，直接编辑（宿主 getPromptView 真实实现） ----------
@@ -1681,7 +1694,7 @@ test('cycle bar and detail: countdown instead of D-number, period day, custom na
     assert.equal(chip(), '低潮 · 距下次月事约6天');
     t.ui.destroy();
     t = mk({ ...base, day: null, phase: null, phaseName: '孕期', periodStart: null, nextPeriodDate: null, daysUntilNextPeriod: null, pregnancy: { weeks: 5, days: 1, dueDate: '2025-11-01' } });
-    assert.equal(chip(), '约孕 1 个月');
+    assert.equal(chip(), '约孕 1 个月（5 周 1 天）', 'bar shows months with the exact weeks');
     t.ui.open('cycle');
     ov = overlays(t.doc)[0];
     assert.match(ov.textContent, /预产期 2025-11-01/);
@@ -1696,7 +1709,7 @@ test('cycle detail with real cycle.js info shows the next phase, ovulation alway
     const lines = ov.findAll(n => hasCls(n, 'rc-sum'))[0].children.map(n => n.textContent);
     // 2024-08-13 为第 13 天：排卵固定显示（旧存档关过也照样），当天是排卵期，下一阶段是 8 月 16 日的黄体期，而不是下次经期
     assert.deepEqual(lines, ['排卵期', '下一阶段 黄体期 · 8月16日']);
-    assert.match(byAria(ov, '上次经期开始').textContent, /2024-08-01/, 'start date stays editable below');
+    assert.match(byAria(ov, '上次经期开始').textContent, /上次经期开始 8月1日/, 'start date stays editable below');
     ui.destroy();
 });
 
@@ -1832,11 +1845,11 @@ test('current profile: weather merges people at the same place with the same wea
     t2.ui.destroy();
 });
 
-test('ui.js imports cycle.js and weather-context.js with the 0.1.26 cache key', async () => {
+test('ui.js imports cycle.js and weather-context.js with the 0.1.27 cache key', async () => {
     const { readFile } = await import('node:fs/promises');
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
-    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.26'/);
-    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.26'/);
+    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.27'/);
+    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.27'/);
     assert.doesNotMatch(src, /\?v=0\.1\.(?:[6-9]|1[0123456])'/);
 });
 
@@ -2019,18 +2032,18 @@ test('reactions: optional with example; all phases by default, single or multi p
     assert.equal('phases' in api.calls.at(-1)[1].reactions[1], false, 'deselecting the last returns to all');
 });
 
-test('smart recognition: one plain sentence on scope, manual and cost, not pregnancy', () => {
+test('smart recognition: one plain line beside the switch, no cost, size or manual-step text', () => {
     const { doc, ui } = setup(s => { s.settings.onboardingDone = true; });
     ui.open('settings');
     const t = overlays(doc)[0].textContent;
-    assert.match(t, /只提取剧情日期、纪念日、天气和地点/);
-    assert.match(t, /不影响怀孕/);
-    assert.match(t, /手动/);
-    assert.match(t, /可能收费/);
+    assert.match(t, /允许智能识别每次角色回复后，自动用所选模型识别一次。/);
+    assert.doesNotMatch(t, /可能收费|计费|手动点|识别一次”|6000/);
     ui.destroy();
+});
+test('smart recognition legacy weatherAuto flag is irrelevant to the page', () => {
     const disabled = setup(s => { s.settings.onboardingDone = true; s.settings.weatherAuto = false; });
     disabled.ui.open('settings');
-    assert.match(overlays(disabled.doc)[0].textContent, /只提取剧情日期和纪念日/);
+    assert.match(overlays(disabled.doc)[0].textContent, /每次角色回复后，自动用所选模型识别一次。/);
     disabled.ui.destroy();
 });
 
@@ -2432,7 +2445,7 @@ test('hasUnsavedWork: prompt template draft, custom connection draft, onboarding
     env.ui.destroy();
 
     // 独立连接
-    const { doc, ui, api } = setup(s => { s.settings.onboardingDone = true; s.settings.smartEnabled = true; });
+    const { doc, ui, api } = setup(s => { s.settings.onboardingDone = true; s.settings.smartEnabled = true; s.settings.smartAutoEnabled = true; });
     const store = [{ id: 'c1', name: '识别', url: 'https://a.example/v1', model: 'm', hasKey: true, rememberKey: true }];
     Object.assign(api, {
         listCustomConnections: () => structuredClone(store),
@@ -2600,7 +2613,7 @@ test('no system date box, native select or second calendar on calendar, cycle, o
 
 test('smart model: fetch list per connection, manual entry, partial/error notes, no cross-talk, real target', async () => {
     const reqs = [];
-    const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; s.settings.smartEnabled = true; s.settings.smartModels = { other: 'keep-me' }; });
+    const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; s.settings.smartEnabled = true; s.settings.smartAutoEnabled = true; s.settings.smartModels = { other: 'keep-me' }; });
     api.listModels = id => { const d = deferred(); reqs.push({ id, ...d }); api.calls.push(['listModels', id]); return d.p; };
     ui.open('settings');
     const ov = () => overlays(doc)[0];
@@ -2636,9 +2649,6 @@ test('smart model: fetch list per connection, manual entry, partial/error notes,
     assert.ok(hasCls(opt('gpt-b'), 'rc-on'));
     assert.equal(opt('').attributes['aria-selected'], 'false');
     assert.equal(ui.hasUnsavedWork(), false);
-    byText(ov(), '识别一次').dispatch('click');
-    assert.match(ov().textContent, /发给 酒馆当前模型（模型 gpt-b） 一次/);
-    byText(ov(), '取消').dispatch('click');
 
     // 切换连接：旧连接的列表不显示在新连接下，晚到的结果也不串
     pick(ov().findAll(n => n.tagName === 'SELECT' && !n.attributes['aria-label'])[0], 'p1');
@@ -2674,14 +2684,11 @@ test('smart model: fetch list per connection, manual entry, partial/error notes,
     modelInput().dispatch('change');
     await tick(); await tick();
     assert.deepEqual(api.calls.at(-1), ['updateSettings', { smartModels: { other: 'keep-me', '': 'gpt-b', p1: 'hand-1' } }]);
-    byText(ov(), '识别一次').dispatch('click');
-    assert.match(ov().textContent, /发给 已保存的连接「便宜连接」（模型 hand-1） 一次/);
-    byText(ov(), '取消').dispatch('click');
     pick(modelInput(), '', 'input');
     modelInput().dispatch('change');
     await tick(); await tick();
     assert.deepEqual(api.calls.at(-1), ['updateSettings', { smartModels: { other: 'keep-me', '': 'gpt-b' } }]);
-    assert.ok(!api.calls.some(c => c[0] === 'recognizeOnce'), 'never sends without confirm');
+    assert.ok(!api.calls.some(c => c[0] === 'recognizeOnce'), 'the page never calls the model itself');
     ui.destroy();
 });
 
@@ -2690,8 +2697,6 @@ test('smart model: custom API target shows chosen model; hosts without listModel
     assert.equal(byText(t.ov(), '获取模型'), undefined, 'no fetch button without api.listModels');
     assert.equal(byAria(t.ov(), '识别模型').value, 'big-2');
     assert.match(byAria(t.ov(), '识别模型').attributes.placeholder, /连接默认（m1）/);
-    byText(t.ov(), '识别一次').dispatch('click');
-    assert.match(t.ov().textContent, /发给 独立 API「甲」（模型 big-2，地址 a\.example） 一次/);
     t.ui.destroy();
 });
 
@@ -2804,7 +2809,7 @@ function expandAll(doc) {
 
 test('0.1.8: calendar, cycle and settings show no fictional samples or example text, even fully expanded', () => {
     const { doc, ui } = setup(s => {
-        s.settings.onboardingDone = true; s.settings.smartEnabled = true;
+        s.settings.onboardingDone = true; s.settings.smartEnabled = true; s.settings.smartAutoEnabled = true;
         s.cycle.pregnancy = { enabled: true, mode: 'phase', probability: 0.2, conceivedDate: null };
         s.cycle.reactions = [{ name: '腹痛', probability: 0.6 }];
     });
@@ -2961,7 +2966,7 @@ test('0.1.8: pregnancy off is just a switch; on shows current chance and one-lin
     c = card(overlays(doc)[0]);
     assert.match(c.textContent, /受孕 2025-03-01/);
     assert.match(overlays(doc)[0].findAll(n => hasCls(n, 'rc-preg-sum'))[0].textContent, /预产期 2025-11-22/);
-    assert.match(overlays(doc)[0].textContent, /孕 3 周 2 天/);
+    assert.match(overlays(doc)[0].textContent, /（3 周 2 天）/);
     assert.equal(c.findAll(n => hasCls(n, 'rc-preg-now')).length, 0);
     assert.equal(byText(c, '验孕棒'), undefined);
     assert.doesNotMatch(overlays(doc)[0].textContent, /暂未怀孕|已怀孕/, 'old miss does not leak into the pregnancy view');
@@ -3281,7 +3286,7 @@ test('weather detail: same place and weather merged with separate edit entries; 
     assert.equal(group.length, 2, 'one block per scene');
     assert.equal(group[0].attributes['data-people'], 'user,character', 'same place and weather merged');
     assert.equal(group[0].findAll(n => hasCls(n, 'rc-item-title'))[0].textContent, '首尔', 'place written once');
-    assert.equal(group[0].findAll(n => hasCls(n, 'rc-wx-sky'))[0].textContent, '晴 · 室外-2° · 今日-5°至4°', 'current outdoor and today range apart');
+    assert.equal(group[0].findAll(n => hasCls(n, 'rc-wx-sky'))[0].textContent, '晴 · 室外-2° · 今日-5~4°', 'current outdoor and today range apart');
     assert.equal(group[0].textContent.split('晴').length - 1, 1, 'weather written once');
     // 多人场景：地点与天气在同一行，下面每人一整行，名字在左、差异在中、“校正”在最右
     const line = group[0].findAll(n => hasCls(n, 'rc-wx-line'))[0];
@@ -3319,10 +3324,10 @@ test('weather detail: same place and weather merged with separate edit entries; 
 
 test('weather range only when both ends are meaningful; everyday text rounds to whole degrees without -0', async () => {
     const { rangeText, tempText, skyText } = await import('../ui.js');
-    assert.equal(rangeText({ temperatureMin: -5, temperatureMax: 4 }), '-5°至4°');
-    assert.equal(rangeText({ temperatureMin: 3.25, temperatureMax: 9 }), '3°至9°');
-    assert.equal(rangeText({ temperatureMin: 0.8, temperatureMax: 8.2 }), '1°至8°');
-    assert.equal(rangeText({ temperatureMin: -0.4, temperatureMax: 2 }), '0°至2°', 'no negative zero');
+    assert.equal(rangeText({ temperatureMin: -5, temperatureMax: 4 }), '-5~4°');
+    assert.equal(rangeText({ temperatureMin: 3.25, temperatureMax: 9 }), '3~9°');
+    assert.equal(rangeText({ temperatureMin: 0.8, temperatureMax: 8.2 }), '1~8°');
+    assert.equal(rangeText({ temperatureMin: -0.4, temperatureMax: 2 }), '0~2°', 'no negative zero');
     for (const p of [{}, { temperatureMin: null, temperatureMax: 4 }, { temperatureMin: 4, temperatureMax: 4 }, { temperatureMin: 6, temperatureMax: 2 }, { temperatureMin: '1', temperatureMax: '5' }, { temperatureMin: NaN, temperatureMax: 5 }, { temperatureMin: 3.2, temperatureMax: 3.4 }]) {
         assert.equal(rangeText(p), '', JSON.stringify(p));
     }
@@ -3470,7 +3475,7 @@ test('empty chat keeps manual calibration for user and character without inventi
 
 // ---------- 0.1.11 获取模型：按钮下直接可见、可点列表、空结果与筛选 ----------
 test('fetch models for the tavern current model (empty id): visible list, empty result says so, many models filterable', async () => {
-    const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; s.settings.smartEnabled = true; s.settings.smartProfileId = ''; });
+    const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; s.settings.smartEnabled = true; s.settings.smartAutoEnabled = true; s.settings.smartProfileId = ''; });
     let next;
     api.listModels = id => { api.calls.push(['listModels', id]); return new Promise(r => { next = r; }); };
     ui.open('settings');
@@ -3561,7 +3566,7 @@ test('0.1.12 scene weather: a person with no place but the same weather joins th
     const scenes = box().findAll(n => hasCls(n, 'rc-wx-scene'));
     assert.equal(scenes.length, 1, 'one scene instead of two weather lines');
     assert.equal(box().findAll(n => hasCls(n, 'rc-wx-head'))[0].findAll(n => hasCls(n, 'rc-wx-now'))[0].textContent, '晴 7°', 'shared weather and outdoor temperature after the date');
-    assert.equal(scenes[0].findAll(n => hasCls(n, 'rc-wx-line'))[0].textContent, '首尔今日1°至8°', 'place and today range on the next line');
+    assert.equal(scenes[0].findAll(n => hasCls(n, 'rc-wx-line'))[0].textContent, '首尔今日1~8°', 'place and today range on the next line');
     assert.doesNotMatch(box().textContent, /7\.2|0\.8|8\.2|-0°|晴朗/, 'no decimals squeezed together, one weather word');
     const personText = r => [r.findAll(n => hasCls(n, 'rc-wx-name'))[0].textContent, r.findAll(n => hasCls(n, 'rc-wx-extra'))[0]?.textContent].filter(Boolean).join(' · ');
     assert.deepEqual(scenes[0].findAll(n => hasCls(n, 'rc-wx-person')).map(personText), ['汤圆 · 室内22°', '阿九'], 'indoor kept apart from outdoor');
@@ -3698,7 +3703,7 @@ test('0.1.12 weather editor: with 场所 off only 地区 is shown and saved; hid
 const wxSettings = doc => overlays(doc)[0].findAll(n => hasCls(n, 'rc-wx-settings'))[0];
 const inDetails = n => { for (let p = n; p; p = p.parentNode) if (p.tagName === 'DETAILS') return true; return false; };
 
-test('weather settings live at the bottom of the calendar weather card: region, weather, one 室内外温度, auto; 告诉角色天候 with modes below; no 场所', async () => {
+test('weather settings live at the bottom of the calendar weather card: 地区｜天气, then 温度 beside 室外/室内; 告诉角色天候 with modes below; 跟随剧情 not here; no 场所', async () => {
     const { doc, api, ui } = setupCustom();
     let ov = overlays(doc)[0];
     const top = ov.findAll(n => hasCls(n, 'rc-modules'))[0];
@@ -3707,24 +3712,33 @@ test('weather settings live at the bottom of the calendar weather card: region, 
     assert.equal(wxSettings(doc), undefined, 'no weather settings card in settings');
     assert.doesNotMatch(ov.textContent, /天候与地点|场所/);
     ui.open('calendar');
+    // 天候识别不再有单独开关：日常开关和校正里都没有
+    assert.equal(wxSettings(doc).findAll(n => n.attributes['data-k'] === 'weatherAuto').length, 0, 'no separate recognition switch');
     let card = wxSettings(doc);
     const wxCard = () => overlays(doc)[0].findAll(n => hasCls(n, 'rc-weather'))[0];
     assert.ok(card && wxCard().contains(card) && !inDetails(card), 'inside the weather card, not folded');
     assert.ok(hasCls(card, 'rc-tell-block'), 'same tell block as anniversaries');
     const labels = card.findAll(n => hasCls(n, 'rc-wx-toggles'))[0].findAll(n => hasCls(n, 'rc-switch-text')).map(n => n.textContent);
-    assert.deepEqual(labels, ['地区', '天气', '室内外温度', '自动识别'], 'paired, no 场所 or separate temperatures');
+    assert.deepEqual(labels, ['地区', '天气'], 'first row: 地区｜天气 only; no 场所, no 自动识别');
+    assert.doesNotMatch(card.textContent, /自动识别|跟随剧情/, 'the follow-story switch lives in 校正, not among daily switches');
+    const kids = card.children.map(n => hasCls(n, 'rc-wx-toggles') ? 'row1' : hasCls(n, 'rc-wx-temp-group') ? 'temp' : n.textContent === '告诉角色天候' ? 'tell' : null).filter(Boolean);
+    assert.deepEqual(kids, ['row1', 'temp', 'tell'], 'daily switches, then temperature, then tell on its own');
+    const group = card.findAll(n => hasCls(n, 'rc-wx-temp-group'))[0];
+    assert.deepEqual(group.findAll(n => hasCls(n, 'rc-switch-text')).map(n => n.textContent), ['温度', '室外温度', '室内温度'], 'parent then the indented pair');
+    assert.ok(group.findAll(n => hasCls(n, 'rc-wx-temp-kids'))[0].findAll(n => hasCls(n, 'rc-switch')).length === 2);
+    assert.doesNotMatch(card.textContent, /模拟|室内外温度/, 'no extra simulation switch');
     assert.doesNotMatch(wxCard().textContent, /场所|天候与地点/);
     const tellLabel = () => wxSettings(doc).findAll(n => n.tagName === 'LABEL' && n.textContent === '告诉角色天候')[0];
     assert.ok(tellLabel(), '告诉角色天候 switch');
     assert.deepEqual(byAria(wxSettings(doc), '怎么告诉角色').children.map(b => b.textContent), ['仅告知', '参与剧情', '自定义'], 'no 不告诉 beside the switch');
     assert.ok(card.contains(promptBox(doc, 'weather:')) && !inDetails(promptBox(doc, 'weather:')), 'template editable without expanding');
-    // 草稿：输入后切换温度开关，草稿仍在；温度一个开关一次同写两项
+    // 草稿：输入后切换温度总开关，草稿仍在；总开关只写自己
     typeTpl(promptBox(doc, 'weather:'), '天候草稿{内容}');
-    const temp = labelInput(wxSettings(doc), '室内外温度');
+    const temp = labelInput(wxSettings(doc), '温度');
     assert.equal(temp.checked, true);
     temp.checked = false; temp.dispatch('change');
     await tick(); await tick();
-    assert.deepEqual(api.calls.at(-1), ['updateSettings', { weatherIndoor: false, weatherTemperature: false }], 'one atomic write for both');
+    assert.deepEqual(api.calls.at(-1), ['updateSettings', { weatherTempEnabled: false }], 'parent writes only its own field');
     assert.equal(tplArea(promptBox(doc, 'weather:'))[0].value, '天候草稿{内容}', 'draft kept across refresh');
     assert.equal(ui.hasUnsavedWork(), true);
     byText(promptBox(doc, 'weather:'), '保存模板').dispatch('click');
@@ -3757,29 +3771,43 @@ test('weather settings live at the bottom of the calendar weather card: region, 
     ui.open('calendar');
     card = wxSettings(doc);
     assert.ok(card && !inDetails(card), 'back');
-    assert.equal(labelInput(card, '室内外温度').checked, false, 'detail switch kept');
+    assert.equal(labelInput(card, '温度').checked, false, 'temperature parent kept off');
+    assert.equal(labelInput(card, '室外温度').checked, true, 'children keep their ticks while the parent is off');
     ui.open('settings');
     ov = overlays(doc)[0];
-    // 智能识别仍提醒费用；独立接口仍说明密钥保存位置
-    assert.match(ov.textContent, /可能收费/);
+    // 智能识别只一句说明；独立接口仍说明密钥保存位置
+    assert.match(ov.textContent, /每次角色回复后，自动用所选模型识别一次。/);
+    assert.doesNotMatch(ov.textContent, /可能收费/);
     byText(ov, '＋ 添加').dispatch('click');
     assert.match(overlays(doc)[0].textContent, /密钥存在本浏览器，同一网站的其他脚本可以读取/);
     ui.destroy();
 });
 
-test('temperature: an old save with only one of indoor/outdoor on keeps its visibility and says so; one tap unifies; legacy 不告诉 weather is shown off and opens as 仅告知', async () => {
+test('temperature: an old save with only outdoor on keeps it; each child writes only itself; the parent greys both out and restores them; legacy 不告诉 weather is shown off and opens as 仅告知', async () => {
     const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; s.settings.weatherIndoor = false; s.settings.weatherMode = 'player'; });
     ui.open('calendar');
     const card = () => wxSettings(doc);
-    const temp = () => labelInput(card(), '室内外温度');
-    assert.equal(temp().checked, true, 'outdoor still visible');
-    assert.match(card().findAll(n => hasCls(n, 'rc-wx-partial'))[0].textContent, /只开了室外温度/);
+    const parent = () => labelInput(card(), '温度'), out = () => labelInput(card(), '室外温度'), inn = () => labelInput(card(), '室内温度');
+    const label = text => card().findAll(n => n.tagName === 'LABEL' && n.textContent.startsWith(text))[0];
+    assert.deepEqual([parent().checked, out().checked, inn().checked], [true, true, false], 'old save: outdoor only, as before');
     assert.equal(api.calls.filter(c => c[0] === 'updateSettings').length, 0, 'not rewritten on open');
-    temp().checked = false; temp().dispatch('change'); await tick();
-    assert.deepEqual(api.calls.at(-1), ['updateSettings', { weatherIndoor: false, weatherTemperature: false }]);
-    temp().checked = true; temp().dispatch('change'); await tick();
-    assert.deepEqual(api.calls.at(-1), ['updateSettings', { weatherIndoor: true, weatherTemperature: true }]);
-    assert.equal(card().findAll(n => hasCls(n, 'rc-wx-partial')).length, 0, 'unified: no hint');
+    inn().checked = true; inn().dispatch('change'); await tick();
+    assert.deepEqual(api.calls.at(-1), ['updateSettings', { weatherIndoor: true }], 'child writes only itself');
+    parent().checked = false; parent().dispatch('change'); await tick();
+    assert.deepEqual(api.calls.at(-1), ['updateSettings', { weatherTempEnabled: false }]);
+    assert.deepEqual([out().checked, inn().checked], [true, true], 'ticks kept');
+    for (const t of ['室外温度', '室内温度']) {
+        assert.ok(hasCls(label(t), 'rc-disabled') && label(t).attributes['aria-disabled'] === 'true', `${t} greyed out`);
+        assert.ok(Object.hasOwn(label(t).findAll(n => n.tagName === 'INPUT')[0].attributes, 'disabled'), `${t} not tappable`);
+    }
+    const before = api.calls.length;
+    out().checked = false; out().dispatch('change'); await tick();
+    assert.equal(api.calls.length, before, 'a greyed child writes nothing');
+    ui.refresh();
+    parent().checked = true; parent().dispatch('change'); await tick();
+    assert.deepEqual(api.calls.at(-1), ['updateSettings', { weatherTempEnabled: true }]);
+    assert.deepEqual([out().checked, inn().checked], [true, true], 'restored as they were');
+    assert.ok(!hasCls(label('室外温度'), 'rc-disabled'));
     const tell = () => labelInput(card(), '告诉角色天候');
     assert.equal(tell().checked, false, 'legacy player shown off');
     tell().checked = true; tell().dispatch('change'); await tick();
@@ -3986,7 +4014,7 @@ test('story card: pregnancy uses the existing text; refreshStoryCard mounts late
     const r5 = addMes(t.doc, t.chat, 5);
     t.ui.refreshStoryCard();
     assert.equal(scCards(t.doc)[0].parentNode, r5.block, 'mounted once the message renders');
-    assert.deepEqual(scTexts(scCards(t.doc)[0]), ['3月10日 周一', '约孕 1 个月 · 孕早期']);
+    assert.deepEqual(scTexts(scCards(t.doc)[0]), ['3月10日 周一', '约孕 1 个月（3 周 2 天） · 孕早期']);
     assert.ok(!hasCls(scCards(t.doc)[0].children[0].children[1], 'rc-period'));
     t.chat.remove();
     assert.doesNotThrow(() => t.ui.refreshStoryCard());
@@ -4070,7 +4098,7 @@ test('0.1.13: an already-pregnant start registers weeks+days on story today; arc
     ov = overlays(doc)[0];
     const sum = sumOf(doc);
     assert.equal(sum.findAll(n => hasCls(n, 'rc-preg-stage'))[0].textContent, '孕早期');
-    assert.equal(sum.findAll(n => hasCls(n, 'rc-big'))[0].textContent, '约孕 2 个月（孕 8 周 3 天）');
+    assert.equal(sum.findAll(n => hasCls(n, 'rc-big'))[0].textContent, '约孕 2 个月（8 周 3 天）');
     assert.match(sum.textContent, /预产期 2025-10-17 · 还有221天/);
     assert.match(sum.textContent, /early默认/);
     assert.doesNotMatch(ov.textContent, /受孕 /, 'no invented conception date for a registration');
@@ -4089,7 +4117,7 @@ test('0.1.13: an already-pregnant start registers weeks+days on story today; arc
     assert.equal(promptAreas(ov).filter(n => !/状态$/.test(n.attributes['aria-label'] || '')).length, 1, 'one template editor');
 
     // 细栏、状态栏、月历
-    assert.equal(form.children[0].findAll(n => hasCls(n, 'rc-cycle'))[0].textContent, '约孕 2 个月');
+    assert.equal(form.children[0].findAll(n => hasCls(n, 'rc-cycle'))[0].textContent, '约孕 2 个月（8 周 3 天）');
     // 三个阶段状态：当前阶段标出，改后写入 stageDescriptions，其余字段保留
     const rows = ov.findAll(n => hasCls(n, 'rc-preg-stages'))[0].findAll(n => n.attributes['data-stage']);
     assert.deepEqual(rows.map(n => n.attributes['data-stage']), ['early', 'middle', 'late']);
@@ -4107,7 +4135,7 @@ test('0.1.13: an already-pregnant start registers weeks+days on story today; arc
     api.raw.storyDate = '2025-05-20';
     ui.refresh();
     assert.equal(sumOf(doc).findAll(n => hasCls(n, 'rc-preg-stage'))[0].textContent, '孕中期');
-    assert.match(sumOf(doc).textContent, /孕 18 周 4 天[\s\S]*胃口回来了/);
+    assert.match(sumOf(doc).textContent, /（18 周 4 天）[\s\S]*胃口回来了/);
     // 校准：同一入口重新登记
     byText(overlays(doc)[0], '校准孕期').dispatch('click');
     ov = overlays(doc)[0];
@@ -4116,7 +4144,7 @@ test('0.1.13: an already-pregnant start registers weeks+days on story today; arc
     byText(ov, '登记').dispatch('click');
     await tick();
     assert.deepEqual(api.calls.at(-1), ['registerPregnancy', 20, 0]);
-    assert.equal(sumOf(doc).findAll(n => hasCls(n, 'rc-big'))[0].textContent, '约孕 5 个月（孕 20 周 0 天）');
+    assert.equal(sumOf(doc).findAll(n => hasCls(n, 'rc-big'))[0].textContent, '约孕 5 个月（20 周 0 天）');
     // 结束：先确认，取消不写入
     byText(overlays(doc)[0], '结束孕期').dispatch('click');
     byText(overlays(doc)[0], '取消').dispatch('click');
@@ -4143,11 +4171,11 @@ test('0.1.13: calendar marks only the due date while pregnant; profile and story
     ov = openAdvanced(doc);
     // 发送档案按真实 actual（默认按约月数，不写周天）；档案页的精确周天前面已核对
     assert.match(api.getPromptView('cycle', 'notice').actual, /8\s*周\s*3\s*天/, 'default prompt sends exact weeks');
-    assert.deepEqual(profileText(ov, 'cycle'), ['约孕 2 个月（孕 8 周 3 天） · 孕早期']);
+    assert.deepEqual(profileText(ov, 'cycle'), ['约孕 2 个月（8 周 3 天） · 孕早期']);
     assert.deepEqual(profileText(ov, 'state'), ['early默认']);
     assert.equal(profileOf(ov, 'next-period'), undefined);
     ui.open('cycle');
-    assert.equal(sumOf(doc).findAll(n => hasCls(n, 'rc-big'))[0].textContent, '约孕 2 个月（孕 8 周 3 天）', 'archive keeps exact weeks');
+    assert.equal(sumOf(doc).findAll(n => hasCls(n, 'rc-big'))[0].textContent, '约孕 2 个月（8 周 3 天）', 'archive keeps exact weeks');
     ui.destroy();
 });
 
@@ -4188,7 +4216,9 @@ test('0.1.13 style: archive pieces use theme colors and the week inputs stay on 
     const css = await (await import('node:fs/promises')).readFile(new URL('../style.css', import.meta.url), 'utf8');
     assert.match(/\.rc-preg-stage\s*\{([^}]*)\}/.exec(css)?.[1] || '', /var\(--rc-accent\)/);
     assert.match(/\.rc-preg-desc\s*\{([^}]*)\}/.exec(css)?.[1] || '', /overflow-wrap:\s*anywhere/);
-    assert.match(/\.rc-preg-reg-row\s*\{([^}]*)\}/.exec(css)?.[1] || '', /flex-wrap:\s*nowrap/);
+    assert.match(/\.rc-preg-reg-row\s*\{([^}]*)\}/.exec(css)?.[1] || '', /flex-wrap:\s*wrap/, 'date label may wrap above the numbers on a narrow screen');
+    assert.match(/\.rc-preg-age\s*\{([^}]*)\}/.exec(css)?.[1] || '', /flex-wrap:\s*nowrap/, 'month (weeks days) group stays on one line');
+    assert.match(/\.rc-preg-reg-row input\.rc-input\.rc-num\s*\{([^}]*)\}/.exec(css)?.[1] || '', /width:\s*3em/);
     assert.match(/\.rc-root \.rc-cell\.rc-due\s*\{([^}]*)\}/.exec(css)?.[1] || '', /var\(--rc-accent\)/);
 });
 
@@ -4247,7 +4277,8 @@ test('0.1.13 story label: calendar, bar and settings show the original era and t
     assert.deepEqual(ymdVals(ov, '剧情今天'), ['417', '6', '15']);
     ui.open('cycle');
     ov = overlays(doc)[0];
-    assert.match(ov.textContent, /上次经期开始 417年6月13日/);
+    assert.match(ov.textContent, /上次经期开始 6月13日/);
+    assert.doesNotMatch(ov.textContent, /上次经期开始 417年/, 'month and day only');
     assert.doesNotMatch(ov.textContent, /0417/);
     ui.open('settings');
     ov = openAdvanced(doc);
@@ -4375,24 +4406,51 @@ test('0.1.13 period notice days: 4 days before sends the date with notice 4; hid
     p.ui.destroy();
 });
 
-test('0.1.13 phase hints: one short line under each phase name, kept with custom names; not sent or in bars', async () => {
+test('0.1.27 phase notes: hidden by default under both boxes; each opens and closes on its own; names and states stay editable; not sent, saved or in bars; focus kept', async () => {
     const { doc, form, api, ui } = setup(s => { s.settings.onboardingDone = true; s.settings.storyCardEnabled = true; s.cycle.phaseNames = { follicular: '回暖期' }; });
     ui.open('cycle');
-    const ov = overlays(doc)[0];
-    const hint = k => ov.findAll(n => n.attributes['data-phase'] === k)[0].findAll(n => hasCls(n, 'rc-phase-where'))[0]?.textContent;
-    assert.equal(hint('period'), '来月经的几天');
-    assert.equal(hint('follicular'), '经期结束到排卵前');
-    assert.equal(hint('ovulation'), '预计排卵日前后');
-    assert.equal(hint('luteal'), '排卵后到下次月经前');
-    const row = ov.findAll(n => n.attributes['data-phase'] === 'follicular')[0];
-    assert.equal(byAria(row, '阶段名称').value, '回暖期', 'custom name kept');
-    assert.ok(byAria(row, '阶段描述').value && !/排卵前/.test(byAria(row, '阶段描述').value), 'not put into the editable description');
-    for (const t of ['来月经的几天', '经期结束到排卵前']) {
-        assert.ok(!api.getState().preview.includes(t), 'not injected');
-        assert.ok(!form.textContent.includes(t), 'not in the bar');
+    const ov = () => overlays(doc)[0];
+    const block = k => ov().findAll(n => hasCls(n, 'rc-phase-block') && n.attributes['data-phase'] === k)[0];
+    const info = k => block(k).findAll(n => hasCls(n, 'rc-phase-info'))[0];
+    const tog = k => block(k).findAll(n => hasCls(n, 'rc-phase-info-btn'))[0];
+    const keys = ['period', 'follicular', 'ovulation', 'luteal'];
+    for (const k of keys) {
+        assert.equal(info(k).attributes['data-open'], 'false', k + ' hidden by default');
+        assert.equal(info(k).textContent, '', k + ' text not shown before tapping');
+        assert.equal(tog(k).attributes['aria-expanded'], 'false');
+        const kids = block(k).children;
+        assert.ok(hasCls(kids[0], 'rc-phase-edit') && kids.indexOf(tog(k)) > 0 && kids.indexOf(info(k)) > kids.indexOf(tog(k)), 'note sits below both boxes');
+        assert.ok(byAria(block(k), '阶段名称') && byAria(block(k), '阶段描述'), 'name and state both editable');
     }
+    assert.doesNotMatch(ov().textContent, /来月经的几天|经期结束到排卵前|预计排卵日前后|排卵后到下次月经前/, 'old one-liners gone');
+    assert.equal(byAria(block('follicular'), '阶段名称').value, '回暖期');
+    // 输入框正在输入时点开科普：同一个节点，不重建，草稿和焦点保留
+    const desc = byAria(block('ovulation'), '阶段描述');
+    desc.value = '草稿'; doc.activeElement = desc;
+    const before = api.calls.length;
+    tog('ovulation').dispatch('click');
+    assert.equal(byAria(block('ovulation'), '阶段描述'), desc, 'no rebuild');
+    assert.equal(desc.value, '草稿'); assert.equal(doc.activeElement, desc, 'focus kept');
+    assert.equal(api.calls.length, before, 'opening writes nothing');
+    assert.equal(info('ovulation').attributes['data-open'], 'true');
+    assert.equal(tog('ovulation').attributes['aria-expanded'], 'true');
+    assert.equal(tog('ovulation').textContent, '收起');
+    assert.match(info('ovulation').textContent, /最容易怀孕/);
+    assert.equal(info('period').textContent, '', 'others stay closed');
+    for (const k of ['period', 'follicular', 'luteal']) tog(k).dispatch('click');
+    assert.match(info('period').textContent, /经血/);
+    assert.match(info('follicular').textContent, /卵泡/);
+    assert.match(info('luteal').textContent, /孕激素/);
+    for (const k of keys) assert.doesNotMatch(info(k).textContent, /你/, 'objective wording');
+    tog('ovulation').dispatch('click');
+    assert.equal(info('ovulation').textContent, ''); assert.equal(tog('ovulation').attributes['aria-expanded'], 'false');
+    assert.match(info('period').textContent, /经血/, 'closing one leaves others open');
+    assert.equal(api.calls.length, before, 'toggling never saves');
+    assert.ok(!api.getState().preview.includes('经血') && !form.textContent.includes('经血'), 'not sent or in the bar');
+    assert.ok(!JSON.stringify(api.raw.cycle).includes('经血'), 'not stored');
     const css = await (await import('node:fs/promises')).readFile(new URL('../style.css', import.meta.url), 'utf8');
-    assert.match(/\.rc-phase-where\s*\{([^}]*)\}/.exec(css)?.[1] || '', /overflow-wrap:\s*anywhere/);
+    assert.match(/\.rc-phase-info\s*\{([^}]*)\}/.exec(css)?.[1] || '', /display:\s*none[^}]*overflow-wrap:\s*anywhere/);
+    assert.match(/\.rc-phase-info\.rc-open\s*\{([^}]*)\}/.exec(css)?.[1] || '', /display:\s*block/);
     ui.destroy();
 });
 
@@ -4907,7 +4965,7 @@ test('0.1.13 discovery 开场已知: selectable, no box or explanation, title fo
     assert.equal(byAria(ov(), '修改谁先发现').textContent, '开场已知');
     byAria(ov(), '修改谁先发现').dispatch('click');
     assert.equal(byText(byAria(ov(), '谁先发现'), '开场已知').getAttribute('aria-checked'), 'true');
-    assert.match(ov().textContent, /孕 3 周 2 天/, 'pregnancy state unchanged');
+    assert.match(ov().textContent, /（3 周 2 天）/, 'pregnancy state unchanged');
     ui.destroy();
 });
 
@@ -4930,20 +4988,20 @@ function storyPregSetup(pregnancy, mut, keepInfo = false) {
 const FAKE_AGE = /null|undefined|NaN|孕 ?0 ?周|0周|预产期/;
 const cycleChip = form => form.children[0].findAll(n => hasCls(n, 'rc-cycle'))[0];
 
-test('0.1.13 story pregnancy: months only shows the original months and elapsed story days everywhere, never weeks or a due date', async () => {
+test('0.1.13 story pregnancy: months only shows the original months with approximate weeks everywhere it is displayed, sends months only, never a due date', async () => {
     const P = { ageKind: 'approximate', months: 4, elapsedDays: 12, weeks: null, days: null, dueDate: null, stage: null, stageName: null, description: '腰有点酸。' };
     const { doc, form, api, ui } = storyPregSetup(P, s => { s.cycle.discovery = 'known'; });
     // 细栏与状态栏
-    assert.equal(cycleChip(form).textContent, '孕 4 个月');
+    assert.equal(cycleChip(form).textContent, '孕 4 个月（约 19 周 1 天）', 'months only: weeks/days approximated from months plus elapsed story days');
     assert.ok(!hasCls(cycleChip(form), 'rc-period'), 'no period style');
-    assert.deepEqual(scTexts(scCards(doc)[0]), ['3月10日 周一', '孕 4 个月']);
+    assert.deepEqual(scTexts(scCards(doc)[0]), ['3月10日 周一', '孕 4 个月（约 19 周 1 天）']);
     // 周期页直接是孕期档案，无需填写
     ui.open('cycle');
     let ov = overlays(doc)[0];
     const sum = sumOf(doc);
     assert.ok(sum, 'archive shown without any form');
     assert.equal(sum.attributes['data-age'], 'months');
-    assert.equal(sum.findAll(n => hasCls(n, 'rc-big'))[0].textContent, '孕 4 个月');
+    assert.equal(sum.findAll(n => hasCls(n, 'rc-big'))[0].textContent, '孕 4 个月（约 19 周 1 天）');
     assert.doesNotMatch(sum.textContent, /此后|12天/, 'elapsed days since the line are not shown');
     assert.match(sum.textContent, /腰有点酸/);
     assert.doesNotMatch(sum.textContent, FAKE_AGE);
@@ -4977,18 +5035,18 @@ test('0.1.13 story pregnancy: months only shows the original months and elapsed 
 
 test('0.1.13 story pregnancy: exact age shows weeks/days and due date; approximate weeks say 约 and hide the due date; unknown says 已怀孕', () => {
     let t = storyPregSetup({ ageKind: 'exact', months: null, elapsedDays: 3, weeks: 8, days: 3, dueDate: '2025-10-17', stage: 'early', stageName: '孕早期' });
-    assert.equal(cycleChip(t.form).textContent, '约孕 2 个月');
+    assert.equal(cycleChip(t.form).textContent, '约孕 2 个月（8 周 3 天）');
     t.ui.open('cycle');
-    assert.equal(sumOf(t.doc).findAll(n => hasCls(n, 'rc-big'))[0].textContent, '约孕 2 个月（孕 8 周 3 天）');
+    assert.equal(sumOf(t.doc).findAll(n => hasCls(n, 'rc-big'))[0].textContent, '约孕 2 个月（8 周 3 天）');
     assert.match(sumOf(t.doc).textContent, /预产期 2025-10-17/);
     byText(overlays(t.doc)[0], '校准孕期').dispatch('click');
     assert.deepEqual([byAria(overlays(t.doc)[0], '孕周').value, byAria(overlays(t.doc)[0], '天数').value], ['8', '3'], 'exact age may prefill');
     t.ui.destroy();
 
     t = storyPregSetup({ ageKind: 'approximate', months: null, elapsedDays: null, weeks: 8, days: 2, dueDate: '2025-10-18', stage: null, stageName: null });
-    assert.equal(cycleChip(t.form).textContent, '约孕 2 个月');
+    assert.equal(cycleChip(t.form).textContent, '约孕 2 个月（约 8 周）');
     t.ui.open('cycle');
-    assert.equal(sumOf(t.doc).findAll(n => hasCls(n, 'rc-big'))[0].textContent, '约孕 2 个月（约孕 8 周）');
+    assert.equal(sumOf(t.doc).findAll(n => hasCls(n, 'rc-big'))[0].textContent, '约孕 2 个月（约 8 周）');
     assert.doesNotMatch(sumOf(t.doc).textContent, /预产期|2 天/);
     t.ui.open('calendar');
     assert.equal(overlays(t.doc)[0].findAll(n => hasCls(n, 'rc-lg')).length, 0, 'no due legend');
@@ -5045,11 +5103,11 @@ test('0.1.13 story pregnancy: a host that still sends period info never shows th
 
     // 宿主在无剧情日时仍给出孕期信息：细栏、状态栏照样已孕，仍不能点出生或校准
     t = storyPregSetup({ ageKind: 'approximate', months: 4, elapsedDays: null, weeks: null, days: null, dueDate: null, stage: 'middle', stageName: '孕中期' }, s => { s.storyDate = null; }, true);
-    assert.equal(cycleChip(t.form).textContent, '孕 4 个月');
-    assert.deepEqual(scTexts(scCards(t.doc)[0]), ['孕 4 个月 · 孕中期']);
+    assert.equal(cycleChip(t.form).textContent, '孕 4 个月（约 17 周 3 天）');
+    assert.deepEqual(scTexts(scCards(t.doc)[0]), ['孕 4 个月（约 17 周 3 天） · 孕中期']);
     t.ui.open('cycle');
     ov = overlays(t.doc)[0];
-    assert.equal(sumOf(t.doc).findAll(n => hasCls(n, 'rc-big'))[0].textContent, '孕 4 个月');
+    assert.equal(sumOf(t.doc).findAll(n => hasCls(n, 'rc-big'))[0].textContent, '孕 4 个月（约 17 周 3 天）');
     assert.doesNotMatch(sumOf(t.doc).textContent, FAKE_AGE);
     assert.equal(byText(ov, '校准孕期'), undefined);
     byText(ov, '结束孕期').dispatch('click');
@@ -5200,88 +5258,131 @@ test('0.1.14 months first: host displayMonths, old data estimate, under one mont
     // 宿主 getPromptView 依据 cycle.pregnancy.story：给与 cycleInfo 一致的精确孕龄（17 周 3 天 = 122 天，记于当天剧情日）
     let t = storyPregSetup({ ageKind: 'exact', months: null, elapsedDays: 0, weeks: 17, days: 3, dueDate: '2025-08-15', stage: 'middle', stageName: '孕中期' },
         s => { s.cycle.pregnancy.story = { ...STORY_PREG, ageKind: 'exact', days: 122, months: null, date: s.storyDate }; });
-    assert.equal(cycleChip(t.form).textContent, '约孕 4 个月', 'old data without displayMonths: (17w3d)/30.44 rounded');
-    assert.deepEqual(scTexts(scCards(t.doc)[0]), ['3月10日 周一', '约孕 4 个月 · 孕中期']);
+    assert.equal(cycleChip(t.form).textContent, '约孕 4 个月（17 周 3 天）', 'old data without displayMonths: (17w3d)/30.44 rounded');
+    assert.deepEqual(scTexts(scCards(t.doc)[0]), ['3月10日 周一', '约孕 4 个月（17 周 3 天） · 孕中期']);
     t.ui.open('cycle');
-    assert.equal(sumOf(t.doc).findAll(n => hasCls(n, 'rc-big'))[0].textContent, '约孕 4 个月（孕 17 周 3 天）');
+    assert.equal(sumOf(t.doc).findAll(n => hasCls(n, 'rc-big'))[0].textContent, '约孕 4 个月（17 周 3 天）');
     assert.match(sumOf(t.doc).textContent, /预产期 2025-08-15/);
     t.ui.open('settings');
     assert.match(t.api.getPromptView('cycle', 'notice').actual, /17\s*周\s*3\s*天/, 'default prompt sends exact weeks');
-    assert.deepEqual(profileText(openAdvanced(t.doc), 'cycle'), ['约孕 4 个月（孕 17 周 3 天） · 孕中期'], 'sent profile matches the actual exact text');
+    assert.deepEqual(profileText(openAdvanced(t.doc), 'cycle'), ['约孕 4 个月（17 周 3 天） · 孕中期'], 'sent profile matches the actual exact text');
     t.ui.destroy();
 
     t = storyPregSetup({ ageKind: 'exact', months: null, elapsedDays: 0, weeks: 17, days: 3, dueDate: '2025-08-15', stage: 'middle', stageName: '孕中期', displayMonths: 5 });
-    assert.equal(cycleChip(t.form).textContent, '约孕 5 个月', 'host value wins');
+    assert.equal(cycleChip(t.form).textContent, '约孕 5 个月（17 周 3 天）', 'host value wins');
     t.ui.destroy();
 
     t = storyPregSetup({ ageKind: 'exact', months: null, elapsedDays: 0, weeks: 2, days: 4, dueDate: '2025-12-01', stage: 'early', stageName: '孕早期', displayMonths: 0 });
-    assert.equal(cycleChip(t.form).textContent, '孕不足 1 个月');
+    assert.equal(cycleChip(t.form).textContent, '孕不足 1 个月（2 周 4 天）');
     t.ui.open('cycle');
-    assert.equal(sumOf(t.doc).findAll(n => hasCls(n, 'rc-big'))[0].textContent, '孕不足 1 个月（孕 2 周 4 天）');
+    assert.equal(sumOf(t.doc).findAll(n => hasCls(n, 'rc-big'))[0].textContent, '孕不足 1 个月（2 周 4 天）');
     t.ui.destroy();
 
-    // 原著/手动只有月数：直接写月份，宿主随剧情日推进的值优先；不写过了几天，也没有周天或预产期
+    // 原著/手动只有月数：月份为准，宿主随剧情日推进的值优先；周天按“月数×365.2425/12 取整 + 此后天数”约算并标“约”，没有预产期；发送仍只写月份
     t = storyPregSetup({ ageKind: 'approximate', months: 4, elapsedDays: 40, weeks: null, days: null, dueDate: null, stage: 'middle', stageName: '孕中期', displayMonths: 5 });
-    assert.equal(cycleChip(t.form).textContent, '孕 5 个月');
+    assert.equal(cycleChip(t.form).textContent, '孕 5 个月（约 23 周 1 天）', '122 + 40 days');
     t.ui.open('cycle');
     const sum = sumOf(t.doc);
-    assert.equal(sum.findAll(n => hasCls(n, 'rc-big'))[0].textContent, '孕 5 个月');
-    assert.doesNotMatch(sum.textContent, /周|此后|40天|预产期|约/);
+    assert.equal(sum.findAll(n => hasCls(n, 'rc-big'))[0].textContent, '孕 5 个月（约 23 周 1 天）');
+    assert.doesNotMatch(sum.textContent, /此后|40天|预产期/);
     t.ui.open('settings');
-    assert.deepEqual(profileText(openAdvanced(t.doc), 'cycle'), ['孕 5 个月 · 孕中期']);
+    assert.deepEqual(profileText(openAdvanced(t.doc), 'cycle'), ['孕 5 个月 · 孕中期'], 'approximate weeks are not shown as sent');
+    t.ui.destroy();
+
+    // 只有宿主推进后的 displayMonths：它已含过去的天数，不再另加 elapsedDays
+    t = storyPregSetup({ ageKind: 'approximate', months: null, elapsedDays: 40, weeks: null, days: null, dueDate: null, stage: 'middle', stageName: '孕中期', displayMonths: 5 });
+    assert.equal(cycleChip(t.form).textContent, '孕 5 个月（约 21 周 5 天）', 'round(5×365.2425/12)=152, elapsed not added twice');
     t.ui.destroy();
 });
 
-test('0.1.14 register: 已经怀孕 defaults to one months input and registerPregnancyMonths; 按周 switches to weeks+days; old host stays on weeks', async () => {
+test('0.1.14 register: 已经怀孕 shows one line 孕[月]个月（[周]周[天]天）; either side links the other as 约 and only the typed side is registered; old host stays on weeks', async () => {
     const { doc, api, ui } = pregSetup();
     api.registerPregnancyMonths = async m => { api.calls.push(['registerPregnancyMonths', m]); };
     ui.open('cycle');
     byText(overlays(doc)[0], '已经怀孕').dispatch('click');
     let reg = () => overlays(doc)[0].findAll(n => hasCls(n, 'rc-preg-reg'))[0];
-    assert.equal(reg().attributes['data-unit'], 'month');
-    assert.ok(byAria(reg(), '孕月'));
-    assert.equal(byAria(reg(), '孕周'), undefined, 'only one kind of input');
-    assert.equal(reg().findAll(n => n.tagName === 'INPUT').length, 1);
+    const row = () => reg().findAll(n => hasCls(n, 'rc-preg-reg-row'))[0];
+    assert.equal(reg().attributes['data-src'], 'none');
+    assert.ok(byAria(reg(), '孕月') && byAria(reg(), '孕周') && byAria(reg(), '天数'), 'months and weeks on one line');
+    assert.equal(row().findAll(n => n.tagName === 'INPUT').length, 3);
+    assert.match(row().textContent, /^3月10日是孕个月（周天）$/);
+    for (const gone of ['按周', '按月']) assert.equal(byText(reg(), gone), undefined, `no ${gone} switch`);
+    // 空着登记：不调用宿主
+    byText(reg(), '登记').dispatch('click');
+    await tick();
+    assert.ok(!api.calls.some(c => /^registerPregnancy/.test(c[0])), 'nothing typed, nothing registered');
+    assert.match(overlays(doc)[0].textContent, /填孕几个月，或孕几周几天/);
+    // 只填月份：周天按约数联动，登记走按月接口
+    pick(byAria(reg(), '孕月'), '3', 'input');
+    assert.equal(reg().attributes['data-src'], 'month');
+    assert.deepEqual([byAria(reg(), '孕周').value, byAria(reg(), '天数').value], ['13', '0'], 'round(3×365.2425/12)=91 days');
+    assert.ok(hasCls(byAria(reg(), '孕周'), 'rc-preg-auto') && !hasCls(byAria(reg(), '孕月'), 'rc-preg-auto'));
+    assert.match(row().textContent, /孕个月（约周天）/);
+    assert.match(reg().textContent, /周天为约数/);
     pick(byAria(reg(), '孕月'), '11', 'input');
+    assert.deepEqual([byAria(reg(), '孕周').value, byAria(reg(), '天数').value], ['', ''], 'out of range: nothing linked');
     byText(reg(), '登记').dispatch('click');
     await tick();
     assert.ok(!api.calls.some(c => c[0] === 'registerPregnancyMonths'), 'out of range rejected');
     assert.match(overlays(doc)[0].textContent, /月数 1 到 10/);
-    // 切到按周，再切回，各自草稿保留
-    byText(reg(), '按周').dispatch('click');
-    assert.equal(reg().attributes['data-unit'], 'week');
-    assert.ok(byAria(reg(), '孕周') && byAria(reg(), '天数'));
-    assert.equal(byAria(reg(), '孕月'), undefined);
-    pick(byAria(reg(), '孕周'), '9', 'input');
-    byText(reg(), '按月').dispatch('click');
-    assert.equal(byAria(reg(), '孕月').value, '11');
+    assert.equal(byAria(reg(), '孕月').value, '11', 'draft kept after a refresh');
     pick(byAria(reg(), '孕月'), '4', 'input');
     byText(reg(), '登记').dispatch('click');
     await tick();
     assert.deepEqual(api.calls.at(-1), ['registerPregnancyMonths', 4]);
-    assert.ok(!api.calls.some(c => c[0] === 'registerPregnancy'), 'weeks api not used');
+    assert.ok(!api.calls.some(c => c[0] === 'registerPregnancy'), 'auto weeks never registered as exact');
     ui.destroy();
 
-    // 旧宿主没有按月接口：仍是周+天，没有切换
+    // 只填周天：月份按约数联动，登记走按周接口，精确值优先
+    const w = pregSetup();
+    w.api.registerPregnancyMonths = async m => { w.api.calls.push(['registerPregnancyMonths', m]); };
+    w.ui.open('cycle');
+    byText(overlays(w.doc)[0], '已经怀孕').dispatch('click');
+    reg = () => overlays(w.doc)[0].findAll(n => hasCls(n, 'rc-preg-reg'))[0];
+    pick(byAria(reg(), '孕月'), '2', 'input');
+    pick(byAria(reg(), '孕周'), '12', 'input'); pick(byAria(reg(), '天数'), '3', 'input');
+    assert.equal(reg().attributes['data-src'], 'week');
+    assert.equal(byAria(reg(), '孕月').value, '3', 'months follow the weeks: round(87/30.44)');
+    assert.ok(hasCls(byAria(reg(), '孕月'), 'rc-preg-auto') && !hasCls(byAria(reg(), '孕周'), 'rc-preg-auto'));
+    assert.match(reg().findAll(n => hasCls(n, 'rc-preg-reg-row'))[0].textContent, /约孕个月（周天）/);
+    byText(reg(), '登记').dispatch('click');
+    await tick();
+    assert.deepEqual(w.api.calls.filter(c => /^registerPregnancy/.test(c[0])), [['registerPregnancy', 12, 3]], 'typed weeks win, months not registered');
+    w.ui.destroy();
+
+    // 旧宿主没有按月接口：只有周+天，不联动
     const old = pregSetup();
     old.ui.open('cycle');
     byText(overlays(old.doc)[0], '已经怀孕').dispatch('click');
     const r = overlays(old.doc)[0].findAll(n => hasCls(n, 'rc-preg-reg'))[0];
-    assert.equal(r.attributes['data-unit'], 'week');
     assert.ok(byAria(r, '孕周'));
+    assert.equal(byAria(r, '孕月'), undefined);
     assert.equal(byText(r, '按月'), undefined);
     old.ui.destroy();
 });
 
-test('0.1.14 calibrate: exact age opens weeks prefilled; months-only opens months prefilled; switching chats drops the draft', async () => {
+test('0.1.14 calibrate: exact age prefills weeks with 约 months; months-only prefills months with 约 weeks; unchanged save keeps the record; switching chats drops the draft', async () => {
     let t = pregSetup(s => { s.cycle.pregnancy.registration = { date: '2025-03-10', days: 59 }; });
     t.api.registerPregnancyMonths = async m => { t.api.calls.push(['registerPregnancyMonths', m]); };
     t.ui.open('cycle');
     byText(overlays(t.doc)[0], '校准孕期').dispatch('click');
     let r = overlays(t.doc)[0].findAll(n => hasCls(n, 'rc-preg-reg'))[0];
-    assert.equal(r.attributes['data-unit'], 'week');
-    assert.deepEqual([byAria(r, '孕周').value, byAria(r, '天数').value], ['8', '3']);
-    assert.ok(byText(r, '按月'), 'can switch');
+    assert.equal(r.attributes['data-src'], 'week');
+    assert.deepEqual([byAria(r, '孕周').value, byAria(r, '天数').value, byAria(r, '孕月').value], ['8', '3', '2']);
+    assert.ok(hasCls(byAria(r, '孕月'), 'rc-preg-auto'), 'months only approximate');
+    assert.equal(byText(r, '按月'), undefined, 'no switch');
+    // 无改动保存：不重新登记，精确记录不降为按月
+    byText(r, '登记').dispatch('click');
+    await tick();
+    assert.ok(!t.api.calls.some(c => /^registerPregnancy/.test(c[0])), 'unchanged save writes nothing');
+    assert.equal(overlays(t.doc)[0].findAll(n => hasCls(n, 'rc-preg-reg')).length, 0, 'form closed');
+    // 只看月份那侧被联动、没动周天：仍按原精确值，不调用宿主
+    byText(overlays(t.doc)[0], '校准孕期').dispatch('click');
+    r = overlays(t.doc)[0].findAll(n => hasCls(n, 'rc-preg-reg'))[0];
+    pick(byAria(r, '天数'), '3', 'input');
+    byText(r, '登记').dispatch('click');
+    await tick();
+    assert.ok(!t.api.calls.some(c => /^registerPregnancy/.test(c[0])), 'same exact value is not re-registered');
     t.ui.destroy();
 
     t = storyPregSetup({ ageKind: 'approximate', months: 4, elapsedDays: 0, weeks: null, days: null, dueDate: null, stage: 'middle', stageName: '孕中期', displayMonths: 4 }, s => { s.weatherChatKey = 'chat-a'; });
@@ -5289,9 +5390,14 @@ test('0.1.14 calibrate: exact age opens weeks prefilled; months-only opens month
     t.ui.open('cycle');
     byText(overlays(t.doc)[0], '校准孕期').dispatch('click');
     r = overlays(t.doc)[0].findAll(n => hasCls(n, 'rc-preg-reg'))[0];
-    assert.equal(r.attributes['data-unit'], 'month');
+    assert.equal(r.attributes['data-src'], 'month');
     assert.equal(byAria(r, '孕月').value, '4');
-    assert.equal(byAria(r, '孕周'), undefined);
+    assert.deepEqual([byAria(r, '孕周').value, byAria(r, '天数').value], ['17', '3'], 'approximate weeks shown, marked auto');
+    assert.ok(hasCls(byAria(r, '孕周'), 'rc-preg-auto'));
+    byText(r, '登记').dispatch('click');
+    await tick();
+    assert.ok(!t.api.calls.some(c => /^registerPregnancy/.test(c[0])), 'auto weeks never become an exact registration');
+    byText(overlays(t.doc)[0], '校准孕期').dispatch('click');
     t.api.raw.weatherChatKey = 'chat-b'; t.ui.refresh();
     assert.equal(overlays(t.doc)[0].findAll(n => hasCls(n, 'rc-preg-reg')).length, 0, 'draft not carried to another chat');
     assert.ok(!t.api.calls.some(c => c[0] === 'registerPregnancyMonths' || c[0] === 'registerPregnancy'));
@@ -5553,7 +5659,7 @@ test('0.1.15 weather screenshot: location off, one person has weather, the other
     assert.ok(hasCls(scenes[0], 'rc-wx-shared'), 'shown as the current scene');
     const line = scenes[0].findAll(n => hasCls(n, 'rc-wx-line'))[0];
     assert.ok(line && !line.closest('rc-wx-person'), 'scene line on its own, not owned by one name');
-    assert.equal(line.textContent, '今日18°至25°', 'no place: only the day range on the scene line');
+    assert.equal(line.textContent, '今日18~25°', 'no place: only the day range on the scene line');
     const now = box.findAll(n => hasCls(n, 'rc-wx-head'))[0].findAll(n => hasCls(n, 'rc-wx-now'))[0];
     assert.equal(now.textContent, '雨 24°', 'scene weather once, right after the date');
     assert.equal(box.textContent.split('雨').length - 1, 1, 'weather written once');
@@ -5738,9 +5844,9 @@ test('0.1.15 sent profile writes the pregnancy age as actually sent: months when
     let [out, big] = run('孕期：约4个月；孕中期');
     assert.deepEqual(out, ['约孕 4 个月 · 孕中期'], 'default prompt: months only');
     assert.doesNotMatch(out.join(), /16 ?周/, 'no weeks that were not sent');
-    assert.equal(big, '约孕 4 个月（孕 16 周 2 天）', 'archive keeps exact weeks');
+    assert.equal(big, '约孕 4 个月（16 周 2 天）', 'archive keeps exact weeks');
     [out] = run('孕期：16周2天；孕中期');
-    assert.deepEqual(out, ['约孕 4 个月（孕 16 周 2 天） · 孕中期'], 'custom template with weeks: shown as sent');
+    assert.deepEqual(out, ['约孕 4 个月（16 周 2 天） · 孕中期'], 'custom template with weeks: shown as sent');
     [out] = run('已怀孕；孕中期');
     assert.deepEqual(out, ['已怀孕 · 孕中期'], 'under a month or unknown: only pregnant');
 });
@@ -5849,18 +5955,18 @@ test('0.1.15 half months: 4.5 reads 孕 4 个半月 on the bar, story card, arch
     const get = t.api.getState;
     t.api.getState = () => ({ ...get(), preview: '孕期：约4个半月；孕中期' });
     t.ui.refresh();
-    assert.equal(cycleChip(t.form).textContent, '孕 4 个半月', 'bar keeps the half month');
-    assert.deepEqual(scTexts(scCards(t.doc)[0]), ['3月10日 周一', '孕 4 个半月 · 孕中期']);
+    assert.equal(cycleChip(t.form).textContent, '孕 4 个半月（约 19 周 4 天）', 'bar keeps the half month; weeks only approximate');
+    assert.deepEqual(scTexts(scCards(t.doc)[0]), ['3月10日 周一', '孕 4 个半月（约 19 周 4 天） · 孕中期']);
     t.ui.open('cycle');
     const sum = sumOf(t.doc);
-    assert.equal(sum.findAll(n => hasCls(n, 'rc-big'))[0].textContent, '孕 4 个半月');
-    assert.doesNotMatch(sum.textContent, /周|预产期|孕 5 个月|孕 4 个月/, 'not rounded, nothing invented');
+    assert.equal(sum.findAll(n => hasCls(n, 'rc-big'))[0].textContent, '孕 4 个半月（约 19 周 4 天）');
+    assert.doesNotMatch(sum.textContent, /预产期|孕 5 个月|孕 4 个月/, 'not rounded, no due date');
     t.ui.open('settings');
     assert.deepEqual(profileText(openAdvanced(t.doc), 'cycle'), ['孕 4 个半月 · 孕中期']);
     t.ui.destroy();
     // 准确周天那档：约月数仍是整数，附真实周天
     t = storyPregSetup({ ageKind: 'exact', months: null, elapsedDays: 0, weeks: 19, days: 4, dueDate: '2025-07-31', stage: 'middle', stageName: '孕中期', displayMonths: 4.6 });
-    assert.equal(cycleChip(t.form).textContent, '约孕 5 个月');
+    assert.equal(cycleChip(t.form).textContent, '约孕 5 个月（19 周 4 天）');
     t.ui.destroy();
 });
 
@@ -5876,28 +5982,33 @@ test('0.1.15 sent profile with a fake actual of only 已怀孕 or 约4个月 sti
         t.ui.open('settings');
         assert.deepEqual(profileText(openAdvanced(t.doc), 'cycle'), [want], sent);
         t.ui.open('cycle');
-        assert.equal(sumOf(t.doc).findAll(n => hasCls(n, 'rc-big'))[0].textContent, '约孕 4 个月（孕 17 周 3 天）');
+        assert.equal(sumOf(t.doc).findAll(n => hasCls(n, 'rc-big'))[0].textContent, '约孕 4 个月（17 周 3 天）');
         t.ui.destroy();
     }
 });
 
-test('0.1.15 calibrating a half month: months box left empty with a hint to use weeks; 4.5 is rejected, never rounded or turned into 45', async () => {
+test('0.1.15 calibrating a half month: months box left empty with a hint to fill weeks; 4.5 is rejected, never rounded or turned into 45', async () => {
     const t = storyPregSetup({ ageKind: 'approximate', months: 4.5, elapsedDays: 0, weeks: null, days: null, dueDate: null, stage: 'middle', stageName: '孕中期', displayMonths: 4.5 });
     t.api.registerPregnancyMonths = async m => { t.api.calls.push(['registerPregnancyMonths', m]); };
     t.ui.open('cycle');
     byText(overlays(t.doc)[0], '校准孕期').dispatch('click');
     const reg = () => overlays(t.doc)[0].findAll(n => hasCls(n, 'rc-preg-reg'))[0];
-    assert.equal(reg().attributes['data-unit'], 'month');
+    assert.equal(reg().attributes['data-src'], 'none');
     assert.equal(byAria(reg(), '孕月').value, '', 'half month not prefilled as a whole number');
-    assert.match(reg().textContent, /现在是孕 4 个半月；按月只能填整数，可改按周/);
+    assert.deepEqual([byAria(reg(), '孕周').value, byAria(reg(), '天数').value], ['', ''], 'no weeks invented from a half month');
+    assert.match(reg().textContent, /现在是孕 4 个半月；月份只能填整数，也可填周天/);
     pick(byAria(reg(), '孕月'), '4.5', 'input');
     assert.equal(byAria(reg(), '孕月').value, '4.5', 'not stripped to 45');
     byText(reg(), '登记').dispatch('click');
     await tick();
     assert.ok(!t.api.calls.some(c => c[0] === 'registerPregnancyMonths'), 'not rounded and submitted');
-    assert.match(overlays(t.doc)[0].textContent, /半个月请改按周登记/);
-    byText(reg(), '按周').dispatch('click');
-    assert.ok(byAria(reg(), '孕周'), 'weeks entry available');
+    assert.match(overlays(t.doc)[0].textContent, /半个月请填周天/);
+    pick(byAria(reg(), '孕周'), '19', 'input'); pick(byAria(reg(), '天数'), '4', 'input');
+    assert.equal(reg().attributes['data-src'], 'week');
+    byText(reg(), '登记').dispatch('click');
+    await tick();
+    assert.deepEqual(t.api.calls.at(-1), ['registerPregnancy', 19, 4]);
+    assert.ok(!t.api.calls.some(c => c[0] === 'registerPregnancyMonths'));
     t.ui.destroy();
 });
 
@@ -5928,7 +6039,7 @@ test('0.1.16 same scene with places hidden and different readings of the same le
     assert.equal(when.children[1].textContent, '晴 22°', 'shared weather and outdoor temperature right after the time');
     assert.ok(hasCls(when.children[1], 'rc-wx-now'));
     assert.equal(box.findAll(n => hasCls(n, 'rc-wx-scene')).length, 1, 'one scene');
-    assert.equal(box.findAll(n => hasCls(n, 'rc-wx-line'))[0].textContent, '今日18°至25°', 'day range on the next line');
+    assert.equal(box.findAll(n => hasCls(n, 'rc-wx-line'))[0].textContent, '今日18~25°', 'day range on the next line');
     assert.doesNotMatch(box.textContent, /阴|24°|g1/, 'the other reading is not shown as a second weather');
     assert.equal(box.textContent.split('晴').length - 1, 1, 'weather written once');
     assert.equal(box.findAll(n => hasCls(n, 'rc-lock')).length, 0, 'a merged scene carries no personal lock');
@@ -6037,7 +6148,7 @@ test('0.1.17 palace screenshot: different groups without confirmed separation sh
         const scenes = box.findAll(n => hasCls(n, 'rc-wx-scene'));
         assert.equal(scenes.length, 1, label + ': one block');
         assert.ok(hasCls(scenes[0], 'rc-wx-shared'), label);
-        assert.equal(scenes[0].findAll(n => hasCls(n, 'rc-wx-line'))[0].textContent, '今日18°至25°', label + ': the player\'s day range');
+        assert.equal(scenes[0].findAll(n => hasCls(n, 'rc-wx-line'))[0].textContent, '今日18~25°', label + ': the player\'s day range');
         assert.doesNotMatch(box.textContent, /阴|24°|g1|g2/, label + ': no second weather, no group id');
         assert.equal(box.textContent.split('晴').length - 1, 1, label + ': weather once');
         assert.deepEqual(wxRows(t.doc).map(rowName), ['小满', '沈知远'], label + ': nobody dropped, player first');
@@ -6066,7 +6177,7 @@ test('0.1.17 no confirmed separation: an unknown player is not placed in the oth
     const box = weatherShown(t.doc);
     assert.equal(wxNow(box).textContent, '晴 22°');
     const line = box.findAll(n => hasCls(n, 'rc-wx-line'))[0];
-    assert.equal(line.textContent, '今日18°至25°', 'no shared place on the scene line');
+    assert.equal(line.textContent, '今日18~25°', 'no shared place on the scene line');
     assert.doesNotMatch(rowOf(t.doc, 'user').textContent, /京城/, 'the player is not put in 京城');
     assert.equal(rowOf(t.doc, 'character').findAll(n => hasCls(n, 'rc-wx-extra'))[0]?.textContent, '京城 · 室内21°', 'own place kept on the character row');
     assert.doesNotMatch(box.textContent, /阴|24°/);
@@ -6089,7 +6200,7 @@ test('0.1.17 confirmed separation: different cities (visible or hidden) put weat
         assert.equal(wxNow(box), undefined, label + ': nothing shared after the time');
         assert.equal(box.findAll(n => hasCls(n, 'rc-wx-scene')).length, 2, label);
         const sky = id => rowOf(t.doc, id).findAll(n => hasCls(n, 'rc-wx-sky'))[0]?.textContent;
-        assert.equal(sky('user'), '晴 · 室外22° · 今日18°至25°', label);
+        assert.equal(sky('user'), '晴 · 室外22° · 今日18~25°', label);
         assert.equal(sky('character'), '阴 · 室外24°', label);
         assert.deepEqual(['user', 'character'].map(id => rowOf(t.doc, id).findAll(n => hasCls(n, 'rc-item-title'))[0]?.textContent), spots, label);
         assert.equal(cellOf(t.doc, '2025-06-15').attributes.title, '晴', label + ': the cell keeps the player\'s weather');
@@ -6154,9 +6265,9 @@ test('0.1.17 calendar only: the chat bar and story card keep 晴 22° with the o
     // 孕期：约孕 4 个月
     let t = storyPregSetup({ ageKind: 'exact', months: null, elapsedDays: 0, weeks: 17, days: 3, dueDate: '2025-08-15', stage: 'middle', stageName: '孕中期' },
         s => { s.cycle.pregnancy.story = { ...STORY_PREG, ageKind: 'exact', days: 122, months: null, date: s.storyDate }; s.weather = { date: '2025-03-10', time: null, people }; });
-    assert.equal(cycleChip(t.form).textContent, '约孕 4 个月');
-    checkBar(t, /^约孕 4 个月/);
-    assert.ok(scTexts(scCards(t.doc)[0]).includes('约孕 4 个月 · 孕中期'));
+    assert.equal(cycleChip(t.form).textContent, '约孕 4 个月（17 周 3 天）');
+    checkBar(t, /^约孕 4 个月（17 周 3 天）/);
+    assert.ok(scTexts(scCards(t.doc)[0]).includes('约孕 4 个月（17 周 3 天） · 孕中期'));
     t.ui.destroy();
     // 黄体期
     t = setupCard(s => { s.weather = { date: '2025-03-10', time: null, people }; });
@@ -6331,28 +6442,22 @@ test('0.1.20 era year only: other-year anchor, events and old month are not show
     t.ui.destroy();
 });
 
-test('0.1.20 last period start in another era: hint shows the story year, saved date kept until the player types 214', async () => {
-    const t = setup(s => { s.settings.onboardingDone = true; s.storyDate = null; s.storyEraYear = '0214'; s.storyDateLabel = '帝国历214年'; s.cycle.anchorDate = '2024-07-22'; });
+test('0.1.27 last period start in another era: month/day only, no saved-year warning; saving uses the story era year', async () => {
+    const t = setup(s => { s.settings.onboardingDone = true; s.storyDate = '0214-12-20'; s.storyEraYear = '0214'; s.storyDateLabel = '帝国历214年12月20日'; s.cycle.anchorDate = '2024-07-22'; });
     t.ui.open('cycle');
     let ov = overlays(t.doc)[0];
     const era = root => root.findAll(n => hasCls(n, 'rc-anchor-era')).map(n => n.textContent);
-    assert.deepEqual(era(ov), ['当前剧情为 214 年，与已存年份不同。']);
+    assert.equal(era(ov).length, 0, 'no saved-year conflict hint');
+    assert.match(anchorHead(ov).textContent, /上次经期开始 7月22日/);
     anchorHead(ov).dispatch('click');
     ov = overlays(t.doc)[0];
-    assert.deepEqual(ymdVals(ov, '上次经期开始'), ['2024', '7', '22'], 'saved date not silently replaced');
-    assert.equal(era(ov).length, 1);
+    assert.deepEqual(ymdVals(ov, '上次经期开始'), ['7', '22'], 'saved date not silently replaced');
     assert.equal(t.api.calls.length, 0, 'opening writes nothing');
-    typeYmd(ov, '上次经期开始', 214, 12, 1);
+    typeMd(ov, '上次经期开始', 12, 1);
     byText(ov.findAll(n => hasCls(n, 'rc-anchor'))[0], '保存').dispatch('click');
     await tick();
     assert.deepEqual(t.api.calls.at(-1), ['updateCycle', { anchorDate: '0214-12-01' }]);
-    assert.equal(era(overlays(t.doc)[0]).length, 0, 'hint gone once the year matches');
     t.ui.destroy();
-    // 普通跨年（剧情 2025 年，已存上一年 12 月）不提示
-    const t2 = setup(s => { s.settings.onboardingDone = true; s.cycle.anchorDate = '2024-12-20'; });
-    t2.ui.open('cycle');
-    assert.equal(era(overlays(t2.doc)[0]).length, 0);
-    t2.ui.destroy();
 });
 
 test('0.1.20 empty weather text does not mention places when region and place are both off', () => {
@@ -6369,11 +6474,11 @@ test('0.1.20 empty weather text does not mention places when region and place ar
 test('0.1.19 pregnancy: only the last known progress is labelled as a record, unknown stays 已怀孕, a full date shows it normally', async () => {
     const exact = { ageKind: 'exact', weeks: 8, days: 3, displayMonths: 2, dueDate: '2025-10-17', stage: 'early', stageName: '孕早期' };
     let t = storyPregSetup({ ...exact, lastKnown: true }, s => { s.storyDate = null; s.storyDateLabel = '赫炎历四百一十七年夏'; }, true);
-    assert.equal(cycleChip(t.form).textContent, '上次记录 约孕 2 个月');
-    assert.deepEqual(scTexts(scCards(t.doc)[0]).slice(-1), ['上次记录 约孕 2 个月 · 孕早期']);
+    assert.equal(cycleChip(t.form).textContent, '上次记录 约孕 2 个月（8 周 3 天）');
+    assert.deepEqual(scTexts(scCards(t.doc)[0]).slice(-1), ['上次记录 约孕 2 个月（8 周 3 天） · 孕早期']);
     t.ui.open('cycle');
     let ov = overlays(t.doc)[0];
-    assert.equal(sumOf(t.doc).findAll(n => hasCls(n, 'rc-big'))[0].textContent, '上次记录 约孕 2 个月（孕 8 周 3 天）');
+    assert.equal(sumOf(t.doc).findAll(n => hasCls(n, 'rc-big'))[0].textContent, '上次记录 约孕 2 个月（8 周 3 天）');
     assert.match(sumOf(t.doc).textContent, /还缺完整日期，显示上次记录。/);
     assert.equal(byText(ov, '校准孕期'), undefined, 'no calibration without a date');
     byText(sumOf(t.doc), '去设剧情日').dispatch('click');
@@ -6384,7 +6489,7 @@ test('0.1.19 pregnancy: only the last known progress is labelled as a record, un
     t.ui.destroy();
 
     t = storyPregSetup({ ageKind: 'approximate', months: 4, displayMonths: 4, weeks: null, days: null, dueDate: null, stage: 'middle', stageName: '孕中期', lastKnown: true }, s => { s.storyDate = null; }, true);
-    assert.equal(cycleChip(t.form).textContent, '上次记录 孕 4 个月');
+    assert.equal(cycleChip(t.form).textContent, '上次记录 孕 4 个月（约 17 周 3 天）', 'months only: weeks are approximate');
     t.ui.destroy();
 
     t = storyPregSetup({ ageKind: 'unknown', weeks: null, days: null, dueDate: null, lastKnown: true }, s => { s.storyDate = null; }, true);
@@ -6395,9 +6500,9 @@ test('0.1.19 pregnancy: only the last known progress is labelled as a record, un
     t.ui.destroy();
 
     t = storyPregSetup(exact);
-    assert.equal(cycleChip(t.form).textContent, '约孕 2 个月');
+    assert.equal(cycleChip(t.form).textContent, '约孕 2 个月（8 周 3 天）');
     t.ui.open('cycle');
-    assert.equal(sumOf(t.doc).findAll(n => hasCls(n, 'rc-big'))[0].textContent, '约孕 2 个月（孕 8 周 3 天）');
+    assert.equal(sumOf(t.doc).findAll(n => hasCls(n, 'rc-big'))[0].textContent, '约孕 2 个月（8 周 3 天）');
     assert.doesNotMatch(sumOf(t.doc).textContent, /上次记录/);
     t.ui.destroy();
 });
@@ -6419,7 +6524,7 @@ test('0.1.19 pregnancy preview: with only the last record, 会发给角色 lists
     assert.doesNotMatch(ov.findAll(n => hasCls(n, 'rc-sendview'))[0].textContent, /孕中期|腰有点酸|会踢腿了|20\s*周|5 个月|预产期|乳汁/);
     // 孕期详情页仍显示上次记录
     t.ui.open('cycle');
-    assert.match(sumOf(t.doc).textContent, /上次记录[\s\S]*孕 20 周 1 天[\s\S]*腰有点酸[\s\S]*会踢腿了/);
+    assert.match(sumOf(t.doc).textContent, /上次记录[\s\S]*（20 周 1 天）[\s\S]*腰有点酸[\s\S]*会踢腿了/);
     t.ui.destroy();
 
     // 纯受孕日、没有可信日期：宿主什么都不发，预览也不列周期
@@ -6439,7 +6544,7 @@ test('0.1.19 pregnancy preview: with only the last record, 会发给角色 lists
 const wxIco = cell => cell.findAll(n => hasCls(n, 'rc-wx-ico'))[0];
 // 详情里那一份天气：旧宿主读日期时刻后的 nowSky；按地区时读主地区（第一行）的天气，与格子同一份。
 // 两处都取 title 首项；没有或只有温度时为空串
-const skyTitleWeather = n => { const t = n?.attributes.title || ''; return t && !t.startsWith('室外') ? t.split(' · ')[0] : ''; };
+const skyTitleWeather = n => { const t = n?.attributes.title || ''; return t && !/^(?:室外|室内|-?\d)/.test(t) ? t.split(' · ')[0] : ''; };
 const nowWeather = box => {
     const main = box.findAll(n => hasCls(n, 'rc-wx-region'))[0];
     if (main) return skyTitleWeather(main.findAll(n => hasCls(n, 'rc-wx-sky'))[0]);
@@ -6743,7 +6848,7 @@ test('regions: unknown region shows one 当前场景 row with the full line and 
     const t = regionSetup(regionDay('2025-06-15', [SCENE()]));
     t.ui.open('calendar');
     assert.deepEqual(wxNames(t.doc), ['当前场景']);
-    assert.equal(wxInfos(t.doc)[0], '晴 · 室外 15° · 今日10°至18°');
+    assert.equal(wxInfos(t.doc)[0], '晴 15° · 今日10~18°');
     assert.ok(byAria(overlays(t.doc)[0], '校正当前场景'));
     assert.doesNotMatch(weatherShown(t.doc).textContent, OLD_NAMES, 'legacy people never shown');
     assert.deepEqual(wxBarTexts(t.form), ['晴 15°'], 'bar: no region name for the unknown scene');
@@ -6774,11 +6879,11 @@ test('regions: one city shows one row; two cities with the same weather still sh
         { preview: '北京，晴，室外15℃；上海，晴，室外15℃。' });
     two.ui.open('calendar');
     assert.deepEqual(wxNames(two.doc), ['北京', '上海'], 'same weather, not merged');
-    assert.deepEqual(wxInfos(two.doc), ['晴 · 室外 15° · 今日10°至18°', '晴 · 室外 15° · 今日10°至18°']);
+    assert.deepEqual(wxInfos(two.doc), ['晴 15° · 今日10~18°', '晴 15° · 今日10~18°']);
     assert.ok(byAria(overlays(two.doc)[0], '校正北京') && byAria(overlays(two.doc)[0], '校正上海'));
     assert.deepEqual(wxBarTexts(two.form), ['北京 晴 15°'], 'bar shows the main region only');
     two.ui.open('settings');
-    assert.deepEqual(profileText(overlays(two.doc)[0], 'weather'), ['北京：晴 · 室外 15°', '上海：晴 · 室外 15°']);
+    assert.deepEqual(profileText(overlays(two.doc)[0], 'weather'), ['北京：晴 15°', '上海：晴 15°']);
     assert.doesNotMatch(profileOf(overlays(two.doc)[0], 'weather').textContent, OLD_NAMES);
     two.ui.destroy();
 });
@@ -6846,8 +6951,8 @@ test('regions: indoor → outdoor on one line in the calendar and preview; only 
     const t = regionSetup(day, { preview: '北京，晴，室内22℃，室外14℃。' });
     t.api.raw.settings.weatherIndoor = true; t.ui.refresh();
     t.ui.open('calendar');
-    assert.equal(wxInfos(t.doc)[0], '晴 · 室内 22° → 室外 14° · 今日10°至18°');
-    assert.deepEqual(wxBarTexts(t.form), ['北京 晴 14°'], 'bar compact: outdoor only, never two numbers like a range');
+    assert.equal(wxInfos(t.doc)[0], '晴 室内 22° → 室外 14° · 今日10~18°');
+    assert.deepEqual(wxBarTexts(t.form), ['北京 晴 内22°→外14°'], 'bar compact: both readings with their direction');
     byAria(overlays(t.doc)[0], '校正北京').dispatch('click');
     const ed = overlays(t.doc)[0].findAll(n => hasCls(n, 'rc-wx-edit'))[0];
     const row = ed.findAll(n => hasCls(n, 'rc-wx-temps'))[0];
@@ -6860,17 +6965,38 @@ test('regions: indoor → outdoor on one line in the calendar and preview; only 
     await tick(); await tick();
     assert.deepEqual(t.api.calls.filter(c => c[0] === 'setWeatherPerson').at(-1), ['setWeatherPerson', 'region:a1', { temperature: 9 }], 'outdoor edit never rewrites the locked indoor value');
     t.ui.open('settings');
-    assert.deepEqual(profileText(overlays(t.doc)[0], 'weather'), ['北京 · 晴 · 室内 22° → 室外 14°']);
+    assert.deepEqual(profileText(overlays(t.doc)[0], 'weather'), ['北京 · 晴 室内 22° → 室外 14°']);
     t.ui.destroy();
     // 缺室内：只写室外，不补造；只有室内：只写室内
     const o = regionSetup(regionDay('2025-06-15', [R('region:a1', '北京', { temperature: 14, temperatureMin: null, temperatureMax: null })]));
     o.ui.open('calendar');
-    assert.equal(wxInfos(o.doc)[0], '晴 · 室外 14°');
+    assert.equal(wxInfos(o.doc)[0], '晴 14°');
+    assert.deepEqual(wxBarTexts(o.form), ['北京 晴 14°']);
     o.ui.destroy();
-    const i = regionSetup(regionDay('2025-06-15', [R('region:a1', '北京', { indoorTemperature: 22, temperatureMin: null, temperatureMax: null })]), { settings: { weatherTemperature: false } });
+    const i = regionSetup(regionDay('2025-06-15', [R('region:a1', '北京', { indoorTemperature: 22, temperature: 14, temperatureMin: null, temperatureMax: null })]), { settings: { weatherTemperature: false } });
     i.ui.open('calendar');
-    assert.equal(wxInfos(i.doc)[0], '晴 · 室内 22°');
+    assert.equal(wxInfos(i.doc)[0], '晴 室内 22°');
+    assert.deepEqual(wxBarTexts(i.form), ['北京 晴 室内 22°'], 'outdoor off: the outdoor value never leaks');
     i.ui.destroy();
+    // 温度总开关关闭：两项都不显示，天气与地区照常；校正里也没有温度输入
+    const m = regionSetup(regionDay('2025-06-15', [R('region:a1', '北京', { indoorTemperature: 22, temperature: 14 })]), { settings: { weatherTempEnabled: false }, preview: '北京，晴。' });
+    m.ui.open('calendar');
+    assert.equal(wxInfos(m.doc)[0], '晴');
+    assert.deepEqual(wxBarTexts(m.form), ['北京 晴']);
+    byAria(overlays(m.doc)[0], '校正北京').dispatch('click');
+    const ed2 = overlays(m.doc)[0].findAll(n => hasCls(n, 'rc-wx-edit'))[0];
+    assert.equal(byAria(ed2, '室内°C'), undefined); assert.equal(byAria(ed2, '室外°C'), undefined);
+    assert.ok(byAria(ed2, '天气') && byAria(ed2, '地区'), 'weather and region still editable');
+    m.ui.open('settings');
+    assert.deepEqual(profileText(overlays(m.doc)[0], 'weather'), ['北京 · 晴']);
+    m.ui.destroy();
+    // 天气按预报写法简写，校正框保留原值
+    const w = regionSetup(regionDay('2025-06-15', [R('region:a1', '北京', { weather: '晴朗', temperature: 14, temperatureMin: 6, temperatureMax: 20 })]));
+    w.ui.open('calendar');
+    assert.equal(wxInfos(w.doc)[0], '晴 14° · 今日6~20°');
+    byAria(overlays(w.doc)[0], '校正北京').dispatch('click');
+    assert.equal(byAria(overlays(w.doc)[0].findAll(n => hasCls(n, 'rc-wx-edit'))[0], '天气').value, '晴朗');
+    w.ui.destroy();
 });
 
 test('regions: calendar cell shows only the main region icon; history day editor picks regions by id; past day uses its own regions', async () => {
@@ -6911,7 +7037,7 @@ test('regions preview: names hidden sends only the main scene with a short note 
     assert.deepEqual(wxNames(t.doc), ['地区一', '地区二', '地区三'], 'calendar keeps all regions for correction');
     t.ui.open('settings');
     const ov = overlays(t.doc)[0];
-    assert.deepEqual(profileText(ov, 'weather'), ['晴 · 室外 15°'], 'only the main scene, as sent');
+    assert.deepEqual(profileText(ov, 'weather'), ['晴 15°'], 'only the main scene, as sent');
     const note = sentNote(t.doc);
     assert.ok(note, 'short note shown');
     assert.match(note.textContent, /只告诉角色主场景；另 2 处/);
@@ -6924,13 +7050,13 @@ test('regions preview: real names keep every named region and no note; unnamed r
     const two = regionSetup(regionDay('2025-06-15', [R('region:a1', '北京'), R('region:b2', '上海', { weather: '小雨' })]),
         { preview: '北京：晴，室外15℃；上海：小雨，室外15℃。' });
     two.ui.open('settings');
-    assert.deepEqual(profileText(overlays(two.doc)[0], 'weather'), ['北京：晴 · 室外 15°', '上海：小雨 · 室外 15°']);
+    assert.deepEqual(profileText(overlays(two.doc)[0], 'weather'), ['北京：晴 15°', '上海：小雨 15°']);
     assert.equal(sentNote(two.doc), undefined);
     two.ui.destroy();
     const anon = regionSetup(regionDay('2025-06-15', [R('region:x1', '', { region: '' }), R('region:x2', '', { region: '', weather: '雪' })]),
         { preview: '当前场景：晴，室外15℃。' });
     anon.ui.open('settings');
-    assert.deepEqual(profileText(overlays(anon.doc)[0], 'weather'), ['晴 · 室外 15°']);
+    assert.deepEqual(profileText(overlays(anon.doc)[0], 'weather'), ['晴 15°']);
     assert.match(sentNote(anon.doc).textContent, /另 1 处/);
     anon.ui.destroy();
     // 不发送天候时不出现说明
@@ -6995,4 +7121,86 @@ test('settings shortcuts: weather off is a disabled, labelled button; cycle off 
     assert.match(/\.rc-sc-k\s*\{([^}]*)\}/.exec(css)?.[1] || '', /flex:\s*0 0 auto/);
     assert.match(/\.rc-sc-v\s*\{([^}]*)\}/.exec(css)?.[1] || '', /text-overflow:\s*ellipsis/, 'only the value ellipsizes');
     assert.match(/\.rc-shortcuts\s*\{([^}]*)\}/.exec(css)?.[1] || '', /minmax\(0, 1fr\)/);
+});
+
+// ---------- 0.1.27：开场未写明日子不露出戏标签；更新日志随插件内置 ----------
+test('0.1.27 an opening without a written day reads like the story: no 推算 or internal year in the bar, calendar and weather head', () => {
+    const t = setup(s => { s.settings.onboardingDone = true; s.storyDate = '2000-05-12'; s.dateEstimated = true; s.dateYearKnown = false; s.storyDateLabel = '暮春·5月某日'; s.dateMode = 'auto'; s.dateSource = 'auto'; });
+    const barText = t.form.children[0].textContent;
+    assert.match(barText, /暮春·5月某日/);
+    assert.doesNotMatch(barText, /推算|自动补全|模拟|2000|5月12日/);
+    t.ui.open('calendar');
+    const ov = overlays(t.doc)[0];
+    assert.doesNotMatch(ov.textContent, /推算|自动补全|模拟|2000/);
+    assert.match(ov.textContent, /暮春·5月某日/);
+    assert.ok(ov.findAll(n => n.tagName === 'B' && n.textContent === '5月').length, 'month header without a marker');
+    t.ui.destroy();
+    const era = setup(s => { s.settings.onboardingDone = true; s.storyDate = '1037-05-08'; s.dateEstimated = true; s.dateYearKnown = true; s.storyDateLabel = '天元一〇三七年暮春·五月某日'; });
+    assert.match(era.form.children[0].textContent, /暮春·五月某日/);
+    assert.doesNotMatch(era.form.children[0].textContent, /推算|天元/, 'bar stays compact: no era year');
+    era.ui.destroy();
+});
+
+test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newest first, plain words only', async () => {
+    const { CHANGELOG } = await import('../ui.js');
+    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.27', '0.1.26', '0.1.25']);
+    const all = CHANGELOG.flatMap(x => x[1]).join('');
+    // 不含私人信息或技术细节：路径、邮箱、网址、账号句柄、模型名
+    assert.doesNotMatch(all, /[A-Za-z]:[\\/]|\/(?:home|Users)\/|@[\w-]+\.\w|https?:\/\/|\bwww\.|@\w{2,}|模型|Claude|GPT|聊天记录/);
+    const t = setup(s => { s.settings.onboardingDone = true; });
+    t.ui.open('settings');
+    let ov = overlays(t.doc)[0];
+    const fold = ov.findAll(n => n.tagName === 'DETAILS' && hasCls(n, 'rc-changelog'))[0];
+    assert.ok(fold, 'folded row');
+    const folds = ov.findAll(n => n.tagName === 'DETAILS' && hasCls(n, 'rc-fold'));
+    assert.equal(folds.at(-1), fold, 'last fold on the settings page');
+    assert.equal(fold.findAll(n => hasCls(n, 'rc-log')).length, 0, 'closed by default');
+    fold.open = true; fold.dispatch('toggle');
+    ov = overlays(t.doc)[0];
+    const logs = ov.findAll(n => hasCls(n, 'rc-log'));
+    assert.deepEqual(logs.map(n => n.attributes['data-version']), ['0.1.27', '0.1.26', '0.1.25']);
+    assert.match(logs[0].textContent, /孕几个月（几周几天）/);
+    const css = await (await import('node:fs/promises')).readFile(new URL('../style.css', import.meta.url), 'utf8');
+    assert.match(/\.rc-log-list li\s*\{([^}]*)\}/.exec(css)?.[1] || '', /overflow-wrap:\s*anywhere/, 'wraps on narrow screens');
+    t.ui.destroy();
+});
+
+test('0.1.27 an opening without a year: due date and conception date show month/day only, the countdown stays; a known year is kept', () => {
+    const hidden = s => { s.storyDate = '2000-03-10'; s.dateEstimated = true; s.dateYearKnown = false; s.storyDateLabel = '3月某日'; s.cycle.pregnancy.registration = { date: '2000-03-10', days: 59 }; s.cycle.pregnancy.conceivedDate = '2000-01-25'; };
+    let t = pregSetup(hidden);
+    t.ui.open('cycle');
+    let ov = overlays(t.doc)[0];
+    assert.match(sumOf(t.doc).textContent, /预产期 \d+月\d+日 · 还有\d+天/);
+    assert.match(ov.textContent, /受孕 1月25日/);
+    assert.doesNotMatch(ov.textContent, /2000|2001/, 'internal reference year never shown');
+    t.ui.destroy();
+    t = pregSetup(s => { hidden(s); s.dateYearKnown = true; s.storyDateLabel = null; });
+    t.ui.open('cycle');
+    ov = overlays(t.doc)[0];
+    assert.match(sumOf(t.doc).textContent, /预产期 2000-\d{2}-\d{2}/, 'a known year keeps the full date');
+    assert.match(ov.textContent, /受孕 2000-01-25/);
+    t.ui.destroy();
+});
+
+test('0.1.27 no separate weather recognition switch anywhere: not in the daily switches nor in 校正; a legacy weatherAuto:false shows no off note', async () => {
+    const t = regionSetup(regionDay('2025-06-15', []), { settings: { weatherAuto: false, weatherRegion: false, weatherCondition: false, weatherTempEnabled: false } });
+    t.ui.open('calendar');
+    let ov = overlays(t.doc)[0];
+    assert.doesNotMatch(ov.textContent, /自动识别|跟随剧情|已关闭/);
+    assert.equal(ov.findAll(n => n.attributes['data-k'] === 'weatherAuto').length, 0);
+    byAria(ov, '校正当前场景').dispatch('click');
+    const ed = overlays(t.doc)[0].findAll(n => hasCls(n, 'rc-wx-edit'))[0];
+    assert.ok(ed, 'still correctable with every display item off');
+    assert.doesNotMatch(ed.textContent, /自动识别|跟随剧情/);
+    assert.equal(overlays(t.doc)[0].findAll(n => n.attributes['data-k'] === 'weatherAuto').length, 0);
+    t.ui.destroy();
+});
+
+test('0.1.27 style: temperature is a two-column group — 温度 centred across the two rows, 室外 over 室内 in the right column', async () => {
+    const css = await (await import('node:fs/promises')).readFile(new URL('../style.css', import.meta.url), 'utf8');
+    assert.match(/\.rc-wx-temp-group\s*\{([^}]*)\}/.exec(css)?.[1] || '', /grid-template-columns:\s*repeat\(2, minmax\(0, 1fr\)\)/);
+    assert.match(/\.rc-wx-temp-group > \.rc-switch\s*\{([^}]*)\}/.exec(css)?.[1] || '', /grid-row:\s*1 \/ span 2;[^}]*align-self:\s*center/);
+    const kids = /\.rc-wx-temp-kids\s*\{([^}]*)\}/.exec(css)?.[1] || '';
+    assert.match(kids, /grid-column:\s*2/); assert.match(kids, /flex-direction:\s*column/);
+    assert.doesNotMatch(kids, /border|background|box-shadow/, 'no card or rule');
 });

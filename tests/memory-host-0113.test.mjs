@@ -21,8 +21,8 @@ test('记忆补充默认不读，缓存及事件刷新有界，手动日期和�
   .replace("'/script.js'",`'data:text/javascript,export%20function%20isGenerating()%7Breturn%20false%7D'`)
   .replace("'/scripts/group-chats.js'",`'data:text/javascript,export%20const%20is_group_generating%3Dfalse'`)
   .replace(/'\.\/ui\.js\?v=[^']+'/,`'data:text/javascript,export%20function%20mountUI(api)%7BglobalThis.__memoryHostApi%3Dapi%3Breturn%20%7Brefresh()%7B%7D%7D%7D'`)
-  .replace("'./memory-source.js?v=0.1.26'",`'data:text/javascript,export%20function%20readMemoryScene(c)%7Breturn%20globalThis.__memoryProbe(c)%7D'`);
- for(const name of ['cycle-schemes.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.26'`,`'${new URL('../'+name+'?v=0.1.26',import.meta.url).href}'`);
+  .replace("'./memory-source.js?v=0.1.27'",`'data:text/javascript,export%20function%20readMemoryScene(c)%7Breturn%20globalThis.__memoryProbe(c)%7D'`);
+ for(const name of ['cycle-schemes.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.27'`,`'${new URL('../'+name+'?v=0.1.27',import.meta.url).href}'`);
  await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
  const api=globalThis.__memoryHostApi, emit=(type,revision,chatId='a')=>listeners[type]({type,detail:{type:'scene',revision,chatId}});
  assert.equal(api.getState().settings.readMemoryPlugins,false);assert.equal(reads,0);
@@ -38,7 +38,7 @@ test('记忆补充默认不读，缓存及事件刷新有界，手动日期和�
  api.setStoryDate('2027-03-04');assert.equal(api.getState().storyDate,'2027-03-04');
  memories.set('a',{index:0,text:'日期：2028-05-06',source:'通用记忆'});emit('st-baibai-book:changed',4);await Promise.resolve();assert.equal(api.getState().storyDate,'2027-03-04');
  const before=reads;emit('st-baibai-book:changed',5,'other');await Promise.resolve();assert.equal(reads,before);
- active=b;handlers.chat();assert.equal(api.getState().memorySource,null);assert.equal(api.getState().storyDate,null);
+ active=b;handlers.chat();assert.equal(api.getState().memorySource,null);assert.match(api.getState().storyDate,/^2000-\d{2}-\d{2}$/);assert.equal(api.getState().dateEstimated,true);assert.equal(api.getState().dateYearKnown,false);assert.doesNotMatch(api.getState().storyDateLabel,/2000/);
  api.updateSettings({readMemoryPlugins:false});const stopped=reads;emit('st-baibai-book:changed',6,'b');await Promise.resolve();api.getState();assert.equal(reads,stopped);
  assert.equal(a.chat[0].mes,'我们坐在窗边。');assert.equal(requests,0);
  const birth=mk('birth',[{mes:'2026-01-10。今天是小满的生日。',is_user:false,send_date:'birthday'}]);

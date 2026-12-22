@@ -1,0 +1,249 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {messagesHash} from '../timeline.js';
+
+test('自动智能识别：每轮有效角色回复一次，串行排队，边界与失败安全',async()=>{
+ const handlers={},shared={},notices=[];let active,requestHandler=null,started=0,activeRequests=0,maxActive=0;
+ const defaultRequest=async({prompt})=>{started++;activeRequests++;maxActive=Math.max(maxActive,activeRequests);try{return JSON.stringify({storyDate:'2026-05-22',events:[]});}finally{activeRequests--;}};
+ const mk=(id,chat,extra={})=>{
+  const ctx={chatId:id,characterId:0,groupId:null,characters:[{name:'阿舟',avatar:'card.png'}],name1:'小满',name2:'阿舟',chat,chatMetadata:{},extensionSettings:shared,
+   mainApi:'openai',
+   eventTypes:{CHAT_CHANGED:'chat',MESSAGE_SENT:'sent',MESSAGE_RECEIVED:'received',MESSAGE_DELETED:'deleted',PERSONA_CHANGED:'persona',GENERATION_STARTED:'generating',GENERATION_ENDED:'ended',GENERATION_STOPPED:'stopped',CHARACTER_MESSAGE_RENDERED:'rendered',USER_MESSAGE_RENDERED:'userrendered',MESSAGE_EDITED:'edited',MESSAGE_SWIPED:'swiped',MESSAGE_UPDATED:'updated',WORLD_INFO_ACTIVATED:'world'},
+   eventSource:{on:(k,fn)=>handlers[k]=fn,makeLast:(k,fn)=>handlers[k]=fn},
+   saveSettingsDebounced(){},saveMetadataDebounced(){},setExtensionPrompt(){},
+   generateRaw:opts=>requestHandler?requestHandler(opts):defaultRequest(opts),...extra};
+  return ctx;
+ };
+ globalThis.SillyTavern={getContext:()=>active};
+ globalThis.document={readyState:'complete',addEventListener(){},removeEventListener(){},querySelector(){return null;},querySelectorAll(){return [];}};
+ globalThis.localStorage={getItem(){return null;},setItem(){},removeItem(){}};globalThis.location={reload(){}};
+ globalThis.toastr={info:(...x)=>notices.push(['info',...x]),warning:(...x)=>notices.push(['warning',...x]),error:(...x)=>notices.push(['error',...x])};
+ const a=mk('smart-a',[{mes:'旧回复',is_user:false}]);active=a;
+ let source=await readFile(new URL('../index.js',import.meta.url),'utf8');
+ source=source.replace("'/scripts/personas.js'", "'data:text/javascript,export%20let%20user_avatar%3D%22alice%22'")
+  .replace("'/scripts/user.js'", "'data:text/javascript,export%20function%20getCurrentUserHandle()%7Breturn%20%22account%22%7D'")
+  .replace("'/scripts/extensions.js'", "'data:text/javascript,export%20const%20extensionTypes%3D%7B%7D'")
+  .replace("'/scripts/openai.js'", "'data:text/javascript,export%20const%20proxies%3D%5B%5D'")
+  .replace("'/script.js'", "'data:text/javascript,export%20function%20isGenerating()%7Breturn%20false%7D'")
+  .replace("'/scripts/group-chats.js'", "'data:text/javascript,export%20const%20is_group_generating%3Dfalse'")
+  .replace(/'\.\/ui\.js\?v=[^']+'/, "'data:text/javascript,export%20function%20mountUI(api)%7BglobalThis.__smartAutoApi%3Dapi%3Breturn%20%7Brefresh()%7B%7D%7D%7D'");
+ for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.27'`,`'${new URL('../'+name+'?v=0.1.27',import.meta.url).href}'`);
+ await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
+ const api=globalThis.__smartAutoApi;
+ const flush=async()=>{for(let i=0;i<15;i++)await Promise.resolve();await new Promise(r=>setTimeout(r,0));for(let i=0;i<15;i++)await Promise.resolve();};
+ const autoOn=()=>api.updateSettings({enabled:true,smartEnabled:true,smartAutoEnabled:true,smartProfileId:'',smartModels:{}});
+ const reset=async id=>{active=mk(id,[{mes:'旧回复',is_user:false}]);handlers.chat();started=0;activeRequests=0;maxActive=0;notices.length=0;requestHandler=null;};
+ const smartSaved=()=>active.chatMetadata.ruchang?.smart||[];
+ autoOn();
+
+ // 1. Non-streaming order: received before ended. Duplicate events stay one request.
+ await reset('normal-a');
+ handlers.generating('normal',{},false);
+ active.chat.push({mes:'今天 2026-05-21 的新回复',is_user:false});
+ handlers.received(1,'normal');handlers.received(1,'normal');handlers.rendered(1);handlers.ended(active.chat.length);handlers.ended(active.chat.length);
+ await flush();
+ assert.equal(started,1);assert.equal(activeRequests,0);assert.equal(smartSaved().length,1);
+ assert.equal(api.getState().storyDate,'2026-05-22');
+
+ // 2. Streaming order: ended before received; message may land between them.
+ await reset('stream-a');
+ handlers.generating('normal',{},false);
+ handlers.ended(active.chat.length);
+ active.chat.push({mes:'流式完成的新回复',is_user:false});
+ handlers.received(1,'normal');handlers.rendered(1);
+ await flush();
+ assert.equal(started,1);assert.equal(smartSaved().length,1);
+
+ // 3. Regenerate, swipe and continue each get one request for the new body.
+ await reset('regen-a');
+ handlers.generating('regenerate',{},false);
+ active.chat[0].mes='重生成后的回复';
+ handlers.received(0,'regenerate');handlers.rendered(0);handlers.ended(1);
+ await flush();
+ assert.equal(started,1);
+ await reset('swipe-a');
+ active.chat[0]={mes:'旧划',is_user:false,swipe_id:0,swipes:['旧划']};
+ handlers.generating('swipe',{},false);
+ active.chat[0]={mes:'新划回复',is_user:false,swipe_id:1,swipes:['旧划','新划回复']};
+ handlers.received(0,'swipe');handlers.rendered(0);handlers.ended(1);
+ await flush();
+ assert.equal(started,1);
+ // Browsing an already generated swipe without a generation context sends nothing.
+ await reset('swipe-browse');
+ active.chat[0]={mes:'已有划',is_user:false,swipe_id:1,swipes:['旧','已有划']};
+ handlers.swiped();handlers.rendered(0);await flush();assert.equal(started,0);
+ // A completed swipe event during an active swipe generation also triggers once.
+ await reset('swipe-event');
+ handlers.generating('swipe',{},false);
+ active.chat[0]={mes:'仅划动事件的新回复',is_user:false,swipe_id:1,swipes:['旧回复','仅划动事件的新回复']};
+ handlers.swiped(0);handlers.swiped(0);await flush();assert.equal(started,1);
+ await reset('continue-a');
+ handlers.generating('continue',{},false);
+ active.chat[0].mes='已有开头续写完成';
+ handlers.received(0,'continue');handlers.rendered(0);handlers.ended(1);
+ await flush();
+ assert.equal(started,1);
+ // Fallback reply event without a generation start still works only for a freshly appended kept character body.
+ await reset('fallback-a');
+ active.chat.push({mes:'直接到达的新回复',is_user:false});
+ handlers.received(1,'normal');await flush();assert.equal(started,1);
+
+ // 4. No auto trigger for opening/redraw/history/user/first/quiet/impersonate/dryRun/empty/placeholder/system/tool/stopped.
+ await reset('none-a');
+ active.chat.push({mes:'历史角色楼',is_user:false});
+ handlers.chat();handlers.rendered(1);handlers.userrendered(1);handlers.received(1,'quiet');await flush();assert.equal(started,0);
+ for(const type of ['quiet','first_message','impersonate']){
+  await reset('quiet-'+type);
+  handlers.generating(type,{},false);
+  active.chat.push({mes:'不应识别的回复 '+type,is_user:false});
+  handlers.received(1,type);handlers.rendered(1);handlers.ended(active.chat.length);await flush();
+  assert.equal(started,0,type);
+ }
+ await reset('dryrun-a');
+ handlers.generating('normal',{},true);
+ active.chat.push({mes:'试算回复',is_user:false});
+ handlers.received(1,'normal');handlers.rendered(1);handlers.ended(2);await flush();assert.equal(started,0);
+ await reset('user-a');
+ handlers.generating('normal',{},false);
+ active.chat.push({mes:'用户消息',is_user:true});
+ handlers.sent(1);handlers.received(1,'normal');await flush();assert.equal(started,0);
+ const badBodies=[{mes:'',is_user:false},{mes:'   ',is_user:false},{mes:'…',is_user:false},{mes:'...',is_user:false},{mes:'系统楼',is_user:false,is_system:true},{mes:'工具楼',is_user:false,extra:{type:'tool'}},{mes:'占位楼',is_user:false,extra:{placeholder:true}},{mes:'工具角色',is_user:false,role:'tool'}];
+ for(let i=0;i<badBodies.length;i++){
+  await reset('bad-'+i);
+  handlers.generating('normal',{},false);
+  active.chat.push(badBodies[i]);
+  handlers.received(1,'normal');handlers.rendered(1);handlers.ended(2);await flush();
+  assert.equal(started,0,'bad body '+i);
+ }
+ await reset('stopped-a');
+ handlers.generating('normal',{},false);
+ active.chat.push({mes:'被停止的回复',is_user:false});
+ handlers.stopped(2);handlers.received(1,'normal');handlers.ended(2);await flush();assert.equal(started,0);
+ // Real SillyTavern stop order: ended -> stopped -> received -> rendered must send nothing.
+ await reset('stopped-real');
+ handlers.generating('normal',{},false);
+ active.chat.push({mes:'流式回复到一半',is_user:false});
+ handlers.ended(active.chat.length);
+ handlers.stopped();
+ handlers.received(1,'normal');
+ handlers.rendered(1,'normal');
+ await flush();
+ assert.equal(started,0);assert.equal(smartSaved().length,0);
+ // Ended-only failed/empty generation closes; browsing an old swipe or re-render later sends nothing.
+ await reset('ended-browse');
+ active.chat[0]={mes:'旧回复A',is_user:false,swipe_id:0,swipes:['旧回复A','旧回复B']};
+ handlers.generating('normal',{},false);
+ handlers.ended(active.chat.length);
+ await flush();
+ assert.equal(started,0);
+ active.chat[0].mes='旧回复B';active.chat[0].swipe_id=1;
+ handlers.swiped(0);handlers.rendered(0);
+ await flush();
+ assert.equal(started,0);assert.equal(smartSaved().length,0);
+
+ // 5. Legacy/manual-only settings and plugin disabled never auto-send.
+ await reset('legacy-a');
+ api.updateSettings({smartEnabled:true,smartAutoEnabled:false});
+ handlers.generating('normal',{},false);active.chat.push({mes:'旧档回复',is_user:false});handlers.received(1,'normal');handlers.ended(2);await flush();assert.equal(started,0);
+ active.chat.push({mes:'旧档直接事件',is_user:false});handlers.received(2,'normal');await flush();assert.equal(started,0);
+ await reset('disabled-a');
+ api.updateSettings({enabled:false,smartEnabled:true,smartAutoEnabled:true});
+ handlers.generating('normal',{},false);active.chat.push({mes:'停用插件回复',is_user:false});handlers.received(1,'normal');handlers.ended(2);await flush();assert.equal(started,0);
+ autoOn();
+
+ // 6. Failure gives a short generic visible notice without prompt or credentials.
+ await reset('fail-a');
+ requestHandler=async()=>{started++;throw new Error('SECRET-TOKEN 不应外泄的请求正文');};
+ handlers.generating('normal',{},false);active.chat.push({mes:'失败回复正文',is_user:false});handlers.received(1,'normal');handlers.ended(2);
+ await flush();
+ assert.equal(started,1);assert.equal(notices.length,1);
+ assert.match(notices[0][1],/智能识别失败/);assert.doesNotMatch(JSON.stringify(notices),/SECRET-TOKEN|请求正文|失败回复正文/);
+ assert.equal(smartSaved().length,0);
+ autoOn();
+
+ // 7. Three valid replies arriving while the first request is in flight run serially,
+ // each against the prefix ending at its own floor, in arrival order, without merging rounds.
+ await reset('serial-a');
+ const pending=[],prompts=[];
+ requestHandler=({prompt})=>{
+  const requestIndex=started++;
+  prompts.push(prompt);
+  activeRequests++;maxActive=Math.max(maxActive,activeRequests);
+  return new Promise(resolve=>pending.push(()=>{activeRequests--;resolve(JSON.stringify({storyDate:`2026-05-${20+requestIndex}`,events:[]}));}));
+ };
+ handlers.generating('normal',{},false);
+ active.chat.push({mes:'回复一',is_user:false});
+ handlers.received(1,'normal');handlers.rendered(1);await flush();
+ assert.equal(started,1);assert.equal(maxActive,1);assert.equal(pending.length,1);
+ handlers.generating('normal',{},false);
+ active.chat.push({mes:'回复二',is_user:false});
+ handlers.received(2,'normal');handlers.rendered(2);await flush();
+ assert.equal(started,1,'second request waits for the first');assert.equal(maxActive,1);
+ handlers.generating('normal',{},false);
+ active.chat.push({mes:'回复三',is_user:false});
+ handlers.received(3,'normal');handlers.rendered(3);handlers.received(3,'normal');await flush();
+ assert.equal(started,1,'third request also waits');assert.equal(maxActive,1);assert.equal(pending.length,1);
+ pending.shift()();await flush();
+ assert.equal(started,2);assert.equal(maxActive,1);assert.equal(pending.length,1);
+ pending.shift()();await flush();
+ assert.equal(started,3);assert.equal(maxActive,1);assert.equal(pending.length,1);
+ pending.shift()();await flush();
+ assert.equal(started,3);assert.equal(maxActive,1);assert.equal(pending.length,0);
+ assert.equal(prompts.length,3);
+ assert.match(prompts[0],/回复一(?:。)?\s*$/);assert.doesNotMatch(prompts[0],/回复二|回复三/);
+ assert.match(prompts[1],/回复二(?:。)?\s*$/);assert.doesNotMatch(prompts[1],/回复三/);
+ assert.match(prompts[2],/回复三(?:。)?\s*$/);
+ assert.deepEqual(smartSaved().map(entry=>entry.index),[2,3,4]);
+ assert.equal(smartSaved()[0].prefix,messagesHash(active.chat.slice(0,2)));
+ assert.equal(smartSaved()[1].prefix,messagesHash(active.chat.slice(0,3)));
+ assert.equal(smartSaved()[2].prefix,messagesHash(active.chat.slice(0,4)));
+ assert.equal(api.getState().storyDate,'2026-05-22');
+ // Queued work is discarded when settings are turned off and on again (no old backlog).
+ await reset('queued-off');
+ const held=[];
+ requestHandler=({prompt})=>{started++;return new Promise(resolve=>held.push(()=>resolve(JSON.stringify({storyDate:'2026-05-24',events:[]}))));};
+ handlers.generating('normal',{},false);active.chat.push({mes:'排队一',is_user:false});handlers.received(1,'normal');handlers.rendered(1);await flush();
+ handlers.generating('normal',{},false);active.chat.push({mes:'排队二',is_user:false});handlers.received(2,'normal');handlers.rendered(2);await flush();
+ assert.equal(started,1);
+ api.updateSettings({smartEnabled:false,smartAutoEnabled:false});autoOn();
+ held.shift()();await flush();
+ assert.equal(started,1);assert.equal(held.length,0);assert.equal(smartSaved().length,0);
+ // An edit to a queued round's prefix skips that stale round without blocking the earlier valid one.
+ await reset('queued-edit');
+ requestHandler=({prompt})=>new Promise(resolve=>held.push(()=>resolve(JSON.stringify({storyDate:'2026-05-25',events:[]}))));
+ started=0;requestHandler=({prompt})=>{started++;return new Promise(resolve=>held.push(()=>resolve(JSON.stringify({storyDate:'2026-05-25',events:[]}))));};
+ handlers.generating('normal',{},false);active.chat.push({mes:'可保留一',is_user:false});handlers.received(1,'normal');handlers.rendered(1);await flush();
+ handlers.generating('normal',{},false);active.chat.push({mes:'将被改写二',is_user:false});handlers.received(2,'normal');handlers.rendered(2);await flush();
+ active.chat[2].mes='已经被改写二';handlers.edited();
+ held.shift()();await flush();
+ assert.equal(started,1);assert.equal(held.length,0);
+ assert.deepEqual(smartSaved().map(entry=>entry.index),[2]);
+
+ // 8. Turning off, switching chat or changing connection/text while in flight discards the stale result.
+ const inflight=async id=>{
+  await reset(id);
+  const hold=[];
+  requestHandler=()=>{started++;return new Promise(resolve=>hold.push(()=>resolve(JSON.stringify({storyDate:'2026-05-23',events:[]}))));};
+  handlers.generating('normal',{},false);
+  active.chat.push({mes:'处理中的回复',is_user:false});
+  handlers.received(1,'normal');handlers.rendered(1);await flush();
+  assert.equal(started,1);return hold[0];
+ };
+ let finish=await inflight('stale-off');
+ api.updateSettings({smartEnabled:false,smartAutoEnabled:false});finish();await flush();
+ assert.equal(smartSaved().length,0);
+ autoOn();
+ finish=await inflight('stale-chat');
+ const other=mk('other-chat',[{mes:'别处',is_user:false}]);active=other;handlers.chat();finish();await flush();
+ assert.equal(active.chatMetadata.ruchang?.smart,undefined);
+ autoOn();
+ finish=await inflight('stale-connection');
+ api.updateSettings({smartModels:{'':'changed-model'}});finish();await flush();
+ assert.equal(smartSaved().length,0);
+ autoOn();
+ finish=await inflight('stale-text');
+ active.chat[active.chat.length-1].mes='处理中的回复（已改写）';handlers.edited();finish();await flush();
+ assert.equal(smartSaved().length,0);
+ assert.equal(notices.length,0,'stale results are discarded silently');
+});

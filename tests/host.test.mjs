@@ -66,14 +66,14 @@ test('只查本插件，重复版本不再提醒，失败静默且旧请求不�
 test('manifest 和模块使用同一版本 URL，旧安装目录保持不变',async()=>{
  const manifest=JSON.parse(await readFile(new URL('../manifest.json',import.meta.url),'utf8'));
  const source=await readFile(new URL('../index.js',import.meta.url),'utf8');
- assert.equal(manifest.version,'0.1.26'); assert.equal(manifest.hooks.update,'onExtensionUpdate');
+ assert.equal(manifest.version,'0.1.27'); assert.equal(manifest.hooks.update,'onExtensionUpdate');
  for(const [asset,expected] of [[manifest.js,'index.js'],[manifest.css,'style.css']]) {
   const base=new URL('https://example.test/scripts/extensions/third-party/ST-Ruchang/');
   const url=new URL(asset,base);
-  assert.equal(url.pathname,base.pathname+expected); assert.equal(url.search,'?v=0.1.26');
+  assert.equal(url.pathname,base.pathname+expected); assert.equal(url.search,'?v=0.1.27');
   assert.ok((await readFile(new URL('../'+expected,import.meta.url))).length>0);
  }
- for(const name of ['ui','cycle','timeline','storage','smart','custom-connections','pregnancy','date-prompt','update-reload','request-check','update-check','models','memory-source','cycle-schemes']) assert.ok(source.includes(`'./${name}.js?v=0.1.26'`));
+ for(const name of ['ui','cycle','timeline','storage','smart','custom-connections','pregnancy','date-prompt','update-reload','request-check','update-check','models','memory-source','cycle-schemes']) assert.ok(source.includes(`'./${name}.js?v=0.1.27'`));
 });
 
 test('剧情日模板始终保留事实，未启用或仅自己看不注入',async()=>{
@@ -137,7 +137,7 @@ test('酒馆适配：隔离聊天、剧情校准、智能接续及关闭清理',
   .replace("'/script.js'",`'data:text/javascript,export%20function%20isGenerating()%7Breturn%20false%7D'`)
   .replace("'/scripts/group-chats.js'",`'data:text/javascript,export%20const%20is_group_generating%3Dfalse'`)
   .replace(/'\.\/ui\.js\?v=[^']+'/,`'data:text/javascript,export%20function%20mountUI(api)%7BglobalThis.__ruchangApi%3Dapi%3Breturn%20%7Brefresh()%7B%7D%7D%7D'`);
- for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.26'`,`'${new URL('../'+name+'?v=0.1.26',import.meta.url).href}'`);
+ for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.27'`,`'${new URL('../'+name+'?v=0.1.27',import.meta.url).href}'`);
  await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
  const api=globalThis.__ruchangApi;
  assert.equal(api.getState().storyDate,'2026-01-01'); assert.equal(api.getState().dateSource,'auto');assert.equal(api.getState().dateMode,'auto');
@@ -168,7 +168,7 @@ test('酒馆适配：隔离聊天、剧情校准、智能接续及关闭清理',
  assert.equal(api.getPromptView('cycle','player').actual,'');
  api.updateCycle({mode:'player'}); assert.equal(api.getPromptView('cycle','player').actual,'');
  assert.equal(api.getState().preview.includes('当前阶段'),false);
- api.updateSettings({dateMode:'off'}); handlers.generating('normal'); assert.equal(injected.get('ruchang')[1],'');
+ api.updateSettings({dateMode:'off'}); handlers.generating('normal'); assert.doesNotMatch(injected.get('ruchang')[1],/当前剧情日期|当前阶段/);assert.match(injected.get('ruchang')[1],/当前天候：当前场景：/);assert.equal(injected.get('ruchang')[1],api.getState().preview);
  api.updateSettings({dateMode:'notice'});
  api.updateCycle({mode:'notice',anchorDate:'2026-01-01'});
  assert.equal(api.getPromptView('date','notice').actual,'当前剧情日期：2026-01-01。');
@@ -243,7 +243,7 @@ test('酒馆适配：隔离聊天、剧情校准、智能接续及关闭清理',
  api.updateSettings({smartProfileId:'p',smartModels:{p:'chosen',[conn]:'independent-model'}});await api.recognizeOnce();
  assert.equal(sent[0],'p');assert.deepEqual(sent[4],{model:'chosen'});assert.equal(b.mainApi,'openai');
  // Manual mode can be selected before any date exists; old calibrations remain recoverable.
- const empty=mk('empty',[{mes:'没有日期'}]);active=empty;handlers.chat();api.setDateMode('manual');
+ const empty=mk('empty',[{mes:''}]);active=empty;handlers.chat();api.setDateMode('manual');
  assert.equal(api.getState().dateMode,'manual');assert.equal(api.getState().storyDate,null);
  empty.chat.push({mes:'2031-03-04'});handlers.received();assert.equal(api.getState().storyDate,null);
  api.setStoryDate('2028-01-02');assert.equal(api.getState().storyDate,'2028-01-02');api.setDateMode('auto');assert.equal(api.getState().storyDate,'2031-03-04');
