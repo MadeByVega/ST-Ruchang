@@ -200,7 +200,8 @@ export function simulateWeather({date=null, time=null, location=null, seed='', w
     const jul = custom ? min + (max-min)*(southern ? .12 : .88) : preset && southern ? profile[0] : profile[1];
     const wet = custom ? .48 : profile[2];
     const peak = custom ? (southern ? 23 : 205) : preset && southern ? 23 : profile[3];
-    const cityKey = place?.[0] || String(location?.region || location?.place || 'fictional').trim().toLowerCase();
+    // A move between unnamed venues is not a change of outdoor region.
+    const cityKey = place?.[0] || String(location?.region || 'fictional').trim().toLowerCase();
     const key = `${String(seed)}|${cityKey}|${kind}`;
     const hour = hourOf(time);
     const x = day + (hour === null ? .5 : hour / 24);
@@ -238,19 +239,28 @@ export function simulateWeather({date=null, time=null, location=null, seed='', w
     }
     if (explicitWeather) return result;
 
-    const compatible = allowed.filter(t => { const b = bounds(t); return temp >= b[0] && temp <= b[1]; });
+    // Sample the weather system once per story day. Only the thermometer follows
+    // the clock. Use the same daily range for rain/snow decisions at every hour.
+    const dailyX = day + .5;
+    const dailyTemp = explicitTemp ?? rounded(constrain((result.temperatureMin + result.temperatureMax) / 2));
+    const compatible = allowed.filter(t => { const b = bounds(t); return dailyTemp >= b[0] && dailyTemp <= b[1]; });
     if (!compatible.length) return result;
-    const wetSeason = clamp(wet + .15 * Math.cos(TAU * (doy - peak) / 365.2425), .05, .92);
-    const cloud = .68 * noise(key, x, 3.8, 'cloud') + .32 * noise(key, x, 1.3, 'cloud-short');
+    const wetSeason = clamp(wet + .15 * Math.cos(TAU * (dailyX - yearStart + 1 - peak) / 365.2425), .05, .92);
+    const cloud = .68 * noise(key, dailyX, 3.8, 'cloud') + .32 * noise(key, dailyX, 1.3, 'cloud-short');
     const damp = cloud + (wetSeason - .5) * .48;
-    let chosen = damp < .40 ? 'clear' : damp < .59 ? 'cloudy' : damp < .69 ? 'overcast' : temp <= 0 ? 'snow' : 'rain';
-    if (damp >= .75 && temp > 5 && noise(key, x, 2.1, 'storm') > .63) chosen = 'storm';
-    if (damp >= .57 && damp < .69 && hour !== null && (hour < 9 || hour >= 21)
-        && noise(key, x, 2.5, 'fog') > .62) chosen = 'fog';
+    let chosen = damp < .40 ? 'clear' : damp < .59 ? 'cloudy' : damp < .69 ? 'overcast' : dailyTemp <= 0 ? 'snow' : 'rain';
+    if (damp >= .75 && dailyTemp > 5 && noise(key, dailyX, 2.1, 'storm') > .63) chosen = 'storm';
+    if (damp >= .57 && damp < .69 && noise(key, dailyX, 2.5, 'fog') > .62) chosen = 'fog';
     if (!compatible.includes(chosen)) {
         // Select the closest available condition in increasing cloud/precipitation order.
         const order = ['clear','cloudy','overcast','fog','rain','snow','storm'];
         chosen = [...compatible].sort((a,b) => Math.abs(order.indexOf(a)-order.indexOf(chosen)) - Math.abs(order.indexOf(b)-order.indexOf(chosen)))[0];
+    }
+    if (explicitTemp === null) {
+        const limits = bounds(chosen);
+        for (const field of ['temperature','temperatureMin','temperatureMax']) {
+            result[field] = clamp(result[field], ...limits);
+        }
     }
     result.weather = labels[chosen];
     result.simulated.weather = true;

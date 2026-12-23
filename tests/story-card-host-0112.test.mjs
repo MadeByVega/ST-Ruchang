@@ -24,7 +24,7 @@ test('故事卡目标随聊天和渲染变化，不修改正文或注入',async(
   .replace("'/script.js'",`'data:text/javascript,export%20function%20isGenerating()%7Breturn%20false%7D'`)
   .replace("'/scripts/group-chats.js'",`'data:text/javascript,export%20const%20is_group_generating%3Dfalse'`)
   .replace(/'\.\/ui\.js\?v=[^']+'/,`'data:text/javascript,export%20function%20mountUI%28api%29%7BglobalThis.__weatherApi%3Dapi%3Breturn%20%7Brefresh%28%29%7B%7D%2CrefreshStoryCard%28%29%7BglobalThis.__storyRefresh%3D%28globalThis.__storyRefresh%7C%7C0%29%2B1%7D%7D%7D'`);
- for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.28'`,`'${new URL('../'+name+'?v=0.1.28',import.meta.url).href}'`);
+ for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.29'`,`'${new URL('../'+name+'?v=0.1.29',import.meta.url).href}'`);
  await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
  const api=globalThis.__weatherApi;
  assert.equal(api.getState().settings.storyCardEnabled,false);assert.equal(api.getState().settings.barEnabled,true);

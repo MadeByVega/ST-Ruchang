@@ -1,5 +1,5 @@
-import {parseDate,parseSceneClock,validDate,fingerprint} from './timeline.js?v=0.1.28';
-import {simulateWeather} from './weather.js?v=0.1.28';
+import {parseDate,parseSceneClock,validDate,fingerprint} from './timeline.js?v=0.1.29';
+import {simulateWeather} from './weather.js?v=0.1.29';
 
 const safeName=value=>typeof value==='string'?value.trim().slice(0,80):'';
 const regionKey=value=>safeName(value).normalize('NFKC').toLocaleLowerCase();
@@ -212,7 +212,9 @@ export function deriveRegions(args,tools) {
    const identified=[];
    for(const item of list) {
     if(!item || typeof item!=='object')continue;const region=outdoorRegion(item.region||'');
-    const dest=ensure(region);setFact(dest,{...item,region},date);if(!identified.includes(dest.id))identified.push(dest.id);
+    // A single unlabelled reading does not move the current scene out of its city.
+    const current=!region && list.length===1 && active.length===1 ? states.get(active[0]) : null;
+    const dest=current || ensure(region);setFact(dest,{...item,region:dest.region},date);if(!identified.includes(dest.id))identified.push(dest.id);
    }
    if(identified.length)active=identified;
   }
@@ -257,7 +259,7 @@ export function deriveRegions(args,tools) {
    const climate=saved.climate && typeof saved.climate==='object' && lockApplies(saved.climate)?saved.climate:null;
    // When automatic weather is on, an unknown or hidden venue still uses the
    // default temperate simulation for a known story day; never invent a name.
-   const simulated=simulateWeather({date:target,time:selectedTime,location:{region,place:region?'':place,room:''},seed,weather,temperature,climate,fallbackClimate:world.get(regionKey(region))||original.climateHint||null,estimate:options.weatherAuto!==false && (!!(region||place||room||original.hasScene) || validDate(target))});
+   const simulated=simulateWeather({date:target,time:selectedTime,location:{region},seed,weather,temperature,climate,fallbackClimate:world.get(regionKey(region))||original.climateHint||null,estimate:options.weatherAuto!==false && (!!(region||place||room||original.hasScene) || validDate(target))});
    if(!weather && original.noRainDate!==null && original.noRainDate===observed && /雨|rain|storm/i.test(simulated.weather||'')){simulated.weather=null;simulated.simulated.weather=false;}
    const hasRegion=options.weatherRegion!==false,visibleRegion=hasRegion?region:'',visiblePlace=options.weatherPlace===false?'':place,visibleRoom=options.weatherPlace===false?'':room;
    const hideRegion=value=>hasRegion||!region?value:String(value||'').split(region).join('');

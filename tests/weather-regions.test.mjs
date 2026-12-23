@@ -44,6 +44,18 @@ test('明确天气温度优先，隐藏地名只发主场景，日历仍保留�
  assert.match(getWeatherPromptView({weather:roomOnly},'notice').actual,/^当前天候：上海：室内\d+℃。$/,'room temperature stands alone when outdoor is hidden');
 });
 
+test('无地名换楼、换房间不换室外天气，明确转晴或下雨仍能覆盖',()=>{
+ const extra={storyDate:'1037-05-27',storyTime:'申时',seed:'demo',options:{...options,weatherPlace:false}};
+ const lines=['地点：明月宫。','地点：星河府邸。','地点：藏经阁。','地点：客厅。'];
+ const outdoor=r=>[r.id,r.weather,r.temperature,r.temperatureMin,r.temperatureMax];
+ const first=outdoor(make(lines.slice(0,1),extra).current.regions[0]);
+ for(let end=2;end<=lines.length;end++)assert.deepEqual(outdoor(make(lines.slice(0,end),extra).current.regions[0]),first);
+ assert.equal(make([...lines,'窗外下雨了。'],extra).current.regions[0].weather,'雨');
+ assert.equal(make([...lines,'窗外下雨了。','雨过天晴。'],extra).current.regions[0].weather,'晴');
+ const city=make(['地点：青岛。','屋内很安静。'],{...extra,smartValidated:true,smart:[{index:2,weatherRegions:[{region:'',indoorTemperature:22}]}]}).current.regions[0];
+ assert.equal(city.region,'青岛');assert.equal(city.indoorTemperature,22);
+});
+
 test('明确多地按地区各显示一次，不需人名；名字变化不改变结果',()=>{
  const lines=['2026-01-03。北京下雨，上海晴。'];
  const a=make(lines,{names:{user:'甲',character:'乙'}}),b=make(lines,{names:{user:'新名字',character:'另一张卡'}});

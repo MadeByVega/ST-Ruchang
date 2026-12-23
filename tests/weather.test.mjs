@@ -14,6 +14,28 @@ test('同一城市及种子与时刻稳定，场所和房间不改变室外天�
     assert.notEqual(a.temperature, sim({seed:'chat-2'}).temperature);
 });
 
+test('全天同一地区只取一种天气；时辰只改变气温，雨雪温度仍然相容', () => {
+    const days = new Set();
+    for (const location of [{}, {region:'北京'}, {region:'首尔'}, {region:'悉尼'}]) {
+        for (let i=1; i<=28; i++) {
+            const date='1037-05-'+String(i).padStart(2,'0');
+            const at=time=>simulateWeather({date,time,location,seed:'demo',estimate:true});
+            const first=at(null);
+            days.add(first.weather);
+            for (const time of [...Array.from({length:24},(_,h)=>String(h).padStart(2,'0')+':00'),'申时三刻','子时','酉时']) {
+                const r=at(time);
+                assert.equal(r.weather,first.weather,date+' '+time);
+                assert.deepEqual([r.temperatureMin,r.temperatureMax],[first.temperatureMin,first.temperatureMax]);
+                assert.ok(r.temperature>=r.temperatureMin && r.temperature<=r.temperatureMax);
+                if(r.weather==='雨')assert.ok(r.temperature>0);
+                if(r.weather==='雷雨')assert.ok(r.temperature>5);
+                if(r.weather==='雪')assert.ok(r.temperature<=0);
+            }
+        }
+    }
+    assert.ok(days.size>1);
+});
+
 test('季节和南北半球、昼夜有差异，邻日保持平滑', () => {
     const seoulWinter = sim({date:'2026-01-15'}).temperature;
     const seoulSummer = sim({date:'2026-07-15'}).temperature;
