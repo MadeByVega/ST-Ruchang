@@ -5,6 +5,25 @@ const options={enabled:true,weatherEnabled:true,weatherAuto:true,weatherRegion:t
 const make=(messages,extra={})=>deriveWeatherEngine({messages:messages.map(m=>typeof m==='string'?{mes:m}:m),storyDate:'2026-01-03',storyTime:'19:15',seed:'region-test',options,...extra});
 const region=(day,name)=>day.regions.find(x=>x.region===name);
 
+test('过去的雨天不改变当前晴雨，状态栏阴闷和后续真实降雨能更新下一轮提示',()=>{
+ const opts={options:{...options,weatherRegion:false,weatherPlace:false,weatherIndoor:false}};
+ const view=lines=>{
+  const weather=make(['2026-01-03。地点：青岛。天气：阴。',...lines],opts).current;
+  return getWeatherPromptView({weather,settings:opts.options},'notice').actual;
+ };
+ for(const line of ['那只猫是从雨天里抱回来的。','他喜欢雨天。','他讲起了那个雪天。','昨日的大雨冲坏了小桥。','掌声如同一场大雨。']) {
+  assert.match(view([line]),/当前场景：阴/,line);
+ }
+ const now='NOW｜书房·2026/1/3 19:15·室外18.6℃阴闷室内23℃';
+ const story=['那只猫是从雨天里抱回来的。\n'+now];
+ assert.match(view(['天气：晴。',now]),/当前场景：阴，室外18.6℃/);
+ assert.match(view(story),/当前场景：阴，室外18.6℃/);
+ assert.match(view([...story,'外头下大雨了。']),/当前场景：大雨/);
+ assert.match(view([...story,'外头下大雨了。','雨过天晴。']),/当前场景：晴/);
+ assert.match(view(['今天是雨天。']),/当前场景：雨/);
+ assert.match(view(['天气：晴。','他心情阴闷。']),/当前场景：晴/);
+});
+
 test('旧校正不创建额外地区；原地点回来仍能命中，单个旧地区可兜底',()=>{
  const manual={user:{location:{region:'北京'},weather:{value:'雪'}},character:{location:{region:'上海'}},other:{location:{region:'东京'}}};
  const original=structuredClone(manual);

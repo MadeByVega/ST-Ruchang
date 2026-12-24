@@ -1,7 +1,7 @@
-import {deriveRegions,weatherRegionId} from './weather-regions.js?v=0.1.29';
-export {weatherRegionId} from './weather-regions.js?v=0.1.29';
-import {parseDate, parseSceneClock, messagesHash, validDate} from './timeline.js?v=0.1.29';
-import {simulateWeather} from './weather.js?v=0.1.29';
+import {deriveRegions,weatherRegionId} from './weather-regions.js?v=0.1.30';
+export {weatherRegionId} from './weather-regions.js?v=0.1.30';
+import {parseDate, parseSceneClock, messagesHash, validDate} from './timeline.js?v=0.1.30';
+import {simulateWeather} from './weather.js?v=0.1.30';
 
 const clean=v=>typeof v==='string' ? v.trim().slice(0,80) : '';
 const absent=/回忆|回想|想起|曾经|曾在|曾去|曾到|以前|从前|早年|当年|往事|梦见|梦中|做梦|计划|打算|准备(?:去|到|在|前往)|想去|(?:没有|并未|不|未曾|尚未|如果|假如)(?:在|到达|来到|抵达|去|前往)|将来|天气预报|预报|预计|预测|明天(?:去|到|会|要|见)|电话|视频通话|短信|出生|原籍|remembered|recalled|flashback|dream(?:ed|ing)?|planned|want to|born in|next (?:day|week)|tomorrow|phone|called|texted/i;
@@ -176,6 +176,21 @@ function applyFact(p, fact, date) {
     if (fact.climateHint && p.region) p.climateHint=fact.climateHint;
     if (fact.region||fact.place||fact.room) {p.hasScene=true;p.sceneFallback=false;p.sceneFallbackRegion='';p.sceneFallbackPlace='';p.sceneHiddenPlace=false;}
 }
+// A weather word in a memory, preference or comparison is not an observation.
+// Keep the clause for location and temperature; only reject the incidental match.
+function observedSky(s) {
+    const match=s.match(weatherPattern);
+    if (!match) {
+        // Compact status lines may put the sky directly between two temperatures.
+        return /(?:天气|天色|天空|窗外|室外|户外|外面|天候|℃|°C|[｜|])\s*[：:]?\s*(?:有些|有点|很)?阴闷|^\s*阴闷\s*$/i.test(s) ? '阴' : null;
+    }
+    const before=s.slice(0,match.index).split(/[。！？；\n]/).at(-1), after=s.slice(match.index+match[0].length);
+    if (/(?:那天|那年|上次|去年|昨天|昨日|当初|那场|那次|那个|还记得|记不记得|记得当时|喜欢|讨厌|害怕|盼着|要是|如果|假如|仿佛|如同|犹如|就像|像是)[^。！？；，,｜|]{0,10}$/.test(before)
+        && !/(?:此刻|现在|眼下|今天|如今)[^。！？；，,｜|]{0,6}$/.test(before)) return null;
+    if (/^(?:雨天|雪天|雾天|晴天|阴天)$/.test(match[0]) && !/(?:今天|今日|现在|此刻|眼下|这会儿|窗外|外面|屋外|天气|天候|室外|户外|[｜|]|℃|°C)\s*(?:[:：]|又是|还是|依然是|仍是|正是|是|转为|变成了)?\s*$/i.test(before)
+        && !(before.trim()==='' && /^(?:$|[\s。！”」】\]｜|·]|\d)/.test(after))) return null;
+    return match[0];
+}
 function factOf(s) {
     const cities=[...s.matchAll(cityPattern)].filter(m=>{
         const name=m[0],i=m.index,before=s.slice(0,i),after=s.slice(i+name.length);
@@ -202,7 +217,7 @@ function factOf(s) {
     const foreignWeather=!city&&[...s.matchAll(cityPattern)].some(m=>/^(?:的)?(?:天气|气温|温度|晴天|阴天|下雨|下雪|雨停)/i.test(s.slice(m.index+m[0].length)));
     const noRain=!foreignWeather&&/雨停|停止下雨|不再下雨|(?:没|没有|未|不)(?:有)?(?:下|在下)?雨|not (?:raining|snowing)/i.test(s);
     const shortWeather=s.match(/(?:^|[｜|\s]|天气[：:]\s*)(晴|阴|雨|雪|雾)(?=$|[｜|\s\]】])/);
-    const weather=foreignWeather?null:/雨过天晴|转晴|放晴/i.test(s)?'晴':noRain?null:/(?:下起了?雨|下雨了|突如其来的雨|(?:雨点|雨滴).{0,12}(?:砸|落|打|拍|敲))/.test(s)?'雨':s.match(weatherPattern)?.[0]||shortWeather?.[1]||null;
+    const weather=foreignWeather?null:/雨过天晴|转晴|放晴/i.test(s)?'晴':noRain?null:/(?:下起了?雨|下雨了|突如其来的雨|(?:雨点|雨滴).{0,12}(?:砸|落|打|拍|敲))/.test(s)?'雨':observedSky(s)||shortWeather?.[1]||null;
     const regionalClimate=regionClimateOf(s);
     return {region:city,place:roomPattern.test(place)?'':place,room,leaveRoom,departure,weather,noRain,temperature:foreignWeather?null:tempOf(s),indoorTemperature:indoorOf(s),climateHint:regionalClimate?.type||climateHintOf(s),climateRegion:regionalClimate?.region||''};
 }
