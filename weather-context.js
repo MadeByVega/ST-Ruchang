@@ -1,7 +1,7 @@
-import {deriveRegions,weatherRegionId} from './weather-regions.js?v=0.1.31';
-export {weatherRegionId} from './weather-regions.js?v=0.1.31';
-import {parseDate, parseSceneClock, messagesHash, validDate} from './timeline.js?v=0.1.31';
-import {simulateWeather} from './weather.js?v=0.1.31';
+import {deriveRegions,weatherRegionId} from './weather-regions.js?v=0.1.32';
+export {weatherRegionId} from './weather-regions.js?v=0.1.32';
+import {parseDate, parseSceneClock, messagesHash, validDate} from './timeline.js?v=0.1.32';
+import {simulateWeather} from './weather.js?v=0.1.32';
 
 const clean=v=>typeof v==='string' ? v.trim().slice(0,80) : '';
 const absent=/回忆|回想|想起|曾经|曾在|曾去|曾到|以前|从前|早年|当年|往事|梦见|梦中|做梦|计划|打算|准备(?:去|到|在|前往)|想去|(?:没有|并未|不|未曾|尚未|如果|假如)(?:在|到达|来到|抵达|去|前往)|将来|天气预报|预报|预计|预测|明天(?:去|到|会|要|见)|电话|视频通话|短信|出生|原籍|remembered|recalled|flashback|dream(?:ed|ing)?|planned|want to|born in|next (?:day|week)|tomorrow|phone|called|texted/i;
@@ -77,21 +77,34 @@ function indoorOf(s) {const m=s.match(/(?:室内|屋里|房间内|房间里|indo
 // Accept arbitrary fictional names only where the text marks a location field or
 // uses a structured scene line. Free prose must contain a bounded place form.
 function markedLocation(s) {
-    const labelled=s.match(/(?:地点|位置|所在地)\s*[：:]\s*([^｜|\s，,。；;！!\]】]+)/);
+    const labelled=s.match(/(?:地点|位置|所在地)\s*[：:]\s*([^｜|\s，,。；;！!\]】]+)/)||s.match(/(?:^|[\s｜|>】])(?:地点|位置|所在地|所在|当前位置|当前地点)\s*[｜|]\s*([^｜|\s，,。；;！!\]】<]+)/);
     const now=/^\s*(?:NOW\s*[｜|：:]\s*)?\[?\s*(?:场景\s*[｜|：:]\s*)?/i;
     const body=s.replace(now,'').replace(/\]\s*$/,'').trim();
     const fields=body.split(/[｜|]/).map(x=>x.trim());
-    const structured=/^\s*NOW\s*[｜|：:]/i.test(s)||/^\s*\[?场景\s*[｜|：:]/.test(s)||
-        (fields.length>1&&/(?:\d|年|月|日|时|晴|阴|雨|雪|云|天气|气温)/.test(fields[1]));
+    // An unmarked "name｜value" row is a scene line only when the value is a real date or
+    // weather reading. Status rows such as "欲望｜35/100" or "待办｜明日交稿" are not places.
+    const sceneMeta=/^\d{4}[年/.-]\d{1,2}|(?:^|[^\d/])\d{1,2}\s*[/.-]\s*\d{1,2}(?![\d%/])|\d{1,2}\s*月\s*\d{1,2}\s*[日号]?|[\d一二三四五六七八九十百千元正]+年|[正一二三四五六七八九十冬腊]{1,2}月(?:初|十|廿)|^(?:晴|阴|多云|小雨|中雨|大雨|暴雨|雷雨|细雨|雨|雪|雾)|天气|气温|室[内外]|-?\d{1,2}(?:\.\d+)?\s*(?:℃|°)/;
+    // The first field of such a row must not be a status label, a day count or a time of day; a
+    // two-field row also needs a place-shaped name (城/市/宫/店…) or a known city.
+    const labelRow=/^(?:日期|时间|时刻|当前时间|今日|备注|日程|行程|安排|姓名|名字|角色|人物|对象|关系|身份|事件|标题|提醒|天气|气温|温度|体温|心情|状态|好感度?|生日|纪念日|经期|月经|周期|孕期|倒计时|计划|约会|任务|待办|进度|剧情进度|上次|下次|最近|第[\d一二三四五六七八九十百]+[天日章幕回话集]|(?:周|星期|礼拜)[一二三四五六日天])/;
+    const placeLike=value=>/(?:市|城|州|郡|镇|村|岛|区|县|省|国|都|京|港|宫|殿|府|馆|楼|阁|院|寺|园|山|湖|海|街|路|站|店|家|室|厅|房|宅|公寓|星)(?:$|[·>＞-])/.test(value)||(value.match(cityPattern)||[]).length>0;
+    const marked=/^\s*NOW\s*[｜|：:]/i.test(s)||/^\s*\[?场景\s*[｜|：:]/.test(s);
+    const head=(fields[0]||'').split(/\s+/)[0];
+    const generic=!marked&&fields.length>1&&!/%/.test(fields[1])&&sceneMeta.test(fields[1])&&!labelRow.test(head)&&!timePattern.test(head)&&(placeLike(head)||fields.length>2&&fields.slice(1).some(field=>/晴|阴|雨|雪|雾|多云|℃|°|气温|天气/.test(field)));
+    const structured=marked||generic;
+    // A bracketed heading such as 【云港市】4月13日 细雨 names the scene when a date or weather follows it.
+    const bracket=s.match(/^\s*[【\[]\s*([^【】\[\]\s｜|:：]{2,30})\s*[】\]]\s*(\S.*)$/);
+    const bracketed=bracket&&placeLike(bracket[1])&&!labelRow.test(bracket[1])&&sceneMeta.test(bracket[2].trim())?bracket[1]:'';
     const isLocationToken=value=>/^[\u4e00-\u9fa5A-Za-z0-9'·>＞-]{2,60}$/.test(value)&&
         !/^(?:我|你|他|她|我们|他们|她们)/.test(value)&&
         !/(?:进入|走进|离开|走出|赶出|请出|站在|坐在|躺在|走到|来到|到达|回到|抵达|等候|奔跑|打算|准备|想去|计划|回忆|电话|天气|温度|时间|现在|此刻|明天|今天|场景|路线|通往|前往|经过|走向|指令)/.test(value)&&
         !/^(?:\d|[子丑寅卯辰巳午未申酉戌亥]时|晴(?:天|朗)?$|阴(?:天)?$|雨(?:天)?$|雪(?:天)?$|雾(?:天)?$|多云$|气温$|地点$|位置$)/.test(value)&&
+        !/^(?:[小中大暴细毛阵雷冻]{1,2}(?:雨|雪)|雷阵雨|雨夹雪|大雾|浓雾|雾霾|霾)$/.test(value)&&
         !/(?:\d|[一二三四五六七八九十百元]+)年/.test(value);
-    const first=structured?fields.map(field=>field.split(/\s+/)[0]).find(isLocationToken)||'':'';
+    const first=marked?fields.map(field=>field.split(/\s+/)[0]).find(isLocationToken)||'':generic&&isLocationToken(head)?head:'';
     const prose=s.match(/(?:在|位于|身处|来到|抵达)\s*([\u4e00-\u9fa5]{2,12}·[\u4e00-\u9fa5]{1,12})(?=$|[\s，,。；;！!、｜|])/)
         ||s.match(/(?:在|位于|身处|来到|抵达)\s*([\u4e00-\u9fa5A-Za-z0-9·'-]{2,24}?(?:府邸|宫|殿|府|宅|馆|院|站|园|楼|阁)(?:[·>＞-][\u4e00-\u9fa5A-Za-z0-9·>＞'-]{1,30})?)(?=$|[\s，,。；;！!、｜|])/);
-    const value=labelled?.[1]||first||prose?.[1]||'';
+    const value=labelled?.[1]||bracketed||first||prose?.[1]||'';
     if(!isLocationToken(value))return null;
     // Preserve hyphens in names unless the preceding part is a known venue
     // or region form. Dots and angle brackets also occur in scene chains.

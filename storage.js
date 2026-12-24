@@ -1,5 +1,5 @@
-export { parseAboCard } from './abo-card.js?v=0.1.31';
-export { detectAboStory, detectProfileScent, extractAboTableSchema } from './abo-story.js?v=0.1.31';
+export { parseAboCard } from './abo-card.js?v=0.1.32';
+export { detectAboStory, detectProfileScent, extractAboTableSchema } from './abo-story.js?v=0.1.32';
 export const defaults = { enabled:true,advancedMode:false,timeEnabled:true,dateMode:'notice',dateTemplate:'当前剧情日期：{内容}。',calendarEnabled:true,cycleEnabled:true,barEnabled:true,storyCardEnabled:false,remindersEnabled:true,injectEnabled:true,smartEnabled:false,smartAutoEnabled:false,smartProfileId:'',smartModels:{},readMemoryPlugins:false,personaSharing:false,onboardingDone:false,weatherEnabled:true,weatherAuto:true,weatherRegion:true,weatherPlace:false,weatherCondition:true,weatherTempEnabled:true,weatherTemperature:true,weatherIndoor:true,weatherInject:true,weatherMode:'notice',weatherTemplate:'',anniversaries:{enabled:true,mode:'notice',customInstruction:''} };
 export function globalData(context) {
     const root=context.extensionSettings;
@@ -18,6 +18,8 @@ export function cycleData(context, persona) {
     if (shared && global.personas[persona]==null) {
         const initial=structuredClone(local.cycle || {});
         if(initial.pregnancy && typeof initial.pregnancy==='object')initial.pregnancy.conceivedDate=null;
+        // A new shared record has not received any scheme yet; a bound scheme is applied to it afresh.
+        delete initial.schemeSync;delete initial.pregnancyOffPending;
         const opts=settings(context);
         if(opts.advancedMode!==true && opts.aboMode!==true){delete initial.kind;delete initial.specialProfiles;delete initial.abo;}
         else if(initial.abo && typeof initial.abo==='object') {const {mark,suppressant,manual,inferredAnchorDate,autoRules,storyPhase,roleManual,...preferences}=initial.abo;initial.abo=preferences;}

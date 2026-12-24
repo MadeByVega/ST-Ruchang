@@ -21,8 +21,8 @@ test('记忆补充默认不读，缓存及事件刷新有界，手动日期和�
   .replace("'/script.js'",`'data:text/javascript,export%20function%20isGenerating()%7Breturn%20false%7D'`)
   .replace("'/scripts/group-chats.js'",`'data:text/javascript,export%20const%20is_group_generating%3Dfalse'`)
   .replace(/'\.\/ui\.js\?v=[^']+'/,`'data:text/javascript,export%20function%20mountUI(api)%7BglobalThis.__memoryHostApi%3Dapi%3Breturn%20%7Brefresh()%7B%7D%7D%7D'`)
-  .replace("'./memory-source.js?v=0.1.31'",`'data:text/javascript,export%20function%20readMemoryScene(c)%7Breturn%20globalThis.__memoryProbe(c)%7D'`);
- for(const name of ['cycle-schemes.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.31'`,`'${new URL('../'+name+'?v=0.1.31',import.meta.url).href}'`);
+  .replace("'./memory-source.js?v=0.1.32'",`'data:text/javascript,export%20function%20readMemoryScene(c)%7Breturn%20globalThis.__memoryProbe(c)%7D'`);
+ for(const name of ['cycle-schemes.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.32'`,`'${new URL('../'+name+'?v=0.1.32',import.meta.url).href}'`);
  await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
  const api=globalThis.__memoryHostApi, emit=(type,revision,chatId='a')=>listeners[type]({type,detail:{type:'scene',revision,chatId}});
  assert.equal(api.getState().settings.readMemoryPlugins,false);assert.equal(reads,0);

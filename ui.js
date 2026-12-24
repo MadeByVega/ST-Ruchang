@@ -1,10 +1,10 @@
 // 潮汐月信 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.31';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.32';
 // 命名空间读取可选导出（如 DEFAULT_LACTATION_DESCRIPTION）：周期模块未提供时不影响加载
-import * as cycleModule from './cycle.js?v=0.1.31';
+import * as cycleModule from './cycle.js?v=0.1.32';
 // 命名空间导入：主线的 sceneWeatherPeople 只用于显示分组；缺失时按各人原地区分组。
 // hasSeparateOutdoorScenes(people) 判断这一批人是否确认异地；缺失时只按真实地区保守判断
-import * as weatherContext from './weather-context.js?v=0.1.31';
+import * as weatherContext from './weather-context.js?v=0.1.32';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -189,6 +189,14 @@ const MODULES = [
 ];
 // 更新日志：随插件内置，离线可看；新版本在最前，每版几句用户能懂的话
 export const CHANGELOG = [
+    ['0.1.32', [
+        '周期页顶部多了“方案”：设好“我的默认”，换角色卡也沿用；个别卡可以单独选一套，切卡时模式和设置自动跟着换，日期和孕期按聊天各记各的。',
+        '可以设“首次起点”：填每月几号，新开局就从剧情今天往前最近的那天算起，之后照周期推算。',
+        '新手引导改成一屏设好默认周期，不用先填剧情日期；也可以跳过直接用默认值。',
+        '三个页面重新排了顺序：先看今天的情况，再是常用操作，设置放后面。“告诉角色”各处都收成一行，点开才是方式和模板；周期模式收进“方案”里，阶段描述和随机反应收进“阶段与反应”；设置页开关分成总开关、功能和聊天里显示三组。',
+        '状态栏里的“失控｜20%”“待办｜…”这类数值不再被当成地区；“地点｜”“所在｜”和“【云港市】”这样的写法也能认出地点。',
+        '生日、纪念日、上次见面、经期这类别的日子，不再把剧情今天改掉。',
+    ]],
     ['0.1.31', [
         '雨停后，细栏和日历会显示“雨停”，不再只剩温度。后续明确转晴、转阴或重新下雨时继续跟随剧情。',
     ]],
@@ -1192,6 +1200,23 @@ export function mountUI(api) {
         d.addEventListener('toggle', () => { if (d.open) ui.folds.add(key); else ui.folds.delete(key); });
         return d;
     }
+    // “告诉角色”在各页统一收成一行：摘要写着现在怎么说，点开才是开关、方式和模板。
+    // 内容照常建好，点开、收起不重建，正在输入的模板不丢
+    function tellFold(key, value, ...body) {
+        const d = el('details', { class: 'rc-fold rc-tell-fold', open: ui.folds.has(key), 'data-tell': key },
+            el('summary', { class: 'rc-tell-sum' }, el('span', { class: 'rc-tell-k', text: '告诉角色' }), el('span', { class: 'rc-tell-v', text: value })),
+            el('div', { class: 'rc-fold-body' }, body));
+        d.addEventListener('toggle', () => { if (d.open) ui.folds.add(key); else ui.folds.delete(key); });
+        return d;
+    }
+    // 周期“告诉角色”的摘要与内容：不告诉时只写不告诉；四种周期页共用
+    function cycleTell(c, extra = null) {
+        const cMode = c.mode || 'notice', labels = cycleModeLabels();
+        return el('div', { class: 'rc-card rc-tell' },
+            tellFold('tell:cycle', labels[cMode] || labels.notice,
+                modeBlock('cycle', cMode, t => api.updateCycle({ templates: withTemplate(c.templates, cMode, t) }), labels),
+                extra));
+    }
     // 带懒加载的折叠：只在展开时构建内容（诊断等较重的内容用它）
     function lazyFold(key, title, build, cls = '') {
         const open = ui.folds.has(key);
@@ -1728,11 +1753,13 @@ export function mountUI(api) {
     function dateTell() {
         const date = dateModeOf(S());
         return el('div', { class: 'rc-tell-block rc-date-tell' },
-            toggle('告诉角色日期', date === 'notice', v => {
-                const m = v ? 'notice' : 'off';
-                if (m !== date) switchMode('date', m, v ? '告诉角色日期' : '不告诉角色日期');
-            }),
-            date === 'notice' ? lazyFold('date-tpl', '日期模板', () => templateEditor('date', 'notice', t => api.updateSettings({ dateTemplate: t }), '日期模板'), 'rc-date-tpl-fold') : null);
+            tellFold('tell:date', date === 'notice' ? '会告诉' : '不告诉',
+                toggle('告诉角色日期', date === 'notice', v => {
+                    const m = v ? 'notice' : 'off';
+                    if (m !== date) switchMode('date', m, v ? '告诉角色日期' : '不告诉角色日期');
+                }),
+                date === 'notice' ? el('div', { class: 'rc-mode rc-date-tpl' }, el('div', { class: 'rc-sub', text: '日期模板' }),
+                    templateEditor('date', 'notice', t => api.updateSettings({ dateTemplate: t }), '日期模板')) : null));
     }
     // ---------- 天候（日历页里的折叠入口，不另开页） ----------
     // 月历一次取整月（宿主按聊天与月份缓存）；没有该接口时退回逐日读取
@@ -2050,11 +2077,17 @@ export function mountUI(api) {
         const sws = WEATHER_SWITCHES.map(([k, t]) => { const n = toggle(t, s[k] !== false, v => setS({ [k]: v })); n.setAttribute('data-k', k); return n; });
         // 告诉角色：旧的“不告诉”（weatherMode:'player'）显示为关；打开时一并改为“仅告知”，关闭只写 weatherInject，原发送方式保留
         const tellOn = s.weatherInject !== false && mode !== 'player';
+        // 显示哪些：摘要列出现在显示的项，点开才是开关；常用的“校正”留在上面各地区行里
+        const shown = [...WEATHER_SWITCHES.filter(([k]) => s[k] !== false).map(([, t]) => t), master ? '温度' : ''].filter(Boolean);
+        const show = el('details', { class: 'rc-fold rc-tell-fold rc-wx-show', open: ui.folds.has('wx-show') },
+            el('summary', { class: 'rc-tell-sum' }, el('span', { class: 'rc-tell-k', text: '显示' }), el('span', { class: 'rc-tell-v', text: shown.join(' · ') || '都不显示' })),
+            el('div', { class: 'rc-fold-body' }, el('div', { class: 'rc-toggles rc-wx-toggles' }, sws), temps));
+        show.addEventListener('toggle', () => { if (show.open) ui.folds.add('wx-show'); else ui.folds.delete('wx-show'); });
         return el('div', { class: 'rc-tell-block rc-wx-settings', role: 'group', 'aria-label': '天候设置' },
-            el('div', { class: 'rc-toggles rc-wx-toggles' }, sws),
-            temps,
-            toggle('告诉角色天候', tellOn, v => setS(!v ? { weatherInject: false } : mode === 'player' ? { weatherInject: true, weatherMode: 'notice' } : { weatherInject: true })),
-            tellOn ? modeBlock('weather', mode, t => api.updateSettings({ weatherTemplate: t }), withoutPlayer(WEATHER_MODE_LABELS), '怎么告诉角色') : null);
+            show,
+            tellFold('tell:weather', tellOn ? WEATHER_MODE_LABELS[mode] : '不告诉',
+                toggle('告诉角色天候', tellOn, v => setS(!v ? { weatherInject: false } : mode === 'player' ? { weatherInject: true, weatherMode: 'notice' } : { weatherInject: true })),
+                tellOn ? modeBlock('weather', mode, t => api.updateSettings({ weatherTemplate: t }), withoutPlayer(WEATHER_MODE_LABELS), '怎么告诉角色') : null));
     }
     function weatherFold(story, month) {
         const date = ui.selected && ui.selected !== story ? ui.selected : null;
@@ -2270,9 +2303,10 @@ export function mountUI(api) {
             const annMode = ann.mode || 'notice';
             const annOn = ann.enabled !== false && annMode !== 'player';
             list.appendChild(el('div', { class: 'rc-tell-block rc-ann-tell' },
-                toggle('告诉角色纪念日', annOn, v => setS({ anniversaries: { ...ann, enabled: v, ...(v && annMode === 'player' ? { mode: 'notice' } : {}) } })),
-                annOn ? modeBlock('anniversaries', annMode,
-                    t => api.updateSettings({ anniversaries: { ...ann, templates: withTemplate(ann.templates, annMode, t) } }), withoutPlayer(MODE_LABELS), '怎么告诉角色') : null));
+                tellFold('tell:anniversaries', annOn ? (MODE_LABELS[annMode] || MODE_LABELS.notice) : '不告诉',
+                    toggle('告诉角色纪念日', annOn, v => setS({ anniversaries: { ...ann, enabled: v, ...(v && annMode === 'player' ? { mode: 'notice' } : {}) } })),
+                    annOn ? modeBlock('anniversaries', annMode,
+                        t => api.updateSettings({ anniversaries: { ...ann, templates: withTemplate(ann.templates, annMode, t) } }), withoutPlayer(MODE_LABELS), '怎么告诉角色') : null)));
             out.push(list);
         }
         return out;
@@ -2292,7 +2326,7 @@ export function mountUI(api) {
             return el('div', { class: 'rc-anchor' },
                 el('button', { type: 'button', class: 'rc-datefield', 'aria-expanded': 'false', 'aria-label': label,
                     onclick: () => { const p = ymdParts(saved || story); ui.anchor = { m: p.m, d: p.d, key }; refresh(); } },
-                    el('span', { class: 'rc-field-label', text: `${label} ${shortDate(saved) || '未填'}` }),
+                    el('span', { class: 'rc-field-label', text: `${label} ${shortDate(saved) || (toDays(c.initialAnchorDate) != null ? `未填 · 从 ${shortDate(c.initialAnchorDate)} 起算` : '未填')}` }),
                     el('span', { class: 'rc-datefield-icon', 'aria-hidden': 'true', text: '▾' })));
         }
         const part = (k, name) => el('input', { class: 'rc-input rc-ymd-' + k, type: 'text', inputmode: 'numeric', maxlength: '2', 'aria-label': name, placeholder: name, value: a[k] ?? '',
@@ -2314,6 +2348,16 @@ export function mountUI(api) {
                 saved ? btn('清除', () => actC(async () => { await write(null); ui.anchor = null; }, '已清除'), 'rc-link') : null,
                 story ? btn('剧情今天', () => save(story), 'rc-ghost', '使用剧情今天') : btn('去设剧情日', goStory, 'rc-ghost'),
                 btn('取消', () => { ui.anchor = null; refresh(); }, 'rc-ghost')));
+    }
+    // 首次起点：留空自动；填几号时，没填经期日的聊天从剧情今天往前最近的那天算起，定下后不随日子挪动。旧宿主不支持时不显示
+    function firstStartField(c) {
+        if (!planReady() || isChar()) return null;
+        const day = Number.isInteger(c.firstStartDay) && c.firstStartDay >= 1 && c.firstStartDay <= 31 ? c.firstStartDay : null;
+        const input = el('input', { class: 'rc-input rc-num', type: 'number', min: '1', max: '31', step: '1', inputmode: 'numeric', placeholder: '自动', 'aria-label': '首次起点（每月几号）', value: day ?? '',
+            onchange: e => { const raw = String(e.target.value ?? '').trim(); const v = raw === '' ? null : clampNum(raw, 1, 31, null); e.target.value = v ?? ''; if (v !== day) setC({ firstStartDay: v }); } });
+        return el('div', { class: 'rc-first-start' },
+            field('首次起点（每月几号）', input, 'rc-preg-prob'),
+            el('small', { class: 'rc-hint', text: day ? `没填经期日时，从剧情今天往前最近的 ${day} 号算起，之后照周期推算。` : '留空就自动安排。' }));
     }
     // 起始日字段（经期开始、特殊周期首阶段开始共用）：草稿 ui.anchor 带 key，只在同一字段上展开，换类型或档案即收起
     // auto：未手填时显示的自动起点（只显示，不写入）；follow：清除手填后恢复跟随；extra(a, save)：展开时附加的一行（如 ABO 的“距下次几天”）
@@ -2405,17 +2449,18 @@ export function mountUI(api) {
                 el('small', { class: 'rc-hint', text: '周期未开启。' }),
                 toggle('开启周期', false, v => setS({ cycleEnabled: v })))];
         }
-        // 页顶：周期模式（常规/进阶/ABO 平级单选）；页底：共享周期与我的方案（只和周期有关，从设置页移到这里）
-        const mode = cycleModeCard(), share = shareCard();
+        // 页顶：周期方案（默认 / 本卡 / 管理，收起时一行）与周期模式；旧宿主没有方案绑定时，共享与我的方案仍在页底
+        // 有方案时周期模式跟着方案，收在“方案”里；旧宿主仍在页顶单独一张
+        const plan = planCard(), mode = plan ? null : cycleModeCard(), share = plan ? null : shareCard();
         const head = ownerCard();
         // 双人档案里当前档案关闭：只留模式、档案选择与开关；关闭不清记录，再开即恢复
-        if (head && !profileOn(ownerOf(state), C())) return [mode, head, share];
+        if (head && !profileOn(ownerOf(state), C())) return [plan, mode, head, share].filter(Boolean);
         const body = renderCycleBody();
-        return [mode, head, ...body, share].filter(Boolean);
+        return [plan, mode, head, ...body, share].filter(Boolean);
     }
     // 周期模式：常规、进阶、ABO 同一组单选，一次 updateSettings 原子写入；不改角色档案开关，不清任何记录。
     // 常规只关掉当前开着的那个（旧档 aboMode 未写过时保持未写，再选进阶仍是旧版混合类型）
-    function cycleModeCard() {
+    function cycleModeCard(inline = false) {
         const cur = aboOnly() ? 'abo' : adv() ? 'advanced' : 'regular';
         const labels = Object.fromEntries(Object.entries(CYCLE_MODE_LABELS).filter(([k]) => k !== 'abo' || aboReady()));
         const pickMode = k => {
@@ -2431,7 +2476,7 @@ export function mountUI(api) {
         };
         const note = cur === 'abo' ? 'ABO：玩家和当前角色各自选身份，分别记录。'
             : cur === 'advanced' ? '进阶：可为当前角色卡单独记录周期，并自定义阶段。' : '只记录玩家的常规周期。';
-        return el('div', { class: 'rc-card rc-cycle-mode', 'data-mode': cur },
+        return el('div', { class: (inline ? 'rc-plan-mode ' : 'rc-card ') + 'rc-cycle-mode', 'data-mode': cur },
             optRow('周期模式', cur, labels, pickMode, 'rc-mode-opt'),
             el('small', { class: 'rc-hint rc-mode-note', text: note }));
     }
@@ -2442,6 +2487,89 @@ export function mountUI(api) {
             toggle('同一玩家人设共享周期', !!s.personaSharing, v => setS({ personaSharing: v }), '换角色或聊天时沿用同一玩家人设的周期。'),
             dual() ? el('small', { class: 'rc-hint rc-share-owner', text: `共享只管玩家的周期；方案作用于正在编辑的${profileName(ownerOf(state))}。` }) : null,
             schemeBlock());
+    }
+    // ---------- 周期方案：我的默认、当前角色卡、管理方案 ----------
+    // 宿主 state.cycleBinding={source:'card'|'default'|'none',schemeName,defaultId,defaultName,cardId,cardName,cardAvailable}，
+    // state.cycleSchemeAll=[{id,name,mode,defaults,cards}]。普通卡跟随默认，专属卡优先；换方案只换偏好，日期与孕期记录留在各自聊天
+    const bindingOf = () => (state?.cycleBinding && typeof state.cycleBinding === 'object' ? state.cycleBinding : null);
+    const allSchemesOf = () => (Array.isArray(state?.cycleSchemeAll) ? state.cycleSchemeAll.filter(x => x && typeof x.id === 'string') : []);
+    const schemeModeText = m => (m === 'legacy' ? CYCLE_MODE_LABELS.advanced : CYCLE_MODE_LABELS[m] || '');
+    const planReady = () => !!bindingOf() && typeof api.setDefaultCycleScheme === 'function' && typeof api.setCardCycleScheme === 'function';
+    function planSummary(b) {
+        if (b.source === 'card') return `本卡专属「${str(b.cardName)}」`;
+        if (b.source === 'default') return `跟随默认「${str(b.defaultName)}」`;
+        return '未设默认';
+    }
+    function planReach(b) {
+        if (b.source === 'card') return `这张卡用「${str(b.cardName)}」，这里的改动只存进它。日期和孕期按聊天各记各的。`;
+        if (b.source === 'default') return `跟随默认「${str(b.defaultName)}」，这里的改动会同步到所有跟随默认的卡。`;
+        return S().personaSharing ? '还没设默认，改动跟随同一玩家人设。' : '还没设默认，改动只在这个聊天。';
+    }
+    function planCard() {
+        if (!planReady()) return null;
+        const b = bindingOf(), open = !!ui.planOpen, chat = !!state?.weatherChatKey;
+        const head = el('button', { type: 'button', class: 'rc-btn rc-plan-head', 'aria-expanded': String(open), 'aria-label': `周期方案：${planSummary(b)}`,
+            onclick: () => { ui.planOpen = !open; ui.bindPick = null; refresh(); } },
+            el('span', { class: 'rc-plan-k', text: '方案' }),
+            el('span', { class: 'rc-plan-v', text: [planSummary(b), aboOnly() ? 'ABO' : adv() ? '进阶' : '常规'].join(' · ') }),
+            el('span', { class: 'rc-plan-go', 'aria-hidden': 'true', text: open ? '‹' : '›' }));
+        if (!open) return el('div', { class: 'rc-card rc-plan', 'data-source': b.source }, head);
+        const row = (key, label, value) => {
+            const on = ui.bindPick === key;
+            return el('button', { type: 'button', class: 'rc-btn rc-plan-row' + (on ? ' rc-on' : ''), 'aria-expanded': String(on), 'data-pick': key,
+                onclick: () => { ui.bindPick = on ? null : key; ui.bindName = ''; ui.bindTouched = false; refresh(); } },
+                el('span', { class: 'rc-plan-k', text: label }),
+                el('span', { class: 'rc-plan-v', text: value }),
+                el('span', { class: 'rc-plan-go', 'aria-hidden': 'true', text: on ? '‹' : '›' }));
+        };
+        const out = [head,
+            row('default', '我的默认', b.defaultName ? str(b.defaultName) : '未设置'),
+            ui.bindPick === 'default' ? bindPicker('default', b) : null];
+        if (chat && b.cardAvailable) out.push(row('card', '当前角色卡', b.cardName ? str(b.cardName) : '跟随默认'), ui.bindPick === 'card' ? bindPicker('card', b) : null);
+        else if (chat) out.push(el('small', { class: 'rc-hint rc-plan-group', text: '群聊和没有角色卡的聊天跟随默认。' }));
+        out.push(el('small', { class: 'rc-hint rc-plan-reach', text: planReach(b) }), cycleModeCard(true));
+        out.push(el('div', { class: 'rc-plan-more' },
+            toggle('同一玩家人设共享周期', !!S().personaSharing, v => setS({ personaSharing: v }), '跟随默认的聊天共用一份日期和进度；专属卡仍各记各的。'),
+            schemeBlock()));
+        return el('div', { class: 'rc-card rc-plan rc-open', 'data-source': b.source }, out);
+    }
+    // 选方案：点下即换；也可把现在的设置存成新方案再用上
+    function bindPicker(key, b) {
+        const list = allSchemesOf(), cur = key === 'default' ? b.defaultId : b.cardId;
+        const pick = id => act(async () => {
+            if (key === 'default') await api.setDefaultCycleScheme(id); else await api.setCardCycleScheme(id);
+            ui.bindPick = null;
+        }, id === null ? (key === 'default' ? '已取消默认方案' : '这张卡改回跟随默认') : '已换好，日期和孕期记录不变', { queue: true });
+        const item = x => {
+            const on = x.id === cur, mode = schemeModeText(x.mode);
+            const b2 = el('button', { type: 'button', class: 'rc-btn rc-bind-item' + (on ? ' rc-on' : ''), role: 'radio', 'aria-checked': String(on), 'data-scheme': x.id,
+                onclick: () => { if (!on) pick(x.id); } },
+                el('span', { class: 'rc-bind-name', text: str(x.name) }),
+                mode ? el('small', { class: 'rc-bind-mode', text: mode }) : null);
+            return b2;
+        };
+        const none = key === 'default' ? '不设默认' : '跟随默认';
+        const noneBtn = el('button', { type: 'button', class: 'rc-btn rc-bind-item rc-bind-none' + (cur == null ? ' rc-on' : ''), role: 'radio', 'aria-checked': String(cur == null),
+            onclick: () => { if (cur != null) pick(null); } }, el('span', { class: 'rc-bind-name', text: none }));
+        const suggested = key === 'card' ? `${rawName('character') || '这张卡'}专属` : '我的默认';
+        const taken = n => list.some(x => normName(x.name) === normName(n));
+        if (ui.bindName === '' && !taken(suggested)) ui.bindName = suggested;
+        const name = el('input', { class: 'rc-input rc-grow', type: 'text', maxlength: '40', 'aria-label': '新方案名称', placeholder: '新方案名称', value: ui.bindName || '',
+            oninput: e => { ui.bindName = e.target.value; ui.bindTouched = true; } });
+        const create = () => {
+            const n = String(ui.bindName || '').trim();
+            const err = !n ? SCHEME_ERR.empty : [...n].length > 40 ? SCHEME_ERR.long : taken(n) ? SCHEME_ERR.dup : '';
+            if (err) { ui.msg = err; refresh(); return; }
+            act(async () => {
+                const id = await api.saveCycleScheme(n, undefined, 'user');
+                if (key === 'default') await api.setDefaultCycleScheme(id); else await api.setCardCycleScheme(id);
+                ui.bindPick = null; ui.bindName = '';
+            }, `已存成「${n}」并用上`, { queue: true });
+        };
+        return el('div', { class: 'rc-bind', role: 'radiogroup', 'aria-label': key === 'default' ? '选择我的默认方案' : '选择这张卡的方案' },
+            el('div', { class: 'rc-bind-list' }, noneBtn, list.map(item)),
+            el('div', { class: 'rc-row rc-center rc-bind-new' }, name, btn('存为新方案', create, 'rc-ghost', '把现在的设置存成新方案并用上')),
+            el('small', { class: 'rc-hint', text: key === 'card' ? '专属方案只给这张卡用，同卡新聊天也沿用；换卡自动切回默认。' : '没设专属的卡都用默认。换方案只换偏好，日期和孕期记录不变。' }));
     }
     // 档案卡：选择编辑谁的周期，以及这份档案自己的开关。只在进阶模式且有单张角色卡时出现
     function ownerCard() {
@@ -2464,7 +2592,7 @@ export function mountUI(api) {
     }
     // 切换编辑对象：只换编辑档案，不改实际发送；先丢掉另一人的未保存草稿与对话框。排队执行，先前的保存仍落在原档案
     function clearOwnerLocal() {
-        ui.anchor = null; ui.pregReg = null; ui.pregEnd = false; ui.pregResult = null; ui.discOpen = false; ui.scheme = null; ui.specialAsk = null; ui.aboSupDays = undefined;
+        ui.anchor = null; ui.pregReg = null; ui.pregEnd = false; ui.pregResult = null; ui.discOpen = false; ui.scheme = null; ui.specialAsk = null; ui.aboSupDays = undefined; ui.bindPick = null; ui.bindTouched = false;
         if (ui.drafts) for (const k of Object.keys(ui.drafts)) if (k.startsWith('cycle:')) delete ui.drafts[k];
     }
     function selectOwner(id) {
@@ -2542,21 +2670,20 @@ export function mountUI(api) {
                 field('周期(天)', el('input', { class: 'rc-input', type: 'number', min: '14', max: '90', inputmode: 'numeric', value: c.length ?? 28, onchange: e => setC({ length: clampNum(e.target.value, 14, 90, 28) }) })),
                 field('经期(天)', el('input', { class: 'rc-input', type: 'number', min: '1', max: '14', inputmode: 'numeric', value: c.periodLength ?? 5, onchange: e => setC({ periodLength: clampNum(e.target.value, 1, 14, 5) }) }))),
             optRow('规律', Object.hasOwn(REGULARITY_LABELS, c.regularity) ? c.regularity : 'regular', REGULARITY_LABELS, v => setC({ regularity: v })),
+            firstStartField(c),
             periodPrefBlock(c)));
 
         const cMode = c.mode || 'notice';
         const nd = noticeDays();
-        out.push(el('div', { class: 'rc-card rc-tell' },
-            el('b', { text: '怎么告诉角色' }),
-            modeBlock('cycle', cMode,
-                t => api.updateCycle({ templates: withTemplate(c.templates, cMode, t) }), cycleModeLabels()),
-            // “不告诉”与产后暂停时不显示（产后没有下次经期可提前）
-            cMode === 'player' || postpartum ? null : el('div', { class: 'rc-notice-days' },
-                field('提前几天告诉下次' + periodName(), el('input', { class: 'rc-input rc-num', type: 'number', min: '0', max: '90', step: '1', inputmode: 'numeric', 'aria-label': '提前天数', value: nd,
-                    onchange: e => { const v = clampNum(e.target.value, 0, 90, 3); e.target.value = String(v); if (v !== nd) setC({ periodNoticeDays: v }); } }), 'rc-preg-prob'),
-                el('small', { class: 'rc-hint rc-notice-hint', text: nd === 0 ? '0 天：不提前，只说当下。' : `距下次${periodName()} ${nd} 天内才告诉日期。` }))));
-        // 产后暂停：不显示四个日常阶段、随机反应与怀孕概率细调
-        if (postpartum) return out;
+        // 告诉角色收成一行；“不告诉”与产后暂停时不显示提前天数（产后没有下次经期可提前）
+        const tell = cycleTell(c, cMode === 'player' || postpartum ? null : el('div', { class: 'rc-notice-days' },
+            field('提前几天告诉下次' + periodName(), el('input', { class: 'rc-input rc-num', type: 'number', min: '0', max: '90', step: '1', inputmode: 'numeric', 'aria-label': '提前天数', value: nd,
+                onchange: e => { const v = clampNum(e.target.value, 0, 90, 3); e.target.value = String(v); if (v !== nd) setC({ periodNoticeDays: v }); } }), 'rc-preg-prob'),
+            el('small', { class: 'rc-hint rc-notice-hint', text: nd === 0 ? '0 天：不提前，只说当下。' : `距下次${periodName()} ${nd} 天内才告诉日期。` })));
+        // 产后暂停：不显示怀孕、四个日常阶段与随机反应
+        if (postpartum) { out.push(tell); return out; }
+        // 先放常用的怀孕开关，再是告诉角色；阶段描述与随机反应少改，收在最下面
+        out.push(pregCard(c, preg, story, false), tell);
 
         const phaseKeys = [...new Set([...Object.keys(DEFAULT_PHASES), ...Object.keys(c.phaseNames || {}), ...Object.keys(c.phaseDescriptions || {}), info?.phase].filter(Boolean))];
         const reactions = Array.isArray(c.reactions) ? c.reactions : [];
@@ -2589,8 +2716,7 @@ export function mountUI(api) {
                     keys.map(k => pressBtn(phaseLabel(k), cur.includes(k), () => flip(k), phaseLabel(k)))));
         };
         // 阶段名称与描述四组常显，直接改；随机反应在同一块最底部，直接加
-        out.push(el('div', { class: 'rc-card rc-phases' },
-            el('b', { text: '阶段描述' }),
+        out.push(el('div', { class: 'rc-card rc-phases' }, foldAs('cycle-phases', '阶段与反应',
             el('small', { class: 'rc-hint', text: '左边是名称，右边是身体状态；留空用默认。' }),
             phaseKeys.map(k => {
                 // 科普在两框下方，每项各自点开、收起；只切换这一段的显示，不重建页面，正在输入的框不丢焦点
@@ -2618,9 +2744,7 @@ export function mountUI(api) {
                 el('div', { class: 'rc-row rc-center rc-between' },
                     el('span', { class: 'rc-sub', text: '随机反应' }),
                     btn('＋ 添加反应', () => saveReactions([...reactions, { name: '', probability: 0.3 }]), 'rc-ghost')),
-                reactions.map(reactionRow))));
-
-        out.push(pregCard(c, preg, story, false));
+                reactions.map(reactionRow)))));
         return out;
     }
     // 怀孕：关闭时只有开关；开启后一句规则、当前概率、验孕棒、登记已有孕期与“谁先发现”，概率细调收起。
@@ -2707,10 +2831,7 @@ export function mountUI(api) {
             datePicker({ key: `special:${kind}`, label: `${first}开始`, saved: toDays(prof.anchorDate) != null ? prof.anchorDate : null,
                 write: d => specialWrite(kind, p => ({ ...p, anchorDate: d })) }),
             !prof.anchorDate && !postpartum ? el('small', { class: 'rc-hint', text: '不填也会先按默认起点推算。' }) : null));
-        const cMode = c.mode || 'notice';
-        const tell = el('div', { class: 'rc-card rc-tell' },
-            el('b', { text: '怎么告诉角色' }),
-            modeBlock('cycle', cMode, t => api.updateCycle({ templates: withTemplate(c.templates, cMode, t) }), cycleModeLabels()));
+        const tell = cycleTell(c);
         if (postpartum) { out.push(tell); return out; }
 
         // 阶段：名称、天数、状态都可直接改；1–12 段，每段 1–365 天
@@ -2886,11 +3007,7 @@ export function mountUI(api) {
                 el('div', { class: 'rc-row' },
                     field('周期(天)', el('input', { class: 'rc-input', type: 'number', min: '14', max: '90', inputmode: 'numeric', value: c.length ?? 28, onchange: e => setC({ length: clampNum(e.target.value, 14, 90, 28) }) })),
                     field('经期(天)', el('input', { class: 'rc-input', type: 'number', min: '1', max: '14', inputmode: 'numeric', value: c.periodLength ?? 5, onchange: e => setC({ periodLength: clampNum(e.target.value, 1, 14, 5) }) })))] : null));
-        const cMode = c.mode || 'notice';
-        const tell = el('div', { class: 'rc-card rc-tell' },
-            el('b', { text: '怎么告诉角色' }),
-            modeBlock('cycle', cMode, t => api.updateCycle({ templates: withTemplate(c.templates, cMode, t) }), cycleModeLabels()));
-        out.push(tell);
+        out.push(cycleTell(c));
         if (postpartum) return out;
         if (prof && stages.length) out.push(aboStagesCard(role, prof, live, c));
         out.push(pregCard(c, preg, story, true));
@@ -3186,11 +3303,7 @@ export function mountUI(api) {
                         btn('结束孕期', () => { ui.pregEnd = true; ui.pregReg = null; refresh(); }, 'rc-danger'))));
 
         // 已孕：谁先发现收在“怎么告诉角色”里，只露当前值，点开再改
-        out.push(el('div', { class: 'rc-card rc-tell' },
-            el('b', { text: '怎么告诉角色' }),
-            modeBlock('cycle', c.mode || 'notice',
-                t => api.updateCycle({ templates: withTemplate(c.templates, c.mode || 'notice', t) }), cycleModeLabels()),
-            discoveryPick(c)));
+        out.push(cycleTell(c, discoveryPick(c)));
 
         // 三个阶段的状态：当前阶段排在原位并标出；非空自定义原样，缺失或空白填默认
         const saved = preg.stageDescriptions && typeof preg.stageDescriptions === 'object' ? preg.stageDescriptions : {};
@@ -3625,13 +3738,14 @@ export function mountUI(api) {
     const normName = n => String(n || '').trim().normalize('NFKC').toLocaleLowerCase();
     function schemeBlock() {
         if (typeof api.saveCycleScheme !== 'function' || typeof api.applyCycleScheme !== 'function') return null;
-        const list = schemesOf();
+        const all = planReady() && typeof api.removeCycleScheme === 'function';
+        const list = all ? allSchemesOf() : schemesOf(), usable = new Set(schemesOf().map(x => x.id));
         const sc = ui.scheme;
         const open = !!sc;
         const head = btn(open ? '收起' : (list.length ? `${list.length} 个` : '新建'), () => { ui.scheme = open ? null : { name: '', confirm: null }; refresh(); },
             'rc-link rc-scheme-toggle', open ? '收起我的方案' : '展开我的方案');
         head.setAttribute('aria-expanded', String(open));
-        const line = el('div', { class: 'rc-row rc-center rc-between rc-scheme-head' }, el('span', { class: 'rc-switch-text', text: '我的方案' }), head);
+        const line = el('div', { class: 'rc-row rc-center rc-between rc-scheme-head' }, el('span', { class: 'rc-switch-text', text: planReady() ? '管理方案' : '我的方案' }), head);
         if (!open) return el('div', { class: 'rc-scheme' }, line);
         const name = el('input', { class: 'rc-input rc-grow', type: 'text', maxlength: '40', 'aria-label': '方案名称', placeholder: '方案名称（1–40 字）', value: sc.name || '',
             oninput: e => { sc.name = e.target.value; } });
@@ -3647,8 +3761,12 @@ export function mountUI(api) {
         const confirmBox = x => {
             const k = sc.confirm.kind, nm = `「${str(x.name)}」`;
             const who = ownerTag();
-            const text = k === 'apply' ? `用${nm}替换${who ? `${who}的` : '当前'}周期偏好？日期和孕期记录不变。${shared ? '共享已开：同一玩家人设的其他聊天也会跟着改。' : ''}`
-                : k === 'update' ? `用当前设置覆盖${nm}？` : `删除${nm}？已套用的设置不受影响。`;
+            const bound = planReady() && !isChar() ? str(bindingOf()?.schemeName) : '';
+            const used = allSchemesOf().find(y => y.id === x.id), uses = used ? (used.defaults ? 1 : 0) + (used.cards || 0) : 0;
+            const text = k === 'apply' ? (bound ? `用${nm}的偏好覆盖正在用的「${bound}」？用它的卡都会跟着改，日期和孕期记录不变。`
+                : `用${nm}替换${who ? `${who}的` : '当前'}周期偏好？日期和孕期记录不变。${shared ? '共享已开：同一玩家人设的其他聊天也会跟着改。' : ''}`)
+                : k === 'update' ? `用当前设置覆盖${nm}？${uses ? '用它的卡都会跟着改。' : ''}`
+                    : `删除${nm}？${used?.cards ? '用它的专属卡会改回跟随默认。' : ''}${used?.defaults ? '它是默认方案，删除后变成未设默认。' : ''}已套用的设置不受影响。`;
             const go = k === 'apply' ? () => run(async () => {
                 sc.note = '';
                 await api.applyCycleScheme(x.id);
@@ -3657,21 +3775,22 @@ export function mountUI(api) {
                 if (ui.scheme && Number.isInteger(nm2)) ui.scheme.note = nm2 === 0 ? '泌乳开始月（立即）下次开启泌乳时生效。' : `泌乳从孕 ${nm2} 个月开始，下次开启泌乳时生效。`;
             }, '已套用')
                 : k === 'update' ? () => run(() => api.saveCycleScheme(str(x.name), x.id), '已更新方案')
-                    : () => run(() => api.deleteCycleScheme(x.id), '已删除方案');
+                    : () => run(() => (all ? api.removeCycleScheme(x.id) : api.deleteCycleScheme(x.id)), '已删除方案');
             return el('div', { class: 'rc-confirm rc-scheme-confirm', role: 'group', 'aria-label': k === 'apply' ? '确认套用' : k === 'update' ? '确认更新' : '确认删除' },
                 el('span', { text }),
                 el('div', { class: 'rc-row rc-end' },
                     btn('取消', () => { sc.confirm = null; refresh(); }, 'rc-ghost'),
                     btn(k === 'apply' ? '套用' : k === 'update' ? '覆盖' : '删除', go, k === 'delete' ? 'rc-danger' : 'rc-primary')));
         };
-        const canDel = typeof api.deleteCycleScheme === 'function';
+        const canDel = all || typeof api.deleteCycleScheme === 'function';
         const rows = list.map(x => {
             const on = sc.confirm && sc.confirm.id === x.id;
             return el('div', { class: 'rc-scheme-item' + (on ? ' rc-cur' : ''), 'data-scheme': String(x.id) },
                 el('div', { class: 'rc-row rc-center rc-scheme-row' },
                     el('span', { class: 'rc-scheme-name', title: str(x.name), text: str(x.name) }),
-                    btn('套用', () => ask('apply', x), 'rc-ghost', `套用${str(x.name)}`),
-                    btn('更新', () => ask('update', x), 'rc-ghost', `用当前设置更新${str(x.name)}`),
+                    all && schemeModeText(x.mode) ? el('small', { class: 'rc-bind-mode', text: schemeModeText(x.mode) }) : null,
+                    usable.has(x.id) ? btn('套用', () => ask('apply', x), 'rc-ghost', `套用${str(x.name)}`) : null,
+                    usable.has(x.id) ? btn('更新', () => ask('update', x), 'rc-ghost', `用当前设置更新${str(x.name)}`) : null,
                     canDel ? btn('删除', () => ask('delete', x), 'rc-ghost rc-scheme-del', `删除${str(x.name)}`) : null),
                 on ? confirmBox(x) : null);
         });
@@ -3746,16 +3865,21 @@ export function mountUI(api) {
         // 各项怎么告诉角色放在各自的页面（日历的日期区、天候卡、纪念日卡，周期页）；周期模式在周期页顶部，这里的直达按钮写着当前模式
         const sw = (k, t, on, set, cls) => { const n = toggle(t, on, set); if (cls) n.className += ' ' + cls; n.setAttribute('data-k', k); return n; };
         const mod = k => { const t = MODULES.find(([x]) => x === k)[1]; return sw(k, t, s[k] !== false, v => setS({ [k]: v })); };
+        // 三组分开写明用途：总开关、用哪些功能、聊天里显示什么，一眼看出哪个管全局
+        const ctlHead = text => el('div', { class: 'rc-sub rc-ctl-head', text });
         out.push(el('div', { class: 'rc-card rc-control' },
+            ctlHead('总开关'),
             el('div', { class: 'rc-toggles rc-global' },
                 sw('enabled', '启用潮汐月信', s.enabled !== false, v => setS({ enabled: v }), 'rc-master'),
                 sw('injectEnabled', '发给角色', s.injectEnabled !== false, v => setS({ injectEnabled: v }), 'rc-master')),
-            el('div', { class: 'rc-toggles rc-modules' },
-                MODULES.map(([k]) => mod(k)),
-                // 显示：细栏与剧情状态栏成对，互不影响，也不影响发送
+            ctlHead('功能'),
+            el('div', { class: 'rc-toggles rc-modules' }, MODULES.map(([k]) => mod(k))),
+            s.timeEnabled === false ? el('small', { class: 'rc-hint rc-row-note', text: '聊天日期已关：日历照常；聊天不显示，不发给角色。' }) : null,
+            // 显示：细栏与剧情状态栏成对，互不影响，也不影响发送
+            ctlHead('聊天里显示'),
+            el('div', { class: 'rc-toggles rc-modules rc-display' },
                 sw('barEnabled', '细栏', s.barEnabled !== false, v => setS({ barEnabled: v })),
                 sw('storyCardEnabled', '剧情状态栏', s.storyCardEnabled === true, v => setS({ storyCardEnabled: v }))),
-            s.timeEnabled === false ? el('small', { class: 'rc-hint rc-row-note', text: '聊天日期已关：日历照常；聊天不显示，不发给角色。' }) : null,
             sendView(rows)));
         // 直达：周期（写着当前模式）与剧情今天的天候
         if (nav) out.push(nav);
@@ -3882,32 +4006,54 @@ export function mountUI(api) {
         const s = S();
         return !!state && s.enabled !== false && !s.onboardingDone && !ui.onboardHidden && !ui.open;
     }
+    // 新手引导：一屏设好“我的默认周期”，换角色卡也沿用；不填剧情日期也能开始。
+    // 草稿取自已有默认方案或当前玩家周期，重看引导时不会把旧设置恢复出厂；跳过只记下看过引导，不改任何设置
+    const OB_FIELDS = ['cycle', 'mode', 'firstStartDay', 'length', 'periodLength', 'regularity', 'pregnancyEnabled'];
+    const obValues = d => JSON.stringify(OB_FIELDS.map(k => d[k] ?? null));
+    function onboardStart() {
+        const saved = state?.cycleDefault && typeof state.cycleDefault === 'object' ? state.cycleDefault : null;
+        const p = pOf('user')?.cycle || (isChar() ? {} : C());
+        const int = (v, lo, hi, dflt) => (Number.isInteger(v) && v >= lo && v <= hi ? v : dflt);
+        const src = saved || { mode: aboOnly() ? 'abo' : legacyMixOf(state) ? 'legacy' : adv() ? 'advanced' : 'regular', firstStartDay: p.firstStartDay, length: p.length, periodLength: p.periodLength,
+            regularity: p.regularity, pregnancyEnabled: p.pregnancy?.enabled === true };
+        const d = { cycle: S().cycleEnabled !== false, mode: ['regular', 'advanced', 'abo', 'legacy'].includes(src.mode) && (src.mode !== 'abo' || aboReady()) ? src.mode : 'regular',
+            firstStartDay: int(src.firstStartDay, 1, 31, null), length: int(src.length, 14, 90, 28), periodLength: int(src.periodLength, 1, 14, 5),
+            regularity: Object.hasOwn(REGULARITY_LABELS, src.regularity) ? src.regularity : 'regular', pregnancyEnabled: src.pregnancyEnabled === true };
+        d.initial = obValues(d);
+        return d;
+    }
     function onboardCard(where) {
-        const draft = ui.ob || (ui.ob = { date: state?.storyDate || '', cycle: S().cycleEnabled !== false });
-        const finish = tab => act(async () => {
+        const draft = ui.ob || (ui.ob = onboardStart());
+        const full = typeof api.setupDefaultCycle === 'function';
+        const start = () => act(async () => {
             ui.onboardHidden = true;
-            if (tab) { ui.open = true; ui.tab = tab; ui.where = where; ui.scrollTo = where === 'inline'; }
-            await api.updateSettings({ onboardingDone: true, cycleEnabled: draft.cycle });
-            if (draft.date && toDays(draft.date) != null && draft.date !== state?.storyDate) {
-                // 尚未打开聊天时宿主会拒绝，打开面板显示原因
-                try { await api.setStoryDate(draft.date); } catch (err) { ui.open = true; ui.tab = 'calendar'; ui.where = where; throw err; }
-            }
-        });
+            if (!full) { await api.updateSettings({ onboardingDone: true, cycleEnabled: draft.cycle }); return; }
+            const { cycle, initial, ...rest } = draft;
+            await api.setupDefaultCycle({ ...rest, cycleEnabled: cycle, periodLength: Math.min(rest.periodLength, rest.length - 1) });
+        }, full && draft.cycle ? '默认周期存好了，换卡也会沿用。' : '');
         const skip = () => act(async () => { ui.onboardHidden = true; await api.updateSettings({ onboardingDone: true }); });
-        // 剧情今天：一行年月日，只记在草稿里，“直接开始/调整”时才保存；可留空
-        const ymd = draft.ymd ??= ymdParts(draft.date, defaultStoryYear(state));
-        const dateBox = el('div', { class: 'rc-ob-date rc-field' },
-            el('span', { class: 'rc-field-label', text: '剧情今天（可空）' }),
-            ymdInputs(ymd, () => { draft.date = ymdDate(ymd) || ''; }, '剧情今天'));
+        const num = (key, label, lo, hi, dflt, placeholder = '') => field(label, el('input', { class: 'rc-input', type: 'number', min: String(lo), max: String(hi), step: '1', inputmode: 'numeric',
+            placeholder, 'aria-label': label, value: draft[key] ?? '',
+            oninput: e => { const raw = String(e.target.value ?? '').trim(); draft[key] = raw === '' ? dflt : clampNum(raw, lo, hi, dflt); },
+            onchange: e => { e.target.value = draft[key] ?? ''; } }));
+        const modes = Object.fromEntries(Object.entries(CYCLE_MODE_LABELS).filter(([k]) => k !== 'abo' || aboReady()));
+        const body = full ? el('div', { class: 'rc-ob-cycle', hidden: !draft.cycle },
+            el('div', { class: 'rc-ob-head' }, el('b', { text: '我的默认周期' }), el('small', { class: 'rc-hint', text: '换角色卡也沿用；个别卡可以在周期页单独设。' })),
+            el('div', { class: 'rc-opt' }, el('span', { class: 'rc-field-label', text: '周期模式' }), segPick(draft.mode === 'legacy' ? 'advanced' : draft.mode, modes, k => { draft.mode = k; }, '周期模式')),
+            el('div', { class: 'rc-row' }, num('length', '周期(天)', 14, 90, 28), num('periodLength', '经期(天)', 1, 14, 5)),
+            el('div', { class: 'rc-first-start' }, num('firstStartDay', '首次起点（每月几号）', 1, 31, null, '自动'),
+                el('small', { class: 'rc-hint', text: '留空就自动安排；填 22，新开局从剧情今天往前最近的 22 号算起。' })),
+            el('div', { class: 'rc-opt' }, el('span', { class: 'rc-field-label', text: '规律' }), segPick(draft.regularity, REGULARITY_LABELS, k => { draft.regularity = k; }, '规律')),
+            toggle('允许怀孕', draft.pregnancyEnabled, v => { draft.pregnancyEnabled = v; })) : null;
         return el('div', { class: 'rc-sheet rc-onboard', 'aria-label': '潮汐月信 引导' },
             el('div', { class: 'rc-big', text: '潮汐月信' }),
-            el('p', { class: 'rc-desc', text: '记住剧情里的日子：今天几号、纪念日、周期。默认本地运行，不额外调用模型。' }),
-            dateBox,
-            toggle('启用周期', draft.cycle, v => { draft.cycle = v; }),
-            el('div', { class: 'rc-row rc-end' },
-                btn('跳过', skip, 'rc-link'),
-                btn('调整', () => finish('settings'), 'rc-ghost'),
-                btn('直接开始', () => finish(null), 'rc-primary')));
+            el('p', { class: 'rc-desc', text: '记住剧情里的日子：今天几号、纪念日、周期。在本地运行，不额外调用模型。' }),
+            toggle('启用周期', draft.cycle, v => { draft.cycle = v; if (body) body.hidden = !v; }),
+            body,
+            el('div', { class: 'rc-row rc-end rc-ob-actions' },
+                btn('跳过，使用默认值', skip, 'rc-link'),
+                btn('保存并开始', start, 'rc-primary')),
+            el('small', { class: 'rc-hint rc-ob-later', text: '以后都能在周期页改。' }));
     }
     function renderOnboarding() {
         const show = onboardWanted();
@@ -4101,7 +4247,7 @@ export function mountUI(api) {
     function onboardDirty() {
         const d = ui.ob;
         if (!d || S().onboardingDone) return false;
-        return (!!d.date && d.date !== (state?.storyDate || '')) || d.cycle !== (S().cycleEnabled !== false);
+        return typeof d.initial === 'string' ? obValues(d) !== d.initial : d.cycle !== (S().cycleEnabled !== false);
     }
     function hasUnsavedWork() {
         if (ui.destroyed) return false;
@@ -4110,6 +4256,7 @@ export function mountUI(api) {
         return eventDirty(ui.editing) || connDirty(ui.conn) || draftsDirty() || onboardDirty() || modelDraftsDirty() || weatherDirty()
             || !!ui.anchor?.touched || !!ui.storyPick?.touched || !!ui.pregReg?.touched // 已输入但未保存的年月日与孕周
             || !!String(ui.scheme?.name ?? '').trim() // 未保存的方案名称
+            || (!!ui.bindPick && !!ui.bindTouched && !!String(ui.bindName ?? '').trim()) // 新方案名称草稿
             || (ui.aboSupDays !== undefined && String(ui.aboSupDays).trim() !== '') // 未用的抑制剂天数
             || (typeof ui.bgDraft === 'string' && ui.bgDraft.trim() !== (typeof S().backgroundGuidance === 'string' && S().backgroundGuidance.trim() ? S().backgroundGuidance.trim() : str(state?.defaultBackgroundGuidance))); // 叙事提示草稿
     }
@@ -4189,7 +4336,7 @@ export function mountUI(api) {
         const pk = personaKey(state);
         if (ui.schemePersona !== undefined && pk !== ui.schemePersona) ui.scheme = null;
         ui.schemePersona = pk;
-        if (ui.scheme?.confirm?.id && !schemesOf().some(x => x.id === ui.scheme.confirm.id)) ui.scheme.confirm = null;
+        if (ui.scheme?.confirm?.id && ![...schemesOf(), ...allSchemesOf()].some(x => x.id === ui.scheme.confirm.id)) ui.scheme.confirm = null;
         // 验孕棒结果只属于当时的剧情日：日期一变即丢弃，日期再回来也不复现
         if (ui.pregResult && (state?.storyDate ?? null) !== ui.pregResult.date) ui.pregResult = null;
         ui.hostError = v && typeof v === 'object' ? '' : report('读取状态', new Error('宿主返回了空状态'));

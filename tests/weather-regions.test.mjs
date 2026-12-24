@@ -200,3 +200,26 @@ test('天气按预报写法简写，编辑数据保留原值',()=>{
  assert.match(getWeatherPromptView({weather:make(['2026-01-03。地点：北京。阴天。']).current},'notice').actual,/北京：阴，/);
  assert.match(getWeatherPromptView({weather:make(['2026-01-03。地点：北京。小雨。']).current},'notice').actual,/北京：小雨，/);
 });
+
+test('状态栏里的数值、待办和动作行不被当成地区',()=>{
+ const status='云港市·家中｜4月13日 周日｜细雨 14℃\n失控｜20%\n欲望｜35/100\n待办｜明日交稿\n茶室厨房正蒸制桂花糕｜下午3点\n明月松间照｜第3天';
+ const names=make(['2026-01-03。地点：云港市。',status]).current.regions.map(x=>x.region);
+ assert.deepEqual(names,['云港市']);
+ assert.ok(region(make(['楼兰｜永安三年腊月初七｜卯时｜晴｜室外-3℃']).current,'楼兰'));
+});
+
+test('常见状态栏字段不当地区，“地点｜”“所在｜”这类竖线写法照样认出地点',()=>{
+ const names=text=>make(['2026-01-03。',text]).current.regions.map(x=>[x.region,x.place].filter(Boolean).join('/'));
+ for(const text of ['第1天｜4月13日｜细雨','周日｜4月13日｜细雨','上午｜4月13日','体温｜36.5℃','状态｜发烧 38℃','生日｜3月5日','经期｜4月10日','上次见面｜2026-04-01','纪念日｜4月20日','天气｜细雨','心情｜开心\n好感度｜85','备注｜1月3日｜晴','日程｜1月3日｜细雨','姓名｜1月3日｜晴','林夏｜1月3日｜心情不错'])
+  assert.deepEqual(names(text).filter(x=>x),[],text);
+ assert.deepEqual(names('日期｜2026-01-03\n地点｜云港市\n天气｜细雨'),['云港市']);
+ assert.deepEqual(names('当前时间｜2026年1月3日 10:00\n所在｜云港市·咖啡店\n天气｜细雨 14℃'),['云港市/咖啡店']);
+ assert.deepEqual(names('首尔｜1月3日｜晴'),['首尔']);
+});
+test('方括号标题里的地点照样认出，状态标题和章节不当地区',()=>{
+ const names=text=>make(['2026-01-03。',text]).current.regions.map(x=>[x.region,x.place].filter(Boolean).join('/')).filter(Boolean);
+ assert.deepEqual(names('【云港市】1月3日 细雨 14℃'),['云港市']);
+ assert.deepEqual(names('【云港市·家中】1月3日 晴'),['云港市/家中']);
+ assert.deepEqual(names('[首尔] 1月3日 小雪 -2℃'),['首尔']);
+ for(const text of ['【好感度】85','【第一章】1月3日 晴','【系统提示】1月3日','【状态】发烧 38℃','【回忆】那年冬天下雪'])assert.deepEqual(names(text),[],text);
+});

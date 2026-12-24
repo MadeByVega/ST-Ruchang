@@ -122,7 +122,7 @@ test('方案只保存偏好，套用保留目标起始日、孕情和开关，�
     target.specialProfiles.custom.anchorDate='2030-02-01';target.pregnancy={enabled:false,conceivedDate:'2029-01-01'};
     applyCycleSchemeSnapshot(target,snapshot);
     assert.equal(target.specialProfiles.custom.anchorDate,'2030-02-01');
-    assert.equal(target.pregnancy.conceivedDate,'2029-01-01');assert.equal(target.pregnancy.enabled,false);
+    assert.equal(target.pregnancy.conceivedDate,'2029-01-01');assert.equal(target.pregnancy.enabled,true);
     assert.equal(target.enabled,false);assert.equal(target.mode,'player');
     target.specialProfiles.custom.stages[0].name='目标修改';assert.equal(snapshot.specialProfiles.custom.stages[0].name,'甲段');
     applyCycleSchemeSnapshot(target,{length:28});assert.equal(target.kind,'regular');

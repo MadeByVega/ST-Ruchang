@@ -52,3 +52,14 @@ test('只明确当前背景年份，不虚构月日，也忽略回忆或计划',
   const a=deriveTimeline([{mes:'现在是2028年'}]); assert.equal(a.storyYear,'2028'); assert.equal(a.storyDate,null);
   const b=deriveTimeline([{mes:'2027-01-01'},{mes:'背景年份：2028'}]); assert.equal(b.storyYear,'2027');
 });
+
+test('生日、纪念日、上次下次和状态栏里的别的日子不改剧情今天，今天的生日照样记下',()=>{
+ const today=t=>deriveTimeline([{mes:'2026-04-13，细雨。'},{mes:t}],null,'manual',null,true).storyDate;
+ for(const t of ['生日｜3月5日','纪念日｜4月20日','上次见面｜2026-04-01','经期｜4月10日','约会｜4月14日晚上','下次经期｜4月30日','截止日期｜2026-05-01','预产期｜2026年12月1日','他的生日是3月5日。','上个月3月5日他来过。','好感度｜85｜生日：3月5日','昨天是他的生日，4月12日。','生日定在4月12日。','出生于2026年4月12日。','他生于2026年4月12日。'])
+  assert.equal(today(t),'2026-04-13',t);
+ assert.equal(today('日期｜2026-04-14'),'2026-04-14');
+ assert.equal(today('时间：2026年4月15日 周三'),'2026-04-15');
+ assert.equal(today('三天后'),'2026-04-16');
+ const events=deriveTimeline([{mes:'2026-04-13。林夏的生日就是今天。'}],null,'manual',null,true,null,{user:'汤圆',character:'林夏'}).events;
+ assert.ok(events.some(e=>e.type==='birthday' && e.date==='2026-04-13'));
+});

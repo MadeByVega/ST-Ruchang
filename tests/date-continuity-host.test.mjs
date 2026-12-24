@@ -20,7 +20,7 @@ test('楼兰缺完整日时保留纪年，孕期仅回看同档案有效前缀',
   .replace("'/script.js'", "'data:text/javascript,export%20function%20isGenerating()%7Breturn%20false%7D'")
   .replace("'/scripts/group-chats.js'", "'data:text/javascript,export%20const%20is_group_generating%3Dfalse'")
   .replace(/'\.\/ui\.js\?v=[^']+'/, "'data:text/javascript,export%20function%20mountUI(api)%7BglobalThis.__dateContinuityApi%3Dapi%3Breturn%20%7Brefresh()%7B%7D%7D%7D'");
- for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.31'`,`'${new URL('../'+name+'?v=0.1.31',import.meta.url).href}'`);
+ for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.32'`,`'${new URL('../'+name+'?v=0.1.32',import.meta.url).href}'`);
  await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
  const api=globalThis.__dateContinuityApi;api.updateSettings({timeEnabled:false,weatherEnabled:false});
  let state=api.getState();assert.match(state.storyDate,/^0417-07-\d{2}$/);assert.equal(state.dateEstimated,true);assert.equal(state.storyEraYear,'0417');assert.equal(state.storyTime,'子时二刻');

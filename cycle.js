@@ -1,9 +1,9 @@
-import { discoveryInstruction } from './discovery.js?v=0.1.31';
-import { SPECIAL_PRESETS, CHARACTER_TEMPLATES } from './profile-copy.js?v=0.1.31';
-import { getAboSettings, getAboProfile, getAboContext, getAboPhase } from './abo-cycle.js?v=0.1.31';
-export { getAboSettings, getAboProfile } from './abo-cycle.js?v=0.1.31';
-export { SPECIAL_PRESETS, ABO_PRESETS, CHARACTER_TEMPLATES, CHARACTER_DISCOVERY_TEXTS } from './profile-copy.js?v=0.1.31';
-export { DEFAULT_DISCOVERY_TEXTS } from './discovery.js?v=0.1.31';
+import { discoveryInstruction } from './discovery.js?v=0.1.32';
+import { SPECIAL_PRESETS, CHARACTER_TEMPLATES } from './profile-copy.js?v=0.1.32';
+import { getAboSettings, getAboProfile, getAboContext, getAboPhase } from './abo-cycle.js?v=0.1.32';
+export { getAboSettings, getAboProfile } from './abo-cycle.js?v=0.1.32';
+export { SPECIAL_PRESETS, ABO_PRESETS, CHARACTER_TEMPLATES, CHARACTER_DISCOVERY_TEXTS } from './profile-copy.js?v=0.1.32';
+export { DEFAULT_DISCOVERY_TEXTS } from './discovery.js?v=0.1.32';
 
 // Fictional story simulation. All dates are story dates in UTC day units.
 const DAY = 86400000;
@@ -234,8 +234,9 @@ export function getCycleInfo(cycle, storyDate, pregnancyVariationKey = '', owner
     const baseLength = integer(cycle.length, 28, 14, 90);
     const manualAnchor = parseDate(cycle.anchorDate);
     // A fixed origin plus a seeded offset makes the initial phase stable even
-    // before a player chooses a last-period date.
-    const anchor = manualAnchor ?? (parseDate('2000-01-01') + Math.floor(draw(seed, 'initial') * baseLength));
+    // before a player chooses a last-period date. A scheme's first-start day
+    // supplies a fixed initial start once; a manual date still wins.
+    const anchor = manualAnchor ?? parseDate(cycle.initialAnchorDate) ?? (parseDate('2000-01-01') + Math.floor(draw(seed, 'initial') * baseLength));
     const regularity = cycle.regularity;
     const jitter = index => {
         if (regularity !== 'occasional' && regularity !== 'irregular') return 0;

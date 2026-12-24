@@ -4,21 +4,21 @@ import * as stScript from '/script.js';
 import * as stGroup from '/scripts/group-chats.js';
 import * as stExtensions from '/scripts/extensions.js';
 import * as stOpenAI from '/scripts/openai.js';
-import * as uiModule from './ui.js?v=0.1.31';
-import { getCycleInfo, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind } from './cycle.js?v=0.1.31';
-import { addDays, deriveTimeline, deriveTimelineWithMessageDates, fingerprint, messagesHash, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.31';
-import { settings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.31';
-import { recognize, CUSTOM_PREFIX } from './smart.js?v=0.1.31';
-import { createCustomConnections } from './custom-connections.js?v=0.1.31';
-import { currentPregnancySnapshot, currentPregnancyIdentity, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, tryManualPregnancy, pregnancyOpportunityOwner } from './pregnancy.js?v=0.1.31';
-import { getDatePromptView } from './date-prompt.js?v=0.1.31';
-import { createUpdateReloadGuard } from './update-reload.js?v=0.1.31';
-import { expectedLines, checkAssembled } from './request-check.js?v=0.1.31';
-import { createUpdateChecker } from './update-check.js?v=0.1.31';
-import { listModels, getSavedProfile } from './models.js?v=0.1.31';
-import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId } from './weather-context.js?v=0.1.31';
-import { readMemoryScene } from './memory-source.js?v=0.1.31';
-import { cycleSchemeSnapshot, applyCycleSchemeSnapshot } from './cycle-schemes.js?v=0.1.31';
+import * as uiModule from './ui.js?v=0.1.32';
+import { getCycleInfo, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind } from './cycle.js?v=0.1.32';
+import { addDays, deriveTimeline, deriveTimelineWithMessageDates, fingerprint, messagesHash, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.32';
+import { settings as storedSettings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.32';
+import { recognize, CUSTOM_PREFIX } from './smart.js?v=0.1.32';
+import { createCustomConnections } from './custom-connections.js?v=0.1.32';
+import { currentPregnancySnapshot, currentPregnancyIdentity, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, tryManualPregnancy, pregnancyOpportunityOwner } from './pregnancy.js?v=0.1.32';
+import { getDatePromptView } from './date-prompt.js?v=0.1.32';
+import { createUpdateReloadGuard } from './update-reload.js?v=0.1.32';
+import { expectedLines, checkAssembled } from './request-check.js?v=0.1.32';
+import { createUpdateChecker } from './update-check.js?v=0.1.32';
+import { listModels, getSavedProfile } from './models.js?v=0.1.32';
+import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId } from './weather-context.js?v=0.1.32';
+import { readMemoryScene } from './memory-source.js?v=0.1.32';
+import { cycleSchemeSnapshot, applyCycleSchemeSnapshot, schemeModeOf, firstStartDayOf, firstStartDate } from './cycle-schemes.js?v=0.1.32';
 
 const context = () => SillyTavern.getContext();
 const customConnections=createCustomConnections(context,()=>stUser.accountsEnabled && !stUser.currentUser ? null : (stUser.getCurrentUserHandle?.() || stUser.currentUser?.handle || 'default-user'));
@@ -31,6 +31,43 @@ const characterIdentity = c => {const card=c.characters?.[c.characterId];return 
 // Local date completion seed: stable chat id plus card avatar or group id, never
 // the card's array index, refresh time, latest message, or full chat content.
 const storyFillSeed = c => fingerprint(JSON.stringify([c.chatId ?? null,c.groupId != null ? ['group',c.groupId] : ['card',characterIdentity(c)]]));
+// Scheme bindings: one default per player persona, optional card-specific scheme by stable avatar.
+// Bindings hold only scheme ids; a missing scheme simply falls back to the next layer.
+const personaKey = () => typeof user_avatar==='string' ? user_avatar : '';
+const validScheme = x => !!x && typeof x.id==='string' && typeof x.name==='string' && !!x.snapshot && typeof x.snapshot==='object';
+function allSchemes(c) {const list=globalData(c).cycleSchemes;return Array.isArray(list)?list.filter(validScheme):[];}
+function schemeBindings(c) {
+    const root=globalData(c),b=root.cycleBindings;
+    if(!b || typeof b!=='object' || Array.isArray(b))return {defaults:{},cards:{}};
+    const map=v=>v && typeof v==='object' && !Array.isArray(v) ? v : {};
+    return {defaults:map(b.defaults),cards:map(b.cards)};
+}
+function writeBindings(c,mutate) {
+    const root=globalData(c),b=schemeBindings(c),next={defaults:{...b.defaults},cards:{...b.cards}};
+    mutate(next);root.cycleBindings=next;c.saveSettingsDebounced();
+}
+function cycleBinding(c) {
+    const list=allSchemes(c),b=schemeBindings(c),avatar=characterIdentity(c),persona=personaKey();
+    const find=id=>typeof id==='string' ? list.find(x=>x.id===id) || null : null;
+    const defaultScheme=Object.hasOwn(b.defaults,persona) ? find(b.defaults[persona]) : null;
+    const cardScheme=avatar && Object.hasOwn(b.cards,avatar) ? find(b.cards[avatar]) : null;
+    const scheme=cardScheme || defaultScheme;
+    return {source:cardScheme?'card':defaultScheme?'default':'none',scheme,defaultScheme,cardScheme,avatar};
+}
+// A bound scheme with a mode decides the cycle mode for this chat; otherwise the global setting stays.
+function withCycleMode(opts,mode) {
+    if(mode==='abo')return {...opts,aboMode:true,advancedMode:false};
+    if(mode==='advanced')return {...opts,advancedMode:true,aboMode:false};
+    if(mode==='legacy'){const {aboMode:ignored,...rest}=opts;return {...rest,advancedMode:true};}
+    if(mode==='regular')return {...opts,advancedMode:false,aboMode:false};
+    return opts;
+}
+function settings(c) {
+    const opts=storedSettings(c),scheme=cycleBinding(c).scheme;
+    return scheme ? withCycleMode(opts,schemeModeOf(scheme.snapshot)) : opts;
+}
+// Card-specific schemes keep their own progress in each chat even when persona sharing is on.
+const playerShared = c => !!(storedSettings(c).personaSharing && user_avatar && cycleBinding(c).source!=='card');
 let cycleOwner='user',cycleOwnerScope='';
 function selectedOwner(c) {
     const scope=JSON.stringify([chatKey(c),user_avatar ?? null,characterIdentity(c)]);
@@ -39,7 +76,7 @@ function selectedOwner(c) {
     return cycleOwner;
 }
 function ownerAccess(c,create=false,owner=selectedOwner(c)) {
-    if(owner==='user')return {data:chatData(c),target:cycleData(c,user_avatar),persona:user_avatar,shared:!!(settings(c).personaSharing && user_avatar)};
+    if(owner==='user') {const shared=playerShared(c);return {data:chatData(c),target:cycleData(c,shared?user_avatar:null),persona:user_avatar,shared};}
     const id=cycleModeOf(settings(c))!=='regular' ? characterIdentity(c) : null;if(!id)throw new Error('当前聊天没有可用的角色档案');
     const target=characterCycleData(c,id,create),data=characterProfileData(c,id,false) || {cycle:target};
     return {data,target,persona:'character',shared:false};
@@ -108,6 +145,74 @@ function relevantLactation(record,identity) {
     if(!identity)return record.postpartum ? record : null;
     if(!record.postpartum && record.pregnancyKey===identity)return record;
     return record.inferred?.pregnancyKey===identity ? record.inferred : null;
+}
+const schemeMark = scheme => `${scheme.id}:${Number.isSafeInteger(scheme.rev)?scheme.rev:0}`;
+// The bound scheme's preferences are copied into this chat's player record once per scheme
+// revision. Dates, pregnancy facts and switches outside the scheme stay with the chat. A scheme
+// that does not allow pregnancy only marks the switch as pending off: the player's profile turns
+// it off once no registered, recorded or story pregnancy is active, so an ongoing one is kept.
+function holdPregnancySwitch(target,snapshot) {
+    if(snapshot?.pregnancy?.enabled===false && target.pregnancy?.enabled===true)return true;
+    return false;
+}
+function syncBoundScheme(c) {
+    const {scheme}=cycleBinding(c);
+    if(!scheme || !c.chatId)return;
+    const {data,target,persona,shared}=ownerAccess(c,true,'user'),mark=schemeMark(scheme);
+    if(target.schemeSync===mark)return;
+    const hold=holdPregnancySwitch(target,scheme.snapshot);
+    const month=applyCycleSchemeSnapshot(target,scheme.snapshot);
+    if(hold){target.pregnancy.enabled=true;target.pregnancyOffPending=true;}
+    else if(typeof scheme.snapshot.pregnancy?.enabled==='boolean')delete target.pregnancyOffPending;
+    target.schemeSync=mark;
+    putLactationPreference(data,c,month,persona);
+    c.saveMetadataDebounced();
+    if(shared)c.saveSettingsDebounced();
+}
+function replaceScheme(c,id,update) {
+    const root=globalData(c),list=Array.isArray(root.cycleSchemes)?root.cycleSchemes:[],index=list.findIndex(x=>validScheme(x) && x.id===id);
+    if(index<0)return null;
+    const old=list[index],entry={...old,...update(old),rev:(Number.isSafeInteger(old.rev)?old.rev:0)+1},next=[...list];
+    next[index]=entry;root.cycleSchemes=next;c.saveSettingsDebounced();
+    return entry;
+}
+// Edits to the player's preferences while a scheme is bound are saved into that scheme,
+// so every chat following it picks them up. Only the bound scheme changes.
+// pregnancy: 'keep' keeps the scheme's own switch, 'visible' copies this chat's, a boolean sets it.
+function writeBackScheme(c,{pregnancy='keep'}={}) {
+    const {scheme}=cycleBinding(c);
+    if(!scheme || !c.chatId)return;
+    const s=state(),user=s.cycleProfiles?.user;
+    if(!user?.available)return;
+    const mode=cycleModeOf(s.settings),stored=scheme.snapshot,next=cycleSchemeSnapshot(user.cycle,user.cycle.lactation?.startMonth,mode);
+    if(typeof pregnancy==='boolean')next.pregnancy.enabled=pregnancy;
+    else if(pregnancy==='keep') {
+        if(typeof stored.pregnancy?.enabled==='boolean')next.pregnancy.enabled=stored.pregnancy.enabled;else delete next.pregnancy.enabled;
+    }
+    const current=cycleSchemeSnapshot(stored,stored.lactationStartMonth,schemeModeOf(stored) ?? undefined);
+    // The visible cycle only shows the current mode. Keep the scheme's ABO and custom-cycle
+    // preferences (and its stored type) that this mode does not show, so switching back finds them.
+    if(current.kind!=='regular' && effectiveCycleKind(mode,current.kind)===next.kind)next.kind=current.kind;
+    if(next.kind==='abo' && !next.abo && current.abo)next.abo=current.abo;
+    if(!Object.keys(next.specialProfiles || {}).length && Object.keys(current.specialProfiles || {}).length)next.specialProfiles=current.specialProfiles;
+    if(JSON.stringify(next)===JSON.stringify(current))return;
+    const entry=replaceScheme(c,scheme.id,()=>({snapshot:next}));
+    if(!entry)return;
+    const {target,shared}=ownerAccess(c,true,'user');
+    target.schemeSync=schemeMark(entry);
+    shared ? c.saveSettingsDebounced() : c.saveMetadataDebounced();
+}
+function bindingModel(c) {
+    const b=cycleBinding(c),all=schemeBindings(c),list=allSchemes(c);
+    const count=(map,id)=>Object.values(map).filter(x=>x===id).length;
+    const draftOf=snapshot=>snapshot ? {mode:schemeModeOf(snapshot)||'regular',firstStartDay:firstStartDayOf(snapshot.firstStartDay),length:snapshot.length,periodLength:snapshot.periodLength,
+        regularity:snapshot.regularity,pregnancyEnabled:snapshot.pregnancy?.enabled===true} : null;
+    return {
+        cycleBinding:{source:b.source,schemeId:b.scheme?.id ?? null,schemeName:b.scheme?.name ?? null,defaultId:b.defaultScheme?.id ?? null,defaultName:b.defaultScheme?.name ?? null,
+            cardId:b.cardScheme?.id ?? null,cardName:b.cardScheme?.name ?? null,cardAvailable:!!b.avatar},
+        cycleSchemeAll:list.map(x=>({id:x.id,name:x.name,mode:schemeModeOf(x.snapshot),defaults:count(all.defaults,x.id),cards:count(all.cards,x.id)})),
+        cycleDefault:draftOf(b.defaultScheme?.snapshot),
+    };
 }
 function putLactation(data,c,record,persona=user_avatar) {
     data.lactationStates=(data.lactationStates||[]).filter(x=>x.chat!==profileChatKey(data,c)||x.persona!==persona);
@@ -466,7 +571,8 @@ function state(previous=null) {
     const cycleMode=cycleModeOf(opts),dual=cycleMode!=='regular',allowsCustom=dual && cycleMode!=='abo';
     const dateScope=JSON.stringify([chatKey(c),user_avatar ?? null,characterIdentity(c)]);
     if(dateScope!==pregnancyDateScope){pregnancyDateScope=dateScope;pregnancyDateCache={user:null,character:null};}
-    if (!c.chatId) {memoryFor(c,opts,null);weatherKey='';weatherEngine=null;weatherMonths.clear();return {settings:opts,cycleOwner:'user',cycleProfiles:{user:{id:'user',name:c.name1||c.userName||'玩家',available:false,cycle:{},cycleInfo:null,pregnancyVariationKey:null,cycleSharingSuppressed:false,discoveryPartnerName:'角色'},character:{id:'character',name:c.name2||'角色',available:false,cycle:{enabled:false},cycleInfo:null,pregnancyVariationKey:null,cycleSharingSuppressed:false,discoveryPartnerName:c.name1||c.userName||'玩家'}},weatherChatKey:'',memorySource:null,cycleSchemes:cycleSchemes(c).map(({id,name})=>({id,name})),cycleSchemeShared:false,cycleSchemeScope:null,discoveryPartnerName:'角色',defaultBackgroundGuidance:DEFAULT_BACKGROUND_GUIDANCE,backgroundGuidance:'',storyCardMessageId:null,storyDate:null,storyYear:null,storyEraYear:null,storyDateLabel:null,dateEstimated:false,dateYearKnown:true,storyTime:null,dateSource:'none',dateMode:'auto',events:[],cycle:{},cycleInfo:null,weather:{date:null,time:null,people:[]},preview:'',requestCheck:null,updateStatus:reloadGuard?.getStatus() ?? null};}
+    if (!c.chatId) {memoryFor(c,opts,null);weatherKey='';weatherEngine=null;weatherMonths.clear();return {settings:opts,cycleOwner:'user',cycleProfiles:{user:{id:'user',name:c.name1||c.userName||'玩家',available:false,cycle:{},cycleInfo:null,pregnancyVariationKey:null,cycleSharingSuppressed:false,discoveryPartnerName:'角色'},character:{id:'character',name:c.name2||'角色',available:false,cycle:{enabled:false},cycleInfo:null,pregnancyVariationKey:null,cycleSharingSuppressed:false,discoveryPartnerName:c.name1||c.userName||'玩家'}},weatherChatKey:'',memorySource:null,cycleSchemes:cycleSchemes(c).map(({id,name})=>({id,name})),cycleSchemeShared:false,cycleSchemeScope:null,discoveryPartnerName:'角色',defaultBackgroundGuidance:DEFAULT_BACKGROUND_GUIDANCE,backgroundGuidance:'',storyCardMessageId:null,storyDate:null,storyYear:null,storyEraYear:null,storyDateLabel:null,dateEstimated:false,dateYearKnown:true,storyTime:null,dateSource:'none',dateMode:'auto',events:[],cycle:{},cycleInfo:null,weather:{date:null,time:null,people:[]},preview:'',requestCheck:null,updateStatus:reloadGuard?.getStatus() ?? null,...bindingModel(c)};}
+    syncBoundScheme(c);
     const data=chatData(c), cal=data.calibration,prior=previous?.[STATE_INPUT];
     // Reuse only inside the same synchronous cycle edit, before invoking host
     // save callbacks. All independent reads still hash the live conversation.
@@ -542,6 +648,14 @@ function state(previous=null) {
                 && Number.isInteger(story.index) && result.lastStoryTimeAdvance>story.index)story={...story,historical:true};
         }
         // Advanced data remains stored; the ordinary view never exposes or changes it.
+        // A scheme switched pregnancy off while one was ongoing: apply it once nothing is active.
+        if(id==='user' && baseCycle.pregnancyOffPending===true && opts.enabled && opts.cycleEnabled && baseCycle.enabled!==false) {
+            if(baseCycle.pregnancy?.enabled!==true)delete baseCycle.pregnancyOffPending;
+            else if(!pregnancySnapshot.identity && !story?.identity) {
+                baseCycle.pregnancy.enabled=false;delete baseCycle.pregnancyOffPending;story=null;
+                access.shared ? c.saveSettingsDebounced() : c.saveMetadataDebounced();
+            }
+        }
         const {kind:storedKind,specialProfiles:storedSpecial,abo:storedAbo,...ordinaryCycle}=baseCycle;
         const custom=storedSpecial?.custom;
         const cleanCustom=custom && typeof custom==='object' && !Array.isArray(custom)
@@ -564,6 +678,22 @@ function state(previous=null) {
                 manual:{scent:Object.hasOwn(safe,'scent'),mark:Object.hasOwn(manual,'mark'),suppressant:Object.hasOwn(manual,'suppressant')}};
         }
         let cycle={...visibleCycle,pregnancy:{...baseCycle.pregnancy,conceivedDate:pregnancySnapshot.conceivedDate,registration,story,lastKnownDate:null}};
+        // First-start day: without a period date of its own, the player's cycle starts on the latest
+        // such day not after the story date. It is fixed once and does not move with later days.
+        const startDay=id==='user' ? firstStartDayOf(baseCycle.firstStartDay) : null;
+        if(startDay && !validDate(baseCycle.anchorDate)) {
+            const savedStart=baseCycle.initialAnchor;
+            if(savedStart && savedStart.day===startDay && validDate(savedStart.date))cycle.initialAnchorDate=savedStart.date;
+            else {
+                const date=firstStartDate(result.storyDate,startDay);
+                // An automatically filled story date is only used for now; the start is fixed on a real date.
+                if(date && result.dateEstimated)cycle.initialAnchorDate=date;
+                else if(date) {
+                    baseCycle.initialAnchor={day:startDay,date};cycle.initialAnchorDate=date;
+                    access.shared ? c.saveSettingsDebounced() : c.saveMetadataDebounced();
+                }
+            }
+        }
         cycle=projectEstimatedPregnancy(cycle,result,story,pregnancySnapshot.reference||null);
         const pregnancyVariationKey=fingerprint(JSON.stringify(id==='user' ? [profileChatKey(profileData,c),persona] : [profileChatKey(profileData,c),characterIdentity(c),'character']));
         const pregnancyIdentity=pregnancySnapshot.identity || story?.identity || null;
@@ -624,7 +754,7 @@ function state(previous=null) {
     const events=mergeDerivedEvents(result.events,smart.flatMap(x=>x.events||[]),data);
     events.push(...(data.events||[]));
     const storyDateLabel=dateMode==='auto' && (result.dateSource==='auto' || !result.storyDate) ? result.storyDateLabel ?? null : null;
-    const model={settings:opts,cycleOwner:owner,cycleProfiles,weatherChatKey:chatKey(c),memorySource:memory?.source || null,cycleSchemes:cycleSchemes(c).map(({id,name})=>({id,name})),cycleSchemeShared:owner==='user' && !!(opts.personaSharing && user_avatar),cycleSchemeScope:JSON.stringify([chatKey(c),user_avatar ?? null,owner,owner==='character'?characterIdentity(c):null,cycleMode,owner==='user' && !!(opts.personaSharing && user_avatar)]),storyCardMessageId:storyCardMessageId(c.chat),storyDate:result.storyDate,storyYear:result.storyYear,storyEraYear:result.storyEraYear,storyDateLabel,dateEstimated:result.dateEstimated===true,dateYearKnown:result.dateYearKnown!==false,storyTime:result.storyTime ?? null,pregnancyVariationKey,cycleSharingSuppressed,discoveryPartnerName:partnerName,dateSource:result.dateSource,dateMode,events,cycle};
+    const model={settings:opts,cycleOwner:owner,cycleProfiles,weatherChatKey:chatKey(c),memorySource:memory?.source || null,cycleSchemes:cycleSchemes(c).map(({id,name})=>({id,name})),cycleSchemeShared:owner==='user' && playerShared(c),cycleSchemeScope:JSON.stringify([chatKey(c),user_avatar ?? null,owner,owner==='character'?characterIdentity(c):null,cycleMode,owner==='user' && playerShared(c)]),...bindingModel(c),storyCardMessageId:storyCardMessageId(c.chat),storyDate:result.storyDate,storyYear:result.storyYear,storyEraYear:result.storyEraYear,storyDateLabel,dateEstimated:result.dateEstimated===true,dateYearKnown:result.dateYearKnown!==false,storyTime:result.storyTime ?? null,pregnancyVariationKey,cycleSharingSuppressed,discoveryPartnerName:partnerName,dateSource:result.dateSource,dateMode,events,cycle};
     const climate=opts.enabled && opts.weatherEnabled && opts.weatherAuto && climateGeneration?.chat===chatKey(c) ? climateGeneration.hints : [];
     const wk=JSON.stringify([chatKey(c),fillSeed,hash,roles,model.storyDate,model.storyTime,names,card,data.weatherManual,data.weatherDays,data.weatherRegionManual,data.weatherRegionDays,data.weatherRegionCurrent,smart,dateMode,opts.enabled,opts.weatherEnabled,opts.weatherAuto,opts.weatherRegion,opts.weatherPlace,opts.weatherCondition,opts.weatherTempEnabled,opts.weatherTemperature,opts.weatherIndoor,memory,climate]);
     if(wk!==weatherKey) {weatherEngine=deriveWeatherEngine({messages:c.chat,storyDate:model.storyDate,storyTime:model.storyTime,messageDates:result.messageDates,names,card,smart,smartValidated:true,memoryScene:memory,worldClimateHints:climate,manual:data.weatherManual||{},days:data.weatherDays||{},regionManual:data.weatherRegionManual||{},regionDays:data.weatherRegionDays||{},regionCurrent:data.weatherRegionCurrent||null,seed:fillSeed,options:{...opts,weatherManualDate:dateMode==='manual'}});weatherKey=wk;weatherMonths=new Map();}
@@ -717,8 +847,11 @@ const api={
         if(owner==='character' && (cycleModeOf(settings(c))==='regular' || !characterIdentity(c)))throw new Error('当前聊天没有可用的角色档案');
         cycleOwner=owner;view?.refresh();
     },
-    saveCycleScheme(name,replaceId) {
+    saveCycleScheme(name,replaceId,owner) {
         const c=requireChat(),s=state(),root=globalData(c),clean=typeof name==='string'?name.trim():'';
+        if(owner!==undefined && !['user','character'].includes(owner))throw new Error('档案无效');
+        const source=owner ? s.cycleProfiles?.[owner] : {cycle:s.cycle};
+        if(!source?.cycle || source.available===false)throw new Error('当前聊天没有可用的角色档案');
         if(!clean)throw new Error('请先填写方案名称。');
         if([...clean].length>40)throw new Error('方案名称最多 40 个字。');
         const list=Array.isArray(root.cycleSchemes)?root.cycleSchemes:[],replacing=replaceId!=null,index=replacing ? list.findIndex(x=>x?.id===replaceId) : -1;
@@ -726,9 +859,13 @@ const api={
         const normalized=clean.normalize('NFKC').toLocaleLowerCase();
         if(list.some((x,i)=>i!==index && typeof x?.name==='string' && x.name.trim().normalize('NFKC').toLocaleLowerCase()===normalized))throw new Error('已有同名方案，请换个名称，或选择更新原方案。');
         const id=index>=0 ? list[index].id : (globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`);
-        const entry={id,name:clean,snapshot:cycleSchemeSnapshot(s.cycle,s.cycle.lactation.startMonth)},next=[...list];
+        const rev=index>=0 && Number.isSafeInteger(list[index].rev) ? list[index].rev+1 : index>=0 ? 1 : 0;
+        const entry={id,name:clean,rev,snapshot:cycleSchemeSnapshot(source.cycle,source.cycle.lactation?.startMonth,cycleModeOf(s.settings))},next=[...list];
         if(index>=0)next[index]=entry;else next.push(entry);
-        root.cycleSchemes=next;c.saveSettingsDebounced();refresh();return id;
+        root.cycleSchemes=next;c.saveSettingsDebounced();
+        // Updating the scheme this chat follows from its own settings keeps the chat in step.
+        if(cycleBinding(c).scheme?.id===id && (owner ?? s.cycleOwner)==='user') {const {target,shared}=ownerAccess(c,true,'user');target.schemeSync=schemeMark(entry);shared ? c.saveSettingsDebounced() : c.saveMetadataDebounced();}
+        refresh();return id;
     },
     applyCycleScheme(id) {
         const c=requireChat(),before=state(),{data,target,persona,shared}=ownerAccess(c,true),entry=cycleSchemes(c).find(x=>x.id===id);
@@ -737,7 +874,13 @@ const api={
         const keepKinds=mode==='regular'||mode==='abo';
         const hadKind=Object.hasOwn(target,'kind'),savedKind=target.kind,hadSpecial=Object.hasOwn(target,'specialProfiles'),savedSpecial=target.specialProfiles;
         const snapshot=entry.snapshot;
+        // Applying a scheme that does not allow pregnancy never hides an ongoing pregnancy.
+        const owner=selectedOwner(c),hold=holdPregnancySwitch(target,snapshot);
+        const active=hold && !!(before.cycleInfo?.pregnancy || before.cycle.pregnancy?.story || before.cycle.pregnancy?.registration
+            || currentPregnancyIdentity(data,c.chat,profileChatKey(data,c),persona,owner==='user' ? data.cycle?.pregnancy?.conceivedDate : target.pregnancy?.conceivedDate));
         const month=applyCycleSchemeSnapshot(target,snapshot),root=lactationRecord(data,c,persona);
+        if(hold && owner==='user'){target.pregnancy.enabled=true;target.pregnancyOffPending=true;}
+        else if(active)target.pregnancy.enabled=true;
         if(keepKinds) {if(hadKind)target.kind=savedKind;else delete target.kind;if(hadSpecial)target.specialProfiles=savedSpecial;else delete target.specialProfiles;}
         const identity=before.cycle.pregnancy.story?.identity || currentPregnancyIdentity(data,c.chat,profileChatKey(data,c),persona,data.cycle?.pregnancy?.conceivedDate);
         const saved=relevantLactation(root,identity);
@@ -747,12 +890,70 @@ const api={
         }
         putLactationPreference(data,c,month,persona);c.saveMetadataDebounced();
         shared ? c.saveSettingsDebounced() : c.saveMetadataDebounced();
+        if(persona===user_avatar && selectedOwner(c)==='user')writeBackScheme(c,{pregnancy:typeof snapshot.pregnancy?.enabled==='boolean' ? snapshot.pregnancy.enabled : 'keep'});
         refresh();
     },
     deleteCycleScheme(id) {
         const c=context(),root=globalData(c),list=Array.isArray(root.cycleSchemes)?root.cycleSchemes:[];
         if(!cycleSchemes(c).some(x=>x.id===id))throw new Error('找不到这个方案，可能已被删除，请刷新后重试。');
-        root.cycleSchemes=list.filter(x=>x?.id!==id);c.saveSettingsDebounced();refresh();
+        root.cycleSchemes=list.filter(x=>x?.id!==id);
+        writeBindings(c,b=>{for(const map of [b.defaults,b.cards])for(const [k,v] of Object.entries(map))if(v===id)delete map[k];});
+        refresh();
+    },
+    // Remove any scheme from the full list; cards and defaults that used it go back one layer.
+    // Preferences already copied into chats stay as they are.
+    removeCycleScheme(id) {
+        const c=context(),root=globalData(c),list=Array.isArray(root.cycleSchemes)?root.cycleSchemes:[];
+        if(!allSchemes(c).some(x=>x.id===id))throw new Error('找不到这个方案，可能已被删除，请刷新后重试。');
+        root.cycleSchemes=list.filter(x=>x?.id!==id);
+        writeBindings(c,b=>{for(const map of [b.defaults,b.cards])for(const [k,v] of Object.entries(map))if(v===id)delete map[k];});
+        refresh();
+    },
+    setDefaultCycleScheme(id) {
+        const c=context();
+        if(id!==null && !allSchemes(c).some(x=>x.id===id))throw new Error('找不到这个方案，可能已被删除，请刷新后重试。');
+        const before=cycleModeOf(settings(c));
+        writeBindings(c,b=>{if(id===null)delete b.defaults[personaKey()];else b.defaults[personaKey()]=id;});
+        if(cycleModeOf(settings(c))!==before)cycleOwner='user';
+        refresh();
+    },
+    setCardCycleScheme(id) {
+        const c=requireChat(),avatar=characterIdentity(c);
+        if(!avatar)throw new Error('群聊和没有角色卡的聊天跟随默认方案。');
+        if(id!==null && !allSchemes(c).some(x=>x.id===id))throw new Error('找不到这个方案，可能已被删除，请刷新后重试。');
+        const before=cycleModeOf(settings(c));
+        writeBindings(c,b=>{if(id===null)delete b.cards[avatar];else b.cards[avatar]=id;});
+        if(cycleModeOf(settings(c))!==before)cycleOwner='user';
+        refresh();
+    },
+    // Onboarding: save "my default" in one step. Fields not on the form keep the current
+    // default's values, so viewing the guide again never resets other preferences.
+    setupDefaultCycle(draft) {
+        const c=context(),g=globalData(c),d=draft && typeof draft==='object' ? draft : {};
+        const cycleEnabled=d.cycleEnabled!==false;
+        g.settings={...g.settings,onboardingDone:true,cycleEnabled};
+        if(!cycleEnabled){c.saveSettingsDebounced();refresh();return null;}
+        // The old mixed advanced mode stays as it is unless the guide picks another mode.
+        const mode=['regular','advanced','abo','legacy'].includes(d.mode) ? d.mode : 'regular';
+        const int=(v,min,max,fallback)=>Number.isInteger(v) && v>=min && v<=max ? v : fallback;
+        const current=cycleBinding(c).defaultScheme;
+        const player=!current && c.chatId ? state().cycleProfiles?.user?.cycle : null;
+        const base=current ? cycleSchemeSnapshot(current.snapshot,current.snapshot.lactationStartMonth)
+            : player ? cycleSchemeSnapshot(player,player.lactation?.startMonth) : cycleSchemeSnapshot({});
+        const length=int(d.length,14,90,28);
+        const snapshot={...base,mode,kind:mode==='abo'?'abo':base.kind==='abo' && mode!=='legacy'?'regular':base.kind,firstStartDay:firstStartDayOf(d.firstStartDay),length,periodLength:Math.min(int(d.periodLength,1,14,5),length-1),
+            regularity:['regular','occasional','irregular'].includes(d.regularity) ? d.regularity : 'regular',
+            pregnancy:{...base.pregnancy,enabled:d.pregnancyEnabled===true}};
+        if(mode==='abo' && !snapshot.abo)snapshot.abo={withPeriod:false,profiles:{}};
+        const list=Array.isArray(g.cycleSchemes)?g.cycleSchemes:[],name='我的默认';
+        const same=x=>validScheme(x) && x.name.trim().normalize('NFKC').toLocaleLowerCase()===name;
+        const target=current || list.find(same);
+        let id;
+        if(target) {id=target.id;replaceScheme(c,id,()=>({snapshot}));}
+        else {id=globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`;g.cycleSchemes=[...list,{id,name,rev:0,snapshot}];}
+        writeBindings(c,b=>{b.defaults[personaKey()]=id;});
+        cycleOwner='user';
+        c.saveSettingsDebounced();refresh();return id;
     },
     reloadUpdated() { reloadGuard?.reloadUpdated(); },
     getPromptView(kind,mode,owner) {
@@ -789,7 +990,25 @@ const api={
         c.saveMetadataDebounced();refresh();
     },
     updateSettings(patch) {
-        const c=context(),g=globalData(c),previous=g.settings.backgroundGuidance,next={...g.settings,...patch};
+        const c=context(),g=globalData(c),previous=g.settings.backgroundGuidance;
+        // While a scheme is in use the cycle mode belongs to that scheme; other settings stay global.
+        const bound=cycleBinding(c).scheme;
+        if(bound && patch && (Object.hasOwn(patch,'advancedMode') || Object.hasOwn(patch,'aboMode'))) {
+            const {advancedMode,aboMode,...rest}=patch,effective=settings(c),wanted={...effective};
+            if(advancedMode!==undefined)wanted.advancedMode=advancedMode;
+            if(aboMode!==undefined)wanted.aboMode=aboMode;
+            if(aboMode===true)wanted.advancedMode=false;
+            else if(advancedMode===true && (wanted.aboMode===true || effective.advancedMode!==true))wanted.aboMode=false;
+            const mode=cycleModeOf(wanted),old=cycleModeOf(effective);
+            if(mode!==old || schemeModeOf(bound.snapshot)!==mode) {
+                const entry=replaceScheme(c,bound.id,old=>({snapshot:{...old.snapshot,mode}}));
+                if(entry && c.chatId){const {target,shared}=ownerAccess(c,true,'user');target.schemeSync=schemeMark(entry);shared ? c.saveSettingsDebounced() : c.saveMetadataDebounced();}
+                if(mode!==old)cycleOwner='user';
+            }
+            patch=rest;
+            if(!Object.keys(patch).length){refresh();return;}
+        }
+        const next={...g.settings,...patch};
         if(['enabled','smartEnabled','smartAutoEnabled','smartProfileId','smartModels','weatherEnabled','weatherAuto'].some(key=>Object.hasOwn(patch||{},key)))smartControlEpoch++;
         // Distinguish explicit new choices from 0.1.24's saved mixed profiles.
         if(patch.aboMode===true)next.advancedMode=false;
@@ -812,6 +1031,10 @@ const api={
     updateCycle(patch) {
         const c=requireChat(),opts=settings(c),before=state(),{shared,target,data,persona}=ownerAccess(c,true);
         const {ovulationEnabled:ignoredOvulation,...currentPatch}=patch;patch=currentPatch;
+        const {initialAnchor:ignoredStart,schemeSync:ignoredSync,initialAnchorDate:ignoredStartDate,pregnancyOffPending:ignoredPending,...cleanPatch}=patch;patch=cleanPatch;
+        if(Object.hasOwn(patch,'firstStartDay') && patch.firstStartDay!==null && !firstStartDayOf(patch.firstStartDay))throw new Error('起算日请填 1 到 31 号。');
+        const pregnancySwitch=Object.hasOwn(patch.pregnancy || {},'enabled') && patch.pregnancy.enabled!==target.pregnancy?.enabled;
+        if(pregnancySwitch)delete target.pregnancyOffPending;
         const mode=cycleModeOf(opts);
         if(mode==='regular' || mode==='abo') {delete patch.kind; delete patch.specialProfiles;}
         if(mode==='regular' || mode==='advanced')delete patch.abo;
@@ -886,6 +1109,7 @@ const api={
         const revision=messageRevision,tail=tailSignature(c);
         if(targetChanged)shared ? c.saveSettingsDebounced() : c.saveMetadataDebounced();
         if(metadataChanged)c.saveMetadataDebounced();
+        if(persona===user_avatar && before.cycleOwner==='user')writeBackScheme(c,{pregnancy:pregnancySwitch ? 'visible' : 'keep'});
         const unchanged=revision===messageRevision && tailSignature(context())===tail;
         publishState(state(unchanged?before:null));
     },

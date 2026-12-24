@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {cycleSchemeSnapshot,applyCycleSchemeSnapshot} from '../cycle-schemes.js';
+import {cycleSchemeSnapshot,applyCycleSchemeSnapshot,firstStartDate,schemeModeOf} from '../cycle-schemes.js';
 
-test('周期方案仅快照偏好，深复制且不带状态、身份和开关',()=>{
+test('周期方案仅快照偏好，深复制且不带状态和身份，只带允许怀孕',()=>{
  const source={enabled:true,mode:'notice',seed:'private-seed',anchorDate:'2026-01-10',periodNoticeDays:5,length:31,periodLength:6,regularity:'irregular',ovulationEnabled:true,
   phaseNames:{period:'月潮',secret:'not-a-phase'},phaseDescriptions:{period:'描述'},periodPreference:'avoid',reactions:[{name:'乏力',probability:0.5,phases:['period'],secret:'private'}],
   templates:{notice:'{内容}',private:'private'},discovery:'partner',discoveryText:'自填',discoveryTexts:{partner:'自己的句子'},discoveryPartnerName:'private-person',
@@ -14,7 +14,7 @@ test('周期方案仅快照偏好，深复制且不带状态、身份和开关',
  source.phaseNames.period='改变';source.reactions[0].name='改变';assert.equal(snapshot.phaseNames.period,'月潮');assert.equal(snapshot.reactions[0].name,'乏力');
  const target={enabled:false,mode:'player',seed:'target-seed',anchorDate:'2025-01-01',ovulationEnabled:false,pregnancy:{enabled:false,conceivedDate:'2024-01-01',registration:{days:90}},lactation:{enabled:true},postpartumPaused:true};
  assert.equal(applyCycleSchemeSnapshot(target,snapshot),6);assert.equal(target.enabled,false);assert.equal(target.ovulationEnabled,false);assert.equal(target.mode,'player');assert.equal(target.seed,'target-seed');assert.equal(target.anchorDate,'2025-01-01');
- assert.equal(target.pregnancy.enabled,false);assert.equal(target.pregnancy.conceivedDate,'2024-01-01');assert.deepEqual(target.pregnancy.registration,{days:90});assert.equal(target.lactation.enabled,true);assert.equal(target.postpartumPaused,true);
+ assert.equal(target.pregnancy.enabled,true);assert.equal(target.pregnancy.conceivedDate,'2024-01-01');assert.deepEqual(target.pregnancy.registration,{days:90});assert.equal(target.lactation.enabled,true);assert.equal(target.postpartumPaused,true);
  assert.equal(target.phaseNames.period,'月潮');target.phaseNames.period='又改';assert.equal(snapshot.phaseNames.period,'月潮');
 });
 
@@ -25,4 +25,27 @@ test('浴血奋战方案只保存允许或未指定，不主动修改旧档',()=
  const target={periodPreference:'avoid'};applyCycleSchemeSnapshot(target,{...saved,periodPreference:'avoid'});
  assert.equal(target.periodPreference,'unspecified');
  assert.equal(cycleSchemeSnapshot({periodPreference:'allow'}).periodPreference,'allow');
+});
+
+test('旧方案没有怀孕开关时不改目标；新方案记住明确的关闭、模式和起算日',()=>{
+ const legacy={length:30,pregnancy:{mode:'phase',probability:0.3}};
+ const on={pregnancy:{enabled:true}};applyCycleSchemeSnapshot(on,legacy);assert.equal(on.pregnancy.enabled,true);
+ const saved=cycleSchemeSnapshot({pregnancy:{enabled:false},firstStartDay:22},4,'abo');
+ assert.equal(saved.pregnancy.enabled,false);assert.equal(saved.mode,'abo');assert.equal(saved.firstStartDay,22);
+ applyCycleSchemeSnapshot(on,saved);assert.equal(on.pregnancy.enabled,false);assert.equal(on.firstStartDay,22);assert.equal(Object.hasOwn(on,'mode'),false);
+ assert.equal(cycleSchemeSnapshot({firstStartDay:32}).firstStartDay,null);assert.equal(cycleSchemeSnapshot({mode:'notice'}).mode,undefined);
+ assert.equal(schemeModeOf({kind:'abo'}),'abo');assert.equal(schemeModeOf({kind:'custom'}),'advanced');assert.equal(schemeModeOf({kind:'regular'}),null);assert.equal(schemeModeOf({mode:'regular',kind:'abo'}),'regular');
+});
+
+test('首次起点找不晚于剧情今天的最近指定日，小月用月底，跨年和架空年份可用',()=>{
+ assert.equal(firstStartDate('2026-07-13',22),'2026-06-22');
+ assert.equal(firstStartDate('2026-07-22',22),'2026-07-22');
+ assert.equal(firstStartDate('2026-10-27',22),'2026-10-22');
+ assert.equal(firstStartDate('0218-11-03',22),'0218-10-22');
+ assert.equal(firstStartDate('2026-01-05',22),'2025-12-22');
+ assert.equal(firstStartDate('2026-06-30',31),'2026-06-30');
+ assert.equal(firstStartDate('2026-07-15',31),'2026-06-30');
+ assert.equal(firstStartDate('2024-03-10',30),'2024-02-29');
+ assert.equal(firstStartDate('2023-03-10',30),'2023-02-28');
+ assert.equal(firstStartDate('2026-02-31',22),null);assert.equal(firstStartDate(null,22),null);assert.equal(firstStartDate('2026-07-13',0),null);
 });

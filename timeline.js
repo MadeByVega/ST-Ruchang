@@ -33,7 +33,10 @@ function gmWorldFacts(body,eraHint=null) {
         return [date,typeof time==='string' ? time : ''].filter(Boolean).join('\n');
     } catch { return ''; }
 }
-const ignored = /回忆|回想|想起|曾经|当年|那一年|往事|明年|明天|后天|未来|计划|打算|将来|预计|remembered|recalled|flashback|years? ago|next year|future|plan(?:ned)?/i;
+const ignored = /回忆|回想|想起|曾经|当年|那一年|往事|明年|明天|后天|未来|计划|打算|将来|预计|昨天|昨日|前天|上个月|上月|上周|上星期|去年|前年|下个月|下月|下周|下星期|remembered|recalled|flashback|years? ago|next year|last (?:month|week|year)|future|plan(?:ned)?/i;
+// Dates that belong to something else (a birthday, a due date, the last or next time, a status
+// field such as 经期｜4月10日) are not today's story date. 今天 / 今日 values stay for birthday events.
+const NON_CURRENT_DATE_FIELD = /((?:^|[\n|｜，,；;\s])(?:[\u4e00-\u9fffA-Za-z·]{0,8}?的)?(?:生日|纪念日|周年纪念|忌日|预产期|截止(?:日期|时间)?|到期(?:日|时间)?|期限|出生(?:日期)?|上次[\u4e00-\u9fff]{0,6}|下次[\u4e00-\u9fff]{0,6}|经期|月经|生理期|约会|计划|预计|倒计时|deadline|birthday|anniversary)\s*(?:[:：|｜，,]|是|在|为|于|定在|改在|设在|定于|改到)|(?:出生于|生于|出生在))(?!\s*(?:正好|恰好|就是)?\s*(?:今天|今日))[^|｜\n，,。；;]*/gi;
 // Ignore examples and explicitly non-current planning sections before reading scene facts.
 function sceneText(text) {
     const raw=String(text || '');
@@ -56,7 +59,8 @@ function sceneText(text) {
         .replace(/`[^`\n]*`/g,'')
         .replace(/<bbs_(?:start|end)\b[^>]*>/gi,'\n日期：').replace(/<\/bbs_(?:start|end)\s*>/gi,'\n')
         .replace(/<(?:NEXT|CAL)(?:\s[^>]*)?>[\s\S]*?<\/(?:NEXT|CAL)>/gi,'\n')
-        .split('\n').filter(line=>!/^\s*(?:NEXT|CAL|GM笔记|GM暗线|GM调度|暗线)\s*[|｜:：]/i.test(line)).join('\n');
+        .split('\n').filter(line=>!/^\s*(?:NEXT|CAL|GM笔记|GM暗线|GM调度|暗线)\s*[|｜:：]/i.test(line)).join('\n')
+        .replace(NON_CURRENT_DATE_FIELD,'$1');
 }
 function partsOfClean(text) { return text.split(/[。！？!?\n；;，,|｜]|\.(?=\s|$)/).filter(part=>!ignored.test(part)); }
 function sceneParts(text) { return partsOfClean(sceneText(text)); }

@@ -865,3 +865,43 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 .rc-log-ver { color: var(--rc-accent); }
 .rc-log-list { margin: 0; padding-left: 1.2em; }
 .rc-log-list li { overflow-wrap: anywhere; line-height: 1.5; }
+/* 周期方案：收起时一行“方案 · 跟随默认「日常」 ›”，展开为默认 / 本卡两行和选择列表；专属卡在名字前留一颗很小的星 */
+.rc-root .rc-plan { gap: 6px; }
+.rc-root .rc-plan-head, .rc-root .rc-plan-row { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 6px 10px; border-radius: 12px; text-align: left; }
+.rc-root .rc-plan-head { background: var(--rc-soft); border-color: transparent; }
+.rc-root .rc-plan-row { background: none; }
+.rc-root .rc-plan-row.rc-on { background: var(--rc-soft); }
+.rc-plan-k { flex: 0 0 auto; white-space: nowrap; font-weight: 600; }
+.rc-plan-v { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--rc-muted); font-size: 0.92em; text-align: right; }
+.rc-plan-go { flex: 0 0 auto; color: var(--rc-muted); }
+.rc-plan[data-source="card"] .rc-plan-head .rc-plan-v::before { content: '✦'; margin-right: 4px; color: var(--rc-accent); font-size: 0.75em; vertical-align: 0.1em; }
+.rc-plan-reach, .rc-plan-group { padding: 0 2px; }
+.rc-plan-more { display: flex; flex-direction: column; gap: 6px; padding-top: 4px; }
+.rc-bind { display: flex; flex-direction: column; gap: 6px; padding: 2px 0 4px 10px; border-left: 2px solid var(--rc-line); margin-left: 8px; }
+.rc-bind-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.rc-root .rc-bind-item { display: inline-flex; align-items: baseline; gap: 4px; max-width: 100%; min-height: 34px; padding: 4px 10px; border-radius: 999px; }
+.rc-bind-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rc-bind-mode { flex: 0 0 auto; color: var(--rc-muted); font-size: 0.8em; }
+.rc-root .rc-bind-none { color: var(--rc-muted); }
+.rc-bind-new { flex-wrap: nowrap; }
+.rc-bind-new > .rc-input { min-width: 0; }
+.rc-first-start { display: flex; flex-direction: column; gap: 2px; }
+.rc-onboard .rc-ob-cycle { display: flex; flex-direction: column; gap: 10px; padding-top: 10px; border-top: 1px solid var(--rc-line); }
+.rc-onboard .rc-ob-cycle[hidden] { display: none; }
+.rc-ob-head { display: flex; flex-direction: column; gap: 2px; }
+.rc-onboard .rc-ob-actions { flex-wrap: wrap; }
+.rc-ob-later { text-align: right; }
+/* 告诉角色 / 显示哪些：一行摘要，左边写管什么，右边淡色写现在的选择；点开才是开关、方式和模板 */
+.rc-root .rc-tell-fold { border: 0; margin: 0; padding: 0; }
+.rc-root .rc-tell-fold > summary.rc-tell-sum { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 2px; cursor: pointer; list-style: none; }
+.rc-root .rc-tell-fold > summary.rc-tell-sum::-webkit-details-marker { display: none; }
+.rc-root .rc-tell-fold > summary.rc-tell-sum::after { content: '›'; flex: 0 0 auto; color: var(--rc-muted); transition: transform 0.15s ease; }
+.rc-root .rc-tell-fold[open] > summary.rc-tell-sum::after { transform: rotate(90deg); }
+.rc-tell-k { flex: 0 0 auto; font-weight: 600; white-space: nowrap; }
+.rc-tell-v { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; color: var(--rc-muted); font-size: 0.92em; }
+.rc-root .rc-tell-fold > .rc-fold-body { display: flex; flex-direction: column; gap: 8px; padding: 4px 0 2px; }
+.rc-wx-settings, .rc-ann-tell, .rc-date-tell { border-top: 1px solid var(--rc-line); padding-top: 4px; }
+.rc-wx-settings > .rc-tell-fold + .rc-tell-fold { border-top: 1px dashed var(--rc-line); }
+.rc-plan-mode { padding: 2px 0; }
+.rc-ctl-head { margin-top: 2px; font-size: 0.85em; color: var(--rc-muted); }
+@media (prefers-reduced-motion: reduce) { .rc-root .rc-tell-fold > summary.rc-tell-sum::after { transition: none; } }
