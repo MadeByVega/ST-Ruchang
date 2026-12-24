@@ -49,3 +49,11 @@ test('首次起点找不晚于剧情今天的最近指定日，小月用月底�
  assert.equal(firstStartDate('2023-03-10',30),'2023-02-28');
  assert.equal(firstStartDate('2026-02-31',22),null);assert.equal(firstStartDate(null,22),null);assert.equal(firstStartDate('2026-07-13',0),null);
 });
+
+test('0.1.33 方案带上自定义阶段的“易孕”标记，套用后仍在',()=>{
+ const source={enabled:true,kind:'custom',specialProfiles:{custom:{anchorDate:'2026-01-01',stages:[{name:'甲',days:5,description:'',fertile:true},{name:'乙',days:20,description:'',fertile:false}]}}};
+ const snapshot=cycleSchemeSnapshot(source,4,'advanced');
+ assert.deepEqual(snapshot.specialProfiles.custom.stages.map(s=>s.fertile===true),[true,false]);
+ const target={};applyCycleSchemeSnapshot(target,snapshot);
+ assert.deepEqual(target.specialProfiles.custom.stages.map(s=>s.fertile===true),[true,false]);
+});

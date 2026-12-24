@@ -41,7 +41,7 @@ function specialPreferences(value) {
         const profile=record(record(value)[kind]);
         if (!Array.isArray(profile.stages) || !profile.stages.length) return [];
         const stages=profile.stages.slice(0,12).map(stage=>({name:text(stage?.name),
-            days:Math.max(1,Math.min(365,Math.round(num(stage?.days,1)))),description:text(stage?.description)}));
+            days:Math.max(1,Math.min(365,Math.round(num(stage?.days,1)))),description:text(stage?.description),...(typeof stage?.fertile==='boolean'?{fertile:stage.fertile}:{})}));
         return [[kind,{length:stages.reduce((n,stage)=>n+stage.days,0),stages}]];
     }));
 }

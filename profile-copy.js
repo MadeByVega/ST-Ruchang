@@ -4,7 +4,7 @@ const freezeStages = stages => Object.freeze(stages.map(s => Object.freeze({ ...
 
 export const SPECIAL_PRESETS = Object.freeze({
     custom: Object.freeze({ stages: freezeStages([
-        { name: '活跃期', days: 5, description: '状态有些起伏，比平时更在意身边的动静。' },
+        { name: '活跃期', days: 5, description: '状态有些起伏，比平时更在意身边的动静。', fertile: true },
         { name: '平稳期', days: 25, description: '状态平稳，和平常一样。' },
     ]) }),
 });

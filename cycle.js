@@ -1,9 +1,9 @@
-import { discoveryInstruction } from './discovery.js?v=0.1.32';
-import { SPECIAL_PRESETS, CHARACTER_TEMPLATES } from './profile-copy.js?v=0.1.32';
-import { getAboSettings, getAboProfile, getAboContext, getAboPhase } from './abo-cycle.js?v=0.1.32';
-export { getAboSettings, getAboProfile } from './abo-cycle.js?v=0.1.32';
-export { SPECIAL_PRESETS, ABO_PRESETS, CHARACTER_TEMPLATES, CHARACTER_DISCOVERY_TEXTS } from './profile-copy.js?v=0.1.32';
-export { DEFAULT_DISCOVERY_TEXTS } from './discovery.js?v=0.1.32';
+import { discoveryInstruction } from './discovery.js?v=0.1.33';
+import { SPECIAL_PRESETS, CHARACTER_TEMPLATES } from './profile-copy.js?v=0.1.33';
+import { getAboSettings, getAboProfile, getAboContext, getAboPhase } from './abo-cycle.js?v=0.1.33';
+export { getAboSettings, getAboProfile } from './abo-cycle.js?v=0.1.33';
+export { SPECIAL_PRESETS, ABO_PRESETS, CHARACTER_TEMPLATES, CHARACTER_DISCOVERY_TEXTS } from './profile-copy.js?v=0.1.33';
+export { DEFAULT_DISCOVERY_TEXTS } from './discovery.js?v=0.1.33';
 
 // Fictional story simulation. All dates are story dates in UTC day units.
 const DAY = 86400000;
@@ -88,11 +88,18 @@ export function getSpecialProfile(cycle, kind = cycle?.kind) {
     if (!SPECIAL_KINDS.has(kind)) return null;
     const saved = cycle?.specialProfiles?.[kind], preset = SPECIAL_PRESETS[kind];
     const source = Array.isArray(saved?.stages) && saved.stages.length ? saved.stages : preset.stages;
+    // Stages saved before 易孕 existed that still equal the preset take the preset's marks;
+    // once any stage carries the field (even false) the player's choice stands.
+    const unmarkedPreset = source !== preset.stages && source.length === preset.stages.length
+        && !source.some(stage => stage && typeof stage === 'object' && Object.hasOwn(stage, 'fertile'))
+        && source.every((stage, index) => cleanText(stage?.name) === preset.stages[index].name && Number(stage?.days) === preset.stages[index].days
+            && (typeof stage?.description !== 'string' || cleanText(stage.description) === preset.stages[index].description));
     const stages = source.slice(0, 12).map((stage, index) => {
         const fallback = preset.stages[index] || preset.stages[0];
         return { name: cleanText(stage?.name) || fallback.name,
             days: integer(stage?.days, fallback.days, 1, 365),
-            description: typeof stage?.description === 'string' ? cleanText(stage.description) : fallback.description };
+            description: typeof stage?.description === 'string' ? cleanText(stage.description) : fallback.description,
+            ...(stage?.fertile === true || (unmarkedPreset && preset.stages[index].fertile === true) ? { fertile: true } : {}) };
     });
     return { anchorDate: parseDate(saved?.anchorDate) !== null ? saved.anchorDate : null,
         length: stages.reduce((total, stage) => total + stage.days, 0), stages };
@@ -285,6 +292,46 @@ export function getCycleInfo(cycle, storyDate, pregnancyVariationKey = '', owner
         ovulationDate: formatDate(periodStart + ovulationDay - 1),
         nextPhaseName, nextPhaseDate, reactions, pregnancy: null, postpartum:false,lactation,
     };
+}
+
+/**
+ * The day a pregnancy test looks back to: the latest fertile day on or before
+ * the story day. Regular cycles use ovulation, custom cycles the middle of a
+ * stage marked fertile and ABO the middle of the special stage; anything else
+ * (no marked stage, Beta, postpartum) looks back two weeks.
+ */
+export function conceptionWindow(cycle, storyDate, owner = 'user') {
+    const today = parseDate(storyDate);
+    if (today === null || !cycle) return null;
+    const fallback = { date: formatDate(today - 14), source: 'fallback' };
+    if (cycle.postpartumPaused) return fallback;
+    const base = { ...cycle, enabled: true, pregnancy: null, lactation: null };
+    const at = day => getCycleInfo(base, formatDate(day), '', owner);
+    // Rounds are read from today's position only, so a story-observed ABO phase or a long round
+    // is measured the same way the calendar shows it; a mid-day still ahead belongs to the last round.
+    const latest = (info, mids) => {
+        if (info?.phase !== 'special' || !Number.isFinite(info.day) || !Number.isFinite(info.length) || info.length < 1) return null;
+        const position = info.day - 1;
+        const back = mids.map(mid => position >= mid ? position - mid : position - mid + info.length).filter(n => n >= 0);
+        return back.length ? formatDate(today - Math.min(...back)) : null;
+    };
+    if (cycle.kind === 'abo') {
+        const info = at(today), first = info?.abo?.firstDays;
+        const date = Number.isInteger(first) && first > 0 ? latest(info, [Math.ceil(first / 2) - 1]) : null;
+        return date ? { date, source: 'special' } : fallback;
+    }
+    if (SPECIAL_KINDS.has(cycle.kind)) {
+        const profile = getSpecialProfile(base), mids = [];
+        let start = 0;
+        for (const stage of profile?.stages || []) { if (stage.fertile) mids.push(start + Math.ceil(stage.days / 2) - 1); start += stage.days; }
+        const date = mids.length ? latest(at(today), mids) : null;
+        return date ? { date, source: 'fertile' } : fallback;
+    }
+    const info = at(today), ovulation = parseDate(info?.ovulationDate);
+    if (ovulation === null) return fallback;
+    if (ovulation <= today) return { date: info.ovulationDate, source: 'ovulation' };
+    const start = parseDate(info.periodStart), previous = start === null ? null : at(start - 1);
+    return parseDate(previous?.ovulationDate) !== null ? { date: previous.ovulationDate, source: 'ovulation' } : fallback;
 }
 
 /** Phase weights use the same four phases as the regular cycle. */

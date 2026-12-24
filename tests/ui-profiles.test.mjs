@@ -246,7 +246,7 @@ test('specialOf: custom only, normalized copy with summed length', () => {
 test('ui.js and style.css: no new static import; ABO data comes through the cycle module', async () => {
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
     const imports = [...src.matchAll(/^import[^;]*from\s+'([^']+)'/gm)].map(m => m[1]);
-    assert.deepEqual([...new Set(imports)].sort(), ['./cycle.js?v=0.1.32', './weather-context.js?v=0.1.32']);
+    assert.deepEqual([...new Set(imports)].sort(), ['./cycle.js?v=0.1.33', './weather-context.js?v=0.1.33']);
     assert.doesNotMatch(src, /profile-copy/);
 });
 
@@ -602,7 +602,7 @@ test('custom: stage edits save the whole profile with summed length; preset rest
     await settle();
     byText(byAria(ovOf(doc), '确认恢复预设'), '恢复').dispatch('click');
     await settle();
-    assert.deepEqual(writes(api).at(-1)[2].specialProfiles.custom.stages, SPECIAL_PRESETS.custom.stages.map(s => ({ ...s })));
+    assert.deepEqual(writes(api).at(-1)[2].specialProfiles.custom.stages, SPECIAL_PRESETS.custom.stages.map(s => ({ ...s, fertile: s.fertile === true })));
     assert.equal(byText(ovOf(doc), '恢复预设'), undefined);
     ui.destroy();
 });
@@ -616,6 +616,22 @@ test('custom: 1 to 12 stages — delete disabled at one, add disabled at twelve'
     assert.equal(allAria(ovOf(doc), '阶段名称').length, 12);
     assert.equal(byText(ovOf(doc), '＋ 添加阶段').attributes.disabled, '');
     assert.equal(byAria(ovOf(doc), '删除段1').attributes.disabled, undefined);
+    ui.destroy();
+});
+
+test('0.1.33 custom: with pregnancy on, each stage has a 易孕 switch that saves; off hides it', async () => {
+    const { doc, api, ui } = setup(s => { custom(s); s.user.cycle.specialProfiles.custom.stages = [{ name: '甲', days: 5, description: '' }, { name: '乙', days: 20, description: '' }]; s.user.cycle.pregnancy = { enabled: false, probability: 0.2, conceivedDate: null }; });
+    ui.open('cycle');
+    assert.equal(byAria(ovOf(doc), '甲容易怀上'), undefined, 'hidden while pregnancy is off');
+    api.raw.user.cycle.pregnancy.enabled = true;
+    ui.refresh();
+    const sw = byAria(ovOf(doc), '乙容易怀上');
+    assert.equal(sw.attributes['aria-pressed'], 'false');
+    assert.equal(sw.textContent, '易孕');
+    sw.dispatch('click');
+    await settle();
+    assert.deepEqual(writes(api).at(-1)[2].specialProfiles.custom.stages.map(s => s.fertile === true), [false, true]);
+    assert.match(ovOf(doc).textContent, /标了“易孕”的阶段，验孕棒测的就是它。/);
     ui.destroy();
 });
 
@@ -710,7 +726,7 @@ test('persona switch in the same chat: unsaved cycle template draft is dropped a
 test('persona switch in the same chat: unsaved pregnancy weeks are dropped and the old form cannot register', async () => {
     const { doc, api, ui } = setup(s => { shared(s); s.user.cycle.pregnancy.enabled = true; });
     ui.open('cycle');
-    byText(ovOf(doc), '已经怀孕').dispatch('click');
+    byText(ovOf(doc), '已经怀孕？直接登记').dispatch('click');
     const w = byAria(ovOf(doc), '孕周');
     w.value = '8'; w.dispatch('input');
     const oldReg = byText(ovOf(doc), '登记');

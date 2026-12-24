@@ -1,7 +1,7 @@
-import { evaluatePregnancy, isPregnancyOpportunity } from './cycle.js?v=0.1.32';
-import { fingerprint, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.32';
-import { pregnancyStoryFloorKey } from './pregnancy-story.js?v=0.1.32';
-export { detectStoryPregnancy, hasSuspectedStoryPregnancy } from './pregnancy-story.js?v=0.1.32';
+import { conceptionWindow, evaluatePregnancy, isPregnancyOpportunity } from './cycle.js?v=0.1.33';
+import { addDays, fingerprint, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.33';
+import { pregnancyStoryFloorKey } from './pregnancy-story.js?v=0.1.33';
+export { detectStoryPregnancy, hasSuspectedStoryPregnancy } from './pregnancy-story.js?v=0.1.33';
 
 // A result belongs to the exact visible character message in this chat/persona.
 function token(message,index) { return `${message.is_user?'user':'character'}:${fingerprint(message.send_date || `index:${index}`)}:${fingerprint(message.mes || '')}`; }
@@ -91,14 +91,23 @@ export function considerPregnancy(data, chat, chatId, persona, cycle, settings, 
     return true;
 }
 
-// An explicit player attempt persists only a success, scoped to this chat and persona.
-export function tryManualPregnancy(data,chat,chatId,persona,cycle,settings,date,reference=null) {
+// A pregnancy test looks back to the latest fertile day (see conceptionWindow) and
+// reads it from ten days later; a positive result is saved with that day as conception.
+// Only a success is persisted, scoped to this chat and persona.
+export function tryManualPregnancy(data,chat,chatId,persona,cycle,settings,date,reference=null,owner='user') {
     if (!settings.enabled || !settings.cycleEnabled || !cycle?.enabled || !cycle.pregnancy?.enabled) return {eligible:false,conceived:false,reason:'disabled'};
     if (!validDate(date)) return {eligible:false,conceived:false,reason:'no-date'};
     if (cycle.pregnancy.story || currentRegistration(data,chatId,persona) || currentConception(data,chat,chatId,persona,cycle.pregnancy.conceivedDate)) return {eligible:false,conceived:false,reason:'already-conceived'};
-    const result=evaluatePregnancy(cycle,{date,id:`${chatId}:${persona}:${date}`});
-    if(result.conceived) data.pregnancyManual=[...(data.pregnancyManual||[]),{chat:chatId,persona,date,...referenceFields(reference,date)}];
-    return result;
+    const window=conceptionWindow(cycle,date,owner);
+    if (!window || !validDate(window.date)) return {eligible:false,conceived:false,reason:'no-date'};
+    const since=Math.round((Date.parse(`${date}T00:00:00Z`)-Date.parse(`${window.date}T00:00:00Z`))/86400000);
+    if (since<10) return {eligible:false,conceived:false,reason:'too-early',windowDate:window.date,testableDate:addDays(window.date,10)};
+    // A fertile day more than 12 weeks back (long ABO or custom rounds) is not a recent chance: one line, nothing saved
+    if (since>84) return {eligible:true,conceived:false,reason:'no-recent',line:'none',windowDate:window.date,conceivedDate:null};
+    const result=evaluatePregnancy(cycle,{date:window.date,id:`${chatId}:${persona}:${window.date}`});
+    if (!result.eligible) return result;
+    if (result.conceived) data.pregnancyManual=[...(data.pregnancyManual||[]),{chat:chatId,persona,date:window.date,testDate:date,...referenceFields(reference,date)}];
+    return {...result,line:!result.conceived?'none':since<14?'faint':'clear',windowDate:window.date,conceivedDate:result.conceived?window.date:null};
 }
 
 // Only a clear named recipient can override the single-profile legacy behavior.

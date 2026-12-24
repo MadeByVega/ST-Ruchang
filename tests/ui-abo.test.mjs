@@ -1176,7 +1176,6 @@ test('ABO mode alone: cycle page goes straight to ABO with no kind row; player/c
     ui.open('settings');
     await settle();
     assert.match(ovOf(doc).findAll(n => hasCls(n, 'rc-sendview'))[0].textContent, /Omega/, 'preview lists the ABO identity actually sent');
-    assert.equal(ovOf(doc).findAll(n => n.attributes['data-go'] === 'cycle')[0].attributes['aria-label'], '周期：阿岚 · ABO', 'shortcut names the mode');
     ui.open('cycle');
     await settle();
     assert.equal(picked(ovOf(doc), '周期模式'), 'ABO');
@@ -1223,29 +1222,3 @@ test('mode switch drops a queued cycle write bound to the old mode', async () =>
     ui.destroy();
 });
 
-
-test('settings shortcut: the cycle button names the mode and the archive being edited, and opens that same ABO page', async () => {
-    const { doc, api, ui } = setup(s => { s.settings.advancedMode = false; s.settings.aboMode = true; });
-    ui.open('settings');
-    await settle();
-    const go = () => ovOf(doc).findAll(n => n.attributes['data-go'] === 'cycle')[0];
-    assert.equal(go().attributes['aria-label'], '周期：小雪 · ABO');
-    go().dispatch('click');
-    await settle();
-    await pickMode(doc, '进阶');
-    byAria(ovOf(doc), '返回设置').dispatch('click');
-    await settle();
-    assert.equal(go().attributes['aria-label'], '周期：小雪 · 进阶 · 常规');
-    go().dispatch('click');
-    await settle();
-    await pickMode(doc, 'ABO');
-    assert.equal(picked(ovOf(doc), '身份'), 'Omega', 'the ABO editor itself');
-    assert.ok(byAria(ovOf(doc), '返回设置'), 'back link kept after a mode pick');
-    ownerBtn(doc, 'character').dispatch('click');
-    await settle();
-    byAria(ovOf(doc), '返回设置').dispatch('click');
-    await settle();
-    assert.equal(go().attributes['aria-label'], '周期：阿岚 · 未开启', 'an off archive says so');
-    assert.deepEqual(cycleWrites(api), [], 'shortcuts never write');
-    ui.destroy();
-});

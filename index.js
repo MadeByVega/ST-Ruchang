@@ -4,21 +4,21 @@ import * as stScript from '/script.js';
 import * as stGroup from '/scripts/group-chats.js';
 import * as stExtensions from '/scripts/extensions.js';
 import * as stOpenAI from '/scripts/openai.js';
-import * as uiModule from './ui.js?v=0.1.32';
-import { getCycleInfo, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind } from './cycle.js?v=0.1.32';
-import { addDays, deriveTimeline, deriveTimelineWithMessageDates, fingerprint, messagesHash, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.32';
-import { settings as storedSettings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.32';
-import { recognize, CUSTOM_PREFIX } from './smart.js?v=0.1.32';
-import { createCustomConnections } from './custom-connections.js?v=0.1.32';
-import { currentPregnancySnapshot, currentPregnancyIdentity, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, tryManualPregnancy, pregnancyOpportunityOwner } from './pregnancy.js?v=0.1.32';
-import { getDatePromptView } from './date-prompt.js?v=0.1.32';
-import { createUpdateReloadGuard } from './update-reload.js?v=0.1.32';
-import { expectedLines, checkAssembled } from './request-check.js?v=0.1.32';
-import { createUpdateChecker } from './update-check.js?v=0.1.32';
-import { listModels, getSavedProfile } from './models.js?v=0.1.32';
-import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId } from './weather-context.js?v=0.1.32';
-import { readMemoryScene } from './memory-source.js?v=0.1.32';
-import { cycleSchemeSnapshot, applyCycleSchemeSnapshot, schemeModeOf, firstStartDayOf, firstStartDate } from './cycle-schemes.js?v=0.1.32';
+import * as uiModule from './ui.js?v=0.1.33';
+import { getCycleInfo, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind } from './cycle.js?v=0.1.33';
+import { addDays, deriveTimeline, deriveTimelineWithMessageDates, fingerprint, messagesHash, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.33';
+import { settings as storedSettings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.33';
+import { recognize, CUSTOM_PREFIX } from './smart.js?v=0.1.33';
+import { createCustomConnections } from './custom-connections.js?v=0.1.33';
+import { currentPregnancySnapshot, currentPregnancyIdentity, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, tryManualPregnancy, pregnancyOpportunityOwner } from './pregnancy.js?v=0.1.33';
+import { getDatePromptView } from './date-prompt.js?v=0.1.33';
+import { createUpdateReloadGuard } from './update-reload.js?v=0.1.33';
+import { expectedLines, checkAssembled } from './request-check.js?v=0.1.33';
+import { createUpdateChecker } from './update-check.js?v=0.1.33';
+import { listModels, getSavedProfile } from './models.js?v=0.1.33';
+import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId } from './weather-context.js?v=0.1.33';
+import { readMemoryScene } from './memory-source.js?v=0.1.33';
+import { cycleSchemeSnapshot, applyCycleSchemeSnapshot, schemeModeOf, firstStartDayOf, firstStartDate } from './cycle-schemes.js?v=0.1.33';
 
 const context = () => SillyTavern.getContext();
 const customConnections=createCustomConnections(context,()=>stUser.accountsEnabled && !stUser.currentUser ? null : (stUser.getCurrentUserHandle?.() || stUser.currentUser?.handle || 'default-user'));
@@ -269,7 +269,11 @@ function projectEstimatedPregnancy(cycle,result,story,reference=null) {
     const storyIndex=pregnancy.story&&story?.date===pregnancy.story.date&&Number.isInteger(story.index)?story.index:undefined;
     const registration=pregnancy.registration?{...pregnancy.registration,date:project(pregnancy.registration.date,undefined,metadataOf(pregnancy.registration))}:pregnancy.registration;
     const projectedStory=pregnancy.story?{...pregnancy.story,date:project(pregnancy.story.date,storyIndex)}:pregnancy.story;
-    const conceivedDate=project(pregnancy.conceivedDate,undefined,reference?{index:reference.index,date:reference.date}:null);
+    // A pregnancy test saves conception on an earlier day than the test it is anchored to: shift both together
+    const anchoredTest=reference&&validDate(reference.date)&&validDate(pregnancy.conceivedDate)&&reference.date!==pregnancy.conceivedDate;
+    const testShift=anchoredTest?dayDistance(reference.date,project(reference.date,undefined,{index:reference.index,date:reference.date})):0;
+    const conceivedDate=anchoredTest?(testShift?addDays(pregnancy.conceivedDate,testShift):pregnancy.conceivedDate)
+        :project(pregnancy.conceivedDate,undefined,reference?{index:reference.index,date:reference.date}:null);
     if(registration===pregnancy.registration&&projectedStory===pregnancy.story&&conceivedDate===pregnancy.conceivedDate)return cycle;
     return {...cycle,pregnancy:{...pregnancy,registration,story:projectedStory,conceivedDate}};
 }
@@ -659,7 +663,7 @@ function state(previous=null) {
         const {kind:storedKind,specialProfiles:storedSpecial,abo:storedAbo,...ordinaryCycle}=baseCycle;
         const custom=storedSpecial?.custom;
         const cleanCustom=custom && typeof custom==='object' && !Array.isArray(custom)
-            ? Object.fromEntries(['anchorDate','length','stages'].filter(k=>Object.hasOwn(custom,k)).map(k=>[k,k==='stages' && Array.isArray(custom[k]) ? custom[k].map(stage=>Object.fromEntries(['name','days','description'].filter(field=>Object.hasOwn(stage || {},field)).map(field=>[field,stage[field]]))) : custom[k]])) : null;
+            ? Object.fromEntries(['anchorDate','length','stages'].filter(k=>Object.hasOwn(custom,k)).map(k=>[k,k==='stages' && Array.isArray(custom[k]) ? custom[k].map(stage=>Object.fromEntries(['name','days','description','fertile'].filter(field=>Object.hasOwn(stage || {},field)).map(field=>[field,stage[field]]))) : custom[k]])) : null;
         const visibleCycle={...ordinaryCycle,kind:effectiveCycleKind(cycleMode,storedKind),
             ...(allowsCustom && cleanCustom?{specialProfiles:{custom:cleanCustom}}:{})};
         if(cycleMode==='abo' || cycleMode==='legacy') {
@@ -1099,7 +1103,7 @@ const api={
             const value=patch.specialProfiles.custom;
             const {specialProfiles:ignored,...remaining}=patch;patch=remaining;
             if(value && typeof value==='object' && !Array.isArray(value)) {
-                const safe=Object.fromEntries(['anchorDate','length','stages'].filter(k=>Object.hasOwn(value,k)).map(k=>[k,k==='stages' && Array.isArray(value[k]) ? value[k].map(stage=>Object.fromEntries(['name','days','description'].filter(field=>Object.hasOwn(stage || {},field)).map(field=>[field,stage[field]]))) : value[k]]));
+                const safe=Object.fromEntries(['anchorDate','length','stages'].filter(k=>Object.hasOwn(value,k)).map(k=>[k,k==='stages' && Array.isArray(value[k]) ? value[k].map(stage=>Object.fromEntries(['name','days','description','fertile'].filter(field=>Object.hasOwn(stage || {},field)).map(field=>[field,stage[field]]))) : value[k]]));
                 patch={...patch,specialProfiles:{...target.specialProfiles,custom:{...target.specialProfiles?.custom,...safe}}};
             }
         }
@@ -1119,7 +1123,7 @@ const api={
     saveCustomConnection(data) { const id=customConnections.save(data); refresh(); return id; },
     deleteCustomConnection(id) { customConnections.delete(id); refresh(); },
     async recognizeOnce() { return runSmartRecognition(false); },
-    tryPregnancy() {const c=requireChat(),s=state(),{data,persona}=ownerAccess(c,true),result=tryManualPregnancy(data,c.chat,profileChatKey(data,c),persona,s.cycle,s.settings,s.storyDate,s.storyReference||null);if(result.conceived){c.saveMetadataDebounced();refresh();}return result;},
+    tryPregnancy() {const c=requireChat(),s=state(),{data,persona}=ownerAccess(c,true),result=tryManualPregnancy(data,c.chat,profileChatKey(data,c),persona,s.cycle,s.settings,s.storyDate,s.storyReference||null,selectedOwner(c));if(result.conceived){c.saveMetadataDebounced();refresh();}return result;},
     registerPregnancy(weeks,days) {
         const c=requireChat(),s=state(),{data,persona}=ownerAccess(c,true),root=lactationRecord(data,c,persona);
         const oldKey=s.cycle.pregnancy.story?.identity || currentPregnancyIdentity(data,c.chat,profileChatKey(data,c),persona,data.cycle?.pregnancy?.conceivedDate);

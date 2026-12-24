@@ -28,7 +28,7 @@ test('真实宿主：无日期开场本地补足驱动日历、天候、周期�
   .replace("'/script.js'", "'data:text/javascript,export%20function%20isGenerating()%7Breturn%20false%7D'")
   .replace("'/scripts/group-chats.js'", "'data:text/javascript,export%20const%20is_group_generating%3Dfalse'")
   .replace(/'\.\/ui\.js\?v=[^']+'/, "'data:text/javascript,export%20function%20mountUI(api)%7BglobalThis.__autoDateApi%3Dapi%3Breturn%20%7Brefresh()%7B%7D%7D%7D'");
- for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.32'`,`'${new URL('../'+name+'?v=0.1.32',import.meta.url).href}'`);
+ for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.33'`,`'${new URL('../'+name+'?v=0.1.33',import.meta.url).href}'`);
  await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
  const api=globalThis.__autoDateApi;
  api.updateSettings({timeEnabled:false,weatherRegion:false,weatherAuto:true,weatherEnabled:true,weatherInject:true,weatherMode:'notice',dateMode:'off'});
@@ -171,13 +171,14 @@ test('真实宿主：无日期开场本地补足驱动日历、天候、周期�
  assert.equal(state.cycle.pregnancy.registration.date,'2026-05-20');assert.equal(spanMonth.chatMetadata.ruchang.pregnancyRegistrations[0].date,refMonth);
  const spanConception=mk('span-conception',[{mes:'窗外有风。',is_user:false}]);active=spanConception;handlers.chat();
  state=api.getState();const refConception=state.storyDate;
- api.updateCycle({pregnancy:{enabled:true,mode:'fixed',probability:1,conceivedDate:null}});assert.equal(api.tryPregnancy().conceived,true);
- state=api.getState();assert.equal(state.cycle.pregnancy.conceivedDate,refConception);
+ // 验孕棒按上一轮排卵日（剧情今天往前15天）记受孕；真实日期出现后跟着测的那天一起平移
+ api.updateCycle({anchorDate:addDays(refConception,-28),length:28,periodLength:5,pregnancy:{enabled:true,mode:'fixed',probability:1,conceivedDate:null}});assert.equal(api.tryPregnancy().conceived,true);
+ state=api.getState();assert.equal(state.cycle.pregnancy.conceivedDate,addDays(refConception,-15));
  spanConception.chat.push({mes:'2026-05-20',is_user:false});handlers.received(1,'normal');state=api.getState();
- assert.equal(state.cycle.pregnancy.conceivedDate,'2026-05-20');assert.deepEqual([state.cycleInfo.pregnancy.weeks,state.cycleInfo.pregnancy.days],[2,0]);
- assert.equal(spanConception.chatMetadata.ruchang.pregnancyManual[0].date,refConception);
+ assert.equal(state.cycle.pregnancy.conceivedDate,'2026-05-05');assert.deepEqual([state.cycleInfo.pregnancy.weeks,state.cycleInfo.pregnancy.days],[4,1]);
+ assert.equal(spanConception.chatMetadata.ruchang.pregnancyManual[0].date,addDays(refConception,-15));assert.equal(spanConception.chatMetadata.ruchang.pregnancyManual[0].testDate,refConception);
  spanConception.chat.push({mes:'次日',is_user:false});handlers.received(2,'normal');state=api.getState();
- assert.deepEqual([state.cycleInfo.pregnancy.weeks,state.cycleInfo.pregnancy.days],[2,1]);
+ assert.deepEqual([state.cycleInfo.pregnancy.weeks,state.cycleInfo.pregnancy.days],[4,2]);
  const spanChar=mk('span-char',[{mes:'窗外有风。',is_user:false}]);active=spanChar;handlers.chat();
  api.updateSettings({advancedMode:true});api.selectCycleOwner('character');
  api.updateCycle({enabled:true,pregnancy:{enabled:true,mode:'fixed',probability:0.2}});api.registerPregnancy(8,3);
@@ -246,12 +247,12 @@ test('真实宿主：无日期开场本地补足驱动日历、天候、周期�
  assert.equal(editMonth.chatMetadata.ruchang.pregnancyRegistrations[0].date,monthRef);assert.equal(editMonth.chatMetadata.ruchang.pregnancyRegistrations[0].refIndex,0);
  const editConception=mk('edit-conception',[{mes:'窗外有风。',is_user:false}]);active=editConception;handlers.chat();
  state=api.getState();const conceptionRef=state.storyDate;
- api.updateCycle({pregnancy:{enabled:true,mode:'fixed',probability:1,conceivedDate:null}});assert.equal(api.tryPregnancy().conceived,true);
+ api.updateCycle({anchorDate:addDays(conceptionRef,-28),length:28,periodLength:5,pregnancy:{enabled:true,mode:'fixed',probability:1,conceivedDate:null}});assert.equal(api.tryPregnancy().conceived,true);
  editConception.chat[0].mes='2026-05-20';handlers.edited();state=api.getState();
- assert.equal(state.cycle.pregnancy.conceivedDate,'2026-05-20');assert.deepEqual([state.cycleInfo.pregnancy.weeks,state.cycleInfo.pregnancy.days],[2,0]);
- assert.equal(editConception.chatMetadata.ruchang.pregnancyManual[0].date,conceptionRef);assert.equal(editConception.chatMetadata.ruchang.pregnancyManual[0].refIndex,0);
+ assert.equal(state.cycle.pregnancy.conceivedDate,'2026-05-05');assert.deepEqual([state.cycleInfo.pregnancy.weeks,state.cycleInfo.pregnancy.days],[4,1]);
+ assert.equal(editConception.chatMetadata.ruchang.pregnancyManual[0].date,addDays(conceptionRef,-15));assert.equal(editConception.chatMetadata.ruchang.pregnancyManual[0].refIndex,0);
  editConception.chat.push({mes:'次日',is_user:false});handlers.received(1,'normal');state=api.getState();
- assert.deepEqual([state.cycleInfo.pregnancy.weeks,state.cycleInfo.pregnancy.days],[2,1]);
+ assert.deepEqual([state.cycleInfo.pregnancy.weeks,state.cycleInfo.pregnancy.days],[4,2]);
  const editChar=mk('edit-char',[{mes:'窗外有风。',is_user:false}]);active=editChar;handlers.chat();
  api.updateSettings({advancedMode:true});api.selectCycleOwner('character');
  api.updateCycle({enabled:true,pregnancy:{enabled:true,mode:'fixed',probability:0.2}});api.registerPregnancy(8,3);
