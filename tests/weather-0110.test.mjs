@@ -14,7 +14,7 @@ test('手动剧情日无正文日期时，当前、月历和提示保留天气�
  const prompt=getWeatherPromptView({weather:e.current,settings:{weatherMode:'notice'}},'notice').actual;
  assert.equal(prompt.includes('雨'),true);assert.equal(prompt.includes('室外12℃'),true);assert.equal(prompt.includes('室内24℃'),true);
  const stopped=make(['沈知远在首尔。下雨了。雨停了。'],{storyDate:'2030-05-01',options:{weatherManualDate:true}});
- assert.equal(/雨|rain|storm/i.test(person(stopped).weather||''),false);assert.equal(/雨|rain|storm/i.test(stopped.forDate('2030-05-01').people[1].weather||''),false);
+ assert.equal(person(stopped).weather,'雨停');assert.equal(stopped.forDate('2030-05-01').people[1].weather,'雨停');
  const dated=make(['2026-01-09。沈知远在首尔。下雨了。室内21℃。'],{storyDate:'2030-05-01',options:{weatherManualDate:true}});
  assert.equal(person(dated).weather,'雨');assert.equal(person(dated).indoorTemperature,21);
 });

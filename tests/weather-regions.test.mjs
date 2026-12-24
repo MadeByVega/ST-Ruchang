@@ -176,6 +176,23 @@ test('室温：自动由室外读数稳定得出，明确室温与当日手动�
  assert.doesNotMatch(getWeatherPromptView({settings:{...options,weatherTempEnabled:false},weather:make(base).current},'notice').actual,/℃/,'prompt respects the master switch');
 });
 
+test('地区天气保留雨停语义，后续状态与手动优先级正确，次日释放',()=>{
+ const stopped=make(['2026-01-03。外面下大雨。','NOW｜书房·2026/01/03 01:50·室外19℃雨停微凉室内22℃'],{storyTime:'01:50'});
+ assert.equal(stopped.current.regions[0].weather,'雨停');
+ assert.equal(stopped.current.regions[0].temperature,19);
+ assert.equal(stopped.current.regions[0].indoorTemperature,22);
+ for(const [text,expected] of [['雨停转晴。','晴'],['雨停转阴。','阴'],['雨停转多云。','多云']])
+  assert.equal(make(['2026-01-03。地点：北京。下雨了。',text]).current.regions[0].weather,expected,text);
+ const id=weatherRegionId('北京');
+ assert.equal(make(['2026-01-03。地点：北京。雨停了。'],{regionDays:{'2026-01-03':{[id]:{weather:'雪'}}}}).current.regions[0].weather,'雪');
+ assert.equal(make(['2026-01-03。地点：北京。雨停了。'],{regionManual:{[id]:{weather:{value:'晴'}}}}).current.regions[0].weather,'晴');
+ const negative=make(['2026-01-03。地点：北京。下雨了。','没有下雨。']).current.regions[0];
+ assert.ok(negative.weather && !/雨|rain|storm/i.test(negative.weather),negative.weather);
+ const next=make(['2026-01-03。地点：北京。雨停了。','次日。'],{storyDate:'2026-01-04'}).current.regions[0];
+ assert.notEqual(next.weather,'雨停');
+ assert.equal(make(['2026-01-03。地点：北京。雨停了。','又下雨了。']).current.regions[0].weather,'雨');
+});
+
 test('天气按预报写法简写，编辑数据保留原值',()=>{
  const weather=make(['2026-01-03。地点：北京。天气晴朗。']).current;
  assert.equal(weather.regions[0].weather,'晴朗','stored value kept for editing');

@@ -26,7 +26,7 @@ test('rain is observed today, stops or clears, and is shared only within the cit
  for(const rain of ['窗外突然下起了雨','突如其来的雨','雨点砸在窗上']) {
   let e=make(['2026-01-10。沈知远在首尔的办公室。小满在上海的卧室。',rain]);
   let p=people(e);assert.equal(p.character.weather,'雨');assert.equal(p.character.simulated.weather,false);assert.notEqual(p.user.simulated.weather,false);
-  p=people(make(['2026-01-10。沈知远在首尔。',rain,'雨停了。']));assert.ok(!/雨|rain|storm/i.test(p.character.weather||''));
+  p=people(make(['2026-01-10。沈知远在首尔。',rain,'雨停了。']));assert.equal(p.character.weather,'雨停');
   p=people(make(['2026-01-10。沈知远在首尔。',rain,'转晴。']));assert.equal(p.character.weather,'晴');
  }
  const p=people(make(['2026-01-10。沈知远在首尔的办公室。窗外突然下起了雨。小满在首尔的公寓。']));

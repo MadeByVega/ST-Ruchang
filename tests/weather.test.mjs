@@ -69,6 +69,8 @@ test('未知或非法日期和未知地点不编造；明确值保留', () => {
 });
 
 test('明确值优先，模拟另一项遵循雨雪温度边界', () => {
+    const stopped = sim({weather:'雨停',climate:{type:'custom',min:-5,max:-1}});
+    assert.equal(stopped.weather,'雨停');assert.ok(Number.isFinite(stopped.temperature) && stopped.temperature < 0);
     const snow = sim({date:'2026-07-15', weather:'小雪'});
     assert.equal(snow.weather, '小雪'); assert.ok(snow.temperature <= 0);
     assert.deepEqual(snow.simulated,{weather:false,temperature:true});

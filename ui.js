@@ -1,10 +1,10 @@
 // 潮汐月信 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.30';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.31';
 // 命名空间读取可选导出（如 DEFAULT_LACTATION_DESCRIPTION）：周期模块未提供时不影响加载
-import * as cycleModule from './cycle.js?v=0.1.30';
+import * as cycleModule from './cycle.js?v=0.1.31';
 // 命名空间导入：主线的 sceneWeatherPeople 只用于显示分组；缺失时按各人原地区分组。
 // hasSeparateOutdoorScenes(people) 判断这一批人是否确认异地；缺失时只按真实地区保守判断
-import * as weatherContext from './weather-context.js?v=0.1.30';
+import * as weatherContext from './weather-context.js?v=0.1.31';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -189,6 +189,9 @@ const MODULES = [
 ];
 // 更新日志：随插件内置，离线可看；新版本在最前，每版几句用户能懂的话
 export const CHANGELOG = [
+    ['0.1.31', [
+        '雨停后，细栏和日历会显示“雨停”，不再只剩温度。后续明确转晴、转阴或重新下雨时继续跟随剧情。',
+    ]],
     ['0.1.30', [
         '修正回忆里提到雨天却让当前场景下雨的问题，补充识别“阴闷”。',
     ]],
@@ -233,7 +236,7 @@ const CLIMATE_LABELS = { auto: '自动', temperate: '温和', hot: '炎热', col
 const CLIMATE_WEATHER = { clear: '晴', cloudy: '多云', overcast: '阴', rain: '雨', snow: '雪', storm: '雷雨', fog: '雾' };
 // 月历小图标：单色文字符号（\uFE0E 取文字样式），颜色跟随主题。
 // 类别写在 data-wx 上，样式表用不依赖字体的单色遮罩图形画出；浏览器不支持遮罩时仍显示文字符号
-const WX_ICONS = [[/雷|storm|thunder/i, '⚡', 'storm'], [/雪|snow|sleet/i, '❄', 'snow'], [/雨|rain|shower/i, '☂', 'rain'], [/雾|霾|沙|fog|haze/i, '≋', 'fog'], [/晴|sun|clear/i, '☀', 'clear'], [/云|阴|cloud|overcast/i, '☁', 'cloud']];
+const WX_ICONS = [[/^雨停$/, '☁', 'cloud'], [/雷|storm|thunder/i, '⚡', 'storm'], [/雪|snow|sleet/i, '❄', 'snow'], [/雨|rain|shower/i, '☂', 'rain'], [/雾|霾|沙|fog|haze/i, '≋', 'fog'], [/晴|sun|clear/i, '☀', 'clear'], [/云|阴|cloud|overcast/i, '☁', 'cloud']];
 const wxHit = text => {
     const s = typeof text === 'string' ? text.trim() : '';
     return s ? WX_ICONS.find(([re]) => re.test(s)) || [null, '•', 'other'] : null;

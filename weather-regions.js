@@ -1,5 +1,5 @@
-import {parseDate,parseSceneClock,validDate,fingerprint} from './timeline.js?v=0.1.30';
-import {simulateWeather} from './weather.js?v=0.1.30';
+import {parseDate,parseSceneClock,validDate,fingerprint} from './timeline.js?v=0.1.31';
+import {simulateWeather} from './weather.js?v=0.1.31';
 
 const safeName=value=>typeof value==='string'?value.trim().slice(0,80):'';
 const regionKey=value=>safeName(value).normalize('NFKC').toLocaleLowerCase();
@@ -260,7 +260,7 @@ export function deriveRegions(args,tools) {
    // When automatic weather is on, an unknown or hidden venue still uses the
    // default temperate simulation for a known story day; never invent a name.
    const simulated=simulateWeather({date:target,time:selectedTime,location:{region},seed,weather,temperature,climate,fallbackClimate:world.get(regionKey(region))||original.climateHint||null,estimate:options.weatherAuto!==false && (!!(region||place||room||original.hasScene) || validDate(target))});
-   if(!weather && original.noRainDate!==null && original.noRainDate===observed && /雨|rain|storm/i.test(simulated.weather||'')){simulated.weather=null;simulated.simulated.weather=false;}
+   if(!weather && original.noRainDate!==null && original.noRainDate===observed && /雨|rain|storm/i.test(simulated.weather||'')){simulated.weather='阴';simulated.simulated.weather=false;}
    const hasRegion=options.weatherRegion!==false,visibleRegion=hasRegion?region:'',visiblePlace=options.weatherPlace===false?'':place,visibleRoom=options.weatherPlace===false?'':room;
    const hideRegion=value=>hasRegion||!region?value:String(value||'').split(region).join('');
    const hiddenName=ids.length>1?`地区${['一','二','三','四','五','六','七','八','九','十'][index] || index+1}`:'当前场景';

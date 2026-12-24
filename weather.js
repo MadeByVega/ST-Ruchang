@@ -154,6 +154,7 @@ const presets = {
 function weatherType(value) {
     if (typeof value !== 'string') return null;
     const s = value.trim().toLowerCase();
+    if (s === '雨停') return null; // Stopped rain does not impose a rainy temperature range.
     if (s in labels) return s;
     if (/雷|thunder|storm/.test(s)) return 'storm';
     if (/雪|snow/.test(s)) return 'snow';
