@@ -552,36 +552,66 @@ async function endPreg(doc, choice = '撤销孕期') {
     await tick();
 }
 
-test('0.1.33 pregnancy test: too early names the day, one line shows a strip, a hit shows two lines on the archive', async () => {
+test('0.1.34 pregnancy test: too early names the day; without recognised intimacy it asks once; lines come with plain words; a hit waits for 记下孕期', async () => {
     const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; s.cycle.pregnancy = { enabled: true, probability: 0.2, conceivedDate: null }; });
     ui.open('cycle');
     const ov = () => overlays(doc)[0];
     const result = () => ov().findAll(n => hasCls(n, 'rc-preg-result'))[0];
+    const meaning = () => ov().findAll(n => hasCls(n, 'rc-preg-meaning'))[0];
     const strip = () => ov().findAll(n => hasCls(n, 'rc-stick'))[0];
-    let reply = { eligible: false, conceived: false, reason: 'too-early', testableDate: '2025-03-14' };
-    api.tryPregnancy = async () => {
-        api.calls.push(['tryPregnancy']);
-        if (reply.conceived) { api.raw.cycle.pregnancy.conceivedDate = reply.conceivedDate; ui.refresh(); }
-        return reply;
+    const asked = [];
+    let reply = () => ({ eligible: false, conceived: false, reason: 'too-early', testableDate: '2025-03-14' });
+    api.tryPregnancy = async (opts) => {
+        asked.push(opts);
+        const r = reply(opts);
+        if (r.conceived && opts.commit) { api.raw.cycle.pregnancy.conceivedDate = r.conceivedDate; ui.refresh(); }
+        return { ...r, saved: !!(r.conceived && opts.commit) };
     };
     byText(ov(), '验孕棒').dispatch('click');
     await tick();
+    assert.deepEqual(asked[0], { commit: false }, 'a tap only tests');
     assert.equal(result().textContent, '太早了，再过4天能测（3月14日）');
     assert.equal(strip(), undefined, 'no strip before it can be read');
-    reply = { eligible: true, conceived: false, reason: 'evaluated', line: 'none' };
+    // 剧情里没认出亲密：只问一句
+    reply = opts => opts.intimacy === undefined ? { eligible: false, conceived: false, reason: 'ask-intimacy' }
+        : opts.intimacy === false ? { eligible: true, conceived: false, reason: 'no-intimacy', line: 'none' }
+            : { eligible: true, conceived: true, reason: 'evaluated', line: 'faint', conceivedDate: '2025-02-27' };
     byText(ov(), '验孕棒').dispatch('click');
     await tick();
-    assert.equal(result().textContent, '一条线，这次没有怀上');
+    assert.equal(result().textContent, '这段剧情里有过亲密吗？');
+    byText(ov(), '还没有').dispatch('click');
+    await tick();
+    assert.deepEqual(asked.at(-1), { commit: false, intimacy: false });
+    assert.equal(result().textContent, '一条线');
+    assert.equal(meaning().textContent, '没有怀孕');
     assert.equal(strip().attributes['data-line'], 'none');
     assert.ok(hasCls(strip().parentNode, 'rc-anim'), 'lines appear slowly the first time');
     await new Promise(r => setTimeout(r, 450));
     ui.refresh();
     assert.ok(!hasCls(strip().parentNode, 'rc-anim'), 'a redraw does not replay');
-    reply = { eligible: true, conceived: true, reason: 'evaluated', line: 'faint', conceivedDate: '2025-02-27' };
+    assert.equal(byText(ov(), '记下孕期'), undefined, 'nothing to keep on one line');
+    // 有过：测出淡淡两条线，先留在原地，“先不记”就当没测过
     byText(ov(), '验孕棒').dispatch('click');
     await tick();
+    byText(ov(), '有过').dispatch('click');
+    await tick();
     assert.equal(result().textContent, '淡淡两条线');
-    assert.equal(strip().attributes['data-line'], 'faint');
+    assert.equal(meaning().textContent, '可能怀上了，过几天再测会更清楚');
+    assert.equal(api.raw.cycle.pregnancy.conceivedDate, null, 'not recorded yet');
+    assert.ok(byText(ov(), '验孕棒'), 'still on the cycle page');
+    byText(ov(), '先不记').dispatch('click');
+    assert.equal(result(), undefined);
+    assert.equal(api.raw.cycle.pregnancy.conceivedDate, null);
+    // 再测一次，点“记下孕期”才写入并换成孕期档案
+    byText(ov(), '验孕棒').dispatch('click');
+    await tick();
+    byText(ov(), '有过').dispatch('click');
+    await tick();
+    byText(ov(), '记下孕期').dispatch('click');
+    await tick();
+    assert.deepEqual(asked.at(-1), { commit: true, intimacy: true, expect: '2025-02-27' }, 'keeps exactly what was shown');
+    assert.equal(api.raw.cycle.pregnancy.conceivedDate, '2025-02-27');
+    assert.equal(result().textContent, '淡淡两条线 · 怀上了');
     assert.equal(byText(ov(), '验孕棒'), undefined, 'the archive replaces the test');
     ui.destroy();
 });
@@ -1931,11 +1961,11 @@ test('current profile: weather merges people at the same place with the same wea
     t2.ui.destroy();
 });
 
-test('ui.js imports cycle.js and weather-context.js with the 0.1.33 cache key', async () => {
+test('ui.js imports cycle.js and weather-context.js with the 0.1.34 cache key', async () => {
     const { readFile } = await import('node:fs/promises');
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
-    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.33'/);
-    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.33'/);
+    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.34'/);
+    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.34'/);
     assert.doesNotMatch(src, /\?v=0\.1\.(?:[6-9]|1[0123456])'/);
 });
 
@@ -7195,7 +7225,7 @@ test('0.1.27 an opening without a written day reads like the story: no 推算 or
 
 test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newest first, plain words only', async () => {
     const { CHANGELOG } = await import('../ui.js');
-    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
+    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
     const all = CHANGELOG.flatMap(x => x[1]).join('');
     // 不含私人信息或技术细节：路径、邮箱、网址、账号句柄、模型名
     assert.doesNotMatch(all, /[A-Za-z]:[\\/]|\/(?:home|Users)\/|@[\w-]+\.\w|https?:\/\/|\bwww\.|@\w{2,}|模型|Claude|GPT|聊天记录/);
@@ -7210,14 +7240,15 @@ test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newe
     fold.open = true; fold.dispatch('toggle');
     ov = overlays(t.doc)[0];
     const logs = ov.findAll(n => hasCls(n, 'rc-log'));
-    assert.deepEqual(logs.map(n => n.attributes['data-version']), ['0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
-    assert.match(logs[0].textContent, /验孕棒/);
-    assert.match(logs[1].textContent, /我的默认/);
-    assert.match(logs[2].textContent, /雨停/);
-    assert.match(logs[3].textContent, /阴闷/);
-    assert.match(logs[4].textContent, /晴雨保持稳定/);
-    assert.match(logs[5].textContent, /室内外温度/);
-    assert.match(logs[6].textContent, /孕几个月（几周几天）/);
+    assert.deepEqual(logs.map(n => n.attributes['data-version']), ['0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
+    assert.match(logs[0].textContent, /有过亲密/);
+    assert.match(logs[1].textContent, /验孕棒/);
+    assert.match(logs[2].textContent, /我的默认/);
+    assert.match(logs[3].textContent, /雨停/);
+    assert.match(logs[4].textContent, /阴闷/);
+    assert.match(logs[5].textContent, /晴雨保持稳定/);
+    assert.match(logs[6].textContent, /室内外温度/);
+    assert.match(logs[7].textContent, /孕几个月（几周几天）/);
     const css = await (await import('node:fs/promises')).readFile(new URL('../style.css', import.meta.url), 'utf8');
     assert.match(/\.rc-log-list li\s*\{([^}]*)\}/.exec(css)?.[1] || '', /overflow-wrap:\s*anywhere/, 'wraps on narrow screens');
     t.ui.destroy();
@@ -7290,7 +7321,8 @@ test('plan: one collapsed line on top of the cycle page, expands to default and 
     ui.open('cycle');
     let plan = planOf(doc);
     assert.ok(plan, 'plan card shown');
-    assert.equal(overlays(doc)[0].querySelector('rc-body').children.find(n => hasCls(n, 'rc-card')), plan, 'first card on the page');
+    const cards = overlays(doc)[0].querySelector('rc-body').children.filter(n => hasCls(n, 'rc-card'));
+    assert.ok(hasCls(cards[0], 'rc-cycle-mode') && cards[1] === plan, 'the mode row stays visible on top, the plan is one line under it');
     assert.match(plan.textContent, /方案跟随默认「日常」/);
     assert.equal(plan.findAll(n => hasCls(n, 'rc-plan-row')).length, 0, 'collapsed');
     plan.querySelector('rc-plan-head').dispatch('click');

@@ -246,7 +246,7 @@ test('specialOf: custom only, normalized copy with summed length', () => {
 test('ui.js and style.css: no new static import; ABO data comes through the cycle module', async () => {
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
     const imports = [...src.matchAll(/^import[^;]*from\s+'([^']+)'/gm)].map(m => m[1]);
-    assert.deepEqual([...new Set(imports)].sort(), ['./cycle.js?v=0.1.33', './weather-context.js?v=0.1.33']);
+    assert.deepEqual([...new Set(imports)].sort(), ['./cycle.js?v=0.1.34', './weather-context.js?v=0.1.34']);
     assert.doesNotMatch(src, /profile-copy/);
 });
 
@@ -632,6 +632,22 @@ test('0.1.33 custom: with pregnancy on, each stage has a 易孕 switch that save
     await settle();
     assert.deepEqual(writes(api).at(-1)[2].specialProfiles.custom.stages.map(s => s.fertile === true), [false, true]);
     assert.match(ovOf(doc).textContent, /标了“易孕”的阶段，验孕棒测的就是它。/);
+    ui.destroy();
+});
+
+test('0.1.34 pregnant with a custom cycle: the archive keeps a folded 周期阶段 with the same stage editor', async () => {
+    const { doc, api, ui } = setup(s => { custom(s); s.user.cycle.specialProfiles.custom.stages = [{ name: '甲', days: 5, description: '' }, { name: '乙', days: 20, description: '' }]; s.user.cycle.pregnancy = { enabled: true, probability: 0.2, conceivedDate: '2025-02-20' }; });
+    ui.open('cycle');
+    const fold = () => ovOf(doc).findAll(n => n.tagName === 'DETAILS' && n.findAll(x => x.tagName === 'SUMMARY' && x.textContent === '周期阶段').length)[0];
+    assert.ok(byText(ovOf(doc), '结束孕期'), 'the pregnancy archive is shown');
+    assert.ok(fold() && fold().attributes.open === undefined, 'folded by default');
+    fold().open = true; fold().dispatch('toggle');
+    ui.refresh();
+    const names = allAria(fold(), '阶段名称').map(n => n.value);
+    assert.deepEqual(names, ['甲', '乙']);
+    byAria(fold(), '乙容易怀上').dispatch('click');
+    await settle();
+    assert.deepEqual(writes(api).at(-1)[2].specialProfiles.custom.stages.map(s => s.fertile === true), [false, true]);
     ui.destroy();
 });
 

@@ -1222,3 +1222,19 @@ test('mode switch drops a queued cycle write bound to the old mode', async () =>
     ui.destroy();
 });
 
+test('0.1.34 pregnant ABO: Omega keeps a folded 周期阶段 with its stages; Beta has none', async () => {
+    const preg = { enabled: true, mode: 'fixed', probability: 0.2, conceivedDate: '2025-02-20' };
+    const { doc, ui } = setup(s => { omega(s); s.user.cycle.pregnancy = { ...preg }; });
+    ui.open('cycle');
+    await settle();
+    const fold = d => ovOf(d).findAll(n => n.tagName === 'DETAILS' && n.findAll(x => x.tagName === 'SUMMARY' && x.textContent === '周期阶段').length)[0];
+    assert.ok(byText(ovOf(doc), '结束孕期'), 'pregnancy archive');
+    assert.ok(fold(doc), 'stages reachable while pregnant');
+    assert.ok(fold(doc).findAll(n => hasCls(n, 'rc-abo-phases')).length === 1);
+    ui.destroy();
+    const b = setup(s => { omega(s); s.user.cycle.abo.role = 'beta'; s.user.cycle.pregnancy = { ...preg }; });
+    b.ui.open('cycle');
+    await settle();
+    assert.equal(fold(b.doc), undefined, 'Beta has no stages');
+    b.ui.destroy();
+});

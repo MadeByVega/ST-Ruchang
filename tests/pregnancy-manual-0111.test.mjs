@@ -4,7 +4,7 @@ import {tryManualPregnancy,currentConception,currentPregnancySnapshot,resetPregn
 import {getCycleInfo,buildInjection,evaluatePregnancy,conceptionWindow,DEFAULT_DISCOVERY_TEXTS} from '../cycle.js';
 
 // 周期：1月1日来经期、28天一轮、经期5天 → 1月14日排卵；1月28日是排卵后第14天
-const date='2026-01-28',ovulation='2026-01-14',chat=[{mes:'普通聊天',send_date:'one'}],settings={enabled:true,cycleEnabled:true};
+const date='2026-01-28',ovulation='2026-01-14',chat=[{mes:'我们发生了性关系。',is_user:true,send_date:'one'}],settings={enabled:true,cycleEnabled:true};
 const cycle={enabled:true,mode:'notice',seed:'manual',discovery:'partner',anchorDate:'2026-01-01',length:28,periodLength:5,pregnancy:{enabled:true,mode:'fixed',probability:1,conceivedDate:null}};
 const never={...cycle,pregnancy:{...cycle.pregnancy,probability:0}};
 
@@ -112,4 +112,25 @@ test('审核回归：旧版存下、和预设一样的自定义阶段自动带�
 test('经期提示只报一次阶段，保留天数、自定义名称和模板',()=>{
  const state={storyDate:'2026-01-10',settings:{enabled:true,cycleEnabled:true,injectEnabled:true},cycle:{...cycle,anchorDate:'2026-01-10',pregnancy:{enabled:false},phaseNames:{period:'月潮'},templates:{notice:'请记住：{内容}'}}};
  const prompt=buildInjection(state);assert.equal(prompt.startsWith('请记住：'),true);assert.equal(prompt.includes('月潮第1天'),true);assert.equal(prompt.includes('当前阶段：月潮'),false);
+});
+
+test('0.1.34 验孕棒：剧情里没认出亲密时先问；“还没有”一定是一条线；只测不记时不写入，再记下才写',()=>{
+ const quiet=[{mes:'今天下了一整天的雨。',send_date:'q1'}];
+ assert.equal(tryManualPregnancy({},quiet,'chat-a','persona-a',cycle,settings,date).reason,'ask-intimacy');
+ const none={},no=tryManualPregnancy(none,quiet,'chat-a','persona-a',cycle,settings,date,null,'user',{intimacy:false});
+ assert.equal(no.line,'none');assert.equal(no.conceived,false);assert.equal(none.pregnancyManual,undefined);
+ assert.equal(tryManualPregnancy({},quiet,'chat-a','persona-a',cycle,settings,'2026-01-20').reason,'too-early','too early is said before asking');
+ const data={},peek=tryManualPregnancy(data,quiet,'chat-a','persona-a',cycle,settings,date,null,'user',{intimacy:true,commit:false});
+ assert.equal(peek.conceived,true);assert.equal(peek.saved,false);assert.equal(data.pregnancyManual,undefined,'a peek writes nothing');
+ const kept=tryManualPregnancy(data,quiet,'chat-a','persona-a',cycle,settings,date,null,'user',{intimacy:true});
+ assert.equal(kept.saved,true);assert.equal(currentConception(data,quiet,'chat-a','persona-a'),ovulation);
+ assert.equal(tryManualPregnancy({},chat,'chat-a','persona-a',cycle,settings,date).conceived,true,'a recognised scene needs no question');
+});
+
+test('审核回归：看到两条线后改了周期再“记下孕期”，只记看到的那个结果，对不上就不写并给出新结果',()=>{
+ const data={},peek=tryManualPregnancy(data,chat,'chat-a','persona-a',cycle,settings,date,null,'user',{commit:false});
+ const moved={...cycle,anchorDate:'2026-01-05'};
+ const r=tryManualPregnancy(data,chat,'chat-a','persona-a',moved,settings,date,null,'user',{expect:peek.conceivedDate});
+ assert.equal(r.changed,true);assert.equal(r.saved,false);assert.equal(data.pregnancyManual,undefined);
+ assert.equal(tryManualPregnancy(data,chat,'chat-a','persona-a',cycle,settings,date,null,'user',{expect:peek.conceivedDate}).saved,true,'unchanged cycle saves');
 });

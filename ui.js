@@ -1,10 +1,10 @@
 // 潮汐月信 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.33';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.34';
 // 命名空间读取可选导出（如 DEFAULT_LACTATION_DESCRIPTION）：周期模块未提供时不影响加载
-import * as cycleModule from './cycle.js?v=0.1.33';
+import * as cycleModule from './cycle.js?v=0.1.34';
 // 命名空间导入：主线的 sceneWeatherPeople 只用于显示分组；缺失时按各人原地区分组。
 // hasSeparateOutdoorScenes(people) 判断这一批人是否确认异地；缺失时只按真实地区保守判断
-import * as weatherContext from './weather-context.js?v=0.1.33';
+import * as weatherContext from './weather-context.js?v=0.1.34';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -190,6 +190,12 @@ const MODULES = [
 ];
 // 更新日志：随插件内置，离线可看；新版本在最前，每版几句用户能懂的话
 export const CHANGELOG = [
+    ['0.1.34', [
+        '验孕棒先看剧情：认出过亲密戏就直接测；没认出来只问一句“有过亲密吗”，选“还没有”一定是一条线，不会凭空怀上。',
+        '测出两条线先留在原地，点“记下孕期”才记下，不想要就点“先不记”；每种结果都写明意思：一条线是没有怀孕，淡淡两条线是可能怀上了，两条线是怀孕了。',
+        '周期页顶部又能直接选常规、进阶和 ABO，方案收成一行放在下面。',
+        '怀孕期间，孕期页最下面的“周期阶段”可以展开修改自定义和 ABO 的阶段。',
+    ]],
     ['0.1.33', [
         '验孕棒改成真的“测”：点一下就自己找该测的那天（常规看排卵日，自定义看标了“易孕”的阶段，ABO 看特殊期），太早会告诉你再过几天能测；结果是一条线、淡淡两条线或两条线，测出怀孕时孕周从那天算起。',
         '自定义周期的每个阶段可以标“易孕”，默认的活跃期已经标好；不看性别，只看谁的档案打开了允许怀孕。',
@@ -2458,14 +2464,13 @@ export function mountUI(api) {
                 el('small', { class: 'rc-hint', text: '周期未开启。' }),
                 toggle('开启周期', false, v => setS({ cycleEnabled: v })))];
         }
-        // 页顶：周期方案（默认 / 本卡 / 管理，收起时一行）与周期模式；旧宿主没有方案绑定时，共享与我的方案仍在页底
-        // 有方案时周期模式跟着方案，收在“方案”里；旧宿主仍在页顶单独一张
-        const plan = planCard(), mode = plan ? null : cycleModeCard(), share = plan ? null : shareCard();
+        // 页顶：周期模式常显（玩家第一眼就要选），方案收成一行在它下面；旧宿主没有方案绑定时，共享与我的方案仍在页底
+        const plan = planCard(), mode = cycleModeCard(), share = plan ? null : shareCard();
         const head = ownerCard();
         // 双人档案里当前档案关闭：只留模式、档案选择与开关；关闭不清记录，再开即恢复
-        if (head && !profileOn(ownerOf(state), C())) return [plan, mode, head, share].filter(Boolean);
+        if (head && !profileOn(ownerOf(state), C())) return [mode, plan, head, share].filter(Boolean);
         const body = renderCycleBody();
-        return [plan, mode, head, ...body, share].filter(Boolean);
+        return [mode, plan, head, ...body, share].filter(Boolean);
     }
     // 周期模式：常规、进阶、ABO 同一组单选，一次 updateSettings 原子写入；不改角色档案开关，不清任何记录。
     // 常规只关掉当前开着的那个（旧档 aboMode 未写过时保持未写，再选进阶仍是旧版混合类型）
@@ -2536,7 +2541,7 @@ export function mountUI(api) {
             ui.bindPick === 'default' ? bindPicker('default', b) : null];
         if (chat && b.cardAvailable) out.push(row('card', '当前角色卡', b.cardName ? str(b.cardName) : '跟随默认'), ui.bindPick === 'card' ? bindPicker('card', b) : null);
         else if (chat) out.push(el('small', { class: 'rc-hint rc-plan-group', text: '群聊和没有角色卡的聊天跟随默认。' }));
-        out.push(el('small', { class: 'rc-hint rc-plan-reach', text: planReach(b) }), cycleModeCard(true));
+        out.push(el('small', { class: 'rc-hint rc-plan-reach', text: planReach(b) }));
         out.push(el('div', { class: 'rc-plan-more' },
             toggle('同一玩家人设共享周期', !!S().personaSharing, v => setS({ personaSharing: v }), '跟随默认的聊天共用一份日期和进度；专属卡仍各记各的。'),
             schemeBlock()));
@@ -2762,12 +2767,14 @@ export function mountUI(api) {
         const pProb = pregProb(preg);
         const pr = pregResultNow();
         const setPreg = patch => { ui.pregResult = null; setC({ pregnancy: { ...preg, probability: pProb, ...patch } }); };
-        const tryPreg = () => actC(async () => {
+        // 先只测不记（commit:false）；没认出亲密戏时宿主会先问一句；测出两条线后点“记下孕期”才写入。旧宿主忽略参数、命中即记
+        const tryPreg = (opts = {}) => actC(async () => {
             const date = state?.storyDate ?? null, scope = ui.wxScope, owner = ownerOf(state);
             ui.pregResult = null;
-            const r = await api.tryPregnancy();
+            const r = await api.tryPregnancy({ commit: false, ...opts });
             ui.pregResult = r && typeof r === 'object' ? { eligible: !!r.eligible, conceived: !!r.conceived, reason: r.reason, line: r.line || null,
-                testableDate: r.testableDate || null, conceivedDate: r.conceivedDate || null, at: Date.now(), date, scope, owner } : null;
+                testableDate: r.testableDate || null, conceivedDate: r.conceivedDate || null, saved: r.saved !== false, intimacy: opts.intimacy, changed: r.changed === true,
+                at: opts.commit ? 0 : Date.now(), date, scope, owner } : null;
         });
         const now = !preg.enabled ? '' : special ? `当前概率 ${pct1(pProb)}% · ${PREG_MODE_LABELS.fixed}` : pregNow(preg, pProb);
         const tune = special
@@ -2780,8 +2787,8 @@ export function mountUI(api) {
                 now ? el('div', { class: 'rc-preg-now', role: 'status', text: now }) : null,
                 // 验孕棒单独一行，结果紧跟其下；“已经怀孕”是直接登记，放在结果下面，不和验孕结果并排
                 el('div', { class: 'rc-row rc-center rc-preg-try' },
-                    btn('验孕棒', tryPreg, 'rc-ghost')),
-                pregOutcome(pr, story),
+                    btn('验孕棒', () => tryPreg(), 'rc-ghost')),
+                pregOutcome(pr, story, tryPreg),
                 ui.pregReg ? pregRegBlock(story, '已经怀孕') : el('div', { class: 'rc-row rc-end rc-preg-known' }, pregRegBtn('已经怀孕？直接登记', null, 'rc-link')),
                 // 谁先发现常显；只有概率细调收起
                 discoveryBlock(c),
@@ -2801,6 +2808,53 @@ export function mountUI(api) {
     }
     const setSpecial = (kind, fn) => act(guardCycle(() => specialWrite(kind, fn)), '', { queue: true });
     const stageList = s => JSON.stringify((Array.isArray(s) ? s : []).map(x => [str(x?.name), Number(x?.days), str(x?.description), x?.fertile === true]));
+    // 自定义阶段卡：周期页与孕期档案里的“周期阶段”共用
+    function specialStagesCard(c, kind, prof, cur, preg) {
+        const stages = prof.stages;
+        // 阶段：名称、天数、状态都可直接改；1–12 段，每段 1–365 天
+        const presetStages = Array.isArray(cycleModule.SPECIAL_PRESETS?.[kind]?.stages) ? cycleModule.SPECIAL_PRESETS[kind].stages : null;
+        const isPreset = !presetStages || stageList(stages) === stageList(presetStages);
+        const stageRow = (s, i) => el('div', { class: 'rc-stage' + (i === cur ? ' rc-cur' : ''), 'data-stage': String(i) },
+            el('div', { class: 'rc-row rc-center rc-stage-row' },
+                labeled(el('input', { class: 'rc-input rc-grow rc-stage-name', type: 'text', maxlength: '12', placeholder: presetStages?.[i]?.name || `阶段${i + 1}`, value: s.name,
+                    onchange: e => {
+                        const v = String(e.target.value || '').trim().slice(0, 12);
+                        if (!v) { e.target.value = s.name; ui.msg = '阶段名称不能为空'; refresh(); return; }
+                        if (v !== s.name) setSpecial(kind, p => { if (p.stages[i]) p.stages[i].name = v; return p; });
+                    } }), '阶段名称'),
+                labeled(el('input', { class: 'rc-input rc-num rc-stage-days', type: 'number', min: '1', max: String(STAGE_DAYS_MAX), step: '1', inputmode: 'numeric', value: s.days,
+                    onchange: e => {
+                        const v = clampNum(e.target.value, 1, STAGE_DAYS_MAX, s.days);
+                        e.target.value = String(v);
+                        if (v !== s.days) setSpecial(kind, p => { if (p.stages[i]) p.stages[i].days = v; return p; });
+                    } }), '阶段天数'),
+                el('span', { class: 'rc-unit', 'aria-hidden': 'true', text: '天' }),
+                // 允许怀孕时：标出容易怀上的阶段，验孕棒就测这一段
+                preg?.enabled ? el('button', { type: 'button', class: 'rc-btn rc-ghost rc-fertile' + (s.fertile ? ' rc-on' : ''), 'aria-pressed': String(!!s.fertile), title: '容易怀上的阶段', 'aria-label': `${s.name}容易怀上`, text: '易孕',
+                    onclick: () => setSpecial(kind, p => { if (p.stages[i]) p.stages[i].fertile = !p.stages[i].fertile; return p; }) }) : null,
+                btn('×', () => setSpecial(kind, p => { if (p.stages.length > 1) p.stages.splice(i, 1); return p; }), 'rc-icon', `删除${s.name}`, stages.length <= 1)),
+            labeled(el('textarea', { class: 'rc-input rc-desc-input', rows: '2', maxlength: '160', placeholder: '这段时间的状态，可留空', value: s.description || '',
+                onchange: e => {
+                    const v = String(e.target.value || '').trim().slice(0, 160);
+                    if (v !== (s.description || '')) setSpecial(kind, p => { if (p.stages[i]) p.stages[i].description = v; return p; });
+                } }), '阶段描述'));
+        const ask = ui.specialAsk === kind;
+        const reset = () => { ui.specialAsk = null; setSpecial(kind, p => ({ ...p, stages: presetStages.map(x => ({ name: x.name, days: x.days, description: x.description, ...(x.fertile ? { fertile: true } : {}) })) })); };
+        return (el('div', { class: 'rc-card rc-phases rc-special-stages', 'data-kind': kind },
+            el('div', { class: 'rc-row rc-center rc-between' },
+                el('b', { text: '阶段' }),
+                el('small', { class: 'rc-hint', text: `一轮 ${prof.length} 天` })),
+            stages.map(stageRow),
+            el('div', { class: 'rc-row rc-center rc-between rc-stage-acts' },
+                btn('＋ 添加阶段', () => setSpecial(kind, p => { if (p.stages.length < STAGE_MAX) p.stages.push({ name: `阶段${p.stages.length + 1}`, days: 3, description: '' }); return p; }), 'rc-ghost', null, stages.length >= STAGE_MAX),
+                !isPreset && !ask ? btn('恢复预设', () => { ui.specialAsk = kind; refresh(); }, 'rc-link', '恢复预设阶段') : null),
+            ask && !isPreset ? el('div', { class: 'rc-confirm', role: 'group', 'aria-label': '确认恢复预设' },
+                el('span', { text: '把阶段换回预设？起始日不变。' }),
+                el('div', { class: 'rc-row rc-end' },
+                    btn('取消', () => { ui.specialAsk = null; refresh(); }, 'rc-ghost'),
+                    btn('恢复', reset, 'rc-primary'))) : null,
+            el('small', { class: 'rc-hint', text: `每段 1–${STAGE_DAYS_MAX} 天，最多 ${STAGE_MAX} 段。${preg?.enabled ? '标了“易孕”的阶段，验孕棒测的就是它。' : ''}` })));
+    }
     function renderSpecial(c, kind, info, preg, story, postpartum) {
         const out = [];
         const prof = specialOf(c, kind);
@@ -2841,49 +2895,7 @@ export function mountUI(api) {
         const tell = cycleTell(c);
         if (postpartum) { out.push(tell); return out; }
 
-        // 阶段：名称、天数、状态都可直接改；1–12 段，每段 1–365 天
-        const presetStages = Array.isArray(cycleModule.SPECIAL_PRESETS?.[kind]?.stages) ? cycleModule.SPECIAL_PRESETS[kind].stages : null;
-        const isPreset = !presetStages || stageList(stages) === stageList(presetStages);
-        const stageRow = (s, i) => el('div', { class: 'rc-stage' + (i === cur ? ' rc-cur' : ''), 'data-stage': String(i) },
-            el('div', { class: 'rc-row rc-center rc-stage-row' },
-                labeled(el('input', { class: 'rc-input rc-grow rc-stage-name', type: 'text', maxlength: '12', placeholder: presetStages?.[i]?.name || `阶段${i + 1}`, value: s.name,
-                    onchange: e => {
-                        const v = String(e.target.value || '').trim().slice(0, 12);
-                        if (!v) { e.target.value = s.name; ui.msg = '阶段名称不能为空'; refresh(); return; }
-                        if (v !== s.name) setSpecial(kind, p => { if (p.stages[i]) p.stages[i].name = v; return p; });
-                    } }), '阶段名称'),
-                labeled(el('input', { class: 'rc-input rc-num rc-stage-days', type: 'number', min: '1', max: String(STAGE_DAYS_MAX), step: '1', inputmode: 'numeric', value: s.days,
-                    onchange: e => {
-                        const v = clampNum(e.target.value, 1, STAGE_DAYS_MAX, s.days);
-                        e.target.value = String(v);
-                        if (v !== s.days) setSpecial(kind, p => { if (p.stages[i]) p.stages[i].days = v; return p; });
-                    } }), '阶段天数'),
-                el('span', { class: 'rc-unit', 'aria-hidden': 'true', text: '天' }),
-                // 允许怀孕时：标出容易怀上的阶段，验孕棒就测这一段
-                preg?.enabled ? el('button', { type: 'button', class: 'rc-btn rc-ghost rc-fertile' + (s.fertile ? ' rc-on' : ''), 'aria-pressed': String(!!s.fertile), title: '容易怀上的阶段', 'aria-label': `${s.name}容易怀上`, text: '易孕',
-                    onclick: () => setSpecial(kind, p => { if (p.stages[i]) p.stages[i].fertile = !p.stages[i].fertile; return p; }) }) : null,
-                btn('×', () => setSpecial(kind, p => { if (p.stages.length > 1) p.stages.splice(i, 1); return p; }), 'rc-icon', `删除${s.name}`, stages.length <= 1)),
-            labeled(el('textarea', { class: 'rc-input rc-desc-input', rows: '2', maxlength: '160', placeholder: '这段时间的状态，可留空', value: s.description || '',
-                onchange: e => {
-                    const v = String(e.target.value || '').trim().slice(0, 160);
-                    if (v !== (s.description || '')) setSpecial(kind, p => { if (p.stages[i]) p.stages[i].description = v; return p; });
-                } }), '阶段描述'));
-        const ask = ui.specialAsk === kind;
-        const reset = () => { ui.specialAsk = null; setSpecial(kind, p => ({ ...p, stages: presetStages.map(x => ({ name: x.name, days: x.days, description: x.description, ...(x.fertile ? { fertile: true } : {}) })) })); };
-        out.push(el('div', { class: 'rc-card rc-phases rc-special-stages', 'data-kind': kind },
-            el('div', { class: 'rc-row rc-center rc-between' },
-                el('b', { text: '阶段' }),
-                el('small', { class: 'rc-hint', text: `一轮 ${prof.length} 天` })),
-            stages.map(stageRow),
-            el('div', { class: 'rc-row rc-center rc-between rc-stage-acts' },
-                btn('＋ 添加阶段', () => setSpecial(kind, p => { if (p.stages.length < STAGE_MAX) p.stages.push({ name: `阶段${p.stages.length + 1}`, days: 3, description: '' }); return p; }), 'rc-ghost', null, stages.length >= STAGE_MAX),
-                !isPreset && !ask ? btn('恢复预设', () => { ui.specialAsk = kind; refresh(); }, 'rc-link', '恢复预设阶段') : null),
-            ask && !isPreset ? el('div', { class: 'rc-confirm', role: 'group', 'aria-label': '确认恢复预设' },
-                el('span', { text: '把阶段换回预设？起始日不变。' }),
-                el('div', { class: 'rc-row rc-end' },
-                    btn('取消', () => { ui.specialAsk = null; refresh(); }, 'rc-ghost'),
-                    btn('恢复', reset, 'rc-primary'))) : null,
-            el('small', { class: 'rc-hint', text: `每段 1–${STAGE_DAYS_MAX} 天，最多 ${STAGE_MAX} 段。${preg?.enabled ? '标了“易孕”的阶段，验孕棒测的就是它。' : ''}` })));
+        out.push(specialStagesCard(c, kind, prof, cur, preg));
         out.push(tell);
         out.push(pregCard(c, preg, story, true));
         return out;
@@ -3135,19 +3147,36 @@ export function mountUI(api) {
     }
     // 试纸只在刚测完的那一下慢慢显线（测完后紧跟的几次重绘算同一次）；之后再刷新直接显示结果
     const fresh = pr => Number.isFinite(pr?.at) && Date.now() - pr.at < 400;
-    // 没怀上、太早或缺剧情日的结果；测出怀孕时周期页直接换成孕期档案，结果在档案顶部
-    function pregOutcome(pr, story) {
-        if (!pr || (pr.eligible && pr.conceived)) return null;
+    // 试纸结果的大白话：线是一眼的结果，下面一句说明是什么意思
+    const LINE_READ = { none: ['一条线', '没有怀孕'], faint: ['淡淡两条线', '可能怀上了，过几天再测会更清楚'], clear: ['两条线', '怀孕了'] };
+    // 验孕棒下面的结果：先问有没有过亲密、太早、一条线，或测出两条线等确认；记下后周期页换成孕期档案，结果在档案顶部
+    function pregOutcome(pr, story, tryPreg) {
+        if (!pr || (pr.eligible && pr.conceived && pr.saved)) return null;
+        if (pr.reason === 'ask-intimacy') {
+            return el('div', { class: 'rc-preg-ask', role: 'group', 'aria-label': '有没有过亲密' },
+                el('span', { class: 'rc-preg-result', role: 'status', text: '这段剧情里有过亲密吗？' }),
+                el('div', { class: 'rc-row rc-end' },
+                    btn('还没有', () => tryPreg({ intimacy: false }), 'rc-ghost'),
+                    btn('有过', () => tryPreg({ intimacy: true }), 'rc-primary')));
+        }
         let text = '暂未怀孕', line = null;
         if (!pr.eligible && (pr.reason === 'no-date' || pr.reason === 'invalid-opportunity')) text = '先设剧情日期';
         else if (pr.reason === 'too-early' && toDays(pr.testableDate) != null) {
             const left = story ? diffDays(pr.testableDate, story) : null;
             text = left > 0 ? `太早了，再过${left}天能测（${shortDate(pr.testableDate)}）` : '太早了，过几天再测';
-        } else if (pr.eligible && pr.line === 'none') { text = '一条线，这次没有怀上'; line = 'none'; }
+        } else if (pr.eligible && LINE_READ[pr.line]) line = pr.line;
         const anim = line && fresh(pr);
+        const keep = line && pr.conceived && !pr.saved;
         return el('div', { class: 'rc-preg-out' + (line ? ' rc-preg-tested' : '') + (anim ? ' rc-anim' : '') },
             line ? pregStick(line) : null,
-            el('span', { class: 'rc-preg-result', role: 'status', text }));
+            line ? el('div', { class: 'rc-preg-read' },
+                el('span', { class: 'rc-preg-result', role: 'status', text: LINE_READ[line][0] }),
+                el('small', { class: 'rc-hint rc-preg-meaning', text: LINE_READ[line][1] }),
+                keep ? el('div', { class: 'rc-row rc-end rc-preg-keep' },
+                    btn('先不记', () => { ui.pregResult = null; refresh(); }, 'rc-ghost'),
+                    btn('记下孕期', () => tryPreg({ intimacy: pr.intimacy, commit: true, expect: pr.conceivedDate || undefined }), 'rc-primary')) : null,
+                pr.changed ? el('small', { class: 'rc-hint rc-preg-changed', role: 'status', text: '周期刚改过，这是按新周期重新测的结果。' }) : null)
+                : el('span', { class: 'rc-preg-result', role: 'status', text }));
     }
     function pregRegBtn(label, cur = null, cls = 'rc-ghost') {
         if (!weeksApi() && !monthsApi()) return null;
@@ -3273,7 +3302,7 @@ export function mountUI(api) {
             const pr = pregResultNow();
             // 刚用验孕棒测出：档案顶部显示试纸和“两条线”；旧宿主没有受孕日时按剧情今天比对
             const hit = !!(pr?.eligible && pr.conceived && preg.conceivedDate && preg.conceivedDate === (pr.conceivedDate || pr.date));
-            const hitText = pr?.line === 'faint' ? '淡淡两条线' : pr?.line === 'clear' ? '两条线' : '已怀孕';
+            const hitText = pr?.line === 'faint' ? '淡淡两条线 · 怀上了' : pr?.line === 'clear' ? '两条线 · 怀孕了' : '已怀孕';
             const hitLine = hit && (pr.line === 'faint' || pr.line === 'clear') ? pr.line : null;
             const hitAnim = !!hitLine && fresh(pr);
             // 预产期只在孕龄精确时显示，不由月份或未知孕龄推出
@@ -3355,6 +3384,17 @@ export function mountUI(api) {
                         if (t && t !== DEFAULT_PREGNANCY_DESCRIPTIONS?.[k]) next[k] = t; else delete next[k];
                         setPreg({ stageDescriptions: next });
                     } })))));
+        // 孕期里也能改自定义与 ABO 的周期阶段：收成一行，点开就是同一张阶段卡
+        const kind = pageKind(c);
+        let cycleStages = null;
+        if (kind === 'abo') {
+            const role = aboRoleOf(c, state?.cycleInfo, ownerOf(state));
+            if (role !== 'beta') { const prof = aboProfileOf(c, role); if (prof?.stages?.length) cycleStages = aboStagesCard(role, prof, null, c); }
+        } else if (kind !== 'regular') {
+            const prof = specialOf(c, kind);
+            if (prof) cycleStages = specialStagesCard(c, kind, prof, -1, preg);
+        }
+        if (cycleStages) out.push(el('div', { class: 'rc-card rc-preg-cycle' }, foldAs('preg-cycle-stages', '周期阶段', cycleStages)));
         return out;
     }
     // 谁先发现：内嵌单选；自定义时一行可编辑，失焦保存

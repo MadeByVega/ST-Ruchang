@@ -617,6 +617,13 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 .rc-preg-result { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 /* 验孕结果：一支小试纸，对照线先出，结果线慢慢显出；淡淡一条就是浅色 */
 .rc-preg-out.rc-preg-tested, .rc-preg-hit { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.rc-preg-out.rc-preg-tested { align-items: flex-start; }
+.rc-preg-out.rc-preg-tested .rc-stick { margin-top: 3px; }
+.rc-preg-read { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-width: 0; }
+.rc-root .rc-hint.rc-preg-meaning { white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
+.rc-preg-keep { margin-top: 4px; }
+.rc-preg-ask { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.rc-preg-ask > .rc-preg-result { white-space: normal; }
 .rc-preg-known { margin-top: -4px; }
 .rc-stick { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: flex-end; width: 46px; height: 14px; padding: 0 6px 0 4px; box-sizing: border-box; border-radius: 7px; background: var(--rc-soft); border: 1px solid var(--rc-line); }
 .rc-stick-win { display: flex; align-items: center; gap: 5px; height: 8px; padding: 0 4px; border-radius: 2px; background: var(--rc-bg); }
@@ -626,8 +633,8 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 @keyframes rc-line-in { from { opacity: 0; } }
 .rc-anim .rc-stick-c { animation: rc-line-in 0.5s ease-out both; }
 .rc-anim .rc-stick-t { animation: rc-line-in 1.2s ease-out 0.6s both; }
-.rc-anim .rc-preg-result { animation: rc-line-in 0.4s ease-out 1.5s both; }
-@media (prefers-reduced-motion: reduce) { .rc-anim .rc-stick-c, .rc-anim .rc-stick-t, .rc-anim .rc-preg-result { animation: none; } }
+.rc-anim .rc-preg-result, .rc-anim .rc-preg-meaning, .rc-anim .rc-preg-keep { animation: rc-line-in 0.4s ease-out 1.5s both; }
+@media (prefers-reduced-motion: reduce) { .rc-anim .rc-stick-c, .rc-anim .rc-stick-t, .rc-anim .rc-preg-result, .rc-anim .rc-preg-meaning, .rc-anim .rc-preg-keep { animation: none; } }
 /* 自定义阶段的“易孕”：小开关，打开时用经期色描边 */
 .rc-root .rc-btn.rc-fertile { flex: 0 0 auto; padding: 2px 8px; font-size: 0.85em; white-space: nowrap; color: var(--rc-muted); border-color: var(--rc-line); }
 .rc-root .rc-btn.rc-fertile.rc-on { color: var(--rc-period); border-color: currentColor; }
