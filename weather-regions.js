@@ -1,5 +1,5 @@
-import {parseDate,parseSceneClock,validDate,fingerprint} from './timeline.js?v=0.1.39';
-import {simulateWeather} from './weather.js?v=0.1.39';
+import {parseDate,parseSceneClock,validDate,fingerprint} from './timeline.js?v=0.1.40';
+import {simulateWeather} from './weather.js?v=0.1.40';
 
 const safeName=value=>typeof value==='string'?value.trim().slice(0,80):'';
 const regionKey=value=>safeName(value).normalize('NFKC').toLocaleLowerCase();

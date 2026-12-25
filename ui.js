@@ -1,10 +1,10 @@
 // 潮汐月信 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.39';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.40';
 // 命名空间读取可选导出（如 DEFAULT_LACTATION_DESCRIPTION）：周期模块未提供时不影响加载
-import * as cycleModule from './cycle.js?v=0.1.39';
+import * as cycleModule from './cycle.js?v=0.1.40';
 // 命名空间导入：主线的 sceneWeatherPeople 只用于显示分组；缺失时按各人原地区分组。
 // hasSeparateOutdoorScenes(people) 判断这一批人是否确认异地；缺失时只按真实地区保守判断
-import * as weatherContext from './weather-context.js?v=0.1.39';
+import * as weatherContext from './weather-context.js?v=0.1.40';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -190,6 +190,10 @@ const MODULES = [
 ];
 // 更新日志：随插件内置，离线可看；新版本在最前，每版几句用户能懂的话
 export const CHANGELOG = [
+    ['0.1.40', [
+        '天气不会再跟着对白变了：对白里说的、问句里问的、“说不定会下雨”这类猜测，都不再改当天的天气；旁白里明写下起了雨、雨停了，照常更新。',
+        '状态栏写成“【某月某日 时间】【云港市·家中】”这样两个方括号连着的，也能认出地点了。',
+    ]],
     ['0.1.39', [
         '怀孕卡重新排过：上面只有开关、一行概率、避孕措施和验孕棒；谁先发现、概率、算作发生了关系的说法、孕期意外各收成一行，点开再改。',
         '验孕棒旁边多了“怎么算”，点开就在按钮下面，一条一条列着第几天是什么结果。',

@@ -221,5 +221,21 @@ test('方括号标题里的地点照样认出，状态标题和章节不当地�
  assert.deepEqual(names('【云港市】1月3日 细雨 14℃'),['云港市']);
  assert.deepEqual(names('【云港市·家中】1月3日 晴'),['云港市/家中']);
  assert.deepEqual(names('[首尔] 1月3日 小雪 -2℃'),['首尔']);
+ assert.deepEqual(names('【2026年1月3日 周六 14:00】【云港市·家中】'),['云港市/家中']);
+ assert.deepEqual(names('【1月3日 14:00】【好感度】85'),[]);
  for(const text of ['【好感度】85','【第一章】1月3日 晴','【系统提示】1月3日','【状态】发烧 38℃','【回忆】那年冬天下雪'])assert.deepEqual(names(text),[],text);
+});
+test('对白、问句、猜测和比喻里的天气不改当天天气，旁白里写明的下雨照常更新',()=>{
+ const sky=lines=>make(['2026-01-03。地点：青岛。天气：晴。',...lines]).current.regions[0].weather;
+ for(const line of ['“今天会下雨吗？”我问。','“说不定会下雪呢。”他开玩笑。','会不会下雨？','看样子快要下雨了。','他说也许会下雪。','他担心明天下雨。','恐怕要下雪了。','她的心情像阴天一样。'])
+  assert.equal(sky([line]),'晴',line);
+ assert.equal(sky(['窗外忽然下起了雨。']),'雨');
+ assert.equal(sky(['他可能累了，窗外下起了雨。']),'雨');
+ assert.equal(sky(['“别淋着。”她说。窗外下起了雨。']),'雨');
+ assert.equal(sky(['窗外忽然下起了雨。','“明天说不定会放晴。”']),'雨');
+ for(const line of ['他担心地望着窗外的暴雨。','他可能没注意到外面在下雨。','也许是因为下雨，他心情低落。'])assert.notEqual(sky([line]),'晴',line);
+ assert.equal(sky(['她低声道：“外面下雨了，\n快进来。”']),'晴','dialogue across lines');
+ const now=lines=>make(['2026-01-03。地点：青岛。天气：晴。',...lines]).current.regions[0];
+ assert.deepEqual([now(['NOW｜书房·2026/1/3 19:15·"室外18.6℃阴闷"室内23℃']).weather,now(['NOW｜书房·2026/1/3 19:15·"室外18.6℃阴闷"室内23℃']).temperature],['阴',18.6],'quoted status field kept');
+ assert.equal(now(['室外“18.6℃”，天气：阴。']).temperature,18.6);
 });

@@ -1,7 +1,7 @@
-import {deriveRegions,weatherRegionId} from './weather-regions.js?v=0.1.39';
-export {weatherRegionId} from './weather-regions.js?v=0.1.39';
-import {parseDate, parseSceneClock, messagesHash, validDate} from './timeline.js?v=0.1.39';
-import {simulateWeather} from './weather.js?v=0.1.39';
+import {deriveRegions,weatherRegionId} from './weather-regions.js?v=0.1.40';
+export {weatherRegionId} from './weather-regions.js?v=0.1.40';
+import {parseDate, parseSceneClock, messagesHash, validDate} from './timeline.js?v=0.1.40';
+import {simulateWeather} from './weather.js?v=0.1.40';
 
 const clean=v=>typeof v==='string' ? v.trim().slice(0,80) : '';
 const absent=/回忆|回想|想起|曾经|曾在|曾去|曾到|以前|从前|早年|当年|往事|梦见|梦中|做梦|计划|打算|准备(?:去|到|在|前往)|想去|(?:没有|并未|不|未曾|尚未|如果|假如)(?:在|到达|来到|抵达|去|前往)|将来|天气预报|预报|预计|预测|明天(?:去|到|会|要|见)|电话|视频通话|短信|出生|原籍|remembered|recalled|flashback|dream(?:ed|ing)?|planned|want to|born in|next (?:day|week)|tomorrow|phone|called|texted/i;
@@ -15,9 +15,17 @@ function currentClauses(text) {
         .replace(/<\/?(?:bbs_start|bbs_end|content|mise-en-scene)\b[^>]*>/gi,'')
         .split(/\r?\n/).filter(line=>!/^\s*(?:GM笔记|GM调度|暗线(?:更新|信息|笔记)?)\s*[｜|：:]/i.test(line))
         .map(line=>line.replace(/(?:^|[｜|])\s*(?:NEXT|CAL)\s*[｜|：:].*$/i,'')).join('\n');
-    for(const part of current.split(/([。！？!?\n；;，,])/)) {
+    // 对白里说的天气（“今天会下雨吗？”“说不定会下雪呢”）不是眼前的天气；只认旁白和状态栏。
+    // 中文引号成对有方向，可以跨行；引号里有温度或竖线的是状态栏字段，保留。
+    const narration=current.split(/\r?\n/).map(line=>/^\s*(?:NOW|\[?Info)\s*[｜|]/i.test(line)?line:line.replace(/"[^"]*"/g,m=>/[℃°｜|]/.test(m)?m:' ')).join('\n')
+        .replace(/“[^“”]{0,400}”|「[^「」]{0,400}」|『[^『』]{0,400}』/g,m=>/[℃°｜|]/.test(m)?m:' ');
+    const parts=narration.split(/([。！？!?\n；;，,])/);
+    for(let i=0;i<parts.length;i++) {
+        const part=parts[i];
         if(/^[。！？!?\n；;]$/.test(part)){forecast=false;remote=false;continue;}
         if(/^[，,]$/.test(part))continue;
+        // 问句不是在描述眼前（“会下雨吗？”）
+        if(/^[？?]$/.test(parts[i+1]||''))continue;
         if(/电话|视频通话|短信|phone|called|texted/i.test(part)){remote=true;continue;}
         if(remote)continue;
         if(forecast&&/(?:现在|此刻|目前|今天|当下|次日|翌日|第二天|the next day)/i.test(part))forecast=false;
@@ -93,8 +101,10 @@ function markedLocation(s) {
     const generic=!marked&&fields.length>1&&!/%/.test(fields[1])&&sceneMeta.test(fields[1])&&!labelRow.test(head)&&!timePattern.test(head)&&(placeLike(head)||fields.length>2&&fields.slice(1).some(field=>/晴|阴|雨|雪|雾|多云|℃|°|气温|天气/.test(field)));
     const structured=marked||generic;
     // A bracketed heading such as 【云港市】4月13日 细雨 names the scene when a date or weather follows it.
-    const bracket=s.match(/^\s*[【\[]\s*([^【】\[\]\s｜|:：]{2,30})\s*[】\]]\s*(\S.*)$/);
-    const bracketed=bracket&&placeLike(bracket[1])&&!labelRow.test(bracket[1])&&sceneMeta.test(bracket[2].trim())?bracket[1]:'';
+    // 【2026年7月3日 周五 14:00】【云港市·家中】：时间写在前一个方括号里时，后面的方括号同样是地点
+    const dated=s.match(/^\s*[【\[][^【】\[\]]*?(?:\d{1,2}[:：]\d{2}|\d{1,2}月\d{1,2}日|\d{4}[-/年])[^【】\[\]]*[】\]]\s*(?=[【\[])/);
+    const bracket=s.slice(dated?dated[0].length:0).match(/^\s*[【\[]\s*([^【】\[\]\s｜|:：]{2,30})\s*[】\]]\s*(.*)$/);
+    const bracketed=bracket&&placeLike(bracket[1])&&!labelRow.test(bracket[1])&&(dated||sceneMeta.test(bracket[2].trim()))?bracket[1]:'';
     const isLocationToken=value=>/^[\u4e00-\u9fa5A-Za-z0-9'·>＞-]{2,60}$/.test(value)&&
         !/^(?:我|你|他|她|我们|他们|她们)/.test(value)&&
         !/(?:进入|走进|离开|走出|赶出|请出|站在|坐在|躺在|走到|来到|到达|回到|抵达|等候|奔跑|打算|准备|想去|计划|回忆|电话|天气|温度|时间|现在|此刻|明天|今天|场景|路线|通往|前往|经过|走向|指令)/.test(value)&&
@@ -191,6 +201,12 @@ function applyFact(p, fact, date) {
 }
 // A weather word in a memory, preference or comparison is not an observation.
 // Keep the clause for location and temperature; only reject the incidental match.
+// 天气词前面是猜测（“说不定会”“恐怕要”“担心明天”）时不算眼前；中间隔着“望着、注意到、因为、窗外”这类客观描写的照常算
+function guessTail(before) {
+    const hit=String(before).match(/(?:说不定|可能|也许|或许|恐怕|怕是|看样子|看起来要|好像要|似乎要|估计|快要|就要|将要|要是|如果|假如|担心|但愿|希望|要不要|会不会|万一)([^。！？；，,｜|\n]{0,10})$/);
+    if(hit)return !/望|看着|注意|发现|因为|由于|听着|知道|窗外|外面|外头|屋外|在下|正在|淋/.test(hit[1]);
+    return /(?:会|将会|就要|快要)$/.test(before);
+}
 function observedSky(s) {
     const match=s.match(weatherPattern);
     if (!match) {
@@ -198,6 +214,8 @@ function observedSky(s) {
         return /(?:天气|天色|天空|窗外|室外|户外|外面|天候|℃|°C|[｜|])\s*[：:]?\s*(?:有些|有点|很)?阴闷|^\s*阴闷\s*$/i.test(s) ? '阴' : null;
     }
     const before=s.slice(0,match.index).split(/[。！？；\n]/).at(-1), after=s.slice(match.index+match[0].length);
+    // 猜测、担心、比喻里的天气不算眼前的天气（“说不定会下雪”“恐怕要下雨”）
+    if (guessTail(before)) return null;
     if (/(?:那天|那年|上次|去年|昨天|昨日|当初|那场|那次|那个|还记得|记不记得|记得当时|喜欢|讨厌|害怕|盼着|要是|如果|假如|仿佛|如同|犹如|就像|像是)[^。！？；，,｜|]{0,10}$/.test(before)
         && !/(?:此刻|现在|眼下|今天|如今)[^。！？；，,｜|]{0,6}$/.test(before)) return null;
     if (/^(?:雨天|雪天|雾天|晴天|阴天)$/.test(match[0]) && !/(?:今天|今日|现在|此刻|眼下|这会儿|窗外|外面|屋外|天气|天候|室外|户外|[｜|]|℃|°C)\s*(?:[:：]|又是|还是|依然是|仍是|正是|是|转为|变成了)?\s*$/i.test(before)
@@ -231,7 +249,10 @@ function factOf(s) {
     const stoppedRain=!foreignWeather&&/雨停了?|雨已停|停止下雨/i.test(s);
     const noRain=!foreignWeather&&/(?:没|没有|未|不)(?:有)?(?:下|在下)?雨|不再下雨|not (?:raining|snowing)/i.test(s);
     const shortWeather=s.match(/(?:^|[｜|\s]|天气[：:]\s*)(晴|阴|雨|雪|雾)(?=$|[｜|\s\]】])/);
-    const weather=foreignWeather?null:/(?:雨停(?:了)?|雨已停|停止下雨)[^。！？；\n]{0,12}(?:转晴|放晴)/i.test(s)?'晴':/(?:雨停(?:了)?|雨已停|停止下雨)[^。！？；\n]{0,12}(?:转阴|转多云|转为阴|转为多云)/i.test(s)?(/多云/.test(s)?'多云':'阴'):/雨过天晴|转晴|放晴/i.test(s)?'晴':stoppedRain?'雨停':noRain?null:/下起了?雨|下雨了|突如其来的雨|(?:雨点|雨滴).{0,12}(?:砸|落|打|拍|敲)/.test(s)?'雨':observedSky(s)||shortWeather?.[1]||null;
+    // 猜测、将要、担心的天气不是眼前的（“看样子快要下雨了”“恐怕要下雪”）
+    const sky=s.search(/雨|雪|晴|阴|雾|云|雷|rain|snow/i);
+    const guessed=sky>=0&&guessTail(s.slice(0,sky).split(/[。！？；，,\n]/).at(-1));
+    const weather=foreignWeather||guessed?null:/(?:雨停(?:了)?|雨已停|停止下雨)[^。！？；\n]{0,12}(?:转晴|放晴)/i.test(s)?'晴':/(?:雨停(?:了)?|雨已停|停止下雨)[^。！？；\n]{0,12}(?:转阴|转多云|转为阴|转为多云)/i.test(s)?(/多云/.test(s)?'多云':'阴'):/雨过天晴|转晴|放晴/i.test(s)?'晴':stoppedRain?'雨停':noRain?null:/下起了?雨|下雨了|突如其来的雨|(?:雨点|雨滴).{0,12}(?:砸|落|打|拍|敲)/.test(s)?'雨':observedSky(s)||shortWeather?.[1]||null;
     const regionalClimate=regionClimateOf(s);
     return {region:city,place:roomPattern.test(place)?'':place,room,leaveRoom,departure,weather,noRain,temperature:foreignWeather?null:tempOf(s),indoorTemperature:indoorOf(s),climateHint:regionalClimate?.type||climateHintOf(s),climateRegion:regionalClimate?.region||''};
 }

@@ -1,9 +1,9 @@
-import { discoveryInstruction } from './discovery.js?v=0.1.39';
-import { SPECIAL_PRESETS, CHARACTER_TEMPLATES } from './profile-copy.js?v=0.1.39';
-import { getAboSettings, getAboProfile, getAboContext, getAboPhase } from './abo-cycle.js?v=0.1.39';
-export { getAboSettings, getAboProfile } from './abo-cycle.js?v=0.1.39';
-export { SPECIAL_PRESETS, ABO_PRESETS, CHARACTER_TEMPLATES, CHARACTER_DISCOVERY_TEXTS } from './profile-copy.js?v=0.1.39';
-export { DEFAULT_DISCOVERY_TEXTS } from './discovery.js?v=0.1.39';
+import { discoveryInstruction } from './discovery.js?v=0.1.40';
+import { SPECIAL_PRESETS, CHARACTER_TEMPLATES } from './profile-copy.js?v=0.1.40';
+import { getAboSettings, getAboProfile, getAboContext, getAboPhase } from './abo-cycle.js?v=0.1.40';
+export { getAboSettings, getAboProfile } from './abo-cycle.js?v=0.1.40';
+export { SPECIAL_PRESETS, ABO_PRESETS, CHARACTER_TEMPLATES, CHARACTER_DISCOVERY_TEXTS } from './profile-copy.js?v=0.1.40';
+export { DEFAULT_DISCOVERY_TEXTS } from './discovery.js?v=0.1.40';
 
 // Fictional story simulation. All dates are story dates in UTC day units.
 const DAY = 86400000;
