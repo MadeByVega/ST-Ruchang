@@ -1,10 +1,10 @@
 // 潮汐月信 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.35';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.36';
 // 命名空间读取可选导出（如 DEFAULT_LACTATION_DESCRIPTION）：周期模块未提供时不影响加载
-import * as cycleModule from './cycle.js?v=0.1.35';
+import * as cycleModule from './cycle.js?v=0.1.36';
 // 命名空间导入：主线的 sceneWeatherPeople 只用于显示分组；缺失时按各人原地区分组。
 // hasSeparateOutdoorScenes(people) 判断这一批人是否确认异地；缺失时只按真实地区保守判断
-import * as weatherContext from './weather-context.js?v=0.1.35';
+import * as weatherContext from './weather-context.js?v=0.1.36';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -190,6 +190,11 @@ const MODULES = [
 ];
 // 更新日志：随插件内置，离线可看；新版本在最前，每版几句用户能懂的话
 export const CHANGELOG = [
+    ['0.1.36', [
+        '“告诉角色”只剩一个开关和一段默认的话，想怎么写都行，清空保存就回到默认；不再分“仅告知”“主动关心”。',
+        '“告诉角色”那一行不再发灰：开着时右边写“会告诉”并点亮，一眼看出它在发。',
+        '这一轮剧情已经自动判过没怀上时，验孕棒照那次结果给一条线，不会再多抽一次。',
+    ]],
     ['0.1.35', [
         '验孕棒只认同一轮里的亲密戏：排卵前后几天的才算，更早一轮的不会让之后每次都测出怀孕；问的时候直接写明是哪一天前后。',
         '按阶段判定时，周期页多一行写清验孕棒看的是哪一天、用多少概率，不再和“今天”的概率对不上。',
@@ -250,8 +255,6 @@ export const CHANGELOG = [
 ];
 // 天候：注入方式沿用四种模式，“主动关心”在天候里叫“参与剧情”
 const WEATHER_MODE_LABELS = { player: '不告诉', notice: '仅告知', care: '参与剧情', custom: '自定义' };
-// 告诉角色由“告诉角色X”开关决定；开关下面的发送方式不再重复“不告诉”
-const withoutPlayer = labels => Object.fromEntries(Object.entries(labels).filter(([k]) => k !== 'player'));
 // 天候各项显示/识别开关（宿主 settings 字段，默认开）；温度（室内和室外）合成一个开关另列，场所与房间已撤掉
 const WEATHER_SWITCHES = [
     ['weatherRegion', '地区'],
@@ -1224,7 +1227,7 @@ export function mountUI(api) {
     // 内容照常建好，点开、收起不重建，正在输入的模板不丢
     function tellFold(key, value, ...body) {
         const d = el('details', { class: 'rc-fold rc-tell-fold', open: ui.folds.has(key), 'data-tell': key },
-            el('summary', { class: 'rc-tell-sum' }, el('span', { class: 'rc-tell-k', text: '告诉角色' }), el('span', { class: 'rc-tell-v', text: value })),
+            el('summary', { class: 'rc-tell-sum' }, el('span', { class: 'rc-tell-k', text: '告诉角色' }), el('span', { class: 'rc-tell-v' + (value === '会告诉' ? ' rc-on' : ''), text: value })),
             el('div', { class: 'rc-fold-body' }, body));
         d.addEventListener('toggle', () => { if (d.open) ui.folds.add(key); else ui.folds.delete(key); });
         return d;
@@ -1233,9 +1236,9 @@ export function mountUI(api) {
     function cycleTell(c, extra = null) {
         const cMode = c.mode || 'notice', labels = cycleModeLabels(), on = cMode !== 'player';
         return el('div', { class: 'rc-card rc-tell' },
-            tellFold('tell:cycle', on ? (labels[cMode] || labels.notice) : labels.player,
+            tellFold('tell:cycle', on ? '会告诉' : '不告诉',
                 toggle('告诉角色周期', on, v => { const m = v ? 'notice' : 'player'; if (m !== cMode) switchMode('cycle', m, v ? labels.notice : labels.player); }),
-                modeBlock('cycle', cMode, t => api.updateCycle({ templates: withTemplate(c.templates, cMode, t) }), labels),
+                modeBlock('cycle', cMode, (t, m) => api.updateCycle({ templates: withTemplate(c.templates, cMode, t), ...(m ? { mode: m } : {}) })),
                 extra));
     }
     // 带懒加载的折叠：只在展开时构建内容（诊断等较重的内容用它）
@@ -1465,7 +1468,7 @@ export function mountUI(api) {
         return next;
     }
     // 当前所选模式的提示词模板：原位一份可直接编辑，保存/恢复默认；草稿按“项目:模式”跨刷新保留
-    function templateEditor(kind, mode, onSave, label = '提示词模板') {
+    function templateEditor(kind, mode, onSave, label = '提示词模板', onReset = null) {
         let view = null, err = '';
         try {
             if (typeof api.getPromptView !== 'function') err = '当前版本不能编辑提示词。';
@@ -1493,23 +1496,21 @@ export function mountUI(api) {
         };
         return el('div', { class: 'rc-prompt', 'data-prompt': dk },
             area,
-            el('small', { class: 'rc-hint', text: mode === 'custom' ? '{内容} 处换成当前剧情事实。' : '{内容} 处换成当前剧情事实；留空保存即恢复默认。' }),
+            el('small', { class: 'rc-hint rc-tpl-note', text: kind === 'date' ? '{内容} 处换成当前剧情事实；留空保存即恢复默认。' : '这段话每轮都会发给角色，想怎么写都行；点“恢复默认模板”就回到默认。{内容} 处换成当前剧情事实。' }),
             el('div', { class: 'rc-row rc-end' },
                 revert,
-                btn('恢复默认模板', () => (kind === 'cycle' ? actC : act)(async () => { await onSave(''); delete ui.drafts[dk]; }, '已恢复默认'), 'rc-ghost'),
+                btn('恢复默认模板', () => (kind === 'cycle' ? actC : act)(async () => { await (onReset ? onReset() : onSave('')); delete ui.drafts[dk]; }, '已恢复默认'), 'rc-ghost'),
                 btn('保存模板', save, 'rc-primary')));
     }
-    // 怎么告诉角色：不再三选一，只有一段默认的话可以直接改；下面一个小链接在“仅告知”和关心的说法之间换。
-    // 旧存档的“自定义”照旧发送原来的话，链接换回默认说法。“不告诉”由各页的开关决定
-    function modeBlock(kind, mode, onSave, labels = MODE_LABELS) {
+    // 怎么告诉角色：只有一段默认的话，可以随意改。旧存档选过的“主动关心 / 参与剧情 / 自定义”照旧发送原来的话，
+    // 点“恢复默认”回到统一的默认说法。“不告诉”由各页的开关决定
+    function modeBlock(kind, mode, onSave) {
         if (mode === 'off' || mode === 'player') return null;
-        const alt = mode === 'notice' ? 'care' : 'notice';
-        const swap = labels[alt] ? btn(mode === 'notice' ? `换成“${labels.care}”的说法` : `换回“${labels.notice}”的说法`,
-            () => switchMode(kind, alt, labels[alt]), 'rc-link rc-mode-swap') : null;
+        // 非默认说法恢复默认：清掉这一种的模板并回到默认说法（仅告知），一次写入
+        const reset = mode === 'notice' ? null : () => onSave('', 'notice');
         return el('div', { class: 'rc-mode', role: 'group', 'aria-label': '怎么告诉角色', 'data-mode': mode },
             customEmpty(kind, mode) ? el('small', { class: 'rc-hint rc-warn', role: 'alert', text: CUSTOM_EMPTY }) : null,
-            templateEditor(kind, mode, onSave),
-            swap ? el('div', { class: 'rc-row rc-start rc-mode-alt' }, swap) : null);
+            templateEditor(kind, mode, onSave, undefined, reset));
     }
 
     // ---------- 常驻细栏 ----------
@@ -2110,9 +2111,9 @@ export function mountUI(api) {
         show.addEventListener('toggle', () => { if (show.open) ui.folds.add('wx-show'); else ui.folds.delete('wx-show'); });
         return el('div', { class: 'rc-tell-block rc-wx-settings', role: 'group', 'aria-label': '天候设置' },
             show,
-            tellFold('tell:weather', tellOn ? WEATHER_MODE_LABELS[mode] : '不告诉',
+            tellFold('tell:weather', tellOn ? '会告诉' : '不告诉',
                 toggle('告诉角色天候', tellOn, v => setS(!v ? { weatherInject: false } : mode === 'player' ? { weatherInject: true, weatherMode: 'notice' } : { weatherInject: true })),
-                tellOn ? modeBlock('weather', mode, t => api.updateSettings({ weatherTemplate: t }), withoutPlayer(WEATHER_MODE_LABELS)) : null));
+                tellOn ? modeBlock('weather', mode, (t, m) => api.updateSettings({ weatherTemplate: t, ...(m ? { weatherMode: m } : {}) })) : null));
     }
     function weatherFold(story, month) {
         const date = ui.selected && ui.selected !== story ? ui.selected : null;
@@ -2328,10 +2329,10 @@ export function mountUI(api) {
             const annMode = ann.mode || 'notice';
             const annOn = ann.enabled !== false && annMode !== 'player';
             list.appendChild(el('div', { class: 'rc-tell-block rc-ann-tell' },
-                tellFold('tell:anniversaries', annOn ? (MODE_LABELS[annMode] || MODE_LABELS.notice) : '不告诉',
+                tellFold('tell:anniversaries', annOn ? '会告诉' : '不告诉',
                     toggle('告诉角色纪念日', annOn, v => setS({ anniversaries: { ...ann, enabled: v, ...(v && annMode === 'player' ? { mode: 'notice' } : {}) } })),
                     annOn ? modeBlock('anniversaries', annMode,
-                        t => api.updateSettings({ anniversaries: { ...ann, templates: withTemplate(ann.templates, annMode, t) } }), withoutPlayer(MODE_LABELS)) : null)));
+                        (t, m) => api.updateSettings({ anniversaries: { ...ann, templates: withTemplate(ann.templates, annMode, t), ...(m ? { mode: m } : {}) } })) : null)));
             out.push(list);
         }
         return out;

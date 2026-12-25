@@ -435,13 +435,12 @@ test('cycle tab: basics, reactions, modes, description as text', async () => {
     await tick();
     assert.deepEqual(api.calls.at(-1), ['updateCycle', { phaseNames: { period: '小日子' } }]);
     ov = overlays(doc)[0];
-    byText(ov, CARE).dispatch('click');
-    await tick();
-    assert.deepEqual(api.calls.at(-1), ['updateCycle', { mode: 'care' }]);
-    ov = overlays(doc)[0];
-    assert.equal(promptAreas(ov).length, 1, 'care: one template editor in place');
-    assert.ok(byText(ov, NOTICE), 'and a link back');
     assert.equal(byText(ov, '自定义'), undefined, 'no mode picker');
+    assert.equal(byText(ov, '主动关心'), undefined, 'no way to pick between wordings');
+    setMode(api, ui, 'care');
+    ov = overlays(doc)[0];
+    assert.equal(promptAreas(ov).length, 1, 'an old caring wording: one template editor in place');
+    assert.match(ov.textContent, /这段话每轮都会发给角色，想怎么写都行；点“恢复默认模板”就回到默认。/);
 });
 
 // 与宿主 index.js 一致：验孕棒命中时当场把剧情今天登记为受孕日并刷新；未中不留记录
@@ -452,7 +451,8 @@ function hostPregnancyTest(api, ui, conceived) {
         return { eligible: true, conceived, reason: 'evaluated' };
     };
 }
-const CARE = '换成“主动关心”的说法', NOTICE = '换回“仅告知”的说法';
+// 旧存档选过的说法：界面上不再切换，直接设定后看编辑器跟着走
+function setMode(api, ui, m) { api.raw.cycle.mode = m; ui.refresh(); }
 function tellOff(ov) { const i = labelInput(ov, '告诉角色周期'); i.checked = false; i.dispatch('change'); }
 function tellOn(ov) { const i = labelInput(ov, '告诉角色周期'); i.checked = true; i.dispatch('change'); }
 const OUT_OF_STORY = /试算|不写入剧情|可再抽|反复随机|医学|虚构|模拟/;
@@ -674,7 +674,8 @@ test('纪念日提醒开关已撤掉；告诉角色纪念日在日历纪念日�
     ui.open('calendar');
     const tell = () => labelInput(overlays(doc)[0], '告诉角色纪念日');
     assert.ok(tell().closest('rc-tell-block'), 'same tell block as date and weather');
-    assert.ok(byText(byAria(tell().closest('rc-ann-tell'), '怎么告诉角色'), NOTICE), 'one editor and a link to the other way; no mode picker');
+    assert.ok(byAria(tell().closest('rc-ann-tell'), '怎么告诉角色'), 'one editor, no mode picker');
+    assert.equal(byText(tell().closest('rc-ann-tell'), '主动关心'), undefined);
     assert.equal(byText(tell().closest('rc-ann-tell'), '自定义'), undefined);
     assert.equal(tell().checked, true); tell().checked = false; tell().dispatch('change'); await tick();
     assert.deepEqual(api.calls.at(-1), ['updateSettings', { anniversaries: { enabled: false, mode: 'care', customInstruction: '' } }], 'off keeps the way');
@@ -1407,9 +1408,10 @@ test('plain Chinese copy: tell-character modes, sharing, pregnancy wording', asy
     const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; s.cycle.pregnancy = { enabled: true, probability: 0.15, conceivedDate: null }; });
     ui.open('cycle');
     let ov = overlays(doc)[0];
-    assert.match(ov.textContent, /告诉角色仅告知/, 'one-line 告诉角色 row shows the current way');
+    assert.match(ov.textContent, /告诉角色会告诉/, 'one-line 告诉角色 row says it is on');
+    assert.ok(hasCls(ov.findAll(n => hasCls(n, 'rc-tell-v'))[0], 'rc-on'), 'and lights up');
     assert.doesNotMatch(ov.textContent, /写入方式|剧情模拟|健康/);
-    assert.ok(labelInput(ov, '告诉角色周期') && byText(ov, CARE), 'one switch and a link to the caring way');
+    assert.ok(labelInput(ov, '告诉角色周期'), 'one switch');
     assert.equal(byText(ov, '仅用户'), undefined, 'old wording gone');
     assert.ok(ov.findAll(n => hasCls(n, 'rc-preg')).length, 'pregnancy card');
     assert.equal(labelInput(ov, '允许怀孕情节').checked, true, 'existing data kept');
@@ -1653,8 +1655,7 @@ test('cycle prompt: one template edited in place, save/restore per mode keeps ot
     undo.dispatch('click');
     assert.equal(tplArea(promptBox(doc, 'cycle:'))[0].value, '{内容}');
     assert.equal(ui.hasUnsavedWork(), false, 'undo discards the draft');
-    byText(overlays(doc)[0], CARE).dispatch('click');
-    await tick();
+    setMode(api, ui, 'care');
     assert.equal(tplArea(promptBox(doc, 'cycle:'))[0].value, '关心{内容}', 'each mode edits its own template');
     assert.equal(promptAreas(overlays(doc)[0]).length, 1, 'still one template after switching');
     assert.equal(api.getPromptView('cycle', 'care').actual, '关心' + CYCLE_FACTS);
@@ -1975,11 +1976,11 @@ test('current profile: weather merges people at the same place with the same wea
     t2.ui.destroy();
 });
 
-test('ui.js imports cycle.js and weather-context.js with the 0.1.35 cache key', async () => {
+test('ui.js imports cycle.js and weather-context.js with the 0.1.36 cache key', async () => {
     const { readFile } = await import('node:fs/promises');
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
-    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.35'/);
-    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.35'/);
+    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.36'/);
+    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.36'/);
     assert.doesNotMatch(src, /\?v=0\.1\.(?:[6-9]|1[0123456])'/);
 });
 
@@ -2231,8 +2232,8 @@ test('custom with empty template: preview and cycle tab say why; switching to no
     assert.equal(ov.textContent.split('模板未填写').length - 1, 1, 'empty custom template warned once');
     assert.match(ov.textContent, /自定义模板未填写，本项暂不发送。/);
 
-    // 正在编辑阶段描述时按下“仅告知”：blur 引起的 change 写入不能在 click 前换掉按钮
-    const notice = byText(ov, NOTICE);
+    // 正在编辑阶段描述时按下“恢复默认模板”：blur 引起的 change 写入不能在 click 前换掉按钮；恢复后回到默认说法
+    const notice = byText(promptBox(doc, 'cycle:'), '恢复默认模板');
     const desc = ov.findAll(n => n.attributes['aria-label'] === '阶段描述')[0];
     notice.dispatch('pointerdown');
     desc.value = '想喝热水';
@@ -2246,7 +2247,7 @@ test('custom with empty template: preview and cycle tab say why; switching to no
     assert.equal(api.raw.cycle.mode, 'notice');
     assert.equal(api.raw.cycle.phaseDescriptions.period, '想喝热水');
     ov = overlays(doc)[0];
-    assert.match(ov.textContent, /已切换为“仅告知”/);
+    assert.match(ov.textContent, /已恢复默认/);
     assert.doesNotMatch(ov.textContent, /模板未填写/);
     assert.equal(byAria(ov, '怎么告诉角色').attributes['data-mode'], 'notice');
 
@@ -2281,20 +2282,20 @@ test('mode switch while another write is pending is queued, not dropped; reread 
     bar.checked = false; bar.dispatch('change');
     ui.open('cycle');
     ov = overlays(doc)[0];
-    byText(ov, NOTICE).dispatch('click');
+    tellOff(ov);
     await tick();
     assert.equal(api.raw.cycle.mode, 'custom', 'waits for the pending write');
     unblock();
     await tick(); await tick(); await tick();
     assert.equal(api.raw.settings.barEnabled, false);
-    assert.equal(api.raw.cycle.mode, 'notice', 'queued switch applied');
+    assert.equal(api.raw.cycle.mode, 'player', 'queued switch applied');
 
     // 宿主未真正写入时给出可见原因
     api.updateCycle = async () => {};
     ov = overlays(doc)[0];
-    byText(ov, CARE).dispatch('click');
+    tellOn(ov);
     await tick(); await tick();
-    assert.match(overlays(doc)[0].textContent, /切换到“主动关心”未写入，请重试/);
+    assert.match(overlays(doc)[0].textContent, /切换到“仅告知”未写入，请重试/);
     ui.destroy();
 });
 
@@ -3237,26 +3238,40 @@ test('0.1.8: rebuilding after a write keeps focus on the same control; switching
     ui.destroy();
 });
 
+test('0.1.36 an old caring / joined-in wording: 恢复默认模板 goes back to the default wording in one write, for the cycle, weather and anniversaries', async () => {
+    const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; s.cycle.mode = 'care'; s.settings.weatherMode = 'care'; s.settings.anniversaries.mode = 'care'; });
+    ui.open('cycle');
+    byText(promptBox(doc, 'cycle:'), '恢复默认模板').dispatch('click');
+    await tick(); await tick();
+    assert.deepEqual(api.calls.filter(c => c[0] === 'updateCycle').at(-1)[1], { templates: {}, mode: 'notice' });
+    ui.open('calendar');
+    byText(promptBox(doc, 'weather:'), '恢复默认模板').dispatch('click');
+    await tick(); await tick();
+    assert.deepEqual(api.calls.at(-1), ['updateSettings', { weatherTemplate: '', weatherMode: 'notice' }]);
+    byText(promptBox(doc, 'anniversaries:'), '恢复默认模板').dispatch('click');
+    await tick(); await tick();
+    const ann = api.calls.at(-1)[1].anniversaries;
+    assert.equal(ann.mode, 'notice');
+    assert.equal(Object.hasOwn(ann.templates || {}, 'care'), false);
+    ui.destroy();
+});
 test('0.1.12: one template box per item, never a preview copy beside it, across mode switches', async () => {
-    const { doc, ui } = setup(s => { s.settings.onboardingDone = true; });
+    const { doc, ui, api } = setup(s => { s.settings.onboardingDone = true; });
     ui.open('cycle');
     const count = () => overlays(doc)[0].findAll(n => hasCls(n, 'rc-prompt')).length;
     assert.equal(count(), 1);
     assert.equal(overlays(doc)[0].findAll(n => hasCls(n, 'rc-actual') || hasCls(n, 'rc-pre')).length, 0, 'no preview copy');
-    for (const m of [CARE, NOTICE]) {
-        byText(overlays(doc)[0], m).dispatch('click');
-        await tick();
+    for (const m of ['care', 'notice']) {
+        setMode(api, ui, m);
         assert.equal(count(), 1, m + ': still one');
         assert.equal(promptAreas(overlays(doc)[0]).length, 1, m + ': one textarea');
     }
     // 切换模式不丢草稿：各模式草稿各自保留，切回来还在
     pick(tplArea(promptBox(doc, 'cycle:'))[0], '仅告知草稿', 'input');
-    byText(overlays(doc)[0], CARE).dispatch('click');
-    await tick();
+    setMode(api, ui, 'care');
     assert.equal(tplArea(promptBox(doc, 'cycle:'))[0].value, '{内容}。可自然表达关心，避免生硬重复。', 'care shows its own template');
     assert.equal(ui.hasUnsavedWork(), true, 'draft of the other mode still counts');
-    byText(overlays(doc)[0], NOTICE).dispatch('click');
-    await tick();
+    setMode(api, ui, 'notice');
     assert.equal(tplArea(promptBox(doc, 'cycle:'))[0].value, '仅告知草稿', 'draft kept across mode switches');
     ui.destroy();
 });
@@ -3867,7 +3882,8 @@ test('weather settings live at the bottom of the calendar weather card: 地区�
     assert.doesNotMatch(wxCard().textContent, /场所|天候与地点/);
     const tellLabel = () => wxSettings(doc).findAll(n => n.tagName === 'LABEL' && n.textContent === '告诉角色天候')[0];
     assert.ok(tellLabel(), '告诉角色天候 switch');
-    assert.ok(byText(byAria(wxSettings(doc), '怎么告诉角色'), '换成“参与剧情”的说法'), 'one editor and a link; no mode picker');
+    assert.ok(byAria(wxSettings(doc), '怎么告诉角色'), 'one editor, no mode picker');
+    assert.equal(byText(wxSettings(doc), '参与剧情'), undefined);
     assert.ok(card.contains(promptBox(doc, 'weather:')) && promptBox(doc, 'weather:').closest('rc-tell-fold'), 'template inside the 告诉角色 row, built right away');
     // 草稿：输入后切换温度总开关，草稿仍在；总开关只写自己
     typeTpl(promptBox(doc, 'weather:'), '天候草稿{内容}');
@@ -7238,7 +7254,7 @@ test('0.1.27 an opening without a written day reads like the story: no 推算 or
 
 test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newest first, plain words only', async () => {
     const { CHANGELOG } = await import('../ui.js');
-    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
+    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
     const all = CHANGELOG.flatMap(x => x[1]).join('');
     // 不含私人信息或技术细节：路径、邮箱、网址、账号句柄、模型名
     assert.doesNotMatch(all, /[A-Za-z]:[\\/]|\/(?:home|Users)\/|@[\w-]+\.\w|https?:\/\/|\bwww\.|@\w{2,}|模型|Claude|GPT|聊天记录/);
@@ -7253,16 +7269,17 @@ test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newe
     fold.open = true; fold.dispatch('toggle');
     ov = overlays(t.doc)[0];
     const logs = ov.findAll(n => hasCls(n, 'rc-log'));
-    assert.deepEqual(logs.map(n => n.attributes['data-version']), ['0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
-    assert.match(logs[0].textContent, /同一轮/);
-    assert.match(logs[1].textContent, /有过亲密/);
-    assert.match(logs[2].textContent, /验孕棒/);
-    assert.match(logs[3].textContent, /我的默认/);
-    assert.match(logs[4].textContent, /雨停/);
-    assert.match(logs[5].textContent, /阴闷/);
-    assert.match(logs[6].textContent, /晴雨保持稳定/);
-    assert.match(logs[7].textContent, /室内外温度/);
-    assert.match(logs[8].textContent, /孕几个月（几周几天）/);
+    assert.deepEqual(logs.map(n => n.attributes['data-version']), ['0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
+    assert.match(logs[0].textContent, /会告诉/);
+    assert.match(logs[1].textContent, /同一轮/);
+    assert.match(logs[2].textContent, /有过亲密/);
+    assert.match(logs[3].textContent, /验孕棒/);
+    assert.match(logs[4].textContent, /我的默认/);
+    assert.match(logs[5].textContent, /雨停/);
+    assert.match(logs[6].textContent, /阴闷/);
+    assert.match(logs[7].textContent, /晴雨保持稳定/);
+    assert.match(logs[8].textContent, /室内外温度/);
+    assert.match(logs[9].textContent, /孕几个月（几周几天）/);
     const css = await (await import('node:fs/promises')).readFile(new URL('../style.css', import.meta.url), 'utf8');
     assert.match(/\.rc-log-list li\s*\{([^}]*)\}/.exec(css)?.[1] || '', /overflow-wrap:\s*anywhere/, 'wraps on narrow screens');
     t.ui.destroy();

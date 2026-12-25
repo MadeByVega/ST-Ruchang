@@ -1,7 +1,7 @@
-import { conceptionWindow, evaluatePregnancy, isPregnancyOpportunity } from './cycle.js?v=0.1.35';
-import { addDays, fingerprint, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.35';
-import { pregnancyStoryFloorKey } from './pregnancy-story.js?v=0.1.35';
-export { detectStoryPregnancy, hasSuspectedStoryPregnancy } from './pregnancy-story.js?v=0.1.35';
+import { conceptionWindow, evaluatePregnancy, isPregnancyOpportunity } from './cycle.js?v=0.1.36';
+import { addDays, fingerprint, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.36';
+import { pregnancyStoryFloorKey } from './pregnancy-story.js?v=0.1.36';
+export { detectStoryPregnancy, hasSuspectedStoryPregnancy } from './pregnancy-story.js?v=0.1.36';
 
 // A result belongs to the exact visible character message in this chat/persona.
 function token(message,index) { return `${message.is_user?'user':'character'}:${fingerprint(message.send_date || `index:${index}`)}:${fingerprint(message.mes || '')}`; }
@@ -91,16 +91,26 @@ export function considerPregnancy(data, chat, chatId, persona, cycle, settings, 
     return true;
 }
 
+// A scene from five days before to one day after the fertile day belongs to this round.
+function nearWindow(windowDate,d) {
+    if(!validDate(d) || !validDate(windowDate))return false;
+    const gap=Math.round((Date.parse(`${windowDate}T00:00:00Z`)-Date.parse(`${d}T00:00:00Z`))/86400000);
+    return gap>=-1 && gap<=5;
+}
+// Visible automatic story rolls for this round. Only used with story dates, so an older round never counts.
+function storyJudged(data,chat,chatId,persona,windowDate,messageDates) {
+    if(!Array.isArray(messageDates) || !messageDates.length)return false;
+    const attempts=(data.pregnancyAttempts||[]).filter(a=>a.chat===chatId && a.persona===persona && nearWindow(windowDate,a.date));
+    if(!attempts.length)return false;
+    const visible=visibleTokens(chat);
+    return attempts.some(a=>visible.has(a.token));
+}
 // Whether the visible story already shows intimacy this test can rely on. With story dates
-// only a scene from five days before to one day after the fertile day counts, so a scene from
-// an earlier round never makes every later test positive.
+// only a scene near the fertile day counts, so a scene from an earlier round never makes every
+// later test positive.
 function storyIntimacy(data,chat,chatId,persona,windowDate,messageDates) {
-    const near=d=>{
-        if(!validDate(d) || !validDate(windowDate))return false;
-        const gap=Math.round((Date.parse(`${windowDate}T00:00:00Z`)-Date.parse(`${d}T00:00:00Z`))/86400000);
-        return gap>=-1 && gap<=5;
-    };
     const dated=Array.isArray(messageDates) && messageDates.length>0;
+    const near=d=>nearWindow(windowDate,d);
     const attempts=(data.pregnancyAttempts||[]).filter(a=>a.chat===chatId && a.persona===persona && (!dated || near(a.date)));
     if(attempts.length){const visible=visibleTokens(chat);if(attempts.some(a=>visible.has(a.token)))return true;}
     return (chat||[]).some((m,i)=>m && !m.is_system && typeof m.mes==='string' && (!dated || near(messageDates[i])) && isPregnancyOpportunity(m.mes));
@@ -119,6 +129,8 @@ export function tryManualPregnancy(data,chat,chatId,persona,cycle,settings,date,
     const since=Math.round((Date.parse(`${date}T00:00:00Z`)-Date.parse(`${window.date}T00:00:00Z`))/86400000);
     if (since<10) return {eligible:false,conceived:false,reason:'too-early',windowDate:window.date,testableDate:addDays(window.date,10)};
     if (intimacy===false) return {eligible:true,conceived:false,reason:'no-intimacy',line:'none',windowDate:window.date,conceivedDate:null};
+    // The story already rolled for a scene in this window (and it did not take): the test reads that same result, never a second roll
+    if (storyJudged(data,chat,chatId,persona,window.date,messageDates)) return {eligible:true,conceived:false,reason:'story-judged',line:'none',windowDate:window.date,conceivedDate:null};
     if (intimacy!==true && !storyIntimacy(data,chat,chatId,persona,window.date,messageDates)) return {eligible:false,conceived:false,reason:'ask-intimacy',windowDate:window.date};
     // A fertile day more than 12 weeks back (long ABO or custom rounds) is not a recent chance: one line, nothing saved
     if (since>84) return {eligible:true,conceived:false,reason:'no-recent',line:'none',windowDate:window.date,conceivedDate:null};

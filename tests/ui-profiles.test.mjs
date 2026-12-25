@@ -246,7 +246,7 @@ test('specialOf: custom only, normalized copy with summed length', () => {
 test('ui.js and style.css: no new static import; ABO data comes through the cycle module', async () => {
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
     const imports = [...src.matchAll(/^import[^;]*from\s+'([^']+)'/gm)].map(m => m[1]);
-    assert.deepEqual([...new Set(imports)].sort(), ['./cycle.js?v=0.1.35', './weather-context.js?v=0.1.35']);
+    assert.deepEqual([...new Set(imports)].sort(), ['./cycle.js?v=0.1.36', './weather-context.js?v=0.1.36']);
     assert.doesNotMatch(src, /profile-copy/);
 });
 
@@ -260,7 +260,7 @@ test('advanced off (missing flag): player UI as before, mode picker on the cycle
     assert.equal(byAria(ov, '周期类型'), undefined, 'no kind row');
     assert.doesNotMatch(ov.textContent, /阿岚|小雪|自定义周期|阶段第/);
     for (const a of ['上次经期开始', '规律', '浴血奋战']) assert.ok(byAria(ov, a), a);
-    assert.ok(byText(byAria(ov, '怎么告诉角色'), '换成“主动关心”的说法'));
+    assert.ok(byAria(ov, '怎么告诉角色'));
     // 周期模式在周期页顶部，缺字段时选中常规
     assert.equal(picked(ov, '周期模式'), '常规', 'mode off by default');
     assert.match(barText(doc), /^.*经期 · 第3天/);
@@ -416,8 +416,7 @@ test('dual: character archive uses its own wording; pregnancy test and result st
     const { doc, api, ui } = setup(s => { s.owner = 'character'; s.character.cycle.enabled = true; s.character.cycle.pregnancy.enabled = true; s.user.cycle.pregnancy.enabled = true; });
     ui.open('cycle');
     const ov = ovOf(doc);
-    assert.ok(byText(byAria(ov, '怎么告诉角色'), '换成“自然流露”的说法'), 'character wording');
-    assert.equal(byText(ov, '换成“主动关心”的说法'), undefined);
+    assert.ok(byAria(ov, '怎么告诉角色'), 'one editor for the character too');
     const disc = segBtns(ov, '谁先发现');
     assert.ok(disc.includes('本人') && disc.includes('小雪') && !disc.includes('自己') && !disc.includes('阿岚'));
     byText(byAria(ov, '谁先发现'), '本人').dispatch('click');

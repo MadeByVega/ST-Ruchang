@@ -144,3 +144,13 @@ test('0.1.35 验孕棒：有剧情日期时，只有排卵前5天到后1天的�
  const after=tryManualPregnancy({},story,'chat-a','persona-a',cycle,settings,date,null,'user',{messageDates:['2026-01-20','2026-01-28']});
  assert.equal(after.reason,'ask-intimacy','a week after ovulation is too late');
 });
+
+test('0.1.36 验孕棒：这一轮剧情已经自动判定过没怀上，验孕棒照那次结果给一条线，不再另抽一次',()=>{
+ const story=[{mes:'我们发生了性关系。',is_user:true,send_date:'a'}],dates=['2026-01-13'];
+ const data={},sure={...cycle,pregnancy:{...cycle.pregnancy,probability:0}};
+ assert.equal(considerPregnancy(data,story,'chat-a','persona-a',sure,settings,'2026-01-13',0,'sent'),true);
+ assert.equal(data.pregnancyAttempts[0].conceived,false);
+ const r=tryManualPregnancy(data,story,'chat-a','persona-a',cycle,settings,date,null,'user',{messageDates:dates});
+ assert.equal(r.reason,'story-judged');assert.equal(r.line,'none');assert.equal(r.conceived,false);assert.equal(data.pregnancyManual,undefined);
+ assert.equal(tryManualPregnancy(data,story,'chat-a','persona-a',cycle,settings,'2026-02-25',null,'user',{messageDates:dates}).reason,'ask-intimacy','the next round is its own');
+});
