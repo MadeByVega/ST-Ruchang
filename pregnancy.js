@@ -1,7 +1,7 @@
-import { conceptionWindow, evaluatePregnancy, isPregnancyOpportunity } from './cycle.js?v=0.1.36';
-import { addDays, fingerprint, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.36';
-import { pregnancyStoryFloorKey } from './pregnancy-story.js?v=0.1.36';
-export { detectStoryPregnancy, hasSuspectedStoryPregnancy } from './pregnancy-story.js?v=0.1.36';
+import { conceptionWindow, evaluatePregnancy, isPregnancyOpportunity } from './cycle.js?v=0.1.37';
+import { addDays, fingerprint, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.37';
+import { pregnancyStoryFloorKey } from './pregnancy-story.js?v=0.1.37';
+export { detectStoryPregnancy, hasSuspectedStoryPregnancy } from './pregnancy-story.js?v=0.1.37';
 
 // A result belongs to the exact visible character message in this chat/persona.
 function token(message,index) { return `${message.is_user?'user':'character'}:${fingerprint(message.send_date || `index:${index}`)}:${fingerprint(message.mes || '')}`; }

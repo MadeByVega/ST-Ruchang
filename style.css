@@ -644,7 +644,7 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 .rc-root textarea.rc-discovery-text { min-height: 44px; line-height: 1.35; resize: vertical; }
 /* 读取记忆插件：一个开关，开启后一行来源 */
 .rc-memory { gap: 2px; }
-.rc-memory-src { padding-left: 44px; overflow-wrap: anywhere; }
+.rc-memory-src, .rc-memory-note { padding-left: 44px; overflow-wrap: anywhere; }
 /* 孕期档案：阶段小标签、周天大字、预产期一行、状态一段；窄屏自然换行 */
 .rc-preg-sum { gap: 4px; }
 .rc-preg-head { flex-wrap: nowrap; }

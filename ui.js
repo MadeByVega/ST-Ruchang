@@ -1,10 +1,10 @@
 // 潮汐月信 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.36';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.37';
 // 命名空间读取可选导出（如 DEFAULT_LACTATION_DESCRIPTION）：周期模块未提供时不影响加载
-import * as cycleModule from './cycle.js?v=0.1.36';
+import * as cycleModule from './cycle.js?v=0.1.37';
 // 命名空间导入：主线的 sceneWeatherPeople 只用于显示分组；缺失时按各人原地区分组。
 // hasSeparateOutdoorScenes(people) 判断这一批人是否确认异地；缺失时只按真实地区保守判断
-import * as weatherContext from './weather-context.js?v=0.1.36';
+import * as weatherContext from './weather-context.js?v=0.1.37';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -190,6 +190,10 @@ const MODULES = [
 ];
 // 更新日志：随插件内置，离线可看；新版本在最前，每版几句用户能懂的话
 export const CHANGELOG = [
+    ['0.1.37', [
+        '“读取记忆插件”下面写明了什么时候开：装了会记录场景的记忆插件就打开，没装开着也没影响，不会多花钱。',
+        '“智能识别”写明是可选的兜底：平时不用开，剧情日期或天气经常认错时再打开，可以填一个便宜的副 API。',
+    ]],
     ['0.1.36', [
         '“告诉角色”只剩一个开关和一段默认的话，想怎么写都行，清空保存就回到默认；不再分“仅告知”“主动关心”。',
         '“告诉角色”那一行不再发灰：开着时右边写“会告诉”并点亮，一眼看出它在发。',
@@ -3940,11 +3944,12 @@ export function mountUI(api) {
         out.push(el('div', { class: 'rc-sub rc-more-head', role: 'heading', 'aria-level': '3', text: '更多设置' }));
         out.push(el('div', { class: 'rc-card rc-memory' },
             toggle('读取记忆插件', memOn, v => setS({ readMemoryPlugins: v })),
-            memOn ? el('small', { class: 'rc-hint rc-memory-src', role: 'status', text: memSrc ? `已读取：${memSrc}` : '暂未读到' }) : null));
+            el('small', { class: 'rc-hint rc-memory-note', text: '装了会记录场景的记忆插件就打开，能帮着认日期、地点和天气；没装的话开着也没影响。只读本地记录，不请求模型。' }),
+            memOn ? el('small', { class: 'rc-hint rc-memory-src', role: 'status', text: memSrc ? `已读取：${memSrc}` : '暂未读到，照常用本地识别' }) : null));
         const smartOn = s.smartEnabled === true && s.smartAutoEnabled === true;
         out.push(fold('智能识别（可选）',
             toggle('允许智能识别', smartOn, v => setS({ smartEnabled: v, smartAutoEnabled: v })),
-            el('small', { class: 'rc-hint', text: '每次角色回复后，自动用所选模型识别一次。' }),
+            el('small', { class: 'rc-hint', text: '可选，平时不用开。剧情日期或天气经常认错时再打开；每次角色回复后会多发一次请求给所选模型，可以填一个便宜的副 API，不会改动酒馆主模型。' }),
             smart.listErr ? el('small', { class: 'rc-hint rc-warn', role: 'alert', text: smart.listErr }) : null,
             smartOn ? [
                 field('使用连接', select(smart.sel, smart.opts, v => setS({ smartProfileId: v }))),
