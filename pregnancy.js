@@ -1,7 +1,7 @@
-import { conceptionWindow, evaluatePregnancy, isPregnancyOpportunity } from './cycle.js?v=0.1.34';
-import { addDays, fingerprint, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.34';
-import { pregnancyStoryFloorKey } from './pregnancy-story.js?v=0.1.34';
-export { detectStoryPregnancy, hasSuspectedStoryPregnancy } from './pregnancy-story.js?v=0.1.34';
+import { conceptionWindow, evaluatePregnancy, isPregnancyOpportunity } from './cycle.js?v=0.1.35';
+import { addDays, fingerprint, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.35';
+import { pregnancyStoryFloorKey } from './pregnancy-story.js?v=0.1.35';
+export { detectStoryPregnancy, hasSuspectedStoryPregnancy } from './pregnancy-story.js?v=0.1.35';
 
 // A result belongs to the exact visible character message in this chat/persona.
 function token(message,index) { return `${message.is_user?'user':'character'}:${fingerprint(message.send_date || `index:${index}`)}:${fingerprint(message.mes || '')}`; }
@@ -91,18 +91,26 @@ export function considerPregnancy(data, chat, chatId, persona, cycle, settings, 
     return true;
 }
 
-// Whether the visible story already shows intimacy this test can rely on.
-function storyIntimacy(data,chat,chatId,persona) {
-    const attempts=(data.pregnancyAttempts||[]).filter(a=>a.chat===chatId && a.persona===persona);
+// Whether the visible story already shows intimacy this test can rely on. With story dates
+// only a scene from five days before to one day after the fertile day counts, so a scene from
+// an earlier round never makes every later test positive.
+function storyIntimacy(data,chat,chatId,persona,windowDate,messageDates) {
+    const near=d=>{
+        if(!validDate(d) || !validDate(windowDate))return false;
+        const gap=Math.round((Date.parse(`${windowDate}T00:00:00Z`)-Date.parse(`${d}T00:00:00Z`))/86400000);
+        return gap>=-1 && gap<=5;
+    };
+    const dated=Array.isArray(messageDates) && messageDates.length>0;
+    const attempts=(data.pregnancyAttempts||[]).filter(a=>a.chat===chatId && a.persona===persona && (!dated || near(a.date)));
     if(attempts.length){const visible=visibleTokens(chat);if(attempts.some(a=>visible.has(a.token)))return true;}
-    return (chat||[]).some(m=>m && !m.is_system && typeof m.mes==='string' && isPregnancyOpportunity(m.mes));
+    return (chat||[]).some((m,i)=>m && !m.is_system && typeof m.mes==='string' && (!dated || near(messageDates[i])) && isPregnancyOpportunity(m.mes));
 }
 // A pregnancy test looks back to the latest fertile day (see conceptionWindow) and
 // reads it from ten days later. Without recognised intimacy it first asks the player
 // (intimacy true/false); "not yet" is always one line. A positive result is saved with
 // that day as conception only when commit is true, scoped to this chat and persona.
 export function tryManualPregnancy(data,chat,chatId,persona,cycle,settings,date,reference=null,owner='user',options={}) {
-    const {intimacy,commit=true,expect}=options && typeof options==='object' ? options : {};
+    const {intimacy,commit=true,expect,messageDates}=options && typeof options==='object' ? options : {};
     if (!settings.enabled || !settings.cycleEnabled || !cycle?.enabled || !cycle.pregnancy?.enabled) return {eligible:false,conceived:false,reason:'disabled'};
     if (!validDate(date)) return {eligible:false,conceived:false,reason:'no-date'};
     if (cycle.pregnancy.story || currentRegistration(data,chatId,persona) || currentConception(data,chat,chatId,persona,cycle.pregnancy.conceivedDate)) return {eligible:false,conceived:false,reason:'already-conceived'};
@@ -111,7 +119,7 @@ export function tryManualPregnancy(data,chat,chatId,persona,cycle,settings,date,
     const since=Math.round((Date.parse(`${date}T00:00:00Z`)-Date.parse(`${window.date}T00:00:00Z`))/86400000);
     if (since<10) return {eligible:false,conceived:false,reason:'too-early',windowDate:window.date,testableDate:addDays(window.date,10)};
     if (intimacy===false) return {eligible:true,conceived:false,reason:'no-intimacy',line:'none',windowDate:window.date,conceivedDate:null};
-    if (intimacy!==true && !storyIntimacy(data,chat,chatId,persona)) return {eligible:false,conceived:false,reason:'ask-intimacy',windowDate:window.date};
+    if (intimacy!==true && !storyIntimacy(data,chat,chatId,persona,window.date,messageDates)) return {eligible:false,conceived:false,reason:'ask-intimacy',windowDate:window.date};
     // A fertile day more than 12 weeks back (long ABO or custom rounds) is not a recent chance: one line, nothing saved
     if (since>84) return {eligible:true,conceived:false,reason:'no-recent',line:'none',windowDate:window.date,conceivedDate:null};
     const result=evaluatePregnancy(cycle,{date:window.date,id:`${chatId}:${persona}:${window.date}`});

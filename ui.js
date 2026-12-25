@@ -1,10 +1,10 @@
 // 潮汐月信 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.34';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.35';
 // 命名空间读取可选导出（如 DEFAULT_LACTATION_DESCRIPTION）：周期模块未提供时不影响加载
-import * as cycleModule from './cycle.js?v=0.1.34';
+import * as cycleModule from './cycle.js?v=0.1.35';
 // 命名空间导入：主线的 sceneWeatherPeople 只用于显示分组；缺失时按各人原地区分组。
 // hasSeparateOutdoorScenes(people) 判断这一批人是否确认异地；缺失时只按真实地区保守判断
-import * as weatherContext from './weather-context.js?v=0.1.34';
+import * as weatherContext from './weather-context.js?v=0.1.35';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -190,6 +190,12 @@ const MODULES = [
 ];
 // 更新日志：随插件内置，离线可看；新版本在最前，每版几句用户能懂的话
 export const CHANGELOG = [
+    ['0.1.35', [
+        '验孕棒只认同一轮里的亲密戏：排卵前后几天的才算，更早一轮的不会让之后每次都测出怀孕；问的时候直接写明是哪一天前后。',
+        '按阶段判定时，周期页多一行写清验孕棒看的是哪一天、用多少概率，不再和“今天”的概率对不上。',
+        '“告诉角色”不用三选一了：一个开关，下面一段默认的话可以直接改；想让角色关心你，点“换成主动关心的说法”。',
+        '设置页去掉了“发给角色”总开关，发不发在各页的“告诉角色”里管；以前关过的会写明暂停，点“恢复发送”就好。',
+    ]],
     ['0.1.34', [
         '验孕棒先看剧情：认出过亲密戏就直接测；没认出来只问一句“有过亲密吗”，选“还没有”一定是一条线，不会凭空怀上。',
         '测出两条线先留在原地，点“记下孕期”才记下，不想要就点“先不记”；每种结果都写明意思：一条线是没有怀孕，淡淡两条线是可能怀上了，两条线是怀孕了。',
@@ -1223,11 +1229,12 @@ export function mountUI(api) {
         d.addEventListener('toggle', () => { if (d.open) ui.folds.add(key); else ui.folds.delete(key); });
         return d;
     }
-    // 周期“告诉角色”的摘要与内容：不告诉时只写不告诉；四种周期页共用
+    // 周期“告诉角色”的摘要与内容：一个开关，开着时是一段可改的话；关闭写“不告诉”，再开回到“仅告知”。四种周期页共用
     function cycleTell(c, extra = null) {
-        const cMode = c.mode || 'notice', labels = cycleModeLabels();
+        const cMode = c.mode || 'notice', labels = cycleModeLabels(), on = cMode !== 'player';
         return el('div', { class: 'rc-card rc-tell' },
-            tellFold('tell:cycle', labels[cMode] || labels.notice,
+            tellFold('tell:cycle', on ? (labels[cMode] || labels.notice) : labels.player,
+                toggle('告诉角色周期', on, v => { const m = v ? 'notice' : 'player'; if (m !== cMode) switchMode('cycle', m, v ? labels.notice : labels.player); }),
                 modeBlock('cycle', cMode, t => api.updateCycle({ templates: withTemplate(c.templates, cMode, t) }), labels),
                 extra));
     }
@@ -1492,14 +1499,17 @@ export function mountUI(api) {
                 btn('恢复默认模板', () => (kind === 'cycle' ? actC : act)(async () => { await onSave(''); delete ui.drafts[dk]; }, '已恢复默认'), 'rc-ghost'),
                 btn('保存模板', save, 'rc-primary')));
     }
-    // 选项直接可见；选了会发送的模式时，下面原位只有一份当前模式的模板。“不告诉”只留选项
-    function modeBlock(kind, mode, onSave, labels = MODE_LABELS, title = '') {
-        const quiet = mode === 'off' || mode === 'player';
-        return el('div', { class: 'rc-mode' },
-            title ? el('div', { class: 'rc-sub', text: title }) : null,
-            segPick(mode, labels, (k, t) => switchMode(kind, k, t), '怎么告诉角色'),
+    // 怎么告诉角色：不再三选一，只有一段默认的话可以直接改；下面一个小链接在“仅告知”和关心的说法之间换。
+    // 旧存档的“自定义”照旧发送原来的话，链接换回默认说法。“不告诉”由各页的开关决定
+    function modeBlock(kind, mode, onSave, labels = MODE_LABELS) {
+        if (mode === 'off' || mode === 'player') return null;
+        const alt = mode === 'notice' ? 'care' : 'notice';
+        const swap = labels[alt] ? btn(mode === 'notice' ? `换成“${labels.care}”的说法` : `换回“${labels.notice}”的说法`,
+            () => switchMode(kind, alt, labels[alt]), 'rc-link rc-mode-swap') : null;
+        return el('div', { class: 'rc-mode', role: 'group', 'aria-label': '怎么告诉角色', 'data-mode': mode },
             customEmpty(kind, mode) ? el('small', { class: 'rc-hint rc-warn', role: 'alert', text: CUSTOM_EMPTY }) : null,
-            quiet ? null : templateEditor(kind, mode, onSave));
+            templateEditor(kind, mode, onSave),
+            swap ? el('div', { class: 'rc-row rc-start rc-mode-alt' }, swap) : null);
     }
 
     // ---------- 常驻细栏 ----------
@@ -2102,7 +2112,7 @@ export function mountUI(api) {
             show,
             tellFold('tell:weather', tellOn ? WEATHER_MODE_LABELS[mode] : '不告诉',
                 toggle('告诉角色天候', tellOn, v => setS(!v ? { weatherInject: false } : mode === 'player' ? { weatherInject: true, weatherMode: 'notice' } : { weatherInject: true })),
-                tellOn ? modeBlock('weather', mode, t => api.updateSettings({ weatherTemplate: t }), withoutPlayer(WEATHER_MODE_LABELS), '怎么告诉角色') : null));
+                tellOn ? modeBlock('weather', mode, t => api.updateSettings({ weatherTemplate: t }), withoutPlayer(WEATHER_MODE_LABELS)) : null));
     }
     function weatherFold(story, month) {
         const date = ui.selected && ui.selected !== story ? ui.selected : null;
@@ -2321,7 +2331,7 @@ export function mountUI(api) {
                 tellFold('tell:anniversaries', annOn ? (MODE_LABELS[annMode] || MODE_LABELS.notice) : '不告诉',
                     toggle('告诉角色纪念日', annOn, v => setS({ anniversaries: { ...ann, enabled: v, ...(v && annMode === 'player' ? { mode: 'notice' } : {}) } })),
                     annOn ? modeBlock('anniversaries', annMode,
-                        t => api.updateSettings({ anniversaries: { ...ann, templates: withTemplate(ann.templates, annMode, t) } }), withoutPlayer(MODE_LABELS), '怎么告诉角色') : null)));
+                        t => api.updateSettings({ anniversaries: { ...ann, templates: withTemplate(ann.templates, annMode, t) } }), withoutPlayer(MODE_LABELS)) : null)));
             out.push(list);
         }
         return out;
@@ -2430,6 +2440,18 @@ export function mountUI(api) {
         try { chance = pregnancyChance({ ...C(), pregnancy: { ...preg, probability: pProb } }, state?.storyDate ?? null); } catch (err) { report('计算当前概率', err); }
         if (!chance || chance.probability == null) return mode === 'phase' ? '当前概率：缺少剧情日期，无法按阶段计算' : '';
         return `当前概率 ${pct1(chance.probability)}%${mode === 'phase' && chance.phase ? `（${phaseNameOf(chance.phase)}）` : ''} · ${PREG_MODE_LABELS[mode]}`;
+    }
+    // 验孕棒看的是最近的易孕日，不是今天：按阶段判定时另写一行它用的那天和概率，免得和“今天”的数对不上
+    function pregTestNow(preg, pProb) {
+        if (preg.mode !== 'phase' || typeof cycleModule.conceptionWindow !== 'function') return '';
+        try {
+            const cycle = { ...C(), pregnancy: { ...preg, probability: pProb } };
+            const w = cycleModule.conceptionWindow(cycle, state?.storyDate ?? null, ownerOf(state));
+            if (!w || toDays(w.date) == null) return '';
+            const chance = pregnancyChance(cycle, w.date);
+            if (!chance || chance.probability == null) return '';
+            return `验孕棒看${shortDate(w.date)}${chance.phase ? `（${phaseNameOf(chance.phase)}）` : ''}：${pct1(chance.probability)}%`;
+        } catch (err) { report('计算验孕概率', err); return ''; }
     }
     function pregModeBlock(preg, setPreg, pProb) {
         const mode = preg.mode === 'phase' ? 'phase' : 'fixed';
@@ -2773,10 +2795,11 @@ export function mountUI(api) {
             ui.pregResult = null;
             const r = await api.tryPregnancy({ commit: false, ...opts });
             ui.pregResult = r && typeof r === 'object' ? { eligible: !!r.eligible, conceived: !!r.conceived, reason: r.reason, line: r.line || null,
-                testableDate: r.testableDate || null, conceivedDate: r.conceivedDate || null, saved: r.saved !== false, intimacy: opts.intimacy, changed: r.changed === true,
+                testableDate: r.testableDate || null, conceivedDate: r.conceivedDate || null, windowDate: r.windowDate || null, saved: r.saved !== false, intimacy: opts.intimacy, changed: r.changed === true,
                 at: opts.commit ? 0 : Date.now(), date, scope, owner } : null;
         });
         const now = !preg.enabled ? '' : special ? `当前概率 ${pct1(pProb)}% · ${PREG_MODE_LABELS.fixed}` : pregNow(preg, pProb);
+        const testNow = !preg.enabled || special ? '' : pregTestNow(preg, pProb);
         const tune = special
             ? field('怀孕概率%', el('input', { class: 'rc-input rc-num', type: 'number', min: '0', max: '100', inputmode: 'numeric', value: toPct(pProb), onchange: e => setPreg({ probability: fromPct(e.target.value) }) }), 'rc-preg-prob')
             : pregModeBlock(preg, setPreg, pProb);
@@ -2785,6 +2808,7 @@ export function mountUI(api) {
             preg.enabled ? [
                 el('small', { class: 'rc-hint rc-preg-rule', text: '识别到相关情节才判定，同一剧情日不叠加。' }),
                 now ? el('div', { class: 'rc-preg-now', role: 'status', text: now }) : null,
+                testNow ? el('small', { class: 'rc-hint rc-preg-testnow', text: testNow }) : null,
                 // 验孕棒单独一行，结果紧跟其下；“已经怀孕”是直接登记，放在结果下面，不和验孕结果并排
                 el('div', { class: 'rc-row rc-center rc-preg-try' },
                     btn('验孕棒', () => tryPreg(), 'rc-ghost')),
@@ -3154,7 +3178,7 @@ export function mountUI(api) {
         if (!pr || (pr.eligible && pr.conceived && pr.saved)) return null;
         if (pr.reason === 'ask-intimacy') {
             return el('div', { class: 'rc-preg-ask', role: 'group', 'aria-label': '有没有过亲密' },
-                el('span', { class: 'rc-preg-result', role: 'status', text: '这段剧情里有过亲密吗？' }),
+                el('span', { class: 'rc-preg-result', role: 'status', text: toDays(pr.windowDate) != null ? `${shortDate(pr.windowDate)}前后有过亲密吗？` : '这段剧情里有过亲密吗？' }),
                 el('div', { class: 'rc-row rc-end' },
                     btn('还没有', () => tryPreg({ intimacy: false }), 'rc-ghost'),
                     btn('有过', () => tryPreg({ intimacy: true }), 'rc-primary')));
@@ -3675,7 +3699,7 @@ export function mountUI(api) {
     // 各项会不会发给角色：只认宿主真实结果（本次写入里有这段原文才算发送）
     function sendRows() {
         const s = S(), c = C(), ann = s.anniversaries || {};
-        const globalOff = s.enabled === false ? '潮汐月信已停用' : s.injectEnabled === false ? '“发给角色”已关闭' : null;
+        const globalOff = s.enabled === false ? '潮汐月信已停用' : s.injectEnabled === false ? '已暂停发给角色' : null;
         const preview = String(state?.preview || '');
         const noDate = toDays(state?.storyDate) == null;
         const cycleOff = s.cycleEnabled === false ? '周期已关闭' : null;
@@ -3780,7 +3804,7 @@ export function mountUI(api) {
     function diagnostics(rows) {
         const s = S();
         if (s.enabled === false) return el('small', { class: 'rc-hint', text: '潮汐月信已停用，不发送。' });
-        if (s.injectEnabled === false) return el('small', { class: 'rc-hint', text: '“发给角色”已关闭，不发送。' });
+        if (s.injectEnabled === false) return el('small', { class: 'rc-hint', text: '已暂停发给角色，不发送。' });
         const check = state?.requestCheck && typeof state.requestCheck === 'object' ? state.requestCheck : null;
         return el('div', { class: 'rc-inject-wrap' },
             el('div', { class: 'rc-inject' }, rows.map(({ kind, actual, stale, sent, reason, name, owner }) => {
@@ -3884,7 +3908,7 @@ export function mountUI(api) {
         const up = updateHint();
         if (up) out.push(fillUpdate(settingsUpdateCard(), up));
         const rows = sendRows();
-        // 一个控制区，只放全局和成对的开关：总启用｜发给角色，聊天日期｜天候，纪念日｜周期，细栏｜剧情状态栏；下面常显“会发给角色”。
+        // 一个控制区：总启用，聊天日期｜天候，纪念日｜周期，细栏｜剧情状态栏；下面常显“会发给角色”。
         // 各项怎么告诉角色放在各自的页面（日历的日期区、天候卡、纪念日卡，周期页）；周期模式在周期页顶部
         const sw = (k, t, on, set, cls) => { const n = toggle(t, on, set); if (cls) n.className += ' ' + cls; n.setAttribute('data-k', k); return n; };
         const mod = k => { const t = MODULES.find(([x]) => x === k)[1]; return sw(k, t, s[k] !== false, v => setS({ [k]: v })); };
@@ -3893,8 +3917,11 @@ export function mountUI(api) {
         out.push(el('div', { class: 'rc-card rc-control' },
             ctlHead('总开关'),
             el('div', { class: 'rc-toggles rc-global' },
-                sw('enabled', '启用潮汐月信', s.enabled !== false, v => setS({ enabled: v }), 'rc-master'),
-                sw('injectEnabled', '发给角色', s.injectEnabled !== false, v => setS({ injectEnabled: v }), 'rc-master')),
+                sw('enabled', '启用潮汐月信', s.enabled !== false, v => setS({ enabled: v }), 'rc-master')),
+            // 发不发只在各页“告诉角色”里管；旧版关过总开关的照旧不发，这里写明并给一个恢复
+            s.injectEnabled === false ? el('div', { class: 'rc-row rc-center rc-between rc-inject-off' },
+                el('small', { class: 'rc-hint', text: '现在暂停发给角色。' }),
+                btn('恢复发送', () => setS({ injectEnabled: true }), 'rc-ghost')) : null,
             ctlHead('功能'),
             el('div', { class: 'rc-toggles rc-modules' }, MODULES.map(([k]) => mod(k))),
             s.timeEnabled === false ? el('small', { class: 'rc-hint rc-row-note', text: '聊天日期已关：日历照常；聊天不显示，不发给角色。' }) : null,

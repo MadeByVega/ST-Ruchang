@@ -4,21 +4,21 @@ import * as stScript from '/script.js';
 import * as stGroup from '/scripts/group-chats.js';
 import * as stExtensions from '/scripts/extensions.js';
 import * as stOpenAI from '/scripts/openai.js';
-import * as uiModule from './ui.js?v=0.1.34';
-import { getCycleInfo, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind } from './cycle.js?v=0.1.34';
-import { addDays, deriveTimeline, deriveTimelineWithMessageDates, fingerprint, messagesHash, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.34';
-import { settings as storedSettings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.34';
-import { recognize, CUSTOM_PREFIX } from './smart.js?v=0.1.34';
-import { createCustomConnections } from './custom-connections.js?v=0.1.34';
-import { currentPregnancySnapshot, currentPregnancyIdentity, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, tryManualPregnancy, pregnancyOpportunityOwner } from './pregnancy.js?v=0.1.34';
-import { getDatePromptView } from './date-prompt.js?v=0.1.34';
-import { createUpdateReloadGuard } from './update-reload.js?v=0.1.34';
-import { expectedLines, checkAssembled } from './request-check.js?v=0.1.34';
-import { createUpdateChecker } from './update-check.js?v=0.1.34';
-import { listModels, getSavedProfile } from './models.js?v=0.1.34';
-import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId } from './weather-context.js?v=0.1.34';
-import { readMemoryScene } from './memory-source.js?v=0.1.34';
-import { cycleSchemeSnapshot, applyCycleSchemeSnapshot, schemeModeOf, firstStartDayOf, firstStartDate } from './cycle-schemes.js?v=0.1.34';
+import * as uiModule from './ui.js?v=0.1.35';
+import { getCycleInfo, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind } from './cycle.js?v=0.1.35';
+import { addDays, deriveTimeline, deriveTimelineWithMessageDates, fingerprint, messagesHash, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.35';
+import { settings as storedSettings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.35';
+import { recognize, CUSTOM_PREFIX } from './smart.js?v=0.1.35';
+import { createCustomConnections } from './custom-connections.js?v=0.1.35';
+import { currentPregnancySnapshot, currentPregnancyIdentity, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, tryManualPregnancy, pregnancyOpportunityOwner } from './pregnancy.js?v=0.1.35';
+import { getDatePromptView } from './date-prompt.js?v=0.1.35';
+import { createUpdateReloadGuard } from './update-reload.js?v=0.1.35';
+import { expectedLines, checkAssembled } from './request-check.js?v=0.1.35';
+import { createUpdateChecker } from './update-check.js?v=0.1.35';
+import { listModels, getSavedProfile } from './models.js?v=0.1.35';
+import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId } from './weather-context.js?v=0.1.35';
+import { readMemoryScene } from './memory-source.js?v=0.1.35';
+import { cycleSchemeSnapshot, applyCycleSchemeSnapshot, schemeModeOf, firstStartDayOf, firstStartDate } from './cycle-schemes.js?v=0.1.35';
 
 const context = () => SillyTavern.getContext();
 const customConnections=createCustomConnections(context,()=>stUser.accountsEnabled && !stUser.currentUser ? null : (stUser.getCurrentUserHandle?.() || stUser.currentUser?.handle || 'default-user'));
@@ -765,6 +765,7 @@ function state(previous=null) {
     model.weather=weatherEngine.current;
     model.cycleInfo=cycleInfo;
     Object.defineProperty(model,'cyclePromptDates',{value:cyclePromptDates,enumerable:false});
+    Object.defineProperty(model,'messageDates',{value:Array.isArray(result.messageDates)?result.messageDates:[],enumerable:false});
     const referenceIndex=result.dateEstimated&&result.storyDate
         ? result.messageDates.reduce((found,date,index)=>date===result.storyDate&&result.messageDateEstimated?.[index]?index:found,-1) : -1;
     Object.defineProperty(model,'storyReference',{value:referenceIndex>=0?{index:referenceIndex,date:result.storyDate,era:result.storyEraName||null}:null,enumerable:false});
@@ -1123,7 +1124,7 @@ const api={
     saveCustomConnection(data) { const id=customConnections.save(data); refresh(); return id; },
     deleteCustomConnection(id) { customConnections.delete(id); refresh(); },
     async recognizeOnce() { return runSmartRecognition(false); },
-    tryPregnancy(options={}) {const c=requireChat(),s=state(),{data,persona}=ownerAccess(c,true),result=tryManualPregnancy(data,c.chat,profileChatKey(data,c),persona,s.cycle,s.settings,s.storyDate,s.storyReference||null,selectedOwner(c),options);if(result.conceived && result.saved!==false){c.saveMetadataDebounced();refresh();}return result;},
+    tryPregnancy(options={}) {const c=requireChat(),s=state(),{data,persona}=ownerAccess(c,true),result=tryManualPregnancy(data,c.chat,profileChatKey(data,c),persona,s.cycle,s.settings,s.storyDate,s.storyReference||null,selectedOwner(c),{...(options&&typeof options==='object'?options:{}),messageDates:s.messageDates});if(result.conceived && result.saved!==false){c.saveMetadataDebounced();refresh();}return result;},
     registerPregnancy(weeks,days) {
         const c=requireChat(),s=state(),{data,persona}=ownerAccess(c,true),root=lactationRecord(data,c,persona);
         const oldKey=s.cycle.pregnancy.story?.identity || currentPregnancyIdentity(data,c.chat,profileChatKey(data,c),persona,data.cycle?.pregnancy?.conceivedDate);

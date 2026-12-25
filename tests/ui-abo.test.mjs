@@ -1006,12 +1006,12 @@ test('segmented pick: the tapped option is marked at once; one host read and one
     assert.equal(picked(ovOf(doc), '身份'), 'Alpha');
     assert.equal(h.n.get - g0, 1, 'only the host push reads state; no extra getState after the write');
     assert.equal(h.pv() - p0, k, 'rendered once');
-    // 标记、怎么告诉角色同样一次
-    for (const [label, text] of [['标记', '临时'], ['怎么告诉角色', '主动关心']]) {
+    // 标记同样一次；告诉角色换说法也只读一次、渲染一次
+    for (const [label, text, done] of [['标记', '临时'], ['怎么告诉角色', '换成“主动关心”的说法', () => byAria(ovOf(doc), '怎么告诉角色').attributes['data-mode'] === 'care']]) {
         const g1 = h.n.get, p1 = h.pv();
         byText(byAria(ovOf(doc), label), text).dispatch('click');
         await settle();
-        assert.equal(picked(ovOf(doc), label), text);
+        assert.ok(done ? done() : picked(ovOf(doc), label) === text, label);
         assert.equal(h.n.get - g1, 1, label + ': one host read');
         assert.equal(h.pv() - p1, k, label + ': one render');
     }

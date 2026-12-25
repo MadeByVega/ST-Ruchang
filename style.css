@@ -625,6 +625,8 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 .rc-preg-ask { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .rc-preg-ask > .rc-preg-result { white-space: normal; }
 .rc-preg-known { margin-top: -4px; }
+/* 告诉角色：一段话下面的小链接，换成关心 / 参与剧情的说法 */
+.rc-mode-alt { justify-content: flex-start; margin-top: -2px; }
 .rc-stick { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: flex-end; width: 46px; height: 14px; padding: 0 6px 0 4px; box-sizing: border-box; border-radius: 7px; background: var(--rc-soft); border: 1px solid var(--rc-line); }
 .rc-stick-win { display: flex; align-items: center; gap: 5px; height: 8px; padding: 0 4px; border-radius: 2px; background: var(--rc-bg); }
 .rc-stick i { display: block; width: 2px; height: 8px; border-radius: 1px; background: var(--rc-period); }

@@ -134,3 +134,13 @@ test('审核回归：看到两条线后改了周期再“记下孕期”，只�
  assert.equal(r.changed,true);assert.equal(r.saved,false);assert.equal(data.pregnancyManual,undefined);
  assert.equal(tryManualPregnancy(data,chat,'chat-a','persona-a',cycle,settings,date,null,'user',{expect:peek.conceivedDate}).saved,true,'unchanged cycle saves');
 });
+
+test('0.1.35 验孕棒：有剧情日期时，只有排卵前5天到后1天的亲密戏算数；更早一轮的不算，要再问一句',()=>{
+ const story=[{mes:'我们发生了性关系。',is_user:true,send_date:'a'},{mes:'日子一天天过去。',send_date:'b'}];
+ const early=tryManualPregnancy({},story,'chat-a','persona-a',cycle,settings,date,null,'user',{messageDates:['2025-12-20','2026-01-28']});
+ assert.equal(early.reason,'ask-intimacy','a scene from an earlier round does not count');assert.equal(early.windowDate,ovulation);
+ const near=tryManualPregnancy({},story,'chat-a','persona-a',cycle,settings,date,null,'user',{messageDates:['2026-01-12','2026-01-28']});
+ assert.equal(near.conceived,true,'two days before ovulation counts');
+ const after=tryManualPregnancy({},story,'chat-a','persona-a',cycle,settings,date,null,'user',{messageDates:['2026-01-20','2026-01-28']});
+ assert.equal(after.reason,'ask-intimacy','a week after ovulation is too late');
+});
