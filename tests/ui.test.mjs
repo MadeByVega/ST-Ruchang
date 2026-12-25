@@ -1976,11 +1976,11 @@ test('current profile: weather merges people at the same place with the same wea
     t2.ui.destroy();
 });
 
-test('ui.js imports cycle.js and weather-context.js with the 0.1.37 cache key', async () => {
+test('ui.js imports cycle.js and weather-context.js with the 0.1.38 cache key', async () => {
     const { readFile } = await import('node:fs/promises');
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
-    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.37'/);
-    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.37'/);
+    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.38'/);
+    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.38'/);
     assert.doesNotMatch(src, /\?v=0\.1\.(?:[6-9]|1[0123456])'/);
 });
 
@@ -3055,7 +3055,7 @@ test('0.1.8: cycle page has no native select; regularity, period preference and 
     assert.equal(ov().findAll(n => n.attributes['aria-label'] === '阶段描述').length, 4, 'four descriptions always editable');
     const fine = ov().findAll(x => x.tagName === 'SUMMARY' && x.parentNode && hasCls(x.parentNode, 'rc-preg-tune'))[0];
     assert.ok(fine && !('open' in fine.parentNode.attributes), 'probability fold collapsed by default');
-    assert.equal(fine.textContent, '细调概率', 'only the probability tuning is folded');
+    assert.equal(fine.textContent, '细调', 'only the tuning is folded');
     const who = byAria(ov(), '谁先发现');
     assert.ok(who && !who.closest('rc-fold'), 'discovery always visible');
     assert.equal(ov().findAll(x => x.tagName === 'SUMMARY' && ['高级', '试算'].includes(x.textContent)).length, 0, 'no catch-all advanced fold, try not folded');
@@ -4705,7 +4705,7 @@ test('0.1.13 discovery: one editable line for the chosen way, clear restores def
     assert.ok(!byText(ov(), '已经怀孕？直接登记').closest('rc-preg-try') && hasCls(byText(ov(), '已经怀孕？直接登记'), 'rc-link'), 'registering is a quiet link below');
     assert.ok(!ov().findAll(n => hasCls(n, 'rc-preg-now'))[0].closest('rc-fold'), 'current chance outside');
     assert.equal(tune().attributes.open, undefined, 'collapsed by default');
-    assert.equal(tune().findAll(n => n.tagName === 'SUMMARY')[0].textContent, '细调概率');
+    assert.equal(tune().findAll(n => n.tagName === 'SUMMARY')[0].textContent, '细调');
     assert.equal(byAria(tune(), '谁先发现'), undefined, 'discovery not in the fold');
     assert.ok(!byAria(ov(), '谁先发现').closest('rc-fold'), 'discovery always visible');
     assert.equal(boxes().length, 0, 'random: no boxes');
@@ -4840,7 +4840,7 @@ test('0.1.13 end pregnancy: inline choice between birth and cancel, cancel butto
     ui.open('cycle');
     byText(overlays(doc)[0], '结束孕期').dispatch('click');
     const box = overlays(doc)[0].findAll(n => hasCls(n, 'rc-preg-end'))[0];
-    assert.deepEqual(box.findAll(n => n.tagName === 'BUTTON').map(b => b.textContent), ['取消', '撤销孕期', '宝宝出生了']);
+    assert.deepEqual(box.findAll(n => n.tagName === 'BUTTON').map(b => b.textContent), ['取消', '撤销孕期', '意外失去了宝宝', '宝宝出生了']);
     assert.match(box.textContent, /撤销会当作没有怀过/);
     byText(box, '取消').dispatch('click');
     assert.ok(!api.calls.some(c => c[0] === 'endPregnancy'), 'cancel writes nothing');
@@ -7254,7 +7254,7 @@ test('0.1.27 an opening without a written day reads like the story: no 推算 or
 
 test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newest first, plain words only', async () => {
     const { CHANGELOG } = await import('../ui.js');
-    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
+    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
     const all = CHANGELOG.flatMap(x => x[1]).join('');
     // 不含私人信息或技术细节：路径、邮箱、网址、账号句柄、模型名
     assert.doesNotMatch(all, /[A-Za-z]:[\\/]|\/(?:home|Users)\/|@[\w-]+\.\w|https?:\/\/|\bwww\.|@\w{2,}|模型|Claude|GPT|聊天记录/);
@@ -7269,18 +7269,19 @@ test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newe
     fold.open = true; fold.dispatch('toggle');
     ov = overlays(t.doc)[0];
     const logs = ov.findAll(n => hasCls(n, 'rc-log'));
-    assert.deepEqual(logs.map(n => n.attributes['data-version']), ['0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
-    assert.match(logs[0].textContent, /副 API/);
-    assert.match(logs[1].textContent, /会告诉/);
-    assert.match(logs[2].textContent, /同一轮/);
-    assert.match(logs[3].textContent, /有过亲密/);
-    assert.match(logs[4].textContent, /验孕棒/);
-    assert.match(logs[5].textContent, /我的默认/);
-    assert.match(logs[6].textContent, /雨停/);
-    assert.match(logs[7].textContent, /阴闷/);
-    assert.match(logs[8].textContent, /晴雨保持稳定/);
-    assert.match(logs[9].textContent, /室内外温度/);
-    assert.match(logs[10].textContent, /孕几个月（几周几天）/);
+    assert.deepEqual(logs.map(n => n.attributes['data-version']), ['0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
+    assert.match(logs[0].textContent, /避孕措施/);
+    assert.match(logs[1].textContent, /副 API/);
+    assert.match(logs[2].textContent, /会告诉/);
+    assert.match(logs[3].textContent, /同一轮/);
+    assert.match(logs[4].textContent, /有过亲密/);
+    assert.match(logs[5].textContent, /验孕棒/);
+    assert.match(logs[6].textContent, /我的默认/);
+    assert.match(logs[7].textContent, /雨停/);
+    assert.match(logs[8].textContent, /阴闷/);
+    assert.match(logs[9].textContent, /晴雨保持稳定/);
+    assert.match(logs[10].textContent, /室内外温度/);
+    assert.match(logs[11].textContent, /孕几个月（几周几天）/);
     const css = await (await import('node:fs/promises')).readFile(new URL('../style.css', import.meta.url), 'utf8');
     assert.match(/\.rc-log-list li\s*\{([^}]*)\}/.exec(css)?.[1] || '', /overflow-wrap:\s*anywhere/, 'wraps on narrow screens');
     t.ui.destroy();

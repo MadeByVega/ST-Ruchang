@@ -4,21 +4,21 @@ import * as stScript from '/script.js';
 import * as stGroup from '/scripts/group-chats.js';
 import * as stExtensions from '/scripts/extensions.js';
 import * as stOpenAI from '/scripts/openai.js';
-import * as uiModule from './ui.js?v=0.1.37';
-import { getCycleInfo, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind } from './cycle.js?v=0.1.37';
-import { addDays, deriveTimeline, deriveTimelineWithMessageDates, fingerprint, messagesHash, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.37';
-import { settings as storedSettings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.37';
-import { recognize, CUSTOM_PREFIX } from './smart.js?v=0.1.37';
-import { createCustomConnections } from './custom-connections.js?v=0.1.37';
-import { currentPregnancySnapshot, currentPregnancyIdentity, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, tryManualPregnancy, pregnancyOpportunityOwner } from './pregnancy.js?v=0.1.37';
-import { getDatePromptView } from './date-prompt.js?v=0.1.37';
-import { createUpdateReloadGuard } from './update-reload.js?v=0.1.37';
-import { expectedLines, checkAssembled } from './request-check.js?v=0.1.37';
-import { createUpdateChecker } from './update-check.js?v=0.1.37';
-import { listModels, getSavedProfile } from './models.js?v=0.1.37';
-import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId } from './weather-context.js?v=0.1.37';
-import { readMemoryScene } from './memory-source.js?v=0.1.37';
-import { cycleSchemeSnapshot, applyCycleSchemeSnapshot, schemeModeOf, firstStartDayOf, firstStartDate } from './cycle-schemes.js?v=0.1.37';
+import * as uiModule from './ui.js?v=0.1.38';
+import { getCycleInfo, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind } from './cycle.js?v=0.1.38';
+import { addDays, deriveTimeline, deriveTimelineWithMessageDates, fingerprint, messagesHash, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.38';
+import { settings as storedSettings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.38';
+import { recognize, CUSTOM_PREFIX } from './smart.js?v=0.1.38';
+import { createCustomConnections } from './custom-connections.js?v=0.1.38';
+import { currentPregnancySnapshot, currentPregnancyIdentity, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, tryManualPregnancy, pregnancyOpportunityOwner, pregnancyLossPlan, lossDismissed, dismissLoss, lossAnnounced, announceLoss } from './pregnancy.js?v=0.1.38';
+import { getDatePromptView } from './date-prompt.js?v=0.1.38';
+import { createUpdateReloadGuard } from './update-reload.js?v=0.1.38';
+import { expectedLines, checkAssembled } from './request-check.js?v=0.1.38';
+import { createUpdateChecker } from './update-check.js?v=0.1.38';
+import { listModels, getSavedProfile } from './models.js?v=0.1.38';
+import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId } from './weather-context.js?v=0.1.38';
+import { readMemoryScene } from './memory-source.js?v=0.1.38';
+import { cycleSchemeSnapshot, applyCycleSchemeSnapshot, schemeModeOf, firstStartDayOf, firstStartDate } from './cycle-schemes.js?v=0.1.38';
 
 const context = () => SillyTavern.getContext();
 const customConnections=createCustomConnections(context,()=>stUser.accountsEnabled && !stUser.currentUser ? null : (stUser.getCurrentUserHandle?.() || stUser.currentUser?.handle || 'default-user'));
@@ -47,9 +47,22 @@ function writeBindings(c,mutate) {
     mutate(next);root.cycleBindings=next;c.saveSettingsDebounced();
 }
 function cycleBinding(c) {
+    return bindingFor(c);
+}
+const ANY_PERSONA='*';
+function fallbackDefault(defaults,find) {
+    if(Object.hasOwn(defaults,ANY_PERSONA)) {const hit=find(defaults[ANY_PERSONA]);if(hit)return hit;}
+    const counts=new Map();
+    for(const [k,v] of Object.entries(defaults))if(k!==ANY_PERSONA && find(v))counts.set(v,(counts.get(v)||0)+1);
+    let best=null,n=0;
+    for(const [v,k] of counts)if(k>n){best=v;n=k;}
+    return best ? find(best) : null;
+}
+function bindingFor(c) {
     const list=allSchemes(c),b=schemeBindings(c),avatar=characterIdentity(c),persona=personaKey();
     const find=id=>typeof id==='string' ? list.find(x=>x.id===id) || null : null;
-    const defaultScheme=Object.hasOwn(b.defaults,persona) ? find(b.defaults[persona]) : null;
+    // “我的默认”只有一套：这个人设单独设过就用它，否则用最近设的那套（旧存档按人设存的，取最常用的那套）
+    const defaultScheme=(Object.hasOwn(b.defaults,persona) ? find(b.defaults[persona]) : null) || fallbackDefault(b.defaults,find);
     const cardScheme=avatar && Object.hasOwn(b.cards,avatar) ? find(b.cards[avatar]) : null;
     const scheme=cardScheme || defaultScheme;
     return {source:cardScheme?'card':defaultScheme?'default':'none',scheme,defaultScheme,cardScheme,avatar};
@@ -213,6 +226,11 @@ function bindingModel(c) {
         cycleSchemeAll:list.map(x=>({id:x.id,name:x.name,mode:schemeModeOf(x.snapshot),defaults:count(all.defaults,x.id),cards:count(all.cards,x.id)})),
         cycleDefault:draftOf(b.defaultScheme?.snapshot),
     };
+}
+// 意外失去了宝宝：结束这一胎，进入恢复期（不泌乳），恢复期过后周期自动恢复
+function recordLoss(c,data,persona,date) {
+    resetPregnancy(data,c.chat,profileChatKey(data,c),persona);
+    putLactation(data,c,{postpartum:true,loss:true,periodResumed:false,birthDate:date,pregnancyKey:null,enabled:false,description:'',startMonth:4},persona);
 }
 function putLactation(data,c,record,persona=user_avatar) {
     data.lactationStates=(data.lactationStates||[]).filter(x=>x.chat!==profileChatKey(data,c)||x.persona!==persona);
@@ -505,6 +523,7 @@ let memoryKey='', memoryScene=null, memoryRevision=0, memoryEventKey='', memoryR
 const storyPregnancyCache={user:{key:'',value:null},character:{key:'',value:null}};
 let aboStoryCacheKey='',aboStoryCache=null,aboCardCacheKey='',aboCardCache=null;
 let pregnancyDateScope='',pregnancyDateCache={user:null,character:null};
+const lossSettling=new Set();
 let publishedTail='',lateRefreshPending=false,messageRevision=0;
 function tailSignature(c) {
     if(!c.chatId || !Array.isArray(c.chat))return '';
@@ -727,6 +746,24 @@ function state(previous=null) {
                 : !result.storyYear || +previousDate.date.slice(0,4)===+result.storyYear)) {
             cycle.pregnancy.lastKnownDate=previousDate.date;
         }
+        // 孕期意外：剧情到了安排好的那天，就按“意外失去了宝宝”结束孕期；在那之前孕期档案上预告日子（只给玩家看）。
+        // 第一次看到时那天已经过去（中途才打开开关），这一胎就不再安排，不会突然补发
+        const lossChat=profileChatKey(profileData,c);
+        const lossOn=opts.enabled && opts.cycleEnabled && cycle.enabled!==false && cycle.pregnancy?.enabled===true && cycle.pregnancy?.loss?.enabled===true && cycleDate && coreInfo?.pregnancy;
+        // 预告过的日子存下来：之后剧情一下跳过 12 周，也按那天结算，不会悄悄消失
+        const announcedDate=lossOn && pregnancyIdentity ? lossAnnounced(profileData,lossChat,persona,pregnancyIdentity) : null;
+        const lossPlan=!lossOn ? null : announcedDate ? {date:announcedDate,identity:pregnancyIdentity} : pregnancyLossPlan(cycle,coreInfo,pregnancyIdentity,cycleDate);
+        if(lossPlan && !lossDismissed(profileData,lossChat,persona,lossPlan.identity)) {
+            if(cycleDate<lossPlan.date) {
+                if(!announcedDate){announceLoss(profileData,lossChat,persona,lossPlan.identity,lossPlan.date);c.saveMetadataDebounced();}
+                // 只给界面看的派生状态：不可枚举，界面摊开回写孕期设置时不会把它存进档案
+                Object.defineProperty(cycle.pregnancy,'lossPlan',{value:{date:lossPlan.date,identity:lossPlan.identity},enumerable:false,configurable:true});
+            } else if(announcedDate && !lossSettling.has(id)) {
+                recordLoss(c,profileData,persona,lossPlan.date);c.saveMetadataDebounced();
+                lossSettling.add(id);
+                try {return makeProfile(id);} finally {lossSettling.delete(id);}
+            } else if(!announcedDate) {dismissLoss(profileData,lossChat,persona,lossPlan.identity);c.saveMetadataDebounced();}
+        }
         let rootLactation=lactationRecord(profileData,c,persona);
         // A saved natural-probability result really disappears when its source
         // message is removed; inference alone must never erase other records.
@@ -738,13 +775,29 @@ function state(previous=null) {
         if(!cycleDate)coreInfo=getCycleInfo(cycle,cycleDate,pregnancyVariationKey);
         const pregnancyInfo=coreInfo?.pregnancy || null;
         const activePregnancy=!!pregnancyInfo;
-        const postpartum=!!savedLactation?.postpartum,available=activePregnancy||postpartum;
+        const postpartum=!!savedLactation?.postpartum,lost=postpartum && savedLactation.loss===true,available=activePregnancy||(postpartum && !lost);
         const preferredMonth=lactationPreference(profileData,c,persona);
         const timingRecord=savedLactation?.enabled===true ? savedLactation : preferredMonth!==null ? {...savedLactation,startMonth:preferredMonth} : savedLactation;
         const timing=lactationTiming(timingRecord,pregnancyInfo,postpartum,available);
         cycle.lactation={available,postpartum,enabled:available && savedLactation?.enabled===true,description:available ? savedLactation?.description || '' : '',...timing,
             nextStartMonth:savedLactation?.enabled===true && preferredMonth!==null && preferredMonth!==timing.startMonth ? preferredMonth : null};
-        cycle.postpartumPaused=postpartum && !savedLactation.periodResumed;
+        // 产后 6 周、意外后 3 周没有新经期记录时自动恢复推算，从那天算起一轮；手动填的经期日照旧优先
+        const resumeDate=postpartum && validDate(savedLactation.birthDate) ? addDays(savedLactation.birthDate,lost?21:42) : null;
+        const autoResumed=postpartum && !savedLactation.periodResumed && !!resumeDate && !!cycleDate && cycleDate>=resumeDate;
+        cycle.postpartumPaused=postpartum && !savedLactation.periodResumed && !autoResumed;
+        if(cycle.postpartumPaused && lost)cycle.postpartumLoss=true;
+        if(autoResumed) {
+            const after=d=>validDate(d) && d>=savedLactation.birthDate;
+            if(cycle.kind==='abo') {
+                const role=cycle.abo?.role,profile=cycle.abo?.profiles?.[role];
+                // 剧情里出生后已经写明了特殊期，就按剧情走，不用恢复日盖住
+                const observed=after(cycle.abo?.storyPhase?.date) || after(cycle.abo?.inferredAnchorDate);
+                if(role && !observed && !after(profile?.anchorDate))cycle.abo={...cycle.abo,profiles:{...cycle.abo.profiles,[role]:{...profile,anchorDate:resumeDate}}};
+            } else if(cycle.kind==='custom') {
+                const custom=cycle.specialProfiles?.custom;
+                if(!after(custom?.anchorDate))cycle.specialProfiles={...cycle.specialProfiles,custom:{...custom,anchorDate:resumeDate}};
+            } else if(!after(cycle.anchorDate))cycle.anchorDate=resumeDate;
+        }
         const activeSpecialAnchor=cycle.kind==='abo' ? cycle.abo?.profiles?.[cycle.abo.role]?.anchorDate : cycle.kind==='custom' ? cycle.specialProfiles?.custom?.anchorDate : null;
         const manualPeriod=validDate(activeSpecialAnchor) || validDate(profileData.cycle?.anchorDate) || (profileData.periodManualAnchors||[]).some(x=>x.persona===persona && validDate(x.date));
         const cycleSharingSuppressed=!!(opts.enabled && opts.cycleEnabled && cycle.enabled!==false && cycle.pregnancy?.enabled===true
@@ -918,7 +971,7 @@ const api={
         const c=context();
         if(id!==null && !allSchemes(c).some(x=>x.id===id))throw new Error('找不到这个方案，可能已被删除，请刷新后重试。');
         const before=cycleModeOf(settings(c));
-        writeBindings(c,b=>{if(id===null)delete b.defaults[personaKey()];else b.defaults[personaKey()]=id;});
+        writeBindings(c,b=>{if(id===null){const old=b.defaults[personaKey()]??cycleBinding(c).defaultScheme?.id;for(const [k,v] of Object.entries(b.defaults))if(v===old)delete b.defaults[k];}else{b.defaults[personaKey()]=id;b.defaults[ANY_PERSONA]=id;}});
         if(cycleModeOf(settings(c))!==before)cycleOwner='user';
         refresh();
     },
@@ -956,7 +1009,7 @@ const api={
         let id;
         if(target) {id=target.id;replaceScheme(c,id,()=>({snapshot}));}
         else {id=globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`;g.cycleSchemes=[...list,{id,name,rev:0,snapshot}];}
-        writeBindings(c,b=>{b.defaults[personaKey()]=id;});
+        writeBindings(c,b=>{b.defaults[personaKey()]=id;b.defaults[ANY_PERSONA]=id;});
         cycleOwner='user';
         c.saveSettingsDebounced();refresh();return id;
     },
@@ -1095,7 +1148,7 @@ const api={
         if (patch.pregnancy) {
             const old=before.cycle.pregnancy;
             if (old?.conceivedDate && patch.pregnancy.conceivedDate===null) {resetPregnancy(data,c.chat,profileChatKey(data,c),persona);putLactation(data,c,null,persona);metadataChanged=true;}
-            const {registration:ignored,story:ignoredStory,lastKnownDate:ignoredLastKnownDate,...pregnancy}=patch.pregnancy;
+            const {registration:ignored,story:ignoredStory,lastKnownDate:ignoredLastKnownDate,lossPlan:ignoredLossPlan,...pregnancy}=patch.pregnancy;
             patch={...patch,pregnancy:{...pregnancy,conceivedDate:shared ? (target.pregnancy?.conceivedDate ?? null)
                 : patch.pregnancy.conceivedDate===null && !old?.registration ? null : (target.pregnancy?.conceivedDate || null)}};
         }
@@ -1145,8 +1198,9 @@ const api={
     },
     endPregnancy(kind='cancel') {
         const c=requireChat(),s=state(),{data,persona}=ownerAccess(c,true);
-        if(!['birth','cancel'].includes(kind))throw new TypeError();
-        if(kind==='birth' && (!s.cycleInfo?.pregnancy || !validDate(s.storyDate)))throw new Error('当前没有进行中的孕期');
+        if(!['birth','cancel','loss'].includes(kind))throw new TypeError();
+        if(kind!=='cancel' && (!s.cycleInfo?.pregnancy || !validDate(s.storyDate)))throw new Error('当前没有进行中的孕期');
+        if(kind==='loss') {recordLoss(c,data,persona,s.storyDate);c.saveMetadataDebounced();refresh();return;}
         const root=lactationRecord(data,c,persona),pregnancyKey=s.cycle.pregnancy.story?.identity || currentPregnancyIdentity(data,c.chat,profileChatKey(data,c),persona,data.cycle?.pregnancy?.conceivedDate);
         const saved=relevantLactation(root,pregnancyKey);
         resetPregnancy(data,c.chat,profileChatKey(data,c),persona);
@@ -1155,6 +1209,13 @@ const api={
         else if(root?.postpartum && pregnancyKey)putLactation(data,c,root,persona);
         else putLactation(data,c,null,persona);
         c.saveMetadataDebounced();refresh();
+    },
+    // 撤销还没发生的孕期意外：这一胎不再安排
+    dismissPregnancyLoss() {
+        const c=requireChat(),s=state(),{data,persona}=ownerAccess(c,true);
+        const identity=s.cycle.pregnancy?.lossPlan?.identity;
+        if(typeof identity!=='string' || !identity)return false;
+        dismissLoss(data,profileChatKey(data,c),persona,identity);c.saveMetadataDebounced();refresh();return true;
     },
 };
 

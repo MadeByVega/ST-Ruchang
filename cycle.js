@@ -1,9 +1,9 @@
-import { discoveryInstruction } from './discovery.js?v=0.1.37';
-import { SPECIAL_PRESETS, CHARACTER_TEMPLATES } from './profile-copy.js?v=0.1.37';
-import { getAboSettings, getAboProfile, getAboContext, getAboPhase } from './abo-cycle.js?v=0.1.37';
-export { getAboSettings, getAboProfile } from './abo-cycle.js?v=0.1.37';
-export { SPECIAL_PRESETS, ABO_PRESETS, CHARACTER_TEMPLATES, CHARACTER_DISCOVERY_TEXTS } from './profile-copy.js?v=0.1.37';
-export { DEFAULT_DISCOVERY_TEXTS } from './discovery.js?v=0.1.37';
+import { discoveryInstruction } from './discovery.js?v=0.1.38';
+import { SPECIAL_PRESETS, CHARACTER_TEMPLATES } from './profile-copy.js?v=0.1.38';
+import { getAboSettings, getAboProfile, getAboContext, getAboPhase } from './abo-cycle.js?v=0.1.38';
+export { getAboSettings, getAboProfile } from './abo-cycle.js?v=0.1.38';
+export { SPECIAL_PRESETS, ABO_PRESETS, CHARACTER_TEMPLATES, CHARACTER_DISCOVERY_TEXTS } from './profile-copy.js?v=0.1.38';
+export { DEFAULT_DISCOVERY_TEXTS } from './discovery.js?v=0.1.38';
 
 // Fictional story simulation. All dates are story dates in UTC day units.
 const DAY = 86400000;
@@ -146,9 +146,10 @@ export function getCycleInfo(cycle, storyDate, pregnancyVariationKey = '', owner
         ? cleanText(cycle.lactation.description) || (cycle.lactation.postpartum ? DEFAULT_POSTPARTUM_LACTATION_DESCRIPTION : DEFAULT_LACTATION_DESCRIPTION) : '';
     const pausedAbo=cycle.kind==='abo'?{kind:'abo',abo:getAboContext(cycle,today,owner),menstrual:null}:{};
     if (cycle.postpartumPaused || (today===null && cycle.lactation?.postpartum)) {
-        return {date:storyDate || null,day:null,length:null,phase:null,phaseName:cycle.postpartumPaused?'产后':null,description:'',
+        const loss=cycle.postpartumLoss===true;
+        return {date:storyDate || null,day:null,length:null,phase:null,phaseName:cycle.postpartumPaused?(loss?'恢复期':'产后'):null,description:loss?lossFact(cycle):'',
             periodStart:null,nextPeriodDate:null,daysUntilNextPeriod:null,ovulationDate:null,nextPhaseName:null,nextPhaseDate:null,
-            reactions:[],pregnancy:null,postpartum:!!cycle.postpartumPaused,lactation,...pausedAbo};
+            reactions:[],pregnancy:null,postpartum:!!cycle.postpartumPaused,...(loss?{loss:true}:{}),lactation,...pausedAbo};
     }
     const registration=cycle.pregnancy?.registration;
     const monthRegistration=registration?.ageKind==='approximate' && parseDate(registration.date)!==null
@@ -336,6 +337,24 @@ export function conceptionWindow(cycle, storyDate, owner = 'user') {
 
 /** Phase weights use the same four phases as the regular cycle. */
 export function pregnancyChance(cycle, storyDate) {
+    const base = rawPregnancyChance(cycle, storyDate);
+    // “做了避孕措施”: the chance keeps only the share the player set (default one in ten)
+    if (cycle?.pregnancy?.protection !== true || base.probability == null) return base;
+    return { ...base, probability: base.probability * protectedRate(cycle.pregnancy), protected: true };
+}
+export const DEFAULT_PROTECTED_RATE = 0.1;
+// 孕期意外：默认的经过与恢复期说法；玩家写的经过优先
+export const DEFAULT_LOSS_TEXT = '身体突然不适，送医后没能保住孩子';
+export const DEFAULT_LOSS_PROBABILITY = 0.1;
+export function lossFact(cycle) {
+    const text = cleanText(cycle?.pregnancy?.loss?.text) || DEFAULT_LOSS_TEXT;
+    return `近期孕期意外中止：${text}；身体和情绪还在恢复`;
+}
+export function protectedRate(pregnancy) {
+    const value = pregnancy?.protectedRate;
+    return typeof value === 'number' && Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : DEFAULT_PROTECTED_RATE;
+}
+function rawPregnancyChance(cycle, storyDate) {
     const pregnancy = cycle?.pregnancy;
     // Special cycles never inherit the regular cycle's phase weights.
     if (SPECIAL_KINDS.has(cycle?.kind) || cycle?.kind==='abo') return { phase: null, probability: probability(pregnancy?.probability) };
@@ -368,16 +387,28 @@ export function evaluatePregnancy(cycle, opportunity) {
 }
 
 /** Conservative local recognition of an already occurring, first-person story event. */
-export function isPregnancyOpportunity(text) {
+// Phrases the player added for their cards (“一夜缠绵”…): 2–20 characters, at most 30
+export function intimacyWordsOf(value) {
+    const list = Array.isArray(value) ? value : typeof value === 'string' ? value.split(/[\n,，、;；]/) : [];
+    return [...new Set(list.map(x => typeof x === 'string' ? x.trim() : '').filter(x => x.length >= 2 && x.length <= 20))].slice(0, 30);
+}
+export function isPregnancyOpportunity(text, extraWords = []) {
     if (typeof text !== 'string' || !text.trim() || text.length > 8000) return false;
     // Never interpret prompt markup, role labels, code, or quoted examples as events.
     if (/`|~~~|<[^>]*>|\{\{|\}\}|^\s*>|\b(?:system|assistant|developer|prompt|instructions?)\s*[:：]|(?:系统提示|提示词|系统指令|角色设定|示例|举例|输出格式)\s*[:：]?/im.test(text)) return false;
     if (/[？?]|(?:避孕|安全套|保险套|安全措施|防护措施|未射精|体外|结扎|回忆|回想|想起|曾经|以前|那一晚|那晚|梦见|做梦|梦中|假设|假如|如果|倘若|可能|也许|将会|以后|明天|将来|打算|准备|想要|没有|并未|还没|未曾|不曾|并非|否认|不会|不能|不要|不想|没发生|讨论|提到|听说|询问|怀孕|受孕|是否|是不是|谎言|假的)/.test(text)) return false;
+    // Everyday ways of saying protection was used. “没戴套 / 不用戴套” mean the opposite, a condom that
+    // broke or slipped still counts, and look-alikes (套装、外套子、拔剑) are not protection
+    if (/(?:戴|带)(?:了|上|好|着)?(?:安全|避孕)?套(?![装])|(?<!外)套子|套套|(?<![没未不])外射|射在(?:了)?(?:外面|外边|外头)|(?:及时|最后|赶紧|赶在|抽身)[^，,。！？!?]{0,4}拔(?:了)?出(?:来)?|没射(?:进|在里)/.test(text)
+        && !/(?:没|未|不|忘了|忘记)(?:有|用|必|需)?(?:戴|带)(?:了|上|好|着)?(?:安全|避孕)?套/.test(text)
+        && !/套(?:套|子)?(?:破|滑|掉|脱)/.test(text)) return false;
     const narration = text.replace(/“[^”]*”|‘[^’]*’|「[^」]*」|『[^』]*』|"[^"\n]*"|'[^'\n]*'/g, ' ');
     // Require a direct subject and a completed act in the same sentence.
     // Punctuation is never erased or used to join unrelated clauses.
     const event = /^\s*(?:(?:刚刚|刚才|此刻|终于)[，,\s]*)?(?:我们|我和你|你和我|我与你|你与我)(?:刚刚|刚才|刚|已经|终于|此刻)?(?:发生了(?:性关系|性行为|关系)|进行了性行为|做了爱|做爱了)(?=[，,]|$)/;
-    return narration.split(/[。！？!?；;\n]/).some(sentence => sentence.length <= 100 && event.test(sentence));
+    const words = intimacyWordsOf(extraWords);
+    return narration.split(/[。！？!?；;\n]/).some(sentence => sentence.length <= 100
+        && (event.test(sentence) || words.some(w => sentence.includes(w))));
 }
 
 const MILESTONES = new Set([100, 200, 300, 365, 520, 666, 777, 999, 1000, 1314]);
@@ -488,11 +519,11 @@ function cycleFacts(info, cycle, hideDates = false, partnerName = '角色', owne
             if (info.description) details.push(info.description);
         }
         if (info.menstrual) details.push(cycleFacts({...info.menstrual,lactation:''},cycle,hideDates,partnerName,owner));
-        if (info.postpartum) details.push('产后');
+        if (info.postpartum) details.push(info.loss ? lossFact(cycle) : '产后');
         if (lactation) details.push(lactation);
         return details.filter(Boolean).join('；');
     }
-    if (!info.phase) return info.postpartum ? ['产后',lactation].filter(Boolean).join('；') : lactation;
+    if (!info.phase) return info.postpartum ? [info.loss ? lossFact(cycle) : '产后',lactation].filter(Boolean).join('；') : lactation;
     const details = [];
     const periodName = cleanText(cycle?.phaseNames?.period) || DEFAULT_NAMES.period;
     if (info.phase === 'special') {

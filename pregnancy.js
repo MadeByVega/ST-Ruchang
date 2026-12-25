@@ -1,7 +1,7 @@
-import { conceptionWindow, evaluatePregnancy, isPregnancyOpportunity } from './cycle.js?v=0.1.37';
-import { addDays, fingerprint, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.37';
-import { pregnancyStoryFloorKey } from './pregnancy-story.js?v=0.1.37';
-export { detectStoryPregnancy, hasSuspectedStoryPregnancy } from './pregnancy-story.js?v=0.1.37';
+import { conceptionWindow, evaluatePregnancy, isPregnancyOpportunity, DEFAULT_LOSS_PROBABILITY } from './cycle.js?v=0.1.38';
+import { addDays, fingerprint, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.38';
+import { pregnancyStoryFloorKey } from './pregnancy-story.js?v=0.1.38';
+export { detectStoryPregnancy, hasSuspectedStoryPregnancy } from './pregnancy-story.js?v=0.1.38';
 
 // A result belongs to the exact visible character message in this chat/persona.
 function token(message,index) { return `${message.is_user?'user':'character'}:${fingerprint(message.send_date || `index:${index}`)}:${fingerprint(message.mes || '')}`; }
@@ -79,7 +79,7 @@ export function considerPregnancy(data, chat, chatId, persona, cycle, settings, 
     if (!settings.enabled || !settings.cycleEnabled || !cycle?.enabled || !cycle.pregnancy?.enabled || !date) return false;
     if (['swipe','regenerate','continue','append','appendFinal','first_message','impersonate','quiet'].includes(type)) return false;
     const m=chat[index];
-    if (!m || m.is_system || typeof m.mes!=='string' || !isPregnancyOpportunity(m.mes)) return false;
+    if (!m || m.is_system || typeof m.mes!=='string' || !isPregnancyOpportunity(m.mes,cycle.pregnancy?.intimacyWords)) return false;
     const mark=token(m,index);
     if ((data.pregnancyBlocked || []).includes(`${chatId}:${persona}:${mark}`)) return false;
     const attempts=data.pregnancyAttempts || [];
@@ -108,12 +108,12 @@ function storyJudged(data,chat,chatId,persona,windowDate,messageDates) {
 // Whether the visible story already shows intimacy this test can rely on. With story dates
 // only a scene near the fertile day counts, so a scene from an earlier round never makes every
 // later test positive.
-function storyIntimacy(data,chat,chatId,persona,windowDate,messageDates) {
+function storyIntimacy(data,chat,chatId,persona,windowDate,messageDates,words=[]) {
     const dated=Array.isArray(messageDates) && messageDates.length>0;
     const near=d=>nearWindow(windowDate,d);
     const attempts=(data.pregnancyAttempts||[]).filter(a=>a.chat===chatId && a.persona===persona && (!dated || near(a.date)));
     if(attempts.length){const visible=visibleTokens(chat);if(attempts.some(a=>visible.has(a.token)))return true;}
-    return (chat||[]).some((m,i)=>m && !m.is_system && typeof m.mes==='string' && (!dated || near(messageDates[i])) && isPregnancyOpportunity(m.mes));
+    return (chat||[]).some((m,i)=>m && !m.is_system && typeof m.mes==='string' && (!dated || near(messageDates[i])) && isPregnancyOpportunity(m.mes,words));
 }
 // A pregnancy test looks back to the latest fertile day (see conceptionWindow) and
 // reads it from ten days later. Without recognised intimacy it first asks the player
@@ -131,7 +131,7 @@ export function tryManualPregnancy(data,chat,chatId,persona,cycle,settings,date,
     if (intimacy===false) return {eligible:true,conceived:false,reason:'no-intimacy',line:'none',windowDate:window.date,conceivedDate:null};
     // The story already rolled for a scene in this window (and it did not take): the test reads that same result, never a second roll
     if (storyJudged(data,chat,chatId,persona,window.date,messageDates)) return {eligible:true,conceived:false,reason:'story-judged',line:'none',windowDate:window.date,conceivedDate:null};
-    if (intimacy!==true && !storyIntimacy(data,chat,chatId,persona,window.date,messageDates)) return {eligible:false,conceived:false,reason:'ask-intimacy',windowDate:window.date};
+    if (intimacy!==true && !storyIntimacy(data,chat,chatId,persona,window.date,messageDates,cycle.pregnancy?.intimacyWords)) return {eligible:false,conceived:false,reason:'ask-intimacy',windowDate:window.date};
     // A fertile day more than 12 weeks back (long ABO or custom rounds) is not a recent chance: one line, nothing saved
     if (since>84) return {eligible:true,conceived:false,reason:'no-recent',line:'none',windowDate:window.date,conceivedDate:null};
     const result=evaluatePregnancy(cycle,{date:window.date,id:`${chatId}:${persona}:${window.date}`});
@@ -143,6 +143,43 @@ export function tryManualPregnancy(data,chat,chatId,persona,cycle,settings,date,
     return {...result,line:!result.conceived?'none':since<14?'faint':'clear',windowDate:window.date,conceivedDate:result.conceived?window.date:null,saved:save,...(changed?{changed:true}:{})};
 }
 
+// Only a clear named recipient can override the single-profile legacy behavior.
+// 孕期意外：打开后每一胎只判一次；抽中就在孕 6 到 12 周之间定一个日子，剧情到那天才发生。
+// info.pregnancy 是当天的精确孕龄；没有精确孕龄（只按月登记）或已过 12 周时不安排。
+function unit(...parts) {
+    let hash=2166136261;
+    for (const ch of JSON.stringify(parts)) {hash^=ch.codePointAt(0);hash=Math.imul(hash,16777619)>>>0;}
+    return hash/4294967296;
+}
+export function pregnancyLossPlan(cycle,info,identity,date) {
+    const loss=cycle?.pregnancy?.loss,p=info?.pregnancy;
+    if (loss?.enabled!==true || !identity || !validDate(date) || p?.ageKind!=='exact' || !Number.isInteger(p.weeks) || !Number.isInteger(p.days)) return null;
+    const chance=typeof loss.probability==='number' && Number.isFinite(loss.probability) ? Math.min(1,Math.max(0,loss.probability)) : DEFAULT_LOSS_PROBABILITY;
+    const seed=typeof cycle.seed==='string' ? cycle.seed : 'ruchang';
+    if (!(unit(seed,'loss',identity)<chance)) return null;
+    const gestation=p.weeks*7+p.days,day=42+Math.floor(unit(seed,'loss-day',identity)*42);
+    const lossDate=addDays(date,day-gestation);
+    // 登记时已超过 12 周：这一胎不再安排（已过那天才打开开关的情况由宿主按“是否预告过”处理）
+    if (gestation>=84 && day<=gestation) return null;
+    return validDate(lossDate) ? {date:lossDate,identity} : null;
+}
+const lossKey=(chatId,persona,identity)=>`${chatId}:${persona}:${identity}`;
+export function lossDismissed(data,chatId,persona,identity) { return (data.pregnancyLossDismissed||[]).includes(lossKey(chatId,persona,identity)); }
+// 预告过的意外：存下日子，返回那天（没预告过返回 null）
+export function lossAnnounced(data,chatId,persona,identity) {
+    const key=lossKey(chatId,persona,identity);
+    const hit=(data.pregnancyLossAnnounced||[]).find(x=>x && typeof x==='object' && x.key===key && validDate(x.date));
+    return hit ? hit.date : null;
+}
+export function announceLoss(data,chatId,persona,identity,date) {
+    const key=lossKey(chatId,persona,identity);
+    if(!validDate(date))return;
+    data.pregnancyLossAnnounced=[...(data.pregnancyLossAnnounced||[]).filter(x=>!x || typeof x!=='object' || x.key!==key),{key,date}];
+}
+export function dismissLoss(data,chatId,persona,identity) {
+    const key=lossKey(chatId,persona,identity);
+    if(!(data.pregnancyLossDismissed||[]).includes(key))data.pregnancyLossDismissed=[...(data.pregnancyLossDismissed||[]),key];
+}
 // Only a clear named recipient can override the single-profile legacy behavior.
 // Mentioning two participants does not identify who could become pregnant.
 export function pregnancyOpportunityOwner(message,names={}) {

@@ -80,7 +80,7 @@ test('特殊卡专属方案优先，切卡自动切换模式，改默认只影�
  assert.equal(Object.values(shared.ruchang.cycleBindings.cards).includes(abo),false);
 });
 
-test('专属卡在共享开启时也分开进度；跳过引导和旧用户不受影响；换人设各有默认',async()=>{
+test('专属卡在共享开启时也分开进度；跳过引导和旧用户不受影响；换人设也跟着同一套默认',async()=>{
  const {api,mk,go,shared,persona}=await host();
  const old=mk('old','a.png','2026-03-01');let s=go(old);
  assert.equal(s.cycleBinding.source,'none');assert.equal(s.cycle.length,28);
@@ -97,7 +97,8 @@ test('专属卡在共享开启时也分开进度；跳过引导和旧用户不�
  const special=api.saveCycleScheme('专属',undefined,'user');api.setCardCycleScheme(special);s=api.getState();
  assert.equal(s.cycleSchemeShared,false);assert.equal(s.cycle.anchorDate,null);
  api.updateCycle({anchorDate:'2026-02-25'});s=go(x);assert.equal(s.cycle.anchorDate,'2026-02-20');
- persona.setAvatar('bob');s=go(x);assert.equal(s.cycleBinding.defaultId,null);
+ // 0.1.38：“我的默认”只有一套，换了人设也跟着它
+ persona.setAvatar('bob');s=go(x);assert.equal(s.cycleBinding.defaultName,'我的默认','another persona follows the same default');
  persona.setAvatar('alice');s=go(x);assert.equal(s.cycleBinding.defaultName,'我的默认');
 });
 

@@ -83,7 +83,12 @@ export function cycleSchemeSnapshot(cycle,startMonth=4,mode=undefined) {
         discovery:text(c.discovery)||'random',discoveryText:text(c.discoveryText),discoveryTexts:strings(c.discoveryTexts,DISCOVERY),
         // Older schemes have no switch and leave the target's choice untouched; an explicit false is kept.
         pregnancy:{...(typeof p.enabled==='boolean'?{enabled:p.enabled}:{}),mode:p.mode==='fixed'?'fixed':'phase',probability:num(p.probability,0.2),
-            phaseProbabilities:numeric(p.phaseProbabilities,PHASES),stageDescriptions:strings(p.stageDescriptions,STAGES)},
+            phaseProbabilities:numeric(p.phaseProbabilities,PHASES),stageDescriptions:strings(p.stageDescriptions,STAGES),
+            // 0.1.38：避孕措施、措施后剩下的比例、另加的亲密说法、孕期意外；旧方案没有这些就不写，套用时不动对方的选择
+            ...(typeof p.protection==='boolean'?{protection:p.protection}:{}),
+            ...(typeof p.protectedRate==='number'&&Number.isFinite(p.protectedRate)?{protectedRate:Math.min(1,Math.max(0,p.protectedRate))}:{}),
+            ...(Array.isArray(p.intimacyWords)?{intimacyWords:p.intimacyWords.filter(x=>typeof x==='string').slice(0,30)}:{}),
+            ...(record(p.loss)===p.loss&&p.loss?{loss:{enabled:p.loss.enabled===true,probability:num(p.loss.probability,0.1),text:text(p.loss.text)}}:{})},
         lactationStartMonth:Number.isInteger(startMonth)&&startMonth>=0&&startMonth<=10?startMonth:4,
     };
 }

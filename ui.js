@@ -1,10 +1,10 @@
 // 潮汐月信 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.37';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.38';
 // 命名空间读取可选导出（如 DEFAULT_LACTATION_DESCRIPTION）：周期模块未提供时不影响加载
-import * as cycleModule from './cycle.js?v=0.1.37';
+import * as cycleModule from './cycle.js?v=0.1.38';
 // 命名空间导入：主线的 sceneWeatherPeople 只用于显示分组；缺失时按各人原地区分组。
 // hasSeparateOutdoorScenes(people) 判断这一批人是否确认异地；缺失时只按真实地区保守判断
-import * as weatherContext from './weather-context.js?v=0.1.37';
+import * as weatherContext from './weather-context.js?v=0.1.38';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -190,6 +190,13 @@ const MODULES = [
 ];
 // 更新日志：随插件内置，离线可看；新版本在最前，每版几句用户能懂的话
 export const CHANGELOG = [
+    ['0.1.38', [
+        '怀孕卡上多了“做了避孕措施”开关：戴套、不内射都算，开着时剧情和验孕棒都只按剩下的一成算，这个比例在细调里能改，填 0 就绝对不会怀。剧情里明写戴套、射在外面的，这次不算。',
+        '细调里可以加自己卡里常用的亲密说法，并写明了验孕棒怎么算。',
+        '“结束孕期”多了“意外失去了宝宝”；细调里可以打开“允许孕期意外”，每一胎在孕 6 到 12 周之间判一次，抽中会提前写出日子，剧情到那天才发生，不想要可以撤销。意外的经过可以自己写。',
+        '宝宝出生后不用再手动填经期：产后约 6 周、意外后约 3 周，周期会自动恢复。过了预产期会轻轻问一句宝宝出生了没有。',
+        '“我的默认”只有一套了：换了人设、换了卡都跟着它，个别卡想不一样再单独选。',
+    ]],
     ['0.1.37', [
         '“读取记忆插件”下面写明了什么时候开：装了会记录场景的记忆插件就打开，没装开着也没影响，不会多花钱。',
         '“智能识别”写明是可选的兜底：平时不用开，剧情日期或天气经常认错时再打开，可以填一个便宜的副 API。',
@@ -2444,7 +2451,7 @@ export function mountUI(api) {
         let chance = null;
         try { chance = pregnancyChance({ ...C(), pregnancy: { ...preg, probability: pProb } }, state?.storyDate ?? null); } catch (err) { report('计算当前概率', err); }
         if (!chance || chance.probability == null) return mode === 'phase' ? '当前概率：缺少剧情日期，无法按阶段计算' : '';
-        return `当前概率 ${pct1(chance.probability)}%${mode === 'phase' && chance.phase ? `（${phaseNameOf(chance.phase)}）` : ''} · ${PREG_MODE_LABELS[mode]}`;
+        return `当前概率 ${pct1(chance.probability)}%${mode === 'phase' && chance.phase ? `（${phaseNameOf(chance.phase)}）` : ''} · ${PREG_MODE_LABELS[mode]}${chance.protected ? ' · 做了措施' : ''}`;
     }
     // 验孕棒看的是最近的易孕日，不是今天：按阶段判定时另写一行它用的那天和概率，免得和“今天”的数对不上
     function pregTestNow(preg, pProb) {
@@ -2687,7 +2694,7 @@ export function mountUI(api) {
             out.push(el('div', { class: 'rc-card rc-sum rc-postpartum' },
                 el('div', { class: 'rc-big', text: str(info?.phaseName) || '产后' }),
                 str(info?.description) ? el('div', { class: 'rc-preg-desc', text: str(info.description) }) : null,
-                el('small', { class: 'rc-hint', text: '新的经期来了，在下面填开始日（出生当天或之后），周期就恢复推算。' })));
+                el('small', { class: 'rc-hint', text: info?.loss ? '恢复期过后（约 3 周）周期会自动恢复；新的经期来了也可以在下面直接填开始日。' : '产后约 6 周周期会自动恢复；新的经期来了也可以在下面填开始日（出生当天或之后）。' })));
         } else if (info) {
             // 当前阶段 + 下一个阶段及月日；开始日期在下面直接改，不在这里重复
             const next = str(info.nextPhaseName) && toDays(info.nextPhaseDate) != null
@@ -2803,7 +2810,7 @@ export function mountUI(api) {
                 testableDate: r.testableDate || null, conceivedDate: r.conceivedDate || null, windowDate: r.windowDate || null, saved: r.saved !== false, intimacy: opts.intimacy, changed: r.changed === true,
                 at: opts.commit ? 0 : Date.now(), date, scope, owner } : null;
         });
-        const now = !preg.enabled ? '' : special ? `当前概率 ${pct1(pProb)}% · ${PREG_MODE_LABELS.fixed}` : pregNow(preg, pProb);
+        const now = !preg.enabled ? '' : special ? `当前概率 ${pct1(preg.protection === true ? pProb * protRate(preg) : pProb)}% · ${PREG_MODE_LABELS.fixed}${preg.protection === true ? ' · 做了措施' : ''}` : pregNow(preg, pProb);
         const testNow = !preg.enabled || special ? '' : pregTestNow(preg, pProb);
         const tune = special
             ? field('怀孕概率%', el('input', { class: 'rc-input rc-num', type: 'number', min: '0', max: '100', inputmode: 'numeric', value: toPct(pProb), onchange: e => setPreg({ probability: fromPct(e.target.value) }) }), 'rc-preg-prob')
@@ -2814,6 +2821,8 @@ export function mountUI(api) {
                 el('small', { class: 'rc-hint rc-preg-rule', text: '识别到相关情节才判定，同一剧情日不叠加。' }),
                 now ? el('div', { class: 'rc-preg-now', role: 'status', text: now }) : null,
                 testNow ? el('small', { class: 'rc-hint rc-preg-testnow', text: testNow }) : null,
+                // 避孕措施：一个开关，跟着这份档案和方案走；开着时剧情自动判定和验孕棒都只按剩下的比例算
+                toggle('做了避孕措施', preg.protection === true, v => setPreg({ protection: v }), `戴套、不内射都算；开着时概率只剩 ${pct1(protRate(preg))}%。`),
                 // 验孕棒单独一行，结果紧跟其下；“已经怀孕”是直接登记，放在结果下面，不和验孕结果并排
                 el('div', { class: 'rc-row rc-center rc-preg-try' },
                     btn('验孕棒', () => tryPreg(), 'rc-ghost')),
@@ -2821,8 +2830,48 @@ export function mountUI(api) {
                 ui.pregReg ? pregRegBlock(story, '已经怀孕') : el('div', { class: 'rc-row rc-end rc-preg-known' }, pregRegBtn('已经怀孕？直接登记', null, 'rc-link')),
                 // 谁先发现常显；只有概率细调收起
                 discoveryBlock(c),
-                pregTune([tune]),
+                pregTune([tune, protRateField(preg, setPreg), intimacyWordsBox(preg, setPreg), lossBlock(preg, setPreg), pregRules()]),
             ] : null);
+    }
+    // ---------- 0.1.38：避孕措施、另加的亲密说法、孕期意外、验孕棒怎么算 ----------
+    function protRate(preg) { return typeof cycleModule.protectedRate === 'function' ? cycleModule.protectedRate(preg) : 0.1; }
+    function protRateField(preg, setPreg) {
+        return field('做了措施后概率剩%', el('input', { class: 'rc-input rc-num', type: 'number', min: '0', max: '100', step: '1', inputmode: 'numeric', value: String(Math.round(protRate(preg) * 100)),
+            onchange: e => setPreg({ protectedRate: fromPct(e.target.value) }) }), 'rc-preg-prob rc-preg-protrate');
+    }
+    function intimacyWordsBox(preg, setPreg) {
+        const words = typeof cycleModule.intimacyWordsOf === 'function' ? cycleModule.intimacyWordsOf(preg.intimacyWords) : [];
+        return el('div', { class: 'rc-preg-words' },
+            el('div', { class: 'rc-sub', text: '另外算作发生了关系的说法' }),
+            labeled(el('textarea', { class: 'rc-input rc-desc-input', rows: '2', maxlength: '400', placeholder: '每行一个', value: words.join('\n'),
+                onchange: e => setPreg({ intimacyWords: cycleModule.intimacyWordsOf?.(e.target.value) || [] }) }), '另外算作发生了关系的说法'),
+            el('small', { class: 'rc-hint', text: '已内置：我们发生了关系、我们做了爱。对白、回忆、梦和“如果”里的不算。' }));
+    }
+    // 孕期意外：默认关；打开后每一胎在孕早期判一次，抽中就定好日子，剧情到那天才发生
+    function lossBlock(preg, setPreg) {
+        const loss = preg.loss && typeof preg.loss === 'object' ? preg.loss : {};
+        const on = loss.enabled === true;
+        const prob = typeof loss.probability === 'number' && Number.isFinite(loss.probability) ? loss.probability : (cycleModule.DEFAULT_LOSS_PROBABILITY ?? 0.1);
+        const setLoss = patch => setPreg({ loss: { enabled: on, probability: prob, text: str(loss.text), ...patch } });
+        return el('div', { class: 'rc-preg-loss' },
+            toggle('允许孕期意外', on, v => setLoss({ enabled: v }), on ? '每一胎在孕 6 到 12 周之间判一次；抽中了会提前写出日子，剧情到那天才发生。' : null),
+            on ? [
+                field('意外概率%', el('input', { class: 'rc-input rc-num', type: 'number', min: '0', max: '100', step: '1', inputmode: 'numeric', value: String(Math.round(prob * 100)),
+                    onchange: e => setLoss({ probability: fromPct(e.target.value) }) }), 'rc-preg-prob'),
+                lossTextBox(loss, setLoss),
+            ] : null);
+    }
+    function lossTextBox(loss, setLoss) {
+        return el('div', { class: 'rc-preg-losstext' },
+            el('div', { class: 'rc-sub', text: '意外的经过' }),
+            labeled(el('textarea', { class: 'rc-input rc-desc-input', rows: '2', maxlength: '160', placeholder: cycleModule.DEFAULT_LOSS_TEXT || '', value: str(loss.text),
+                onchange: e => setLoss({ text: String(e.target.value || '').trim().slice(0, 160) }) }), '意外的经过'),
+            el('small', { class: 'rc-hint', text: '那天起和恢复期里会告诉角色；留空用默认。' }));
+    }
+    function pregRules() {
+        return el('div', { class: 'rc-preg-rules' },
+            el('div', { class: 'rc-sub', text: '验孕棒怎么算' }),
+            el('small', { class: 'rc-hint', text: '看最近一次最容易怀上的那天（常规是排卵日）；那天之后第 10 天起能测，10 到 13 天是淡淡两条线，14 天起是两条线；12 周以前的不再算。亲密戏只认那天前 5 天到后 1 天；剧情已自动判过的照那次结果。概率只给你看，不告诉角色。' }));
     }
     // ---------- 自定义周期（仅进阶模式） ----------
     // 写入整份规范化档案（含按阶段天数算出的 length）；执行时才读最新状态，连续修改不互相覆盖
@@ -2900,7 +2949,7 @@ export function mountUI(api) {
             out.push(el('div', { class: 'rc-card rc-sum rc-postpartum' },
                 el('div', { class: 'rc-big', text: str(info?.phaseName) || '产后' }),
                 str(info?.description) ? el('div', { class: 'rc-preg-desc', text: str(info.description) }) : null,
-                el('small', { class: 'rc-hint', text: `新一轮开始时，在下面填${first}开始日，周期就恢复推算。` })));
+                el('small', { class: 'rc-hint', text: `${info?.loss ? '恢复期过后（约 3 周）' : '产后约 6 周'}会自动恢复；新一轮开始时也可以在下面填${first}开始日。` })));
         } else if (live) {
             const next = str(live.nextPhaseName) && toDays(live.nextPhaseDate) != null ? `下一阶段 ${str(live.nextPhaseName)} · ${shortDate(live.nextPhaseDate)}` : '';
             const day = [Number.isFinite(live.phaseDay) ? `本阶段第${live.phaseDay}天` : '', Number.isFinite(live.day) && Number.isFinite(live.length) ? `一轮第${live.day}/${live.length}天` : ''].filter(Boolean).join(' · ');
@@ -2988,7 +3037,7 @@ export function mountUI(api) {
             out.push(el('div', { class: 'rc-card rc-sum rc-postpartum' },
                 el('div', { class: 'rc-big', text: str(info?.phaseName) || '产后' }),
                 str(info?.description) ? el('div', { class: 'rc-preg-desc', text: str(info.description) }) : null,
-                (prof && stages.length) || withPeriod ? el('small', { class: 'rc-hint', text: '新一轮开始时，在下面填开始日，周期就恢复推算。' }) : null));
+                (prof && stages.length) || withPeriod ? el('small', { class: 'rc-hint', text: `${info?.loss ? '恢复期过后（约 3 周）' : '产后约 6 周'}会自动恢复；新一轮开始时也可以在下面填开始日。` }) : null));
         } else {
             const special = live?.phase === 'special';
             const lines = [];
@@ -3351,7 +3400,17 @@ export function mountUI(api) {
                 str(p.baby) ? el('div', { class: 'rc-preg-baby' }, el('span', { class: 'rc-preg-baby-k', text: '宝宝' }), el('span', { text: str(p.baby) })) : null,
                 // 只识别到年份季节等、缺完整日期：宿主给的是最近一次进度，不当作今天
                 p.lastKnown === true ? el('small', { class: 'rc-hint rc-preg-last', text: '还缺完整日期，显示上次记录。' }) : null,
-                p.lastKnown === true && !story ? el('div', { class: 'rc-row' }, btn('去设剧情日', goStory, 'rc-ghost')) : null));
+                p.lastKnown === true && !story ? el('div', { class: 'rc-row' }, btn('去设剧情日', goStory, 'rc-ghost')) : null,
+                // 过了预产期：轻轻问一句，不替玩家决定；“还没有”这次打开不再问
+                due && left < 0 && typeof api.endPregnancy === 'function' && ui.dueLater !== due ? el('div', { class: 'rc-preg-overdue', role: 'group', 'aria-label': '预产期过了' },
+                    el('span', { class: 'rc-preg-result', text: `预产期过了${-left}天，宝宝出生了吗？` }),
+                    el('div', { class: 'rc-row rc-end' },
+                        btn('还没有', () => { ui.dueLater = due; refresh(); }, 'rc-ghost'),
+                        btn('出生了', () => actC(async () => { ui.pregResult = null; await api.endPregnancy('birth'); }, '宝宝出生了'), 'rc-primary'))) : null,
+                // 上帝视角：安排好的孕期意外提前写出日子，角色不知道；不想要可以撤销
+                toDays(preg.lossPlan?.date) != null ? el('div', { class: 'rc-preg-lossplan', role: 'status' },
+                    el('small', { class: 'rc-hint rc-warn', text: `这一胎会在${derivedDate(preg.lossPlan.date)}发生意外（角色不知道）。` }),
+                    typeof api.dismissPregnancyLoss === 'function' ? btn('撤销这次意外', () => actC(async () => { await api.dismissPregnancyLoss(); }, '已撤销这次意外'), 'rc-link') : null) : null));
         } else if (preg.story && !preg.registration && !preg.conceivedDate) {
             // 剧情里已孕但还没有剧情日：照样显示已怀孕，不催填孕周
             out.push(el('div', { class: 'rc-card rc-preg-sum', 'data-age': 'unknown' },
@@ -3373,7 +3432,7 @@ export function mountUI(api) {
             ui.pregResult = null; ui.pregEnd = false; ui.pregReg = null;
             if (hasEnd) await api.endPregnancy(kind);
             else await api.updateCycle({ pregnancy: { ...preg, conceivedDate: null } });
-        }, kind === 'birth' ? '宝宝出生了' : '已撤销孕期');
+        }, kind === 'birth' ? '宝宝出生了' : kind === 'loss' ? '已记下' : '已撤销孕期');
         const lact = p ? lactationBlock(c, true) : null;
         // 出生须有剧情日；无日期只能撤销
         const canBirth = !!(p && story && hasEnd);
@@ -3386,10 +3445,11 @@ export function mountUI(api) {
             preg.conceivedDate ? el('div', { class: 'rc-preg-on', text: `受孕 ${derivedDate(preg.conceivedDate) || preg.conceivedDate}` }) : null,
             ui.pregEnd
                 ? el('div', { class: 'rc-confirm rc-preg-end', role: 'group', 'aria-label': '结束孕期' },
-                    el('span', { text: canBirth ? '是宝宝出生了，还是撤销这次孕期？撤销会当作没有怀过。' : '撤销后当作没有怀过，周期恢复推算。' }),
+                    el('span', { text: canBirth ? '宝宝出生了、意外失去了宝宝，还是撤销这次孕期？撤销会当作没有怀过。' : '撤销后当作没有怀过，周期恢复推算。' }),
                     el('div', { class: 'rc-row rc-end' },
                         btn('取消', () => { ui.pregEnd = false; refresh(); }, 'rc-ghost'),
                         btn('撤销孕期', () => end('cancel'), 'rc-danger'),
+                        canBirth ? btn('意外失去了宝宝', () => end('loss'), 'rc-ghost') : null,
                         canBirth ? btn('宝宝出生了', () => end('birth'), 'rc-primary') : null))
                 : ui.pregReg ? pregRegBlock(story, '校准孕期')
                     : el('div', { class: 'rc-row rc-end rc-preg-acts' },
@@ -3424,6 +3484,8 @@ export function mountUI(api) {
             if (prof) cycleStages = specialStagesCard(c, kind, prof, -1, preg);
         }
         if (cycleStages) out.push(el('div', { class: 'rc-card rc-preg-cycle' }, foldAs('preg-cycle-stages', '周期阶段', cycleStages)));
+        // 孕期里也能改孕期意外的开关、概率和经过
+        out.push(el('div', { class: 'rc-card rc-preg-cycle rc-preg-lossfold' }, foldAs('preg-loss', '孕期意外', lossBlock(preg, setPreg))));
         return out;
     }
     // 谁先发现：内嵌单选；自定义时一行可编辑，失焦保存
@@ -3519,7 +3581,7 @@ export function mountUI(api) {
     function pregTune(body) {
         const key = 'preg-tune', open = ui.folds.has(key);
         const d = el('details', { class: 'rc-fold rc-preg-tune', open },
-            el('summary', { text: '细调概率' }),
+            el('summary', { text: '细调' }),
             el('div', { class: 'rc-fold-body' }, body));
         d.addEventListener('toggle', () => { if (d.open) ui.folds.add(key); else ui.folds.delete(key); });
         return d;
