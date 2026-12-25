@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {addDays} from '../timeline.js';
-import {pregnancyChance,isPregnancyOpportunity,buildInjection} from '../cycle.js';
+import {pregnancyChance,isPregnancyOpportunity,buildInjection,intimacyOf,DEFAULT_INTIMACY_WORDS} from '../cycle.js';
 import {pregnancyLossPlan,tryManualPregnancy} from '../pregnancy.js';
 import {cycleSchemeSnapshot} from '../cycle-schemes.js';
 
@@ -52,6 +52,21 @@ test('0.1.38 另加的亲密说法：在旁白里出现就算，对白和“如�
  const snap=cycleSchemeSnapshot({pregnancy:{enabled:true,protection:true,protectedRate:0.2,intimacyWords:['一夜缠绵'],loss:{enabled:true,probability:0.3,text:'摔了一跤'}}});
  assert.deepEqual([snap.pregnancy.protection,snap.pregnancy.protectedRate,snap.pregnancy.intimacyWords,snap.pregnancy.loss],[true,0.2,['一夜缠绵'],{enabled:true,probability:0.3,text:'摔了一跤'}]);
  assert.equal(Object.hasOwn(cycleSchemeSnapshot({pregnancy:{enabled:true}}).pregnancy,'protection'),false,'old schemes stay untouched');
+});
+
+test('0.1.39 内置说法可以改：没改过用更宽的内置认法；改过就只认玩家的清单，删掉的内置说法不再算',()=>{
+ assert.deepEqual(intimacyOf({}),{builtin:true,words:[]});
+ assert.ok(DEFAULT_INTIMACY_WORDS.includes('我们做了爱'));
+ const mine=intimacyOf({intimacyList:['一夜缠绵']});
+ assert.deepEqual(mine,{builtin:false,words:['一夜缠绵']});
+ assert.equal(isPregnancyOpportunity('我们做了爱。',mine.words,mine.builtin),false,'a removed built-in phrase no longer counts');
+ assert.equal(isPregnancyOpportunity('他们一夜缠绵。',mine.words,mine.builtin),true);
+ assert.equal(isPregnancyOpportunity('刚刚我和你做了爱。'),true,'untouched: the wider built-in reading still works');
+ assert.deepEqual(intimacyOf({intimacyList:null,intimacyWords:['一夜缠绵']}),{builtin:true,words:['一夜缠绵']},'null means back to default');
+ const r=tryManualPregnancy({},[{mes:'我们做了爱。',is_user:true,send_date:'a'}],'c','p',{...regular,pregnancy:{enabled:true,mode:'fixed',probability:1,intimacyList:['一夜缠绵']}},{enabled:true,cycleEnabled:true},'2026-01-28');
+ assert.equal(r.reason,'ask-intimacy','the test asks once the phrase is not on the list');
+ assert.deepEqual(cycleSchemeSnapshot({pregnancy:{intimacyList:['一夜缠绵']}}).pregnancy.intimacyList,['一夜缠绵'],'schemes carry the list');
+ assert.equal(cycleSchemeSnapshot({pregnancy:{intimacyList:null}}).pregnancy.intimacyList,null,'a scheme on the default clears a card that had its own list');
 });
 
 test('0.1.38 孕期意外：每一胎只判一次，日子落在孕 6 到 12 周且固定不变；关着或 0% 不安排；只按月登记的不安排',()=>{

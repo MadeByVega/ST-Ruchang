@@ -463,7 +463,8 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 .rc-root .rc-model-more { align-self: flex-start; }
 .rc-period-pref { display: flex; flex-direction: column; gap: 4px; }
 /* 怀孕：开启后首行显示当前概率，规则一行 */
-.rc-preg-now { font-weight: 600; }
+.rc-preg-now { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; row-gap: 2px; font-weight: 600; }
+.rc-preg-now > .rc-preg-testnow { font-weight: normal; font-size: 0.9em; color: var(--rc-muted); }
 .rc-preg-rule { line-height: 1.35; }
 .rc-date-src { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
 .rc-date-src .rc-row { gap: 6px; }
@@ -625,6 +626,18 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 .rc-preg-ask { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .rc-preg-ask > .rc-preg-result { white-space: normal; }
 .rc-preg-known { margin-top: -4px; }
+/* 验孕棒和“怎么算”同一行；说明竖着一条一条列 */
+.rc-root .rc-preg-try > .rc-btn.rc-preg-howbtn { flex: 0 0 auto; min-height: 0; padding: 4px 6px; }
+.rc-preg-rules { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border-radius: 10px; background: var(--rc-soft); }
+.rc-preg-rule-list { display: grid; grid-template-columns: max-content 1fr; column-gap: 12px; row-gap: 3px; font-size: 0.92em; }
+.rc-preg-rule-row { display: contents; }
+.rc-preg-rule-k { color: var(--rc-accent); white-space: nowrap; }
+.rc-preg-rule-v { min-width: 0; overflow-wrap: anywhere; }
+/* 不常改的各收成一行，彼此用虚线隔开 */
+.rc-preg-folds { display: flex; flex-direction: column; border-top: 1px solid var(--rc-line); padding-top: 2px; }
+.rc-preg-folds > .rc-tell-fold + .rc-tell-fold { border-top: 1px dashed var(--rc-line); }
+.rc-preg-phase-reset { margin-top: -4px; }
+.rc-root textarea.rc-words-input { line-height: 1.45; }
 .rc-stick { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: flex-end; width: 46px; height: 14px; padding: 0 6px 0 4px; box-sizing: border-box; border-radius: 7px; background: var(--rc-soft); border: 1px solid var(--rc-line); }
 .rc-stick-win { display: flex; align-items: center; gap: 5px; height: 8px; padding: 0 4px; border-radius: 2px; background: var(--rc-bg); }
 .rc-stick i { display: block; width: 2px; height: 8px; border-radius: 1px; background: var(--rc-period); }

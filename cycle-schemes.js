@@ -88,6 +88,7 @@ export function cycleSchemeSnapshot(cycle,startMonth=4,mode=undefined) {
             ...(typeof p.protection==='boolean'?{protection:p.protection}:{}),
             ...(typeof p.protectedRate==='number'&&Number.isFinite(p.protectedRate)?{protectedRate:Math.min(1,Math.max(0,p.protectedRate))}:{}),
             ...(Array.isArray(p.intimacyWords)?{intimacyWords:p.intimacyWords.filter(x=>typeof x==='string').slice(0,30)}:{}),
+            ...(Array.isArray(p.intimacyList)?{intimacyList:p.intimacyList.filter(x=>typeof x==='string').slice(0,30)}:p.intimacyList===null?{intimacyList:null}:{}),
             ...(record(p.loss)===p.loss&&p.loss?{loss:{enabled:p.loss.enabled===true,probability:num(p.loss.probability,0.1),text:text(p.loss.text)}}:{})},
         lactationStartMonth:Number.isInteger(startMonth)&&startMonth>=0&&startMonth<=10?startMonth:4,
     };

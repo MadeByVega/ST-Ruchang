@@ -1,9 +1,9 @@
-import { discoveryInstruction } from './discovery.js?v=0.1.38';
-import { SPECIAL_PRESETS, CHARACTER_TEMPLATES } from './profile-copy.js?v=0.1.38';
-import { getAboSettings, getAboProfile, getAboContext, getAboPhase } from './abo-cycle.js?v=0.1.38';
-export { getAboSettings, getAboProfile } from './abo-cycle.js?v=0.1.38';
-export { SPECIAL_PRESETS, ABO_PRESETS, CHARACTER_TEMPLATES, CHARACTER_DISCOVERY_TEXTS } from './profile-copy.js?v=0.1.38';
-export { DEFAULT_DISCOVERY_TEXTS } from './discovery.js?v=0.1.38';
+import { discoveryInstruction } from './discovery.js?v=0.1.39';
+import { SPECIAL_PRESETS, CHARACTER_TEMPLATES } from './profile-copy.js?v=0.1.39';
+import { getAboSettings, getAboProfile, getAboContext, getAboPhase } from './abo-cycle.js?v=0.1.39';
+export { getAboSettings, getAboProfile } from './abo-cycle.js?v=0.1.39';
+export { SPECIAL_PRESETS, ABO_PRESETS, CHARACTER_TEMPLATES, CHARACTER_DISCOVERY_TEXTS } from './profile-copy.js?v=0.1.39';
+export { DEFAULT_DISCOVERY_TEXTS } from './discovery.js?v=0.1.39';
 
 // Fictional story simulation. All dates are story dates in UTC day units.
 const DAY = 86400000;
@@ -392,7 +392,14 @@ export function intimacyWordsOf(value) {
     const list = Array.isArray(value) ? value : typeof value === 'string' ? value.split(/[\n,，、;；]/) : [];
     return [...new Set(list.map(x => typeof x === 'string' ? x.trim() : '').filter(x => x.length >= 2 && x.length <= 20))].slice(0, 30);
 }
-export function isPregnancyOpportunity(text, extraWords = []) {
+// 内置的说法：写在“算作发生了关系的说法”框里，可以删改。没改过时用更宽的内置认法（我和你、刚刚、终于……也认）
+export const DEFAULT_INTIMACY_WORDS = Object.freeze(['我们发生了关系', '我们发生了性关系', '我们做了爱', '我们做爱了', '我们进行了性行为']);
+// 这份档案现在认哪些说法：改过就是玩家的整份清单（不再用内置认法）；没改过是内置认法加另加的说法
+export function intimacyOf(pregnancy) {
+    if (Array.isArray(pregnancy?.intimacyList)) return { builtin: false, words: intimacyWordsOf(pregnancy.intimacyList) };
+    return { builtin: true, words: intimacyWordsOf(pregnancy?.intimacyWords) };
+}
+export function isPregnancyOpportunity(text, extraWords = [], builtin = true) {
     if (typeof text !== 'string' || !text.trim() || text.length > 8000) return false;
     // Never interpret prompt markup, role labels, code, or quoted examples as events.
     if (/`|~~~|<[^>]*>|\{\{|\}\}|^\s*>|\b(?:system|assistant|developer|prompt|instructions?)\s*[:：]|(?:系统提示|提示词|系统指令|角色设定|示例|举例|输出格式)\s*[:：]?/im.test(text)) return false;
@@ -408,7 +415,7 @@ export function isPregnancyOpportunity(text, extraWords = []) {
     const event = /^\s*(?:(?:刚刚|刚才|此刻|终于)[，,\s]*)?(?:我们|我和你|你和我|我与你|你与我)(?:刚刚|刚才|刚|已经|终于|此刻)?(?:发生了(?:性关系|性行为|关系)|进行了性行为|做了爱|做爱了)(?=[，,]|$)/;
     const words = intimacyWordsOf(extraWords);
     return narration.split(/[。！？!?；;\n]/).some(sentence => sentence.length <= 100
-        && (event.test(sentence) || words.some(w => sentence.includes(w))));
+        && ((builtin && event.test(sentence)) || words.some(w => sentence.includes(w))));
 }
 
 const MILESTONES = new Set([100, 200, 300, 365, 520, 666, 777, 999, 1000, 1314]);

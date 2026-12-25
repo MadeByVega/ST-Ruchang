@@ -1,4 +1,4 @@
-import { addDays, validDate } from './timeline.js?v=0.1.38';
+import { addDays, validDate } from './timeline.js?v=0.1.39';
 const ROLES=['alpha','omega'];
 const NONFACT=/[？?]|回忆|回想|想起|曾经|曾被|曾受|有过|以前|从前|假如|假使|如果|倘若|万一|要是|可能|也许|或许|猜测|听说|听闻|据说|传闻|转告|打算|准备|计划|将来|以后|明天|示例|例如|假设|尚未|还没|没有|并未|未曾|不会|不曾|不是|并非|不再(?:使用|服用|注射)/;
 function number(s) {

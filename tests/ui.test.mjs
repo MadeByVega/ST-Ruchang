@@ -475,7 +475,7 @@ test('pregnancy: auto judged by host after enabling; pregnancy test registers a 
     const prob = () => overlays(doc)[0].findAll(n => n.tagName === 'LABEL' && n.textContent.startsWith('怀孕概率%'))[0].findAll(n => n.tagName === 'INPUT')[0];
     assert.equal(prob().value, '20');
     assert.match(ov.textContent, /当前概率 20% · 固定/);
-    assert.ok(ov.findAll(n => n.tagName === 'SMALL' && n.textContent === '识别到相关情节才判定，同一剧情日不叠加。').length === 1, 'one short rule line');
+    assert.ok(byText(ov, '怎么算'), 'the rules sit next to the test');
     assert.equal(ov.findAll(n => n.tagName === 'SUMMARY' && ['试算', '验孕棒'].includes(n.textContent)).length, 0, 'pregnancy test is not folded');
     assert.equal(byText(ov, '试算一下'), undefined, 'old name gone');
     assert.doesNotMatch(ov.textContent, OUT_OF_STORY);
@@ -1409,14 +1409,14 @@ test('plain Chinese copy: tell-character modes, sharing, pregnancy wording', asy
     ui.open('cycle');
     let ov = overlays(doc)[0];
     assert.match(ov.textContent, /告诉角色会告诉/, 'one-line 告诉角色 row says it is on');
-    assert.ok(hasCls(ov.findAll(n => hasCls(n, 'rc-tell-v'))[0], 'rc-on'), 'and lights up');
+    assert.ok(hasCls(ov.findAll(n => n.attributes['data-tell'] === 'tell:cycle')[0].findAll(n => hasCls(n, 'rc-tell-v'))[0], 'rc-on'), 'and lights up');
     assert.doesNotMatch(ov.textContent, /写入方式|剧情模拟|健康/);
     assert.ok(labelInput(ov, '告诉角色周期'), 'one switch');
     assert.equal(byText(ov, '仅用户'), undefined, 'old wording gone');
     assert.ok(ov.findAll(n => hasCls(n, 'rc-preg')).length, 'pregnancy card');
     assert.equal(labelInput(ov, '允许怀孕情节').checked, true, 'existing data kept');
     assert.equal(labelInput(ov, '怀孕概率%').value, '15', 'probability from host');
-    assert.match(ov.textContent, /同一剧情日不叠加/);
+    assert.ok(byText(ov, '怎么算'), 'rules are one tap away');
     assert.doesNotMatch(ov.textContent, /同一剧情日重复判定/);
     tellOff(ov);
     await tick();
@@ -1976,11 +1976,11 @@ test('current profile: weather merges people at the same place with the same wea
     t2.ui.destroy();
 });
 
-test('ui.js imports cycle.js and weather-context.js with the 0.1.38 cache key', async () => {
+test('ui.js imports cycle.js and weather-context.js with the 0.1.39 cache key', async () => {
     const { readFile } = await import('node:fs/promises');
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
-    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.38'/);
-    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.38'/);
+    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.39'/);
+    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.39'/);
     assert.doesNotMatch(src, /\?v=0\.1\.(?:[6-9]|1[0123456])'/);
 });
 
@@ -3055,9 +3055,9 @@ test('0.1.8: cycle page has no native select; regularity, period preference and 
     assert.equal(ov().findAll(n => n.attributes['aria-label'] === '阶段描述').length, 4, 'four descriptions always editable');
     const fine = ov().findAll(x => x.tagName === 'SUMMARY' && x.parentNode && hasCls(x.parentNode, 'rc-preg-tune'))[0];
     assert.ok(fine && !('open' in fine.parentNode.attributes), 'probability fold collapsed by default');
-    assert.equal(fine.textContent, '细调', 'only the tuning is folded');
+    assert.match(fine.textContent, /^概率(按阶段|固定)$/, 'one line: 概率 and the current way');
     const who = byAria(ov(), '谁先发现');
-    assert.ok(who && !who.closest('rc-fold'), 'discovery always visible');
+    assert.ok(who && who.closest('rc-fold'), 'discovery is one folded line');
     assert.equal(ov().findAll(x => x.tagName === 'SUMMARY' && ['高级', '试算'].includes(x.textContent)).length, 0, 'no catch-all advanced fold, try not folded');
     ui.destroy();
 });
@@ -3077,15 +3077,21 @@ test('0.1.8: pregnancy off is just a switch; on shows current chance and one-lin
     c = card(overlays(doc)[0]);
     const now = c.findAll(n => hasCls(n, 'rc-preg-now'))[0];
     assert.ok(now && !now.closest('rc-fold'), 'current chance outside folds');
-    assert.equal(now.textContent, '当前概率 2%（经期） · 按阶段');
-    const rule = c.findAll(n => hasCls(n, 'rc-preg-rule'));
-    assert.equal(rule.length, 1, 'one rule line');
-    assert.equal(rule[0].textContent, '识别到相关情节才判定，同一剧情日不叠加。');
+    assert.equal(now.textContent, '当前概率 2%（经期） · 按阶段验孕棒看2月21日（排卵期）：30%', 'one line: today, then the day the test reads');
+    assert.equal(c.findAll(n => hasCls(n, 'rc-preg-rule')).length, 0, 'no rule paragraph on the card');
+    byText(c, '怎么算').dispatch('click');
+    c = card(overlays(doc)[0]);
+    const rules = c.findAll(n => hasCls(n, 'rc-preg-rule-row')).map(n => n.textContent);
+    assert.deepEqual(rules, ['不到 10 天太早，测不出', '第 10～13 天淡淡两条线，可能怀上了', '第 14 天起两条线，怀孕了', '没怀上一条线', '超过 12 周不再算这一轮'], 'rules listed one per row');
+    assert.ok(c.findAll(n => hasCls(n, 'rc-preg-rules'))[0].closest('rc-preg') && !c.findAll(n => hasCls(n, 'rc-preg-rules'))[0].closest('rc-fold'), 'right under the test button');
+    byText(c, '怎么算').dispatch('click');
+    c = card(overlays(doc)[0]);
+    assert.equal(c.findAll(n => hasCls(n, 'rc-preg-rules')).length, 0, 'tap again to hide');
     // 细调在折叠里；验孕棒直接可点，结果单行
     const tune = c.findAll(n => hasCls(n, 'rc-preg-tune'))[0];
     assert.ok(byAria(tune, '经期概率'), 'phase inputs in the same fold');
     assert.ok(byAria(tune, '判定方式'), 'mode switch in the same fold');
-    assert.ok(byAria(c, '谁先发现') && !byAria(c, '谁先发现').closest('rc-fold'), 'discovery outside the fold, always visible');
+    assert.ok(byAria(c, '谁先发现') && !byAria(c, '谁先发现').closest('rc-preg-tune'), 'discovery is not in the probability fold');
     assert.equal(tune.findAll(n => n.tagName === 'DETAILS').length, 0, 'no fold inside the fold');
     const tryBtn = byText(c, '验孕棒');
     assert.ok(tryBtn && !tryBtn.closest('rc-fold'), 'pregnancy test is directly visible');
@@ -3255,6 +3261,37 @@ test('0.1.36 an old caring / joined-in wording: 恢复默认模板 goes back to 
     assert.equal(Object.hasOwn(ann.templates || {}, 'care'), false);
     ui.destroy();
 });
+
+test('0.1.39 phrases box: the built-in phrases are in the box and editable; keeping them only adds, removing one saves a whole list; 恢复默认 clears', async () => {
+    const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; s.cycle.pregnancy = { enabled: true, mode: 'phase', probability: 0.2, conceivedDate: null }; });
+    ui.open('cycle');
+    const box = () => byAria(overlays(doc)[0], '算作发生了关系的说法');
+    assert.ok(box().closest('rc-fold'), 'one folded line');
+    assert.match(box().value, /^我们发生了关系\n/, 'built-in phrases shown');
+    assert.equal(byText(box().closest('rc-preg-words'), '恢复默认'), undefined, 'nothing to restore yet');
+    box().value = box().value + '\n一夜缠绵'; box().dispatch('change');
+    await tick();
+    let p = api.calls.at(-1)[1].pregnancy;
+    assert.deepEqual([p.intimacyList, p.intimacyWords], [null, ['一夜缠绵']], 'adding keeps the wider built-in reading');
+    box().value = '一夜缠绵\n释放在体内'; box().dispatch('change');
+    await tick();
+    p = api.calls.at(-1)[1].pregnancy;
+    assert.deepEqual([p.intimacyList, p.intimacyWords], [['一夜缠绵', '释放在体内'], []], 'removing built-ins saves the whole list');
+    assert.equal(box().value, '一夜缠绵\n释放在体内');
+    box().value = '   '; box().dispatch('change');
+    await tick();
+    p = api.calls.at(-1)[1].pregnancy;
+    assert.deepEqual([p.intimacyList, p.intimacyWords], [null, []], 'clearing goes back to default');
+    box().value = '一夜缠绵'; box().dispatch('change');
+    await tick();
+    byText(box().closest('rc-preg-words'), '恢复默认').dispatch('click');
+    await tick();
+    p = api.calls.at(-1)[1].pregnancy;
+    assert.deepEqual([p.intimacyList, p.intimacyWords], [null, []]);
+    ui.destroy();
+});
+
+
 test('0.1.12: one template box per item, never a preview copy beside it, across mode switches', async () => {
     const { doc, ui, api } = setup(s => { s.settings.onboardingDone = true; });
     ui.open('cycle');
@@ -4701,24 +4738,24 @@ test('0.1.13 discovery: one editable line for the chosen way, clear restores def
     // 未怀孕：当日概率、验孕棒、已经怀孕在外面；验孕棒单独一行，“已经怀孕？直接登记”在它下面；谁先发现常显，只有细调概率默认收起
     for (const t of ['验孕棒', '已经怀孕？直接登记']) assert.ok(byText(ov(), t) && !byText(ov(), t).closest('rc-fold'), t);
     const tryRow = ov().findAll(n => hasCls(n, 'rc-preg-try'))[0];
-    assert.deepEqual(tryRow.children.map(n => n.textContent), ['验孕棒'], 'the test stands alone');
+    assert.deepEqual(tryRow.children.map(n => n.textContent), ['验孕棒', '怎么算'], 'the test with its rules link');
     assert.ok(!byText(ov(), '已经怀孕？直接登记').closest('rc-preg-try') && hasCls(byText(ov(), '已经怀孕？直接登记'), 'rc-link'), 'registering is a quiet link below');
     assert.ok(!ov().findAll(n => hasCls(n, 'rc-preg-now'))[0].closest('rc-fold'), 'current chance outside');
     assert.equal(tune().attributes.open, undefined, 'collapsed by default');
-    assert.equal(tune().findAll(n => n.tagName === 'SUMMARY')[0].textContent, '细调');
-    assert.equal(byAria(tune(), '谁先发现'), undefined, 'discovery not in the fold');
-    assert.ok(!byAria(ov(), '谁先发现').closest('rc-fold'), 'discovery always visible');
+    assert.match(tune().findAll(n => n.tagName === 'SUMMARY')[0].textContent, /^概率(按阶段|固定)$/);
+    assert.equal(byAria(tune(), '谁先发现'), undefined, 'discovery not in the probability fold');
+    assert.ok(byAria(ov(), '谁先发现').closest('rc-fold'), 'discovery is its own folded line');
     assert.equal(boxes().length, 0, 'random: no boxes');
     byText(byAria(ov(), '谁先发现'), '角色').dispatch('click');
     await tick();
     assert.deepEqual(api.calls.at(-1), ['updateCycle', { discovery: 'partner' }]);
     assert.equal(byText(byAria(ov(), '谁先发现'), '角色').getAttribute('aria-checked'), 'true', 'current way shown');
-    assert.ok(!boxes()[0].closest('rc-fold'), 'its line is visible');
+    assert.ok(boxes()[0].closest('rc-fold') === byAria(ov(), '谁先发现').closest('rc-fold'), 'its line sits with the choice');
     // 已经怀孕的登记表单展开在下一行，按钮行不变
     byText(ov(), '已经怀孕？直接登记').dispatch('click');
     const reg = ov().findAll(n => hasCls(n, 'rc-preg-reg'))[0];
     assert.ok(reg && !reg.closest('rc-preg-try'), 'form below the button row');
-    assert.deepEqual(ov().findAll(n => hasCls(n, 'rc-preg-try'))[0].children.map(n => n.textContent), ['验孕棒']);
+    assert.deepEqual(ov().findAll(n => hasCls(n, 'rc-preg-try'))[0].children.map(n => n.textContent), ['验孕棒', '怎么算']);
     byText(reg, '取消').dispatch('click');
     assert.equal(boxes().length, 1, 'only one line');
     assert.equal(boxes()[0].value, DEFAULT_DISCOVERY_TEXTS.partner.replace(/^(角色|对方)/, '角色'), 'default shown and editable, opening with 角色 when no name');
@@ -5109,7 +5146,7 @@ test('0.1.13 discovery 开场已知: selectable, no box or explanation, title fo
     assert.equal(block.findAll(n => n.tagName === 'TEXTAREA' || n.tagName === 'INPUT').length, 0, 'no edit box');
     assert.equal(block.findAll(n => hasCls(n, 'rc-hint')).length, 0, 'no explanation');
     assert.equal(byText(byAria(ov(), '谁先发现'), '开场已知').getAttribute('aria-checked'), 'true');
-    assert.ok(!block.closest('rc-fold'), 'discovery visible, not folded');
+    assert.match(block.closest('rc-fold').querySelector('rc-tell-v').textContent, /开场已知/, 'the folded line shows the current way');
     assert.deepEqual(api.raw.cycle.discoveryTexts, { partner: '对方先看出来' }, 'edits kept');
     byText(byAria(ov(), '谁先发现'), '角色').dispatch('click');
     await tick();
@@ -7254,7 +7291,7 @@ test('0.1.27 an opening without a written day reads like the story: no 推算 or
 
 test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newest first, plain words only', async () => {
     const { CHANGELOG } = await import('../ui.js');
-    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
+    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
     const all = CHANGELOG.flatMap(x => x[1]).join('');
     // 不含私人信息或技术细节：路径、邮箱、网址、账号句柄、模型名
     assert.doesNotMatch(all, /[A-Za-z]:[\\/]|\/(?:home|Users)\/|@[\w-]+\.\w|https?:\/\/|\bwww\.|@\w{2,}|模型|Claude|GPT|聊天记录/);
@@ -7269,19 +7306,20 @@ test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newe
     fold.open = true; fold.dispatch('toggle');
     ov = overlays(t.doc)[0];
     const logs = ov.findAll(n => hasCls(n, 'rc-log'));
-    assert.deepEqual(logs.map(n => n.attributes['data-version']), ['0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
-    assert.match(logs[0].textContent, /避孕措施/);
-    assert.match(logs[1].textContent, /副 API/);
-    assert.match(logs[2].textContent, /会告诉/);
-    assert.match(logs[3].textContent, /同一轮/);
-    assert.match(logs[4].textContent, /有过亲密/);
-    assert.match(logs[5].textContent, /验孕棒/);
-    assert.match(logs[6].textContent, /我的默认/);
-    assert.match(logs[7].textContent, /雨停/);
-    assert.match(logs[8].textContent, /阴闷/);
-    assert.match(logs[9].textContent, /晴雨保持稳定/);
-    assert.match(logs[10].textContent, /室内外温度/);
-    assert.match(logs[11].textContent, /孕几个月（几周几天）/);
+    assert.deepEqual(logs.map(n => n.attributes['data-version']), ['0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
+    assert.match(logs[0].textContent, /怎么算/);
+    assert.match(logs[1].textContent, /避孕措施/);
+    assert.match(logs[2].textContent, /副 API/);
+    assert.match(logs[3].textContent, /会告诉/);
+    assert.match(logs[4].textContent, /同一轮/);
+    assert.match(logs[5].textContent, /有过亲密/);
+    assert.match(logs[6].textContent, /验孕棒/);
+    assert.match(logs[7].textContent, /我的默认/);
+    assert.match(logs[8].textContent, /雨停/);
+    assert.match(logs[9].textContent, /阴闷/);
+    assert.match(logs[10].textContent, /晴雨保持稳定/);
+    assert.match(logs[11].textContent, /室内外温度/);
+    assert.match(logs[12].textContent, /孕几个月（几周几天）/);
     const css = await (await import('node:fs/promises')).readFile(new URL('../style.css', import.meta.url), 'utf8');
     assert.match(/\.rc-log-list li\s*\{([^}]*)\}/.exec(css)?.[1] || '', /overflow-wrap:\s*anywhere/, 'wraps on narrow screens');
     t.ui.destroy();
