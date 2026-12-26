@@ -29,7 +29,7 @@ test('自动智能识别：每轮有效角色回复一次，串行排队，边�
   .replace("'/script.js'", "'data:text/javascript,export%20function%20isGenerating()%7Breturn%20false%7D'")
   .replace("'/scripts/group-chats.js'", "'data:text/javascript,export%20const%20is_group_generating%3Dfalse'")
   .replace(/'\.\/ui\.js\?v=[^']+'/, "'data:text/javascript,export%20function%20mountUI(api)%7BglobalThis.__smartAutoApi%3Dapi%3Breturn%20%7Brefresh()%7B%7D%7D%7D'");
- for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.41-beta.10'`,`'${new URL('../'+name+'?v=0.1.41-beta.10',import.meta.url).href}'`);
+ for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.41-beta.11'`,`'${new URL('../'+name+'?v=0.1.41-beta.11',import.meta.url).href}'`);
  await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
  const api=globalThis.__smartAutoApi;
  const flush=async()=>{for(let i=0;i<15;i++)await Promise.resolve();await new Promise(r=>setTimeout(r,0));for(let i=0;i<15;i++)await Promise.resolve();};
@@ -275,4 +275,31 @@ test('自动智能识别：每轮有效角色回复一次，串行排队，边�
  active.chat[active.chat.length-1].mes='处理中的回复（已改写）';handlers.edited();finish();await flush();
  assert.equal(smartSaved().length,0);
  assert.equal(notices.length,0,'stale results are discarded silently');
+ assert.equal(api.getState().smartStatus.reason,'reply');
+
+ // An old fold can change the persisted prefix but not the round an in-flight call received.
+ await reset('old-fold');autoOn();
+ const pendingRound=async()=>{
+  let release;
+  requestHandler=({prompt})=>{started++;assert.doesNotMatch(prompt,/旧回复/);return new Promise(resolve=>{release=resolve;});};
+  active.chat.push({mes:'这轮输入',is_user:true});handlers.sent(active.chat.length-1);
+  handlers.generating('normal',{},false);active.chat.push({mes:'这轮角色的正文',is_user:false});
+  handlers.received(active.chat.length-1,'normal');handlers.ended(active.chat.length);await flush();
+  assert.equal(typeof release,'function');return async(raw='{"storyDate":null,"events":[]}')=>{release(raw);await flush();};
+ };
+ let answer=await pendingRound();
+ active.chat[0].is_system=true;active.chat[0].extra={bbs_hidden:true};
+ active.chat.at(-1).swipe_id=0;active.chat.at(-1).swipes=['这轮角色的正文'];
+ autoOn();await answer();
+ assert.equal(smartSaved().length,1);assert.equal(smartSaved()[0].prefix,messagesHash(active.chat));
+ assert.equal(api.getState().smartStatus.kind,'ok');assert.equal(api.smartStatusAt(0).floor,2);
+ answer=await pendingRound();await answer('not-json-private');
+ assert.equal(api.smartStatusAt(1).kind,'failed');assert.equal(api.smartStatusAt(0).kind,'ok');
+ answer=await pendingRound();active.chat.at(-2).mes='改写本轮输入';await answer();
+ assert.equal(api.smartStatusAt(2).reason,'prefix');assert.equal(smartSaved().length,1);
+ answer=await pendingRound();active.chat.at(-1).swipes=['这轮角色的正文','这轮角色的正文'];active.chat.at(-1).swipe_id=1;await answer();
+ assert.equal(api.smartStatusAt(3).reason,'reply');assert.equal(smartSaved().length,1);
+ assert.equal(started,4);assert.doesNotMatch(JSON.stringify([0,1,2,3].map(i=>api.smartStatusAt(i))),/这轮角色|not-json-private|这轮输入/);
+ const here=active;active=mk('other-place',[]);handlers.chat();assert.equal(api.smartStatusAt(0),null);
+ active=here;handlers.chat();assert.equal(api.smartStatusAt(0).kind,'ok');assert.equal(api.getState().smartStatus.position,3);
 });

@@ -1,5 +1,5 @@
-import { validDate, fingerprint, smartDateEvidence, hasBirthdayEvidence } from './timeline.js?v=0.1.41-beta.10';
-export { buildSmartStatusRows } from './smart-status.js?v=0.1.41-beta.10';
+import { validDate, fingerprint, smartDateEvidence, hasBirthdayEvidence } from './timeline.js?v=0.1.41-beta.11';
+export { buildSmartStatusRows } from './smart-status.js?v=0.1.41-beta.11';
 export const CUSTOM_PREFIX = 'ruchang-custom:';
 const OFFICIAL_FLASH_MODELS=new Set(['deepseek-flash']);
 const OVERRIDE_CHAT_SOURCES=new Set(['openai','openrouter','custom','mistralai','groq','deepseek','xai','chutes','electronhub','nanogpt','aimlapi','moonshot','claude','makersuite']);
@@ -191,7 +191,7 @@ function regionResults(value) {
 }
 // New regional results require current-scene evidence in the sent excerpt.
 function supportedRegions(regions,messages,player='') {
-    const ignored=/回忆|回想|想起|曾经|从前|以前|往事|梦见|梦中|梦里|梦境|梦到|做梦|电话|通话|视频|短信|计划|打算|准备|明天|后天|将来|预计|预报|预测|示例|例如|假设|假如|如果|听说|据说|提到|谈到|聊起|新闻|报道|想去|可能|也许/;
+    const ignored=/回忆|回想|想起|曾经|从前|以前|往事|梦见|梦中|梦里|梦境|梦到|做梦|电话|通话|视频|短信|计划|打算|准备|明天|明日|后天|将来|预计|预报|预测|示例|例如|假设|假如|如果|听说|据说|提到|谈到|聊起|新闻|报道|想去|可能|也许/;
     const clauses=messages.flatMap(m=>String(m.mes||'')
         .replace(/<!--[\s\S]*?-->|\x60{3}[\s\S]*?\x60{3}|~~~[\s\S]*?~~~/g,'')
         .replace(/<(GM变量|GM笔记|GM暗线|GM调度|NEXT|CAL|think|thinking|analysis|draft|character_card|world_info|lorebook|system|developer|examples?)(?:\s[^>]*)?>[\s\S]*?<\/\1\s*>/gi,'')
@@ -242,7 +242,7 @@ function supportedRegions(regions,messages,player='') {
     }
     return [own||supported[0]];
 }
-// 智能识别给的亲密结果：只收 happened（是/否）、措施（有/没有/不知道）和是否在梦里；别的都不收
+// 亲密结果仍只收 happened、protection 和 dream；dream 沿用为特殊场景标记。
 function intimacyResult(value) {
     if(!value || typeof value!=='object' || Array.isArray(value) || typeof value.happened!=='boolean')return {invalid:true};
     const protection=value.protection==='yes'||value.protection===true?true:value.protection==='no'||value.protection===false?false:null;
@@ -497,7 +497,7 @@ export async function recognize(context, settings, messages, customConnection = 
     // 亲密记录开着时，在同一次请求里顺带问一句；不另发请求，也不附带角色卡或其他设置。
     // 只判断最后一段（最新那条消息）；前面的轮只作上下文，不重复记、不重复判
     const intimacyOn=settings.intimacyRecord!==false;
-    const intimacyInstruction=intimacyOn?' 另只判断最后一条角色回复的 "intimacy":{"happened":false,"protection":"unknown","dream":false}。当前玩家与角色在梦内明确发生性关系填 happened=true,dream=true，醒后现实没发生也不改；现实明确发生填 happened=true,dream=false。回忆、对白、计划、假设、示例、第三人、仅暗示或体液痕迹不算。protection 只按该次场景（梦内按梦内）明确有/无措施填 yes/no，未写明或未发生填 unknown。是否计入由插件判。':'';
+    const intimacyInstruction=intimacyOn?' 另只判断最后一条角色回复的 "intimacy":{"happened":false,"protection":"unknown","dream":false}。当前玩家与角色在梦内明确发生性关系填 happened=true,dream=true；幻境、全息虚拟世界、意识空间或精神连接中明确发生也同样填。醒来或退出不抹掉场内已发生的事。现实明确发生填 happened=true,dream=false；同条也有现实中双方的新事件时优先填现实。普通剧本、副本或异世界不自动算特殊场景。回忆、对白、计划、假设、示例、第三人、仅暗示或体液痕迹不算；旧事、仅谈论、只看设备或仅醒来回归也不算。protection 只按该次场景（梦内按梦内）明确有/无措施填 yes/no，未写明或未发生填 unknown。是否计入由插件判。':'';
     const dateInstruction='只从以下当前一轮剧情的主时间线提取时间事实：明确完整年月日可填 storyDate；只写月日、季节或“次日/几天后”等实际推进时，在 dateEvidence 写类别和值，无法由本轮证据可靠得到完整日期就令 storyDate 为 null。旧信、日记内的日期及“次日”等进展，以及生日、回忆、计划、梦境、示例和年龄学段，都不能作为今天或相对推进的证据。无当前时间证据时填 dateEvidence.kind=none；不得猜年份或把相对推进重复计算。玩家输入和同轮较早回复只作背景，events 只写最后一条角色回复中新发生且明确写出的初见、初次约会、交往、生日等事件。无证据返回空。只返回一个JSON对象，不要解释、代码框、思考过程或第二份JSON：{"storyDate":"YYYY-MM-DD或null","dateEvidence":{"kind":"exact|month_day|season|relative|none","value":"不超过32字的短值或null"},"events":[{"title":"名称","date":"YYYY-MM-DD","type":"first_meet|first_date|relationship|birthday|anniversary|other"}]}。';
     const addedInstruction=Math.max(0,dateInstruction.length-LEGACY_DATE_PROMPT_LENGTH),baseReserve=intimacyInstruction.length+addedInstruction;
     let win=smartExcerpt(messages,settings,baseReserve),currentEvidence=smartDateEvidence(win.recent);

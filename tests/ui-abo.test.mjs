@@ -290,7 +290,7 @@ test('advanced off: an ABO kind saved earlier still shows the regular page, no A
     const body = ov.findAll(n => hasCls(n, 'rc-card') && !hasCls(n, 'rc-cycle-mode')).map(n => n.textContent).join('');
     assert.doesNotMatch(body, /ABO|Omega|Alpha|信息素|抑制剂/);
     assert.ok(byAria(ov, '上次经期开始'));
-    assert.match(barText(doc), /经期 · 第3天/);
+    assert.match(barText(doc), /经期 · 距卵泡期约3天/);
     assert.deepEqual(writes(api), []);
     ui.destroy();
 });
@@ -351,7 +351,7 @@ test('ABO page: summary, bar and status follow the stage; Beta hides pheromone, 
     await checkOn(switchInput(ovOf(doc), '同时有月经'), true);
     assert.deepEqual(writes(api).at(-1), ['updateCycle', 'user', { abo: { withPeriod: true } }]);
     assert.match(byAria(ovOf(doc), '上次经期开始').textContent, /3月8日/);
-    assert.match(barText(doc), /经期 · 第3天/);
+    assert.match(barText(doc), /经期 · 距卵泡期约3天/);
     ui.destroy();
 });
 

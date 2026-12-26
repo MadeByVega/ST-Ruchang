@@ -1,11 +1,11 @@
 // 潮汐月信 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.41-beta.10';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.41-beta.11';
 // 命名空间读取可选导出（如 DEFAULT_LACTATION_DESCRIPTION）：周期模块未提供时不影响加载
-import * as cycleModule from './cycle.js?v=0.1.41-beta.10';
+import * as cycleModule from './cycle.js?v=0.1.41-beta.11';
 // 命名空间导入：主线的 sceneWeatherPeople 只用于显示分组；缺失时按各人原地区分组。
 // hasSeparateOutdoorScenes(people) 判断这一批人是否确认异地；缺失时只按真实地区保守判断
-import * as weatherContext from './weather-context.js?v=0.1.41-beta.10';
-import { CUSTOM_PREFIX } from './smart.js?v=0.1.41-beta.10';
+import * as weatherContext from './weather-context.js?v=0.1.41-beta.11';
+import { CUSTOM_PREFIX } from './smart.js?v=0.1.41-beta.11';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -191,6 +191,12 @@ const MODULES = [
 ];
 // 更新日志：随插件内置，离线可看；新版本在最前，每版几句用户能懂的话
 export const CHANGELOG = [
+    ['0.1.41-beta.11', [
+        '可以在剧情里写「（明天下雨，后天放晴）」，按天安排天气。点开月历日期，三个操作排在一起。',
+        '细栏显示距下一阶段还有几天。特殊场景可按角色卡决定是否计入亲密，补充识别词移到「故障排查」。',
+        '最近识别可以翻看最近 10 轮，刷新后仍保留。修正旧楼折叠可能让本轮结果失效的问题。',
+        '调整亲密记录字号，重新看引导和恢复默认设置并排显示。',
+    ]],
     ['0.1.41-beta.10', [
         '天候跟随当前场景，细栏只显示天气和温度，地名在日历里看。修正部分古代州府和架空地区的识别，补回今日温度区间。',
         '同城和异地时怎么描写天气，可在「告诉角色天候」里直接修改。',
@@ -1629,13 +1635,14 @@ export function mountUI(api) {
     const phaseText = info => info.phaseName || DEFAULT_PHASES[info.phase] || info.phase || '周期';
     // 特殊周期：阶段名 · 阶段第几天
     const specialChip = info => [str(info.phaseName) || '周期', Number.isFinite(info.phaseDay) ? `第${info.phaseDay}天` : ''].filter(Boolean).join(' · ');
-    // 细栏：经期显示第几天；其他阶段显示距下次经期天数，避免“D23”被看成日期
+    // 细栏和剧情状态栏用同一档案的实际阶段边界，不改变提前告知经期的规则。
     function cycleChipText(info, cycle = C(), wide = false) {
         if (aboInfo(info)) return aboChipText(info, cycle, wide);
+        const name = phaseText(info), next = str(info.nextPhaseName);
+        const today = toDays(info.date), change = toDays(info.nextPhaseDate);
+        if (next && today != null && change != null && change > today) return `${name} · 距${next}约${change - today}天`;
         if (info.phase === 'special') return specialChip(info);
-        const name = phaseText(info);
         if (info.phase === 'period' && Number.isFinite(info.day)) return `${name} · 第${info.day}天`;
-        if (Number.isFinite(info.daysUntilNextPeriod)) return `${name} · 距下次${periodName(cycle)}约${info.daysUntilNextPeriod}天`;
         return name;
     }
     const pregChip = p => pregAgeText(p);
@@ -2284,7 +2291,6 @@ export function mountUI(api) {
         return btn('补记亲密', () => act(async () => { await api.addIntimacy(date); ui.ityDel = null; }, '已补记'), 'rc-ghost', '补记这天的一次亲密');
     }
     // 亲密记录：日历上只留一个开关。开着时已有记录就画心形和图例，关着时都藏起来（不删数据）。
-    // 梦境等特殊场景放在设置页“特殊场景与识别词”里
     function intimacyFold(ity) {
         if (!ity) return null;
         const on = ity.enabled === true;
@@ -2433,9 +2439,10 @@ export function mountUI(api) {
                 ui.selected && !picking ? el('div', { class: 'rc-row rc-center' },
                     el('span', { class: 'rc-grow', text: dayText(ui.selected) }),
                     ui.selected !== story ? btn('设为今天', () => act(async () => { const d = ui.selected; await api.setStoryDate(d); ui.selected = null; ui.view = d.slice(0, 7); ui.viewManual = false; }, '已设为今天'), 'rc-ghost') : null,
-                    canDay && !ui.wDay ? btn('改这天天气', openDay, 'rc-ghost', '只改这一天的天气') : null,
-                    s.calendarEnabled !== false ? btn('添加纪念日', () => { ui.editing = { date: ui.selected, type: 'anniversary', title: '' }; refresh(); }, 'rc-ghost') : null,
-                    ityOn ? intimacyDayBtn(ui.selected, storyOk, ityDays) : null) : null,
+                    el('div', { class: 'rc-day-actions' },
+                        canDay && !ui.wDay ? btn('改这天天气', openDay, 'rc-ghost', '只改这一天的天气') : null,
+                        s.calendarEnabled !== false ? btn('添加纪念日', () => { ui.editing = { date: ui.selected, type: 'anniversary', title: '' }; refresh(); }, 'rc-ghost') : null,
+                        ityOn ? intimacyDayBtn(ui.selected, storyOk, ityDays) : null)) : null,
                 ui.selected && !picking && ityOn && ui.ityDel === ui.selected && ityDays[ui.selected] && C().pregnancy?.conceivedDate === ui.selected
                     ? el('small', { class: 'rc-hint rc-warn rc-ity-warn', text: '这天的亲密是这次怀孕的来源，删掉后这次孕期也会撤销。' }) : null,
                 ui.selected && !picking && canDay && ui.wDay ? dayEditor(month) : null,
@@ -3112,7 +3119,7 @@ export function mountUI(api) {
     function intimacyWordsAdvanced() {
         const c = C(), preg = c.pregnancy && typeof c.pregnancy === 'object' ? c.pregnancy : {};
         const setPreg = patch => setC({ pregnancy: { ...preg, ...patch } });
-        return [el('div', { class: 'rc-sub', text: '亲密行为补充识别词（开启智能识别后无需添加）' }), intimacyWordsBox(preg, setPreg)];
+        return [el('div', { class: 'rc-sub', text: '漏认时补充识别词' }), intimacyWordsBox(preg, setPreg)];
     }
     // 孕期意外：默认关；打开后每一胎在孕早期判一次，抽中就定好日子，剧情到那天才发生
     function lossBlock(preg, setPreg) {
@@ -4204,34 +4211,47 @@ export function mountUI(api) {
             })),
             el('small', { class: 'rc-hint rc-inject-note', text: check ? '“上次组装”只表示酒馆组装请求时包含了这段，不代表角色已读。' : '上次组装：尚未核对。' }));
     }
-    // 故障排查只保留发送内容核对；最近一次智能识别放在测试连接下，避免重复两块状态。
+    // 补充词跟随正在编辑的周期档案。
     function advancedBody(rows) {
         return [
             el('div', { class: 'rc-sub rc-adv-head', role: 'heading', 'aria-level': '4', text: '发送内容核对' }),
             diagnostics(rows),
+            state?.cycle && typeof api.updateCycle === 'function' ? intimacyWordsAdvanced() : null,
         ];
     }
-    // 只显示当前聊天最近一次真实识别；测试连接结果与这里完全分开。
-    const INTIMACY_STATUS = { 'not-asked': '未询问（记录亲密已关）', missing: '没给出', invalid: '读不懂', none: '没有', dream: '梦里，未计入', 'no-date': '无日期，未记', 'not-own': '不是当前两人，未记', exists: '已有记录', recorded: '已记录' };
+    // 按需翻看当前聊天各轮摘要，测试连接不写入。
+    const STALE_LABELS = {chat:'已切换聊天、角色或人设', settings:'识别设置已改变', date:'日期设置或开场时间已改变', reply:'原回复已改写、删除或切换', prefix:'本轮或前面的剧情已改变', connection:'连接或模型已改变'};
+    const INTIMACY_STATUS = { 'not-asked': '未询问（记录亲密已关）', missing: '没给出', invalid: '读不懂', none: '没有', dream: '特殊场景，未计入', 'no-date': '无日期，未记', 'not-own': '不是当前两人，未记', exists: '已有记录', recorded: '已记录' };
     const SMART_ROW_LABELS = { date: '日期', region: '地区', weather: '天气', outdoor: '室外温度', indoor: '室内温度', events: '纪念日', protection: '措施' };
     const SMART_ROW_STATUS = { updated: '已更新', same: '无变化', absent: '未给出', ignored: '未采用', locked: '手动锁定', disabled: '未启用', received: '已识别' };
     function smartStatusBlock() {
-        const st = state?.smartStatus, open = ui.folds.has('smart-recent');
-        const summary = !st ? '最近识别 · 当前聊天尚无识别'
-            : st.kind === 'ok' ? '最近识别 · 当前聊天成功'
-                : st.kind === 'stale' ? '最近识别 · 当前聊天结果已作废' : '最近识别 · 当前聊天失败';
+        const latest = state?.smartStatus, open = ui.folds.has('smart-recent');
+        const summary = !latest ? '最近识别 · 当前聊天尚无识别'
+            : latest.kind === 'ok' ? '最近识别 · 当前聊天成功'
+                : latest.kind === 'stale' ? '最近识别 · 本次未采用' : '最近识别 · 当前聊天失败';
         const d = el('details', { class: 'rc-fold rc-smart-recent' }, el('summary', { text: summary }));
         d.open = open;
         d.addEventListener('toggle', () => {
             if (d.open === open) return; // 重建带 open 的 details 可能触发原生 toggle，不把它当成用户操作
-            if (d.open) ui.folds.add('smart-recent'); else ui.folds.delete('smart-recent');
+            if (d.open) ui.folds.add('smart-recent'); else { ui.folds.delete('smart-recent'); ui.smartCursor = null; }
             refresh();
         });
         if (!open) return d;
         const body = el('div', { class: 'rc-fold-body rc-smart-recent-body' });
+        const hasHistory = Number.isInteger(latest?.position) && typeof api.smartStatusAt === 'function';
+        const st = hasHistory && ui.smartCursor != null ? api.smartStatusAt(ui.smartCursor) || latest : latest;
+        if (st && Number.isInteger(st.floor) && st.floor >= 0) {
+            const label = '第 ' + st.floor + ' 楼 · ' + (st.kind === 'ok' ? '成功' : st.kind === 'stale' ? '未采用' : '失败');
+            const go = position => { ui.smartCursor = position === latest.position ? null : position; refresh(); };
+            body.appendChild(el('div', { class: 'rc-row rc-center rc-between' },
+                el('span', { class: 'rc-sub', text: label }),
+                hasHistory && latest.position > 0 ? el('div', { class: 'rc-row rc-center' },
+                    btn('上一轮', () => go(st.position - 1), 'rc-link', '', st.position <= 0),
+                    btn('下一轮', () => go(st.position + 1), 'rc-link', '', st.position >= latest.position)) : null));
+        }
         if (!st) body.appendChild(el('small', { class: 'rc-hint', text: '当前聊天还没有智能识别结果。' }));
         else if (st.kind === 'failed') body.appendChild(el('small', { class: 'rc-hint rc-warn', role: 'status', text: `失败：${SMART_ERR[st.reason] || SMART_ERR.other}` }));
-        else if (st.kind === 'stale') body.appendChild(el('small', { class: 'rc-hint', role: 'status', text: '聊天或设置已变化，结果未保存。' }));
+        else if (st.kind === 'stale') body.appendChild(el('small', { class: 'rc-hint', role: 'status', text: (STALE_LABELS[st.reason] || '聊天或设置已变化') + '，这次结果未写入。' }));
         else {
             for (const row of Array.isArray(st.rows) ? st.rows : []) {
                 const label = SMART_ROW_LABELS[row?.key], status = SMART_ROW_STATUS[row?.status];
@@ -4410,37 +4430,33 @@ export function mountUI(api) {
                         : null),
             ] : null,
             smartStatusBlock()));
-        // 特殊场景与识别词：梦境计入亲密记录（当前角色卡）和亲密行为补充识别词，摘要写明里面有什么
-        // 特殊场景与识别词已移到日历的“亲密记录”组里
-        out.push(lazyFold('advanced', '故障排查（发送内容核对）', () => advancedBody(rows), 'rc-advanced'));
+        out.push(lazyFold('advanced', '故障排查', () => advancedBody(rows), 'rc-advanced'));
         out.push(lazyFold('changelog', '更新日志', () => CHANGELOG.map(([ver, notes]) => el('div', { class: 'rc-log', 'data-version': ver },
             el('b', { class: 'rc-log-ver', text: ver }),
             el('ul', { class: 'rc-log-list' }, notes.map(t => el('li', { text: t }))))), 'rc-changelog',
             el('small', { class: 'rc-current-version', text: `v${CHANGELOG[0][0]}` })));
-        out.push(el('div', { class: 'rc-row rc-end' },
-            btn('重新看引导', () => { ui.onboardHidden = false; ui.obReview = true; ui.ob = null; ui.open = false; setS({ onboardingDone: false }); }, 'rc-link')));
         const reset = resetBlock();
+        out.push(el('div', { class: 'rc-row rc-end rc-settings-actions' },
+            btn('重新看引导', () => { ui.resetAsk = null; ui.onboardHidden = false; ui.obReview = true; ui.ob = null; ui.open = false; setS({ onboardingDone: false }); }, 'rc-link'),
+            typeof api.resetSettings === 'function' ? btn('恢复默认设置', () => { ui.resetAsk = cycleToken(); refresh(); }, 'rc-link') : null));
         if (reset) out.push(reset);
         return out;
     }
-    // 特殊场景与识别词：放进日历的“亲密记录”组里，不再单独折叠；梦境开关按当前角色卡，识别词跟着正在编辑的档案
+    // 计入规则只对当前角色卡生效。
     function specialScenes() {
-        const ity = state?.intimacy && typeof state.intimacy === 'object' ? state.intimacy : null;
-        const words = state?.cycle && typeof api.updateCycle === 'function';
-        const dreamOk = !!ity && typeof api.setCardDream === 'function';
-        if (!words && !dreamOk) return null;
+        const ity = state?.intimacy;
+        if (!ity || typeof api.setCardDream !== 'function') return null;
         return el('div', { class: 'rc-special', 'data-tell': 'special' },
-            dreamOk ? (ity.cardAvailable
-                ? toggle('梦境计入亲密记录', ity.dream === true, v => act(() => api.setCardDream(v)), '仅对这张卡生效。若允许怀孕，梦中也按当天概率判定。')
-                : el('small', { class: 'rc-hint rc-special-nocard', text: '梦境计入亲密记录按角色卡设置；群聊或没有角色卡时不能设。' })) : null,
-            words ? intimacyWordsAdvanced() : null);
+            ity.cardAvailable
+                ? toggle('特殊场景也算亲密', ity.dream === true, v => act(() => api.setCardDream(v)), '仅限此卡的梦境、幻境、全息等。允许怀孕时也会判定。')
+                : el('small', { class: 'rc-hint rc-special-nocard', text: '特殊场景按角色卡设置，群聊或没有角色卡时不能设。' }));
     }
     // 恢复默认设置：只重置插件的通用开关，点一下先确认，再点才执行
     function resetBlock() {
         if (typeof api.resetSettings !== 'function') return null;
         const scope = cycleToken();
         if (ui.resetAsk && ui.resetAsk !== scope) ui.resetAsk = null;
-        if (!ui.resetAsk) return el('div', { class: 'rc-row rc-end rc-reset' }, btn('恢复默认设置', () => { ui.resetAsk = scope; refresh(); }, 'rc-link'));
+        if (!ui.resetAsk) return null;
         return el('div', { class: 'rc-card rc-reset rc-reset-ask', role: 'group', 'aria-label': '恢复默认设置' },
             el('b', { text: '把潮汐月信的开关恢复成默认？' }),
             el('small', { class: 'rc-hint', text: '功能、显示、天候、生日和“告诉角色”这些开关回到默认；智能识别和读取记忆插件会关掉。已关掉的“记录亲密”保持关闭。' }),
@@ -4906,6 +4922,7 @@ export function mountUI(api) {
         return JSON.stringify([nameOf('user'), nameOf('character')]);
     };
     function readState(v) {
+        if (v && (v.weatherChatKey !== state?.weatherChatKey || v.cycleSchemeScope !== state?.cycleSchemeScope || !v.smartStatus)) ui.smartCursor = null;
         state = v && typeof v === 'object' ? v : state;
         const personaScope = typeof state?.personaBirthdayOverride?.scope === 'string' ? state.personaBirthdayOverride.scope : null;
         if (ui.personaScope !== undefined && personaScope !== ui.personaScope) ui.personaBday = null;

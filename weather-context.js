@@ -1,7 +1,7 @@
-import {deriveRegions,weatherRegionId} from './weather-regions.js?v=0.1.41-beta.10';
-export {weatherRegionId} from './weather-regions.js?v=0.1.41-beta.10';
-import {parseDate, parseSceneClock, messagesHash, validDate} from './timeline.js?v=0.1.41-beta.10';
-import {simulateWeather} from './weather.js?v=0.1.41-beta.10';
+import {deriveRegions,weatherRegionId} from './weather-regions.js?v=0.1.41-beta.11';
+export {weatherRegionId} from './weather-regions.js?v=0.1.41-beta.11';
+import {parseDate, parseSceneClock, messagesHash, validDate} from './timeline.js?v=0.1.41-beta.11';
+import {simulateWeather} from './weather.js?v=0.1.41-beta.11';
 
 const clean=v=>typeof v==='string' ? v.trim().slice(0,80) : '';
 const absent=/回忆|回想|想起|曾经|曾在|曾去|曾到|以前|从前|早年|当年|往事|梦见|梦中|做梦|计划|打算|准备(?:去|到|在|前往)|想去|(?:没有|并未|不|未曾|尚未|如果|假如)(?:在|到达|来到|抵达|去|前往)|将来|天气预报|预报|预计|预测|明天(?:去|到|会|要|见)|电话|视频通话|短信|出生|原籍|remembered|recalled|flashback|dream(?:ed|ing)?|planned|want to|born in|next (?:day|week)|tomorrow|phone|called|texted/i;
@@ -39,7 +39,7 @@ function currentClauses(text) {
     }
     return output;
 }
-const weatherPattern=/暴风雪|暴雨|雷阵雨|雷雨|阵雨|小雨|中雨|大雨|细雨|下雨|雨天|晴朗|晴天|多云|阴天|阴沉|大雪|小雪|下雪|雪天|雾天|起雾|大雾|沙尘暴|雨夹雪|(?:thunderstorms?|heavy rain|light rain|showers?|rain(?:y|ing)?|sunny|clear skies|cloudy|overcast|snow(?:y|ing)?|fog(?:gy)?|sleet)\b/i;
+const weatherPattern=/暴风雪|暴雨|雷阵雨|雷雨|阵雨|小雨|中雨|大雨|细雨|下雨|雨天|晴朗|晴天|多云|阴天|阴沉|大雪|小雪|下起了?雪|下雪|雪天|雾天|起雾|大雾|沙尘暴|雨夹雪|(?:thunderstorms?|heavy rain|light rain|showers?|rain(?:y|ing)?|sunny|clear skies|cloudy|overcast|snow(?:y|ing)?|fog(?:gy)?|sleet)\b/i;
 const cityPattern=/(北京|上海|广州|深圳|杭州|南京|苏州|成都|重庆|武汉|西安|天津|长沙|青岛|厦门|哈尔滨|香港|澳门|台北|东京|京都|大阪|首尔|曼谷|伦敦|巴黎|纽约|洛杉矶|悉尼|新加坡|Singapore|Beijing|Shanghai|Guangzhou|Shenzhen|Hangzhou|Chengdu|Chongqing|Tokyo|Kyoto|Osaka|Seoul|Bangkok|London|Paris|New York|Los Angeles|Sydney)/gi;
 const placePattern=/(?:在|住在|现居(?:于)?|居住于|到了|来到|进入|走进|走入|身处|位于|抵达|at|in|inside|arrived at)\s*(?:了|the\s+)?([\u4e00-\u9fa5A-Za-z0-9·' -]{0,22}?(?:咖啡馆|咖啡店|商场|购物中心|百货商店|商店|餐厅|饭店|客栈|酒馆|茶馆|书店|医院|学校|学院|皇宫|王宫|宫殿|府邸|庭院|花园|公园|街道|车站|机场|旅馆|酒店|公寓|房子|家中|家里|公司|办公室|图书馆|森林|山庄|客厅|卧室|厨房|书房|房间|寝殿|寝宫|厢房|大殿|cafe|restaurant|hotel|apartment|house|home|office|park|school|palace|library|forest|bedroom|kitchen|living room|room))(?:里|内)?(?=$|[\s，,。；;！!、]|醒来|醒着)/i;
 // Automatic place values must be locations, not fragments of movement or expulsion.
@@ -293,7 +293,7 @@ function observedSky(s) {
         && !/(?:此刻|现在|眼下|今天|如今)[^。！？；，,｜|]{0,6}$/.test(before)) return null;
     if (/^(?:雨天|雪天|雾天|晴天|阴天)$/.test(match[0]) && !/(?:今天|今日|现在|此刻|眼下|这会儿|窗外|外面|屋外|天气|天候|室外|户外|[｜|]|℃|°C)\s*(?:[:：]|又是|还是|依然是|仍是|正是|是|转为|变成了)?\s*$/i.test(before)
         && !(before.trim()==='' && /^(?:$|[\s。！”」】\]｜|·]|\d)/.test(after))) return null;
-    return match[0];
+    return /^下起了?雪$/.test(match[0]) ? '雪' : match[0];
 }
 // 正文里没见过的地区名，只从明确表示“人在哪儿”的说法里取，不靠禁词：
 // 抵达/来到/回到/位于/身处/住在/现居/居住于/地点：后面紧跟的地名（最多 8 个字加地区后缀）；

@@ -246,7 +246,7 @@ test('specialOf: custom only, normalized copy with summed length', () => {
 test('ui.js imports cycle/weather plus the canonical smart connection prefix', async () => {
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
     const imports = [...src.matchAll(/^import[^;]*from\s+'([^']+)'/gm)].map(m => m[1]);
-    assert.deepEqual([...new Set(imports)].sort(), ['./cycle.js?v=0.1.41-beta.10', './smart.js?v=0.1.41-beta.10', './weather-context.js?v=0.1.41-beta.10']);
+    assert.deepEqual([...new Set(imports)].sort(), ['./cycle.js?v=0.1.41-beta.11', './smart.js?v=0.1.41-beta.11', './weather-context.js?v=0.1.41-beta.11']);
     assert.doesNotMatch(src, /profile-copy/);
 });
 
@@ -263,7 +263,7 @@ test('advanced off (missing flag): player UI as before, mode picker on the cycle
     assert.ok(byAria(ov, '怎么告诉角色'));
     // 周期模式在周期页顶部，缺字段时选中常规
     assert.equal(picked(ov, '周期模式'), '常规', 'mode off by default');
-    assert.match(barText(doc), /^.*经期 · 第3天/);
+    assert.match(barText(doc), /^.*经期 · 距卵泡期约3天/);
     assert.doesNotMatch(barText(doc), /阿岚/);
     ui.open('settings');
     await settle();
@@ -281,7 +281,7 @@ test('old host without cycleProfiles/selectCycleOwner: no profile picker even in
     const ov = ovOf(doc);
     assert.equal(ownerSeg(doc), undefined);
     assert.doesNotMatch(ov.textContent, /阿岚|小雪/);
-    assert.match(barText(doc), /经期 · 第3天/);
+    assert.match(barText(doc), /经期 · 距卵泡期约3天/);
     assert.deepEqual(writes(api), []);
     ui.destroy();
 });
@@ -436,7 +436,7 @@ test('dual: character archive uses its own wording; pregnancy test and result st
 
 test('dual: player off shows the named character in bar; clicking it edits that archive', async () => {
     const { doc, api, ui } = setup(s => { s.user.cycle.enabled = false; s.character.cycle.enabled = true; s.character.cycle.anchorDate = '2025-03-09'; });
-    assert.match(barText(doc), /阿岚 · 经期 · 第2天/);
+    assert.match(barText(doc), /阿岚 · 经期 · 距卵泡期约4天/);
     const chip = cycleChip(doc);
     assert.equal(chip.attributes['data-rc-owner'], 'character');
     chip.dispatch('click');
@@ -500,7 +500,7 @@ test('calendar: both on follows the edited archive with its name and one tap swi
     assert.equal(ovOf(doc).findAll(n => hasCls(n, 'rc-lg-owner'))[0].textContent, '阿岚');
     assert.ok(hasCls(cell(doc, '2025-03-02'), 'rc-period'));
     assert.ok(!hasCls(cell(doc, '2025-03-09'), 'rc-period'));
-    assert.match(barText(doc), /经期 · 第3天/, 'bar still the player');
+    assert.match(barText(doc), /经期 · 距卵泡期约3天/, 'bar still the player');
     assert.doesNotMatch(barText(doc), /阿岚/);
     assert.deepEqual(writes(api), []);
     ui.destroy();
@@ -550,7 +550,7 @@ test('custom: summary, bar and calendar follow the stage', async () => {
     assert.match(sum.textContent, new RegExp(`下一阶段 ${second} · 3月\\d+日`));
     assert.ok(byAria(ov, `${first}开始`));
     assert.ok(ov.findAll(n => hasCls(n, 'rc-stage'))[0].className.includes('rc-cur'));
-    assert.match(barText(doc), new RegExp(`${first} · 第2天`));
+    assert.match(barText(doc), new RegExp(`${first} · 距${second}约4天`));
     ui.open('calendar');
     await settle();
     assert.ok(hasCls(cell(doc, '2025-03-09'), 'rc-special'));
@@ -563,7 +563,7 @@ test('custom: advanced off shows the regular page even if a custom kind is saved
     ui.open('cycle');
     assert.ok(byAria(ovOf(doc), '上次经期开始'));
     assert.equal(ovOf(doc).findAll(n => hasCls(n, 'rc-stage')).length, 0);
-    assert.match(barText(doc), /经期 · 第3天/);
+    assert.match(barText(doc), /经期 · 距卵泡期约3天/);
     ui.destroy();
 });
 

@@ -214,7 +214,7 @@ test('真实宿主：查看判定按聊天与档案分开，补记标手动；�
  assert.deepEqual(api.pregnancyDetails(),{status:'record-off',days:[]});
 });
 
-test('真实宿主：智能识别状态只记最近一次真实识别，失败原因去掉地址和密钥；测试连接不写记录也不改状态',async()=>{
+test('真实宿主：最近识别只保留十轮摘要，失败原因去掉地址和密钥；测试连接不写记录也不改状态',async()=>{
  const {api,mk,go}=await host();
  const a=mk('a','2026-03-01');a.chat.push({mes:'第一句',is_user:true,send_date:'a-1'},{mes:'回复',is_user:false,send_date:'a-2'});
  const prompts=[];let reply='{"storyDate":null,"events":[]}';
@@ -229,7 +229,7 @@ test('真实宿主：智能识别状态只记最近一次真实识别，失败�
  assert.equal(st.kind,'ok');assert.equal(st.intimacy,'missing');
  assert.deepEqual(st.rows.map(r=>r.key),['date','region','weather','outdoor','indoor','events']);
  assert.equal(st.rows[0].status,'absent');
- assert.ok(a.chatMetadata.ruchang.smart.every(r=>!Object.hasOwn(r,'rows')),'the recognition summary is in memory only');
+ assert.ok(a.chatMetadata.ruchang.smart.every(r=>!Object.hasOwn(r,'rows')),'diagnostic rows are separate from persistent story facts');
  const before=JSON.stringify(a.chatMetadata);
  reply='不是 JSON';
  assert.deepEqual(await api.testSmartConnection(),{status:'format'});
@@ -248,6 +248,23 @@ test('真实宿主：智能识别状态只记最近一次真实识别，失败�
  reply=new Error('独立接口连接失败；请检查地址、网络与浏览器跨域设置。');
  await assert.rejects(api.recognizeOnce());
  assert.equal(api.getState().smartStatus.reason,'network');
+ assert.equal(a.chatMetadata.ruchang.smartRecent.length,3);
+ assert.doesNotMatch(JSON.stringify(a.chatMetadata.ruchang.smartRecent),/第一句|secret\.example|sk-abcdefgh|Bearer|请求失败/);
+ reply='{"storyDate":null,"events":[]}';
+ for(let n=0;n<11;n++){
+  a.chat.push({mes:`合成楼层${n}`,is_user:false,send_date:`t${n}`});
+  await api.recognizeOnce();
+ }
+ const log=a.chatMetadata.ruchang.smartRecent;
+ assert.equal(log.length,10);assert.equal(log[0].floor,a.chat.length-10);
+ assert.doesNotMatch(JSON.stringify(log),/合成楼层|第一句/);
+ const loaded=await host(),clone=loaded.mk('a','2026-03-01');
+ clone.chat=structuredClone(a.chat);clone.chatMetadata=JSON.parse(JSON.stringify(a.chatMetadata));
+ loaded.go(clone);loaded.api.updateSettings({smartEnabled:true,smartAutoEnabled:true});
+ assert.equal(loaded.api.getState().smartStatus.position,9);
+ assert.equal(loaded.api.smartStatusAt(0).floor,log[0].floor);
+ assert.equal(loaded.api.smartStatusAt(10),null);
+ go(a);
  api.updateSettings({smartRounds:3});assert.equal(Object.hasOwn(api.getState().settings,'smartRounds'),false,'removed selector backend ignores new writes');
 });
 

@@ -399,6 +399,9 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 .rc-root .rc-cell.rc-ovu { background: color-mix(in srgb, var(--rc-ovu) 22%, transparent); }
 .rc-root .rc-cell.rc-today { border-color: var(--rc-accent); font-weight: 700; }
 .rc-root .rc-cell.rc-sel { outline: 2px solid var(--rc-fg); outline-offset: -2px; }
+.rc-root .rc-day-actions { display: grid; flex: 0 0 100%; min-width: 0; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: .45em; }
+.rc-root .rc-day-actions:empty { display: none; }
+.rc-root .rc-day-actions > .rc-btn { min-width: 0; padding: 6px 2px; font-size: .92em; white-space: normal; overflow-wrap: anywhere; }
 .rc-dot {
     position: absolute;
     left: 50%;
@@ -1044,8 +1047,9 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 /* 亲密记录：心形和图例更显眼一些 */
 .rc-root .rc-cell .rc-heart { font-size: 0.72em; }
 .rc-root .rc-ity-legend { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
-.rc-root [data-tell="ity"] :is(.rc-switch-text, .rc-btn, .rc-words-input) { font-size: 14px; font-weight: 400; }
-.rc-root [data-tell="ity"] .rc-hint { font-size: 12px; line-height: 1.5; }
+.rc-root [data-tell="ity"] .rc-switch-text { font-size: .94em; font-weight: 400; }
+.rc-root .rc-settings-actions { flex-wrap: nowrap; align-items: center; gap: .5em; }
+.rc-root .rc-settings-actions > .rc-link { min-width: 0; font-size: .9em; }
 .rc-root .rc-ity-legend .rc-ity { color: var(--rc-accent); }
 
 /* 0.1.41-beta.2 日历顶部：自动/手动整组铺满、等宽居中；日期框与 −1 +1 垂直居中对齐 */

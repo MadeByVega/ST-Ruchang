@@ -80,6 +80,27 @@ test('仅官方独立 DeepSeek Flash 为识别和测试禁用思考，保留各�
  } finally {if(previous===undefined)delete globalThis.fetch;else globalThis.fetch=previous;}
 });
 
+test('智能特殊场景仍只用原调用和 dream 字段，不扩大当前轮读取或输出额度',async()=>{
+ const calls=[];
+ const context={generateRaw:async request=>{calls.push(request);return {events:[],intimacy:{happened:true,protection:'no',dream:true}};}};
+ const messages=[{mes:'合成旧轮玩家',is_user:true},{mes:'合成旧轮角色'},{mes:'合成当前玩家',is_user:true},{mes:'窗'.repeat(7000)+'在精神连接中，我们做了爱。'}];
+ const result=await recognize(context,opts,messages);
+ assert.equal(calls.length,1);
+ assert.deepEqual(result.intimacy,{happened:true,protection:false,dream:true});
+ const [{prompt,responseLength}]=calls;
+ assert.equal(responseLength,2048);
+ const [rules,story]=prompt.split('剧情：\n');
+ assert.match(rules,/幻境、全息虚拟世界、意识空间或精神连接中明确发生也同样填/);
+ assert.match(rules,/普通剧本、副本或异世界不自动算特殊场景/);
+ assert.match(rules,/旧事、仅谈论、只看设备或仅醒来回归也不算/);
+ assert.match(story,/在精神连接中，我们做了爱。$/);
+ assert.doesNotMatch(story,/合成旧轮|合成当前玩家/);
+ await recognize(context,{...opts,intimacyRecord:false},messages);
+ assert.equal(calls.length,2);
+ assert.ok(prompt.length<=calls[1].prompt.length,'新增说明从原上限扣除');
+ assert.doesNotMatch(calls[1].prompt,/"intimacy"/);
+});
+
 test('独立连接严格按官方 origin 与精确 Flash 模型隔离，中转、相似域名和相似模型不注入 thinking',async()=>{
  const variants=[
   {url:'https://api.deepseek.com/v1',model:'deepseek-reasoner',name:'DeepSeek Flash'},

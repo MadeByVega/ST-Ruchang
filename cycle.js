@@ -1,10 +1,10 @@
-import { discoveryInstruction } from './discovery.js?v=0.1.41-beta.10';
-import { SPECIAL_PRESETS, CHARACTER_TEMPLATES } from './profile-copy.js?v=0.1.41-beta.10';
-import { getAboSettings, getAboProfile, getAboContext, getAboPhase } from './abo-cycle.js?v=0.1.41-beta.10';
-export { getAboSettings, getAboProfile } from './abo-cycle.js?v=0.1.41-beta.10';
-export { SPECIAL_PRESETS, ABO_PRESETS, CHARACTER_TEMPLATES, CHARACTER_DISCOVERY_TEXTS } from './profile-copy.js?v=0.1.41-beta.10';
-export { DEFAULT_DISCOVERY_TEXTS } from './discovery.js?v=0.1.41-beta.10';
-export { cardBirthday } from './card-birthday.js?v=0.1.41-beta.10';
+import { discoveryInstruction } from './discovery.js?v=0.1.41-beta.11';
+import { SPECIAL_PRESETS, CHARACTER_TEMPLATES } from './profile-copy.js?v=0.1.41-beta.11';
+import { getAboSettings, getAboProfile, getAboContext, getAboPhase } from './abo-cycle.js?v=0.1.41-beta.11';
+export { getAboSettings, getAboProfile } from './abo-cycle.js?v=0.1.41-beta.11';
+export { SPECIAL_PRESETS, ABO_PRESETS, CHARACTER_TEMPLATES, CHARACTER_DISCOVERY_TEXTS } from './profile-copy.js?v=0.1.41-beta.11';
+export { DEFAULT_DISCOVERY_TEXTS } from './discovery.js?v=0.1.41-beta.11';
+export { cardBirthday } from './card-birthday.js?v=0.1.41-beta.11';
 
 // Fictional story simulation. All dates are story dates in UTC day units.
 const DAY = 86400000;
@@ -506,35 +506,64 @@ function intimacyBody(text) {
     return (blocks.length ? blocks.map(m => m[1]).join('\n\n') : visible).replace(/<[^>\n]{0,200}>/g, '\n').trim();
 }
 const META_LINE_RE = /^\s*(?:\b(?:system|assistant|developer|prompt|instructions?|example)\s*[:：]|(?:NOW|NEXT|CAL|日期|时间|地点|位置|天气|气温|状态(?:栏|卡)?|场景(?:卡)?|GM(?:变量|笔记|暗线|调度))\s*[|｜:：]|(?:系统提示|提示词|系统指令|角色设定|示例|举例|例如|输出格式|格式要求|注意事项)\s*[:：]?)/i;
-// 段落标题：【回忆】（梦境）[闪回] 回忆：…… 到空行或下一个标题为止都不是眼前的事。
-const SECTION_RE = /^\s*(?:[【\[（(]\s*([^】\]）)]{1,12})\s*[】\]）)]|(回忆|闪回|往事|梦境|梦中|梦里)\s*[:：])/;
-const MEMORY_WORD = /回忆|闪回|往事|过去|从前|前世|番外|假如|如果|IF线|if线|设想|计划|预告/;
-const DREAM_WORD = /梦/;
+const INTIMACY_NAME = '[\\u4e00-\\u9fff·A-Za-z]{1,6}?';
+// 只认明确的场景标题、入场和场内叙述；剧本、副本、异世界本身不代表非现实。
+const SPECIAL_PLACE = '(?:梦境|幻境|全息(?:虚拟)?(?:世界|空间|场景)|虚拟(?:世界|空间)|意识空间|精神空间|精神连接)';
+const SPECIAL_LABEL = `(?:${SPECIAL_PLACE}|梦[里中])`;
+const SECTION_RE = new RegExp(`^\\s*(?:[【\\[（(]\\s*([^】\\]）)]{1,12})\\s*[】\\]）)]|(回忆|闪回|往事|${SPECIAL_LABEL}|现实(?:中)?)\\s*[:：])`);
+const SPECIAL_HEADING = new RegExp(`^${SPECIAL_LABEL}(?:[里中内])?(?:\\s*[:：｜|·—-]|\\s*$)`);
+const REAL_HEADING = /^(?:现实(?:[里中]|世界)?|回到现实|梦醒)(?:\s*[:：｜|·—-]|\s*$)/;
+const MEMORY_WORD = /回忆|闪回|往事|过去|从前|前世|番外|假设|假如|如果|IF线|if线|设想|计划|预告|回放/;
 const NOT_HAPPENED = /回忆|回想|想起|曾经|以前|那一晚|那晚|假设|假如|如果|倘若|可能|也许|似乎|好像|仿佛|大概|或许|以为|怀疑|将会|以后|明天|将来|打算|准备|想要|没有|并未|还没|未曾|不曾|并非|否认|不会|不能|不要|不想|没发生|讨论|提到|听说|询问|怀孕|受孕|是否|是不是|谎言|假的/;
 const NOT_CONTEXT_ACT = /当年|从前|往事|要是|幻想|想象|尚未|差点|险些|并不是/;
-const DREAM_IN_SENTENCE = /梦见|做梦|梦中|梦里|梦境|梦到/;
-const INLINE_DREAM = /^\s*(?:(?:在)?(?:睡)?梦(?:里|中|境[里中])|(?:[我你他她]们?)?(?:梦[见到]|做了(?:一)?个梦))/;
+const SCENE_ACTOR = `(?:[我你他她咱](?:们|俩)?|两(?:个)?人|二人|俩人|${INTIMACY_NAME}(?:[和与跟]${INTIMACY_NAME})?)`;
+const SCENE_LEAD = '(?:这时|随后|接着|然后|此刻|刚刚|现在)';
+const SCENE_AT = new RegExp(`^\\s*${SCENE_LEAD}?\\s*(${SCENE_ACTOR}?)\\s*(?:(?:正在|身处(?:于)?|身在|置身(?:于)?|在|于)(?:梦[里中]|${SPECIAL_PLACE}(?:之?[里中内]|(?=[，,：:\\s]|$)))|(?:睡)?梦[里中]|${SPECIAL_PLACE}之?[里中内])的?\\s*[，,：:]?\\s*`);
+const ENTER_SPECIAL = new RegExp(`^\\s*${SCENE_LEAD}?\\s*${SCENE_ACTOR}?(?:一同|一起)?(?:进入|走进|进到|进|踏入|坠入|陷入|接入|潜入|沉入|置身于|来到|传送到)了?${SPECIAL_PLACE}(?:之?[里中内])?(?:之后|后)?(?=[，,：:\\s]|$)\\s*[，,：:]?\\s*`);
+const TRAILING_LOCATION = new RegExp(`[,，]\\s*(?:在|于)?(?:梦[中里]|${SPECIAL_PLACE}(?:之?[里中内])?)\\s*$`);
+const DREAM_ENTRY = /^\s*(?:[我你他她咱]们?)?(?:梦[见到]了?|做了(?:一)?个梦)\s*[，,：:]?\s*/;
 const INLINE_MEMORY = /^\s*(?:在)?(?:回忆|往事|闪回)[里中]/;
-const BACK_TO_NOW = /^\s*(?:[我你他她]们?)?\s*(?:(?:从(?:那场|这场)?梦(?:境)?[中里]?)?(?:醒来|醒过来|醒了|惊醒|苏醒)|回到现实|现实中|回过神)/;
-function* storyLines(text, dream) {
-    let skip = false, dreamSection = false, newParagraph = true;
+const SPECIAL_MEMORY = /^\s*(?:[我你他她咱]们?)?(?:回忆|回想|想起|曾经|当年|从前|那时|昨天|昨[晚夜]|前天|去年|上次|假如|如果|假设)/;
+const SCENE_MENTION = new RegExp(`${SPECIAL_LABEL}|梦[见到]|做了(?:一)?个梦`);
+const SCENE_REPORT = /回放|过去|那天|昨天|昨[晚夜]|前天|去年|(?:多|数|[一二两三四五六七八九十百\d]{1,6})(?:天|周|个月|年)前|上(?:一次|次|一回|回)|曾(?:在|进入|经)|谈论|谈起|说起|聊起|聊到|提及|介绍|讲述|传闻|听到|看见|看到|看着|观看|围观|(?:屏幕|画面|录像|影像|投影)(?:上|里|中|(?:正在)?(?:显示|播放))/;
+const BACK_TO_NOW = new RegExp(`^\\s*(?:${SCENE_LEAD}\\s*)?(?:(?:[我你他她咱]们?)\\s*)?(?:(?:从(?:那场|这场|那个|那片|这片)?(?:梦|${SPECIAL_PLACE})(?:之?[中里内])?)?(?:醒来|醒过来|醒了|惊醒|苏醒|脱离出来|退了出来)|梦醒|(?:回到|回归|返回)了?现实(?:世界)?|现实[里中]|回过神|(?:退出|离开|走出|脱离)了?${SPECIAL_PLACE}(?:之?[中里内])?|(?:断开|解除|结束)了?精神连接|精神连接(?:断开|解除|中断|结束)了?)(?:之后|以后|后|时)?\\s*[，,：:]?\\s*`);
+function* storyLines(text) {
+    let skip = false, newParagraph = true;
     for (let line of text.split(/\r?\n/)) {
-        if (!line.trim()) { skip = dreamSection = false; newParagraph = true; continue; }
+        if (!line.trim()) { skip = false; newParagraph = true; continue; }
         const head = SECTION_RE.exec(line);
+        const section = (head?.[1] || head?.[2] || '').trim();
         if (head) {
-            const name = head[1] || head[2] || '';
-            dreamSection = DREAM_WORD.test(name);
-            skip = MEMORY_WORD.test(name) || (dreamSection && !dream) || /^(?:草稿|思考|状态栏|状态卡|场景卡|示例)$/.test(name);
+            skip = MEMORY_WORD.test(section) || /^(?:草稿|思考|状态栏|状态卡|场景卡|示例)$/.test(section);
             newParagraph = true;
             line = line.slice(head[0].length);
         }
-        if (skip || !line.trim() || /^\s*>/.test(line) || META_LINE_RE.test(line)) continue;
-        yield { line, dreamSection, newParagraph };
+        if (skip || /^\s*>/.test(line) || META_LINE_RE.test(line)) continue;
+        yield { line, section, newParagraph };
         newParagraph = false;
     }
 }
-
-const INTIMACY_NAME = '[\\u4e00-\\u9fff·A-Za-z]{1,6}?';
+// 只在明确换场的逗号处分段，保留普通分句供动作和措施规则一起判断。
+function* storySentences(line) {
+    for (const [raw] of line.matchAll(/(?:[^。！？!?；;.]|\.(?!\s|$))+[。！？!?；;.]?/g)) {
+        if (/[？?]$/.test(raw) || /\{\{|\}\}/.test(raw)) continue;
+        const text = raw.replace(/[。！？!?；;.]$/, '');
+        const trailing = TRAILING_LOCATION.exec(text);
+        let start = 0;
+        for (const comma of text.matchAll(/[，,]/g)) {
+            if (comma.index === trailing?.index) continue;
+            const next = text.slice(comma.index + 1);
+            if (!BACK_TO_NOW.test(next) && !SCENE_AT.test(next) && !ENTER_SPECIAL.test(next)) continue;
+            const before = text.slice(start, comma.index);
+            const plain = before.replace(PROTECTION_PHRASES, ' ');
+            if (BACK_TO_NOW.test(before) || NOT_HAPPENED.test(plain) || MEMORY_WORD.test(plain)
+                || SCENE_REPORT.test(plain) || NOT_CONTEXT_ACT.test(plain)) continue;
+            yield before;
+            start = comma.index + 1;
+        }
+        yield text.slice(start);
+    }
+}
 const INTIMACY_PAIR = `(?:(我们|你们|咱们|我[和与跟][你他她]|你[和与跟][我他她]|[他她][和与跟][我你])|(他们|她们|他俩|她俩|两人|二人|俩人|两个人)|(${INTIMACY_NAME})[和与跟](${INTIMACY_NAME}))`;
 const INTIMACY_LEAD = '(?:刚刚|刚才|此刻|终于|这一夜|那一夜|(?:在)?(?:睡)?梦(?:里|中|境里))';
 const CLASSIC_INTIMACY = new RegExp(`^\\s*(?:${INTIMACY_LEAD}[，,\\s]*)?${INTIMACY_PAIR}(?:刚刚|刚才|刚|已经|终于|此刻|还是|在梦里|在梦中|在床上|在房里|自愿|一起)?(?:发生了(?:性关系|性行为|关系)|进行了性行为|做了爱|做爱了|圆了房|行了房|共度了春宵|共度春宵|云雨了一番|行了云雨之事)(?=[，,]|$)`);
@@ -548,6 +577,7 @@ const ACT_END = '(?:了|着|起来)?(?:好?[一二三四五六七八九十几两
 const MOTION = '(?:抽插|抽送|律动|顶入)';
 const BODY_LOCATION = '(?:体内|身体(?:[里内]|深处))';
 const PAIRED_ACT = new RegExp(`^${CONTEXT_LEAD}${INTIMACY_PAIR}${MANNER}(?:交合|内射)${ACT_END}`);
+const SPECIAL_CUSTOM_SUBJECT = new RegExp(`^${CONTEXT_LEAD}${INTIMACY_PAIR}${MANNER}`);
 const CONTACT = new RegExp(`^${CONTEXT_LEAD}${INTIMACY_PAIR}的?交合处(.*)$`);
 const BARE_CONTACT = /^\s*交合处(.*)$/;
 const TOUCHING = '(?:(?:还|仍|依旧)?(?:相贴|紧贴(?:在一起)?|连在一起|贴合(?:着)?|贴得很紧))';
@@ -600,7 +630,7 @@ function contextualIntimacy(sentence, parties, onlyShot) {
     return { hit, inner };
 }
 
-/** 剧情里明写的亲密；归属由 intimacyBelongs 另核。梦境开关不降低行为证据要求。 */
+/** 剧情里明写的亲密；归属由 intimacyBelongs 另核。沿用 dream 传递特殊场景。 */
 export function intimacyEvent(text, extraWords = [], builtin = true, options = {}) {
     if (typeof text !== 'string') return null;
     const body = intimacyBody(text);
@@ -608,35 +638,61 @@ export function intimacyEvent(text, extraWords = [], builtin = true, options = {
     const dream = options?.dream === true;
     const words = intimacyWordsOf(extraWords);
     const singleShot = words.includes('射');
-    const parties = { first: false, custom: false, pronoun: false, pairs: [] };
-    const measures = [];
-    let hit = false, inDream = false, inner = false, inlineScene = null;
-    for (const { line, dreamSection, newParagraph } of storyLines(body, dream)) {
-        if (newParagraph) inlineScene = null;
-        for (const [raw] of line.matchAll(/(?:[^。！？!?；;.]|\.(?!\s|$))+[。！？!?；;.]?/g)) {
-            const sentence = raw.replace(/[。！？!?；;.]$/, '');
-            if (!sentence.trim() || /[？?]$/.test(raw) || /\{\{|\}\}/.test(sentence)) continue;
-            if (BACK_TO_NOW.test(sentence)) inlineScene = null;
-            if (INLINE_DREAM.test(sentence)) inlineScene = 'dream';
-            if (INLINE_MEMORY.test(sentence)) inlineScene = 'memory';
-            const dreamy = dreamSection || inlineScene === 'dream' || DREAM_IN_SENTENCE.test(sentence);
-            if (inlineScene === 'memory' || (dreamy && !dream)) continue;
+    const scene = () => ({ parties: { first: false, custom: false, pronoun: false, pairs: [] }, measures: [], hit: false, inner: false });
+    const real = scene(), special = scene();
+    let inside = false, memory = false;
+    for (const { line, section, newParagraph } of storyLines(body)) {
+        if (newParagraph) memory = false;
+        if (SPECIAL_HEADING.test(section) && !SCENE_REPORT.test(section)) inside = true;
+        else if (REAL_HEADING.test(section)) inside = false;
+        for (let sentence of storySentences(line)) {
+            if (!sentence.trim()) continue;
+            const back = BACK_TO_NOW.exec(sentence);
+            if (back) {
+                inside = memory = false;
+                const rest = sentence.slice(back[0].length);
+                // 回归时提及刚才的场景，不是重新入场；同句明写现实新动作仍照常判断。
+                if (!rest.trim() || SCENE_MENTION.test(rest)) continue;
+                sentence = rest;
+            }
             // “没戴套”“没有避孕”是措施，不是否定这次亲密。
             const plain = sentence.replace(PROTECTION_PHRASES, ' ');
-            if (NOT_HAPPENED.test(plain)) continue;
+            const mention = SCENE_MENTION.test(plain);
+            const location = SCENE_AT.exec(sentence), entry = location || ENTER_SPECIAL.exec(sentence) || DREAM_ENTRY.exec(sentence);
+            const trailing = TRAILING_LOCATION.exec(sentence);
+            const scoped = inside || mention || !!entry;
+            const action = entry ? (location?.[1] || '') + sentence.slice(entry[0].length)
+                : trailing ? sentence.slice(0, trailing.index) : sentence;
+            if (INLINE_MEMORY.test(plain) || (scoped && SPECIAL_MEMORY.test(plain))) memory = true;
+            const reported = scoped && (SCENE_REPORT.test(plain.split(/[，,]/, 1)[0]) || SCENE_REPORT.test(action.split(/[，,]/, 1)[0]));
+            if (memory || NOT_HAPPENED.test(plain) || reported || (scoped && NOT_CONTEXT_ACT.test(plain))) continue;
+            if (entry || trailing) inside = true;
+            if (inside && !dream) continue;
+            const current = inside ? special : real;
+            const { parties, measures } = current;
+            sentence = action;
             measures.push(sentence.split(/[，,]/).filter(c => !c.includes('射') || !NON_INTIMATE_SHOT.test(c)).join('，'));
             const ev = builtin ? CLASSIC_INTIMACY.exec(sentence) : null;
             const classic = !!ev && addIntimacySubject(parties, ev, false);
             const context = (builtin || singleShot) && !NOT_CONTEXT_ACT.test(plain)
                 && contextualIntimacy(sentence.replace(NO_INNER_RE, ' '), parties, !builtin);
-            const custom = sentence.length <= 100 && words.some(w => w !== '射' && sentence.includes(w));
+            let custom = sentence.length <= 100 && words.some(w => w !== '射' && sentence.includes(w));
+            if (custom && inside) {
+                const subject = SPECIAL_CUSTOM_SUBJECT.exec(sentence);
+                custom = !!subject && words.some(w => w !== '射' && (sentence.trimStart().startsWith(w)
+                    || sentence.slice(subject[0].length).startsWith(w))) && addIntimacySubject(parties, subject, false);
+            }
             if (!classic && !context?.hit && !custom) continue;
-            hit = true; inDream ||= dreamy; inner ||= context?.inner === true;
-            if (custom) parties.custom = true;
+            current.hit = true; current.inner ||= context?.inner === true;
+            if (custom && !inside) parties.custom = true;
         }
     }
+    // 同一条消息仍只返回一条；现实命中优先，但不让无归属的“他们”盖过特殊场景里的明确双方。
+    const { first, custom, pairs } = real.parties;
+    const selected = real.hit && (first || custom || pairs.length || !special.hit) ? real : special;
+    const { hit, inner, measures, parties } = selected;
     if (!hit) return null;
-    const out = { protection: inner ? false : protectionIn(measures.join('\n')), ...(inDream ? { dream: true } : {}) };
+    const out = { protection: inner ? false : protectionIn(measures.join('\n')), ...(selected === special ? { dream: true } : {}) };
     Object.defineProperty(out, 'who', { value: parties, enumerable: false });
     return out;
 }

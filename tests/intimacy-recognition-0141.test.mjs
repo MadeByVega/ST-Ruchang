@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {DEFAULT_INTIMACY_WORDS,intimacyEvent,intimacyOf,intimacyWordsOf,isPregnancyOpportunity} from '../cycle.js';
+import {DEFAULT_INTIMACY_WORDS,intimacyBelongs,intimacyEvent,intimacyOf,intimacyWordsOf,isPregnancyOpportunity} from '../cycle.js';
 import {recognize,parseSmartResult} from '../smart.js';
 
 test('0.1.41 本地识别：问号、标签、否定都只看那一句；思考、代码、示例、引用块、回忆段落整段不算',()=>{
@@ -144,7 +144,7 @@ test('0.1.41 真实宿主：模型说在梦里，只有这张卡开了“梦里�
  say(a,'梦里他们缠绵了一夜。');
  setReply(yesReply('unknown',true));await api.recognizeOnce();
  let s=api.getState();
- assert.deepEqual(s.intimacy.days,{});assert.match(s.intimacy.smartNote,/梦里.*没有记/);
+ assert.deepEqual(s.intimacy.days,{});assert.equal(s.intimacy.smartNote,'上次是梦境、幻境等特殊场景，这张卡未开启计入，没有记录。');
  api.setCardDream(true);await api.recognizeOnce();
  s=api.getState();assert.equal(s.intimacy.days['2026-03-10'].smart,1);assert.equal(s.intimacy.smartNote,'');
  setReply('{"storyDate":null,"events":[]}');await api.recognizeOnce();
@@ -225,6 +225,69 @@ test('本地新语境：明确梦境受当前卡开关控制；醒来后的实�
  assert.equal(intimacyEvent('梦里你们达到了高潮，醒来时只有精液的痕迹。',[],true,{dream:true}),null);
  assert.deepEqual(intimacyEvent('梦里你们交合了。醒来后他在你体内抽送了几下。'),{protection:null});
  assert.deepEqual(intimacyEvent('我做了一个梦。\n我从梦中醒来。\n他在我体内抽送了几下。'),{protection:null});
+});
+
+test('特殊场景沿用卡开关和 dream 标记：场内明确发生才算，换段不等于回归现实',()=>{
+ const on={dream:true};
+ for(const [text,protection] of [
+  ['【幻境】\n周围升起薄雾。\n\n我们做了爱。',null],
+  ['我们在全息虚拟世界里发生了性关系，没有内射。',true],
+  ['进入意识空间后，你们交合了。',null],
+  ['我们戴好头显，随后进入了全息虚拟世界。我们做了爱。',null],
+  ['我们做了爱，在幻境里。',null],
+  ['在精神连接中，他在你体内射了。',false],
+  ['梦里我们做了爱，醒来后现实中并没有发生。',null],
+  ['我们走进了幻境。过了一会儿。我们做了爱。回到现实后，他戴了套。',null],
+ ]) {
+  assert.equal(intimacyEvent(text),null,text);
+  assert.deepEqual(intimacyEvent(text,[],true,on),{protection,dream:true},text);
+ }
+ const names={user:'小甲',character:'乙蓝'};
+ assert.equal(intimacyBelongs(intimacyEvent('意识空间：小甲与乙蓝做了爱。',[],true,on),names),true);
+ assert.equal(intimacyBelongs(intimacyEvent('意识空间：丁紫棠与丙青做了爱。',[],true,on),names),false);
+ assert.equal(intimacyBelongs(intimacyEvent('【幻境】他们共赴云雨。',['共赴云雨'],true,on),names),false);
+ assert.equal(intimacyBelongs(intimacyEvent('【幻境】我们共赴云雨。',['共赴云雨'],true,on),names),true);
+});
+
+test('特殊场景不把旧事、假设、对话、观察设备或回归现实本身当成场内行为',()=>{
+ const on={dream:true};
+ for(const text of [
+  '【回忆：幻境】\n我们做了爱。', '我回想起在幻境里遇到你。那时我们做了爱。',
+  '昨天我们在意识空间里做了爱。','我们曾在精神连接中做了爱。',
+  '如果我们进入幻境，我们就做了爱。','【假设】\n精神连接中我们做了爱。',
+  '我们聊起了全息虚拟世界里的经历。','她说：“我们在全息虚拟世界里做了爱。”',
+  '我们看向头显。屏幕里的全息虚拟世界中，你们交合了。',
+  '屏幕正在播放录像，幻境里，我们做了爱。',
+  '【全息虚拟世界】\n我们只看了设备上的录像。',
+  '【幻境】\n什么也没发生。回到现实后，只记得我们在幻境里做了爱。',
+  '我从梦中醒来，床上只有体液的痕迹。',
+ ]) for(const options of [{},on]) assert.equal(intimacyEvent(text,[],true,options),null,text);
+ for(const [text,protection] of [
+  ['【剧本副本】\n我们做了爱。',null],['【异世界】\n我们做了爱。',null],
+  ['我们聊起幻境。我们做了爱，后来又聊起幻境。',null],
+  ['【幻境】\n我们交合了，他没戴套。\n退出幻境后，我们做了爱，他戴了套。',true],
+  ['【精神连接】\n四周十分安静。\n【现实】\n我们做了爱。',null],
+ ]) for(const options of [{},on]) assert.deepEqual(intimacyEvent(text,[],true,options),{protection},text);
+});
+
+test('特殊场景真实宿主：既有开关按卡生效，关闭时本地不记也不判，打开后仍核对双方',async()=>{
+ const {api,mk,go,say}=await host();
+ const a=mk('a','a.png','2026-03-10');go(a);
+ api.updateCycle({enabled:true,seed:'s',anchorDate:'2026-03-01',length:28,periodLength:5,pregnancy:{enabled:true,mode:'fixed',probability:1}});
+ say(a,'我们在全息虚拟世界里做了爱。');
+ assert.deepEqual(api.getState().intimacy.days,{});
+ assert.equal(meta(a).pregnancyAttempts?.length??0,0);
+ api.setCardDream(true);
+ say(a,'【意识空间】丁紫棠与丙青做了爱。');
+ assert.deepEqual(api.getState().intimacy.days,{});
+ assert.equal(meta(a).pregnancyAttempts?.length??0,0);
+ say(a,'【意识空间】我们做了爱，他没戴套。');
+ assert.equal(api.getState().intimacy.days['2026-03-10'].story,1);
+ assert.equal(meta(a).pregnancyAttempts.length,1);
+ const b=mk('b','b.png','2026-03-10');go(b);
+ assert.equal(api.getState().intimacy.dream,false);
+ say(b,'【幻境】我们做了爱。');
+ assert.deepEqual(api.getState().intimacy.days,{});
 });
 
 test('本地先取完整正文，再限可见字数；草稿、状态、引用里的伪正文不算',()=>{

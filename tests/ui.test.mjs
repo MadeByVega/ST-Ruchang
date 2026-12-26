@@ -814,7 +814,7 @@ test('works with real cycle.js shapes (phase keys, 0..1 probabilities, pregnancy
     const ui = mountUI(api);
     api.bind(ui);
     const bar = env.form.children[0];
-    assert.match(bar.textContent, /经期 · 第3天/);
+    assert.match(bar.textContent, /经期 · 距卵泡期约3天/);
     assert.ok(hasCls(bar.findAll(n => hasCls(n, 'rc-cycle'))[0], 'rc-period'));
     ui.open('cycle');
     let ov = overlays(env.doc)[0];
@@ -1669,7 +1669,7 @@ const promptBox = (doc, key = '') => overlays(doc)[0].findAll(n => hasCls(n, 'rc
 const tplArea = d => d.findAll(n => n.tagName === 'TEXTAREA');
 const typeTpl = (d, text) => pick(tplArea(d)[0], text, 'input');
 // 设置页“高级设置”按需展开（日期模板与故障排查都在里面）
-const ADV_TITLE = '故障排查（发送内容核对）';
+const ADV_TITLE = '故障排查';
 function openAdvanced(doc) {
     const s = overlays(doc)[0].findAll(n => n.tagName === 'SUMMARY' && n.textContent === ADV_TITLE)[0];
     assert.ok(s, 'advanced fold exists');
@@ -1894,7 +1894,7 @@ test('cycle bar and detail: countdown instead of D-number, period day, custom na
     };
     let t = mk(base);
     const chip = () => t.form.children[0].findAll(n => hasCls(n, 'rc-cycle'))[0].textContent;
-    assert.equal(chip(), '黄体期 · 距下次经期约6天');
+    assert.equal(chip(), '黄体期 · 距经期约6天');
     assert.doesNotMatch(t.form.children[0].textContent, /D23/);
     t.ui.open('cycle');
     let ov = overlays(t.doc)[0];
@@ -1905,19 +1905,24 @@ test('cycle bar and detail: countdown instead of D-number, period day, custom na
     t.ui.destroy();
     // 下一阶段只看 nextPhase*，不拿下次经期顶替；没有就不显示
     t = mk({ ...base, phase: 'follicular', phaseName: '卵泡期', nextPhaseName: '低潮', nextPhaseDate: '2025-03-31' });
+    assert.equal(chip(), '卵泡期 · 距低潮约1天');
     t.ui.open('cycle');
     assert.deepEqual(sumLines(overlays(t.doc)[0]), ['卵泡期', '下一阶段 低潮 · 3月31日'], 'custom next name from host');
     t.ui.destroy();
     t = mk({ ...base, nextPhaseName: null, nextPhaseDate: null });
+    assert.equal(chip(), '黄体期');
     t.ui.open('cycle');
     assert.deepEqual(sumLines(overlays(t.doc)[0]), ['黄体期'], 'never falls back to the next period date');
     t.ui.destroy();
 
-    t = mk({ ...base, day: 2, phase: 'period', phaseName: '月事', daysUntilNextPeriod: 27 }, s => { s.cycle.phaseNames = { period: '月事' }; });
-    assert.equal(chip(), '月事 · 第2天');
+    t = mk({ ...base, day: 2, phase: 'period', phaseName: '月事', daysUntilNextPeriod: 27, nextPhaseName: '卵泡期', nextPhaseDate: '2025-04-03' }, s => { s.cycle.phaseNames = { period: '月事' }; });
+    assert.equal(chip(), '月事 · 距卵泡期约4天');
     t.ui.destroy();
-    t = mk({ ...base, phaseName: '低潮' }, s => { s.cycle.phaseNames = { period: '月事', luteal: '低潮' }; });
-    assert.equal(chip(), '低潮 · 距下次月事约6天');
+    t = mk({ ...base, phase: 'ovulation', phaseName: '排卵期', nextPhaseName: '黄体期', nextPhaseDate: '2025-04-01' });
+    assert.equal(chip(), '排卵期 · 距黄体期约2天');
+    t.ui.destroy();
+    t = mk({ ...base, phaseName: '低潮', nextPhaseName: '月事' }, s => { s.cycle.phaseNames = { period: '月事', luteal: '低潮' }; });
+    assert.equal(chip(), '低潮 · 距月事约6天');
     t.ui.destroy();
     t = mk({ ...base, day: null, phase: null, phaseName: '孕期', periodStart: null, nextPeriodDate: null, daysUntilNextPeriod: null, pregnancy: { weeks: 5, days: 1, dueDate: '2025-11-01' } });
     assert.equal(chip(), '约孕 1 个月（5 周 1 天）', 'bar shows months with the exact weeks');
@@ -2071,12 +2076,12 @@ test('current profile: weather merges people at the same place with the same wea
     t2.ui.destroy();
 });
 
-test('ui.js imports cycle.js, smart.js and weather-context.js with the 0.1.41-beta.10 cache key', async () => {
+test('ui.js imports cycle.js, smart.js and weather-context.js with the 0.1.41-beta.11 cache key', async () => {
     const { readFile } = await import('node:fs/promises');
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
-    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.41-beta\.10'/);
-    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.41-beta\.10'/);
-    assert.match(src, /from '\.\/smart\.js\?v=0\.1\.41-beta\.10'/);
+    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.41-beta\.11'/);
+    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.41-beta\.11'/);
+    assert.match(src, /from '\.\/smart\.js\?v=0\.1\.41-beta\.11'/);
     assert.doesNotMatch(src, /\?v=0\.1\.(?:[6-9]|1[0123456])'/);
 });
 
@@ -3405,9 +3410,11 @@ test('0.1.41-beta.2 补充识别词: lives in 高级设置, empty by default, ad
     ui.open('settings');
     assert.equal(byAria(overlays(doc)[0], '补充识别词'), undefined, '0.1.41-beta.4: no longer at the bottom of settings');
     ui.open('calendar');
-    let ov = overlays(doc)[0];
+    assert.equal(byAria(overlays(doc)[0], '补充识别词'), undefined, '日历只留日常开关');
+    ui.open('settings');
+    let ov = openAdvanced(doc);
     const box = () => byAria(overlays(doc)[0], '补充识别词');
-    assert.ok(specialFold(doc) && specialFold(doc).contains(box()), 'in 特殊场景与识别词 inside 亲密记录');
+    assert.ok(advancedFold(doc).contains(box()), '补充词在故障排查里');
     assert.equal(box().value, '', 'empty by default, no built-in phrases prefilled');
     assert.equal(box().getAttribute('rows'), '1');
     box().value = '共赴巫山,一夜缠绵，巫山云雨'; box().dispatch('change'); await tick();
@@ -7503,7 +7510,7 @@ test('0.1.27 an opening without a written day reads like the story: no 推算 or
 
 test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newest first, plain words only', async () => {
     const { CHANGELOG } = await import('../ui.js');
-    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.41-beta.10', '0.1.41-beta.9', '0.1.41-beta.8', '0.1.41-beta.7', '0.1.41-beta.6', '0.1.41-beta.5', '0.1.41-beta.4', '0.1.41-beta.3', '0.1.41-beta.2', '0.1.41-beta.1', '0.1.40', '0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
+    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.41-beta.11', '0.1.41-beta.10', '0.1.41-beta.9', '0.1.41-beta.8', '0.1.41-beta.7', '0.1.41-beta.6', '0.1.41-beta.5', '0.1.41-beta.4', '0.1.41-beta.3', '0.1.41-beta.2', '0.1.41-beta.1', '0.1.40', '0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
     const all = CHANGELOG.flatMap(x => x[1]).join('');
     // 不含私人信息或技术细节：路径、邮箱、网址、账号句柄、模型名
     assert.doesNotMatch(all, /[A-Za-z]:[\\/]|\/(?:home|Users)\/|@[\w-]+\.\w|https?:\/\/|\bwww\.|@\w{2,}|模型|Claude|GPT|聊天记录/);
@@ -7524,10 +7531,13 @@ test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newe
     assert.equal(ov.findAll(n => hasCls(n, 'rc-title'))[0].textContent, '潮汐月信', 'plugin title has no version');
     fold.open = true; fold.dispatch('toggle');
     ov = overlays(t.doc)[0];
-    const [currentLog, previousLog, ...logs] = ov.findAll(n => hasCls(n, 'rc-log'));
-    assert.equal(currentLog.attributes['data-version'], '0.1.41-beta.10');
-    assert.match(currentLog.textContent, /天候跟随当前场景/);
-    assert.match(currentLog.textContent, /撤下历史回溯/);
+    const [currentLog, sceneLog, previousLog, ...logs] = ov.findAll(n => hasCls(n, 'rc-log'));
+    assert.equal(currentLog.attributes['data-version'], '0.1.41-beta.11');
+    assert.match(currentLog.textContent, /明天下雨，后天放晴/);
+    assert.match(currentLog.textContent, /最近 10 轮/);
+    assert.equal(sceneLog.attributes['data-version'], '0.1.41-beta.10');
+    assert.match(sceneLog.textContent, /天候跟随当前场景/);
+    assert.match(sceneLog.textContent, /撤下历史回溯/);
     assert.equal(previousLog.attributes['data-version'], '0.1.41-beta.9');
     assert.match(previousLog.textContent, /先看到日历/);
     assert.match(previousLog.textContent, /回溯以往剧情/);
@@ -7749,8 +7759,13 @@ test('0.1.41 calendar: intimacy hearts; tap a day to 补记 (up to story today) 
     assert.equal(hearts('2025-03-05'), 1);
     assert.equal(hearts('2025-03-06'), 0);
     assert.ok(ov().findAll(n => hasCls(n, 'rc-ity-legend'))[0], 'a small legend while the month has one');
-    // 没记过的一天：补记一次
+    // 没记过的一天：日期与操作分行，三个操作共用一排。
+    api.setWeatherDay = async () => {};
     cell('2025-03-06').dispatch('click');
+    const actions = byText(ov(), '补记亲密').parentNode;
+    assert.ok(hasCls(actions, 'rc-day-actions'));
+    assert.deepEqual(actions.children.map(x=>x.textContent), ['改这天天气','添加纪念日','补记亲密']);
+    assert.ok(!actions.contains(byText(ov(), '设为今天')));
     byText(ov(), '补记亲密').dispatch('click');
     await tick();
     assert.deepEqual(api.calls.at(-1), ['addIntimacy', '2025-03-06']);
@@ -7771,7 +7786,7 @@ test('0.1.41 calendar: intimacy hearts; tap a day to 补记 (up to story today) 
     assert.match(fold().textContent, /^亲密记录开/);
     fold().open = true; fold().dispatch('toggle');
     assert.equal(ov().findAll(n => n.tagName === 'LABEL' && /在月历上标出/.test(n.textContent)).length, 0, 'no marks switch on the calendar');
-    assert.equal(fold().findAll(n => n.tagName === 'LABEL' && /梦境计入亲密记录/.test(n.textContent)).length, 1, 'the dream switch lives in this group');
+    assert.equal(fold().findAll(n => n.tagName === 'LABEL' && /特殊场景也算亲密/.test(n.textContent)).length, 1, 'the dream switch lives in this group');
     assert.equal(fold().findAll(n => n.tagName === 'DETAILS').length, 0, 'no nested fold inside the group');
     const rec = labelInput(ov(), '记录亲密'); rec.checked = false; rec.dispatch('change');
     await tick();
@@ -8080,15 +8095,15 @@ test('0.1.41-beta.4 dream switch lives in 日历 → 亲密记录 → 特殊场�
     ui.open('calendar');
     const fold = () => specialFold(doc);
     assert.equal(fold().findAll(n => hasCls(n, 'rc-special-head')).length, 0, 'no redundant inner heading');
-    assert.match(fold().textContent, /仅对这张卡生效。若允许怀孕，梦中也按当天概率判定/);
-    const dream = labelInput(overlays(doc)[0], '梦境计入亲密记录'); dream.checked = true; dream.dispatch('change');
+    assert.match(fold().textContent, /仅限此卡的梦境、幻境、全息等。允许怀孕时也会判定/);
+    const dream = labelInput(overlays(doc)[0], '特殊场景也算亲密'); dream.checked = true; dream.dispatch('change');
     await tick();
     assert.deepEqual(api.calls.at(-1), ['setCardDream', true]);
-    assert.equal(labelInput(overlays(doc)[0], '梦境计入亲密记录').checked, true);
+    assert.equal(labelInput(overlays(doc)[0], '特殊场景也算亲密').checked, true);
     const group = overlays(doc)[0].findAll(n => n.tagName === 'DETAILS' && n.attributes['data-tell'] === 'ity')[0];
     assert.ok('open' in group.attributes, 'the group stays open after the write');
     api.raw.intimacy.cardAvailable = false; ui.refresh();
-    assert.equal(labelInput.length && overlays(doc)[0].findAll(n => n.tagName === 'LABEL' && n.textContent.startsWith('梦境计入亲密记录')).length, 0, 'no card: no switch');
+    assert.equal(labelInput.length && overlays(doc)[0].findAll(n => n.tagName === 'LABEL' && n.textContent.startsWith('特殊场景也算亲密')).length, 0, 'no card: no switch');
     assert.match(fold().textContent, /群聊或没有角色卡时不能设/);
     ui.destroy();
 });
@@ -8208,9 +8223,9 @@ test('0.1.41-beta.3 copy: 孕期意外 says 流产; the protection hint gives th
     assert.match(ov.textContent, /孕期意外（流产）/);
     assert.match(ov.textContent, /未写明措施的那次按原概率的 10% 计算；剧情明写的以剧情为准/);
     assert.doesNotMatch(ov.textContent, /概率只剩/);
-    ui.open('calendar');
-    const adv = specialFold(doc);
-    assert.match(adv.textContent, /补充识别词/);
+    ui.open('settings');
+    const adv = openAdvanced(doc);
+    assert.match(adv.textContent, /漏认时补充识别词/);
     assert.equal(byAria(adv, '补充识别词').getAttribute('placeholder'), '用逗号隔开');
     assert.doesNotMatch(adv.textContent, /平时不用开/);
     ui.destroy();
@@ -8225,10 +8240,14 @@ test('0.1.41-beta.3 settings: smart recognition is an open card; the diagnostics
     assert.ok(smart && !smart.closest('rc-fold'), 'not folded');
     assert.match(smart.textContent, /发送本轮对话给所选模型.*可能计费/);
     assert.ok(advancedFold(doc), 'diagnostics fold keeps only 发送内容核对');
+    const actions = byText(ov, '重新看引导').parentNode;
+    assert.ok(hasCls(actions, 'rc-settings-actions'));
+    assert.equal(byText(ov, '恢复默认设置').parentNode, actions, '引导和重置是同一行的两个按钮');
     byText(ov, '恢复默认设置').dispatch('click');
     ov = overlays(doc)[0];
     assert.equal(api.calls.filter(c => c[0] === 'resetSettings').length, 0, 'the first tap only asks');
     const ask = ov.findAll(n => hasCls(n, 'rc-reset-ask'))[0];
+    assert.equal(ask.parentNode, byText(ov, '重新看引导').parentNode.parentNode, '确认在按钮行之外展开');
     assert.match(ask.textContent, /智能识别和读取记忆插件会关掉/);
     assert.match(ask.textContent, /已关掉的“记录亲密”保持关闭/);
     assert.match(ask.textContent, /不会动：聊天记录.*连接、密钥和模型选择.*模板.*方案/);
@@ -8331,7 +8350,29 @@ test('查看判定 expands in place next to 验孕棒; shows date, source, phase
     assert.match(ov().findAll(n => hasCls(n, 'rc-preg-judge'))[0].textContent, /记录亲密.*已关闭/);
 });
 
-test('最近识别 is separate from connection testing and 故障排查 keeps only sending checks', async () => {
+test('最近识别按楼号前后翻，未采用说清原因，不发送新请求', () => {
+    const history = [{kind:'ok',floor:6,position:0,rows:[{key:'weather',value:'小雨',status:'updated'}]},
+        {kind:'failed',floor:8,position:1,reason:'format'}, {kind:'stale',floor:10,position:2,reason:'reply'}];
+    const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; s.settings.smartEnabled = true; s.settings.smartAutoEnabled = true; s.smartStatus = history[2]; });
+    api.smartStatusAt = index => history[index];
+    ui.open('settings');
+    const recent = () => overlays(doc)[0].findAll(n => hasCls(n, 'rc-smart-recent'))[0];
+    recent().open = true; recent().dispatch('toggle');
+    assert.match(recent().textContent, /第 10 楼 · 未采用.*原回复已改写/);
+    byText(recent(), '上一轮').dispatch('click');
+    assert.match(recent().textContent, /第 8 楼 · 失败.*返回格式不符/);
+    byText(recent(), '上一轮').dispatch('click');
+    assert.match(recent().textContent, /第 6 楼 · 成功.*小雨/);
+    assert.ok('disabled' in byText(recent(),'上一轮').attributes);
+    byText(recent(), '下一轮').dispatch('click');
+    assert.match(recent().textContent, /第 8 楼 · 失败/);
+    recent().open=false;recent().dispatch('toggle');recent().open=true;recent().dispatch('toggle');
+    assert.match(recent().textContent,/第 10 楼 · 未采用/);
+    assert.ok('disabled' in byText(recent(),'下一轮').attributes);
+    assert.equal(api.calls.length,0);ui.destroy();
+});
+
+test('最近识别 is separate from connection testing and 故障排查 keeps sending checks', async () => {
     const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; s.settings.smartEnabled = true; s.settings.smartAutoEnabled = true; s.smartStatus = { kind: 'failed', reason: 'auth', error: 'HTTP 401 回显 sk-raw' }; });
     const d = deferred(); let tests = 0;
     api.testSmartConnection = () => { tests++; api.calls.push(['testSmartConnection']); return d.p; };
