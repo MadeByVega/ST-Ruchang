@@ -1,7 +1,7 @@
-import {deriveRegions,weatherRegionId} from './weather-regions.js?v=0.1.41-beta.3';
-export {weatherRegionId} from './weather-regions.js?v=0.1.41-beta.3';
-import {parseDate, parseSceneClock, messagesHash, validDate} from './timeline.js?v=0.1.41-beta.3';
-import {simulateWeather} from './weather.js?v=0.1.41-beta.3';
+import {deriveRegions,weatherRegionId} from './weather-regions.js?v=0.1.41-beta.4';
+export {weatherRegionId} from './weather-regions.js?v=0.1.41-beta.4';
+import {parseDate, parseSceneClock, messagesHash, validDate} from './timeline.js?v=0.1.41-beta.4';
+import {simulateWeather} from './weather.js?v=0.1.41-beta.4';
 
 const clean=v=>typeof v==='string' ? v.trim().slice(0,80) : '';
 const absent=/回忆|回想|想起|曾经|曾在|曾去|曾到|以前|从前|早年|当年|往事|梦见|梦中|做梦|计划|打算|准备(?:去|到|在|前往)|想去|(?:没有|并未|不|未曾|尚未|如果|假如)(?:在|到达|来到|抵达|去|前往)|将来|天气预报|预报|预计|预测|明天(?:去|到|会|要|见)|电话|视频通话|短信|出生|原籍|remembered|recalled|flashback|dream(?:ed|ing)?|planned|want to|born in|next (?:day|week)|tomorrow|phone|called|texted/i;
@@ -87,7 +87,7 @@ function tempOf(s) {
 function indoorOf(s) {const m=s.match(/(?:室内|屋里|房间内|房间里|indoors?|room temperature)[^\d+\-零下]{0,15}(零下|minus\s*)?([+-]?\d{1,2}(?:\.\d+)?)\s*(?:°\s*c|℃|摄氏度|度|celsius)/i);if(!m)return null;const n=Number(m[2])*(m[1]?-1:1);return n>=-90&&n<=60?n:null;}
 // Accept arbitrary fictional names only where the text marks a location field or
 // uses a structured scene line. Free prose must contain a bounded place form.
-// 室内、住处、床铺一类的说法（家中、汤圆家、卧室被窝、宿舍……）不能当地区；以省市州县等结尾的照常是地区
+// 室内、住处、床铺一类的说法（家中、小甲家、卧室被窝、宿舍……）不能当地区；以省市州县等结尾的照常是地区
 const indoorLike=value=>/家|卧室|被窝|被子|床|房间|屋|室|厅|厨房|书房|浴室|卫生间|阳台|宿舍|寝|楼上|楼下|窝|里$|内$|中$/.test(value)
     &&!/(?:省|市|城|州|郡|县|镇|村|岛|国|都|京|港|区|旗|盟)$/.test(value);
 function markedLocation(s) {
@@ -96,7 +96,7 @@ function markedLocation(s) {
     const body=s.replace(now,'').replace(/\]\s*$/,'').trim();
     const fields=body.split(/[｜|]/).map(x=>x.trim());
     // An unmarked "name｜value" row is a scene line only when the value is a real date or
-    // weather reading. Status rows such as "欲望｜35/100" or "待办｜明日交稿" are not places.
+    // weather reading. Status rows such as "数值｜35/100" or "待办｜事项" are not places.
     const sceneMeta=/^\d{4}[年/.-]\d{1,2}|(?:^|[^\d/])\d{1,2}\s*[/.-]\s*\d{1,2}(?![\d%/])|\d{1,2}\s*月\s*\d{1,2}\s*[日号]?|[\d一二三四五六七八九十百千元正]+年|[正一二三四五六七八九十冬腊]{1,2}月(?:初|十|廿)|^(?:晴|阴|多云|小雨|中雨|大雨|暴雨|雷雨|细雨|雨|雪|雾)|天气|气温|室[内外]|-?\d{1,2}(?:\.\d+)?\s*(?:℃|°)/;
     // The first field of such a row must not be a status label, a day count or a time of day; a
     // two-field row also needs a place-shaped name (城/市/宫/店…) or a known city.
@@ -106,8 +106,8 @@ function markedLocation(s) {
     const head=(fields[0]||'').split(/\s+/)[0];
     const generic=!marked&&fields.length>1&&!/%/.test(fields[1])&&sceneMeta.test(fields[1])&&!labelRow.test(head)&&!timePattern.test(head)&&(placeLike(head)||fields.length>2&&fields.slice(1).some(field=>/晴|阴|雨|雪|雾|多云|℃|°|气温|天气/.test(field)));
     const structured=marked||generic;
-    // A bracketed heading such as 【云港市】4月13日 细雨 names the scene when a date or weather follows it.
-    // 【2026年7月3日 周五 14:00】【云港市·家中】：时间写在前一个方括号里时，后面的方括号同样是地点
+    // A bracketed heading such as 【示例市】4月13日 细雨 names the scene when a date or weather follows it.
+    // 【2026年7月3日 周五 14:00】【示例市·家中】：时间写在前一个方括号里时，后面的方括号同样是地点
     const dated=s.match(/^\s*[【\[][^【】\[\]]*?(?:\d{1,2}[:：]\d{2}|\d{1,2}月\d{1,2}日|\d{4}[-/年])[^【】\[\]]*[】\]]\s*(?=[【\[])/);
     const bracket=s.slice(dated?dated[0].length:0).match(/^\s*[【\[]\s*([^【】\[\]\s｜|:：]{2,30})\s*[】\]]\s*(.*)$/);
     const bracketed=bracket&&placeLike(bracket[1])&&!labelRow.test(bracket[1])&&(dated||sceneMeta.test(bracket[2].trim()))?bracket[1]:'';

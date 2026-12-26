@@ -5,7 +5,7 @@ import {readFile} from 'node:fs/promises';
 const PERSONA="data:text/javascript,export%20let%20user_avatar%3D%22alice%22";
 async function host() {
  const handlers={},shared={};let saves=0;
- const mk=id=>({chatId:id,characterId:0,groupId:null,characters:[{name:'林夏',avatar:`${id}.png`}],name1:'汤圆',name2:'林夏',chat:[{mes:'2026-03-10。',is_user:false,send_date:`${id}-0`}],chatMetadata:{},extensionSettings:shared,
+ const mk=id=>({chatId:id,characterId:0,groupId:null,characters:[{name:'乙蓝',avatar:`${id}.png`}],name1:'小甲',name2:'乙蓝',chat:[{mes:'2026-03-10。',is_user:false,send_date:`${id}-0`}],chatMetadata:{},extensionSettings:shared,
   mainApi:'openai',generateRaw:async()=>'{"storyDate":null,"events":[]}',
   eventTypes:{CHAT_CHANGED:'chat',MESSAGE_SENT:'sent',MESSAGE_RECEIVED:'received'},eventSource:{on:(k,fn)=>handlers[k]=fn},saveSettingsDebounced(){saves++;},saveMetadataDebounced(){},setExtensionPrompt(){},extensionPrompts:{}});
  const ctx={active:mk('none')};ctx.active.chatId=undefined;ctx.active.chat=[];

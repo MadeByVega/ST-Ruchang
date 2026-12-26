@@ -5,14 +5,14 @@ import {readFile} from 'node:fs/promises';
 test('手动怀孕试算持久化在当前聊天且不污染共享周期',async()=>{
  const handlers={}, injected=new Map(), requests=[];
  const shared={};
- const mk=(id,chat)=>({chatId:id,characterId:1,groupId:null,name1:'小满',name2:'沈知远',chat,chatMetadata:{},extensionSettings:shared,
+ const mk=(id,chat)=>({chatId:id,characterId:1,groupId:null,name1:'小满',name2:'丁紫棠',chat,chatMetadata:{},extensionSettings:shared,
   mainApi:'openai',eventTypes:{CHAT_CHANGED:'chat',MESSAGE_SENT:'sent',MESSAGE_DELETED:'deleted',MESSAGE_RECEIVED:'received',CHARACTER_MESSAGE_RENDERED:'rendered',GENERATION_ENDED:'ended',GENERATION_STARTED:'generating',GENERATE_AFTER_DATA:'data'},
   eventSource:{on:(key,fn)=>handlers[key]=fn,makeLast:(key,fn)=>handlers[key]=fn},saveSettingsDebounced(){},saveMetadataDebounced(){},
   setExtensionPrompt:(...args)=>injected.set(args[0],args),
-  generateRaw:async({prompt})=>{requests.push(prompt);return '{"storyDate":"2026-01-10","events":[],"weatherPeople":[{"name":"沈知远","region":"首尔","weather":"多云"}]}';},
+  generateRaw:async({prompt})=>{requests.push(prompt);return '{"storyDate":"2026-01-10","events":[],"weatherPeople":[{"name":"丁紫棠","region":"首尔","weather":"多云"}]}';},
  });
- const a=mk('a',[{mes:'2026-01-09。沈知远在首尔。晴天。'},{mes:'2026-01-10。小满在上海，窗外突然下起了雨，沈知远仍在首尔。'}]);
- const b=mk('b',[{mes:'2026-01-10。沈知远在东京。'}]);let active=a;
+ const a=mk('a',[{mes:'2026-01-09。丁紫棠在首尔。晴天。'},{mes:'2026-01-10。小满在上海，窗外突然下起了雨，丁紫棠仍在首尔。'}]);
+ const b=mk('b',[{mes:'2026-01-10。丁紫棠在东京。'}]);let active=a;
  const localData=new Map();globalThis.localStorage={getItem:k=>localData.get(k)||null,setItem:(k,v)=>localData.set(k,v),removeItem:k=>localData.delete(k)};
  globalThis.SillyTavern={getContext:()=>active};globalThis.document={readyState:'complete',addEventListener(){},removeEventListener(){},querySelector(){return null;},querySelectorAll(){return [];}};
  globalThis.location={reload(){}};globalThis.toastr={info(){}};
@@ -24,7 +24,7 @@ test('手动怀孕试算持久化在当前聊天且不污染共享周期',async(
   .replace("'/script.js'",`'data:text/javascript,export%20function%20isGenerating()%7Breturn%20false%7D'`)
   .replace("'/scripts/group-chats.js'",`'data:text/javascript,export%20const%20is_group_generating%3Dfalse'`)
   .replace(/'\.\/ui\.js\?v=[^']+'/,`'data:text/javascript,export%20function%20mountUI(api)%7BglobalThis.__weatherApi%3Dapi%3Breturn%20%7Brefresh()%7B%7D%7D%7D'`);
- for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.41-beta.3'`,`'${new URL('../'+name+'?v=0.1.41-beta.3',import.meta.url).href}'`);
+ for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.41-beta.4'`,`'${new URL('../'+name+'?v=0.1.41-beta.4',import.meta.url).href}'`);
  await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
  const api=globalThis.__weatherApi;
  api.updateSettings({personaSharing:true});api.updateCycle({anchorDate:'2025-12-13',length:28,periodLength:5,pregnancy:{enabled:true,mode:'fixed',probability:1,conceivedDate:null}});

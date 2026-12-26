@@ -60,6 +60,6 @@ test('生日、纪念日、上次下次和状态栏里的别的日子不改剧�
  assert.equal(today('日期｜2026-04-14'),'2026-04-14');
  assert.equal(today('时间：2026年4月15日 周三'),'2026-04-15');
  assert.equal(today('三天后'),'2026-04-16');
- const events=deriveTimeline([{mes:'2026-04-13。林夏的生日就是今天。'}],null,'manual',null,true,null,{user:'汤圆',character:'林夏'}).events;
+ const events=deriveTimeline([{mes:'2026-04-13。乙蓝的生日就是今天。'}],null,'manual',null,true,null,{user:'小甲',character:'乙蓝'}).events;
  assert.ok(events.some(e=>e.type==='birthday' && e.date==='2026-04-13'));
 });

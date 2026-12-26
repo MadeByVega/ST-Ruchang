@@ -7,8 +7,8 @@ import {readFile} from 'node:fs/promises';
 // 合成虚构数据；不调用模型。
 test('玩家孕期在卡序号变化后仍按同一聊天、同一人设读回；校准与结束不复活旧值；冲突不猜',async()=>{
  const handlers={},shared={};
- const card={name:'沈知远',avatar:'card.png'};
- const mk=(id,extra={})=>({chatId:id,characterId:0,groupId:null,characters:[card],name1:'小满',name2:'沈知远',chat:[{mes:'2026-01-10。',is_user:false}],chatMetadata:{},extensionSettings:shared,
+ const card={name:'丁紫棠',avatar:'card.png'};
+ const mk=(id,extra={})=>({chatId:id,characterId:0,groupId:null,characters:[card],name1:'小满',name2:'丁紫棠',chat:[{mes:'2026-01-10。',is_user:false}],chatMetadata:{},extensionSettings:shared,
   mainApi:'openai',eventTypes:{CHAT_CHANGED:'chat',MESSAGE_SENT:'sent',MESSAGE_DELETED:'deleted',MESSAGE_EDITED:'edited',MESSAGE_RECEIVED:'received'},eventSource:{on:(k,fn)=>handlers[k]=fn},saveSettingsDebounced(){},saveMetadataDebounced(){},setExtensionPrompt(){},...extra});
  let active=mk('boot');
  globalThis.SillyTavern={getContext:()=>active};globalThis.document={readyState:'complete',addEventListener(){},removeEventListener(){},querySelector(){return null;},querySelectorAll(){return [];}};
@@ -21,7 +21,7 @@ test('玩家孕期在卡序号变化后仍按同一聊天、同一人设读回�
   .replace("'/script.js'", "'data:text/javascript,export%20function%20isGenerating()%7Breturn%20false%7D'")
   .replace("'/scripts/group-chats.js'", "'data:text/javascript,export%20const%20is_group_generating%3Dfalse'")
   .replace(/'\.\/ui\.js\?v=[^']+'/, "'data:text/javascript,export%20function%20mountUI(api)%7BglobalThis.__playerKeyApi%3Dapi%3Breturn%20%7Brefresh()%7B%7D%7D%7D'");
- for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.41-beta.3'`,`'${new URL('../'+name+'?v=0.1.41-beta.3',import.meta.url).href}'`);
+ for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.41-beta.4'`,`'${new URL('../'+name+'?v=0.1.41-beta.4',import.meta.url).href}'`);
  await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
  const api=globalThis.__playerKeyApi;
  const open=c=>{active=c;handlers.chat();};

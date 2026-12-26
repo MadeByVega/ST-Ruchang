@@ -646,6 +646,14 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 .rc-preg-rules { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border-radius: 10px; background: var(--rc-soft); }
 .rc-preg-rule-list { display: grid; grid-template-columns: max-content 1fr; column-gap: 12px; row-gap: 3px; font-size: 0.92em; }
 .rc-preg-rule-row { display: contents; }
+.rc-preg-judge { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border-radius: 10px; background: var(--rc-soft); }
+.rc-preg-judge-list { display: flex; flex-direction: column; gap: 2px; font-size: 0.9em; overflow-wrap: anywhere; }
+.rc-adv-head { margin-top: 8px; }
+.rc-smart-testres { overflow-wrap: anywhere; }
+.rc-card-bday { display: flex; flex-direction: column; gap: 6px; padding: 4px 0; }
+.rc-ann-sep { height: 0; border-top: 1px solid var(--rc-line, rgba(127, 127, 127, 0.25)); margin: 2px 0 6px; }
+
+
 .rc-preg-rule-k { color: var(--rc-accent); white-space: nowrap; }
 .rc-preg-rule-v { min-width: 0; overflow-wrap: anywhere; }
 /* 不常改的各收成一行，彼此用虚线隔开 */

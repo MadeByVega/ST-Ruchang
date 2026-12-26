@@ -1,10 +1,10 @@
-import { discoveryInstruction } from './discovery.js?v=0.1.41-beta.3';
-import { SPECIAL_PRESETS, CHARACTER_TEMPLATES } from './profile-copy.js?v=0.1.41-beta.3';
-import { getAboSettings, getAboProfile, getAboContext, getAboPhase } from './abo-cycle.js?v=0.1.41-beta.3';
-export { getAboSettings, getAboProfile } from './abo-cycle.js?v=0.1.41-beta.3';
-export { SPECIAL_PRESETS, ABO_PRESETS, CHARACTER_TEMPLATES, CHARACTER_DISCOVERY_TEXTS } from './profile-copy.js?v=0.1.41-beta.3';
-export { DEFAULT_DISCOVERY_TEXTS } from './discovery.js?v=0.1.41-beta.3';
-export { cardBirthday } from './card-birthday.js?v=0.1.41-beta.3';
+import { discoveryInstruction } from './discovery.js?v=0.1.41-beta.4';
+import { SPECIAL_PRESETS, CHARACTER_TEMPLATES } from './profile-copy.js?v=0.1.41-beta.4';
+import { getAboSettings, getAboProfile, getAboContext, getAboPhase } from './abo-cycle.js?v=0.1.41-beta.4';
+export { getAboSettings, getAboProfile } from './abo-cycle.js?v=0.1.41-beta.4';
+export { SPECIAL_PRESETS, ABO_PRESETS, CHARACTER_TEMPLATES, CHARACTER_DISCOVERY_TEXTS } from './profile-copy.js?v=0.1.41-beta.4';
+export { DEFAULT_DISCOVERY_TEXTS } from './discovery.js?v=0.1.41-beta.4';
+export { cardBirthday } from './card-birthday.js?v=0.1.41-beta.4';
 
 // Fictional story simulation. All dates are story dates in UTC day units.
 const DAY = 86400000;
@@ -472,7 +472,7 @@ export function intimacyEvent(text, extraWords = [], builtin = true, options = {
     // Require a direct subject and a completed act in the same sentence.
     // Punctuation is never erased or used to join unrelated clauses.
     const lead = dream ? '(?:(?:刚刚|刚才|此刻|终于|这一夜|那一夜|(?:在)?梦(?:里|中|境里))[，,\\s]*)?' : '(?:(?:刚刚|刚才|此刻|终于|这一夜)[，,\\s]*)?';
-    // 第一人称，或小说常见的第三人称：他们、两人、他和她、林夏与沈知远……；名字里带想、看、说之类的不算主语
+    // 第一人称，或小说常见的第三人称：他们、两人、他和她、乙蓝与丁紫棠……；名字里带想、看、说之类的不算主语
     const name = '[\\u4e00-\\u9fff·A-Za-z]{1,6}';
     const pronoun = '他们|她们|他俩|她俩|两人|二人|俩人|两个人';
     const who = `(?:(我们|我和你|你和我|我与你|你与我)|(${pronoun})|(${name})(?:和|与|跟)(${name}))`;
@@ -516,7 +516,7 @@ export function intimacyEvent(text, extraWords = [], builtin = true, options = {
  */
 /**
  * 智能识别说“发生了”时，本地再核对一次是谁：消息里有第一人称（我们、我和你……），或同一句里同时写着
- * 玩家名和角色名（或玩家名配“我/你”）就算当前双方；只写了别的两个人名字连在一起（“苏白与沈知远”）的不算；
+ * 玩家名和角色名（或玩家名配“我/你”）就算当前双方；只写了别的两个人名字连在一起（“丙青与丁紫棠”）的不算；
  * 什么名字都没写（“他们”“两人”）时交给模型的判断。
  */
 export function smartIntimacyBelongs(text, names = {}) {

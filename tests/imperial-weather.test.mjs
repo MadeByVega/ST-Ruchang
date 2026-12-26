@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { deriveWeatherEngine, sceneWeatherPeople, getWeatherPromptView } from '../weather-context.js';
 import { deriveTimeline } from '../timeline.js';
 
-const names={user:'小满',character:'沈知远'};
+const names={user:'小满',character:'丁紫棠'};
 const run=(messages,extra={})=>deriveWeatherEngine({
     messages:messages.map(m=>typeof m==='string'?{mes:m}:m),names,seed:'imperial',
     storyDate:'0214-12-25',storyTime:'00:20',options:{weatherPlace:false},...extra,
@@ -61,22 +61,22 @@ test('古今开放场所链、英文连字符与动作路线边界',()=>{
 
 test('共同动作共享空气但不复制地址，明确异地和手动锁保持独立',()=>{
     const memoryScene={index:0,source:'local',text:'玩家位置：霜松府邸-客厅壁炉旁'};
-    for(const text of ['两人一起装点树','沈知远站在你身边','他替你扶住梯子']){
+    for(const text of ['两人一起装点树','丁紫棠站在你身边','他替你扶住梯子']){
         const e=run([{mes:text}],{memoryScene,options:{weatherPlace:true}});
         const a=by(e,'user'),b=by(e,'character'),view=sceneWeatherPeople(e.current.people);
         assert.ok(a.place);assert.equal(b.place,'');assert.equal(a.outdoorGroupId,b.outdoorGroupId,text);
         assert.equal(view[0].temperature,view[1].temperature);
     }
-    const separate=run(['小满在霜松府邸。沈知远在青石车站。'],{options:{weatherPlace:true}});
+    const separate=run(['小满在霜松府邸。丁紫棠在青石车站。'],{options:{weatherPlace:true}});
     assert.notEqual(by(separate,'user').outdoorGroupId,by(separate,'character').outdoorGroupId);
     const unknown=run(['小满在霜松府邸。'],{options:{weatherPlace:true}});
     assert.equal(by(unknown,'character').outdoorGroupId,null);
-    for(const text of ['站在身边','店员站在身边','他通过电话替你指路','沈知远没有站在你身边',
+    for(const text of ['站在身边','店员站在身边','他通过电话替你指路','丁紫棠没有站在你身边',
         '店员站在门口。他替你扶住梯子。','店员站在门口。两人一起装点树。']){
         const e=run([text],{memoryScene,options:{weatherPlace:true}});
         assert.equal(by(e,'character').outdoorGroupId,null,text);
     }
-    const named=run(['店员站在门口。沈知远站在你身边。'],{memoryScene,options:{weatherPlace:true}});
+    const named=run(['店员站在门口。丁紫棠站在你身边。'],{memoryScene,options:{weatherPlace:true}});
     assert.equal(by(named,'user').outdoorGroupId,by(named,'character').outdoorGroupId);
     const locked=run(['两人一起装点树'],{memoryScene,manual:{
         user:{location:{region:'',place:'霜松府邸',room:''},weather:{value:'晴'},temperature:{value:7}},

@@ -15,7 +15,7 @@ test('真实宿主：无日期开场本地补足驱动日历、天候、周期�
    setExtensionPrompt(key,text){ctx.sent=text;},...extra};
   return ctx;
  };
- const a=mk('main',[{mes:'天元一〇三七年暮春 申时',is_user:false}]);active=a;
+ const a=mk('main',[{mes:'乙元一〇三七年暮春 申时',is_user:false}]);active=a;
  globalThis.SillyTavern={getContext:()=>active};
  globalThis.document={readyState:'complete',addEventListener(){},removeEventListener(){},querySelector(){return null;},querySelectorAll(){return [];}};
  globalThis.localStorage={getItem(){return null;},setItem(){},removeItem(){}};globalThis.location={reload(){}};
@@ -28,7 +28,7 @@ test('真实宿主：无日期开场本地补足驱动日历、天候、周期�
   .replace("'/script.js'", "'data:text/javascript,export%20function%20isGenerating()%7Breturn%20false%7D'")
   .replace("'/scripts/group-chats.js'", "'data:text/javascript,export%20const%20is_group_generating%3Dfalse'")
   .replace(/'\.\/ui\.js\?v=[^']+'/, "'data:text/javascript,export%20function%20mountUI(api)%7BglobalThis.__autoDateApi%3Dapi%3Breturn%20%7Brefresh()%7B%7D%7D%7D'");
- for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.41-beta.3'`,`'${new URL('../'+name+'?v=0.1.41-beta.3',import.meta.url).href}'`);
+ for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.41-beta.4'`,`'${new URL('../'+name+'?v=0.1.41-beta.4',import.meta.url).href}'`);
  await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
  const api=globalThis.__autoDateApi;
  api.updateSettings({timeEnabled:false,weatherRegion:false,weatherAuto:true,weatherEnabled:true,weatherInject:true,weatherMode:'notice',dateMode:'off'});
@@ -36,14 +36,14 @@ test('真实宿主：无日期开场本地补足驱动日历、天候、周期�
  assert.match(state.storyDate,/^1037-05-\d{2}$/);
  assert.equal(state.dateEstimated,true);assert.equal(state.dateYearKnown,true);assert.equal(state.dateSource,'auto');assert.equal(state.dateMode,'auto');
  assert.equal(state.storyYear,null);assert.equal(state.storyEraYear,'1037');
- assert.equal(state.storyTime,'申时');assert.equal(state.storyDateLabel,'天元一〇三七年暮春·五月某日');assert.doesNotMatch(state.storyDateLabel,/2000|推算|自动补全|模拟/);
+ assert.equal(state.storyTime,'申时');assert.equal(state.storyDateLabel,'乙元一〇三七年暮春·五月某日');assert.doesNotMatch(state.storyDateLabel,/2000|推算|自动补全|模拟/);
  assert.equal(memoryReads,0);
  // The filled month/day drives the calendar, cycle and weather; hidden region names stay hidden.
  assert.ok(state.cycleInfo);assert.equal(state.cycleInfo.date,state.storyDate);assert.ok(state.cycleInfo.day>0);assert.ok(state.cycleInfo.phase);
  assert.equal(state.weather.regions.length,1);
  const region=state.weather.regions[0];
  assert.equal(region.region,'');assert.equal(region.place,'');assert.ok(region.weather);assert.ok(Number.isFinite(region.temperature));
- assert.doesNotMatch(JSON.stringify(state.weather),/天元|暮春|北京|上海|地区一/);
+ assert.doesNotMatch(JSON.stringify(state.weather),/乙元|暮春|北京|上海|地区一/);
  const month=api.getWeatherMonth(state.storyDate.slice(0,7));
  assert.equal(month[state.storyDate].regions[0].weather,region.weather);assert.equal(month[state.storyDate].regions[0].temperature,region.temperature);
  assert.equal(a.sent,state.preview);
@@ -52,7 +52,7 @@ test('真实宿主：无日期开场本地补足驱动日历、天候、周期�
  // Date, weather and master switches stay independent.
  api.updateSettings({dateMode:'notice',timeEnabled:true,weatherInject:false});
  state=api.getState();
- assert.match(state.preview,/当前剧情日期：天元一〇三七年暮春·五月某日 申时/);assert.doesNotMatch(state.preview,/推算|模拟|当前天候|℃/);assert.doesNotMatch(state.preview,/2000/);
+ assert.match(state.preview,/当前剧情日期：乙元一〇三七年暮春·五月某日 申时/);assert.doesNotMatch(state.preview,/推算|模拟|当前天候|℃/);assert.doesNotMatch(state.preview,/2000/);
  api.updateSettings({dateMode:'off',weatherInject:true});
  state=api.getState();assert.doesNotMatch(state.preview,/当前剧情日期/);assert.match(state.preview,/当前天候：/);
  api.updateSettings({injectEnabled:false});
@@ -147,9 +147,9 @@ test('真实宿主：无日期开场本地补足驱动日历、天候、周期�
  // A fictional real date works the same and never leaks the internal reference year.
  const spanFiction=mk('span-fic',[{mes:'窗外有风。',is_user:false}]);active=spanFiction;handlers.chat();
  api.updateCycle({pregnancy:{enabled:true,mode:'fixed',probability:0.2}});api.registerPregnancy(8,3);
- spanFiction.chat.push({mes:'<bbs_end>天元一〇三七年五月二十日 12:34</bbs_end>',is_user:false});handlers.edited();state=api.getState();
+ spanFiction.chat.push({mes:'<bbs_end>乙元一〇三七年五月二十日 12:34</bbs_end>',is_user:false});handlers.edited();state=api.getState();
  assert.equal(state.storyDate,'1037-05-20');assert.equal(state.dateEstimated,false);assert.equal(state.storyEraYear,'1037');
- assert.deepEqual([state.cycleInfo.pregnancy.weeks,state.cycleInfo.pregnancy.days],[8,3]);assert.match(state.storyDateLabel,/天元/);assert.doesNotMatch(state.storyDateLabel,/2000/);
+ assert.deepEqual([state.cycleInfo.pregnancy.weeks,state.cycleInfo.pregnancy.days],[8,3]);assert.match(state.storyDateLabel,/乙元/);assert.doesNotMatch(state.storyDateLabel,/2000/);
  spanFiction.chat.push({mes:'次日',is_user:false});handlers.edited();state=api.getState();
  assert.equal(state.storyDate,'1037-05-21');assert.deepEqual([state.cycleInfo.pregnancy.weeks,state.cycleInfo.pregnancy.days],[8,4]);
  // Relative days before the first real date survive the projection.
@@ -197,13 +197,13 @@ test('真实宿主：无日期开场本地补足驱动日历、天候、周期�
  assert.doesNotMatch(state.storyDateLabel,/2000|2001/);assert.doesNotMatch(state.preview,/2000|2001/);
  assert.deepEqual([state.cycleInfo.pregnancy.weeks,state.cycleInfo.pregnancy.days],[8,4]);assert.notEqual(state.cycleInfo.pregnancy.lastKnown,true);
  // Same-floor trusted memory date overrides only the filled month/day and keeps body time.
- const memChat=mk('memory-date',[{mes:'天元一〇三七年暮春 申时',is_user:false}]);
+ const memChat=mk('memory-date',[{mes:'乙元一〇三七年暮春 申时',is_user:false}]);
  globalThis.STBaiBaiBook={apiVersion:1,getFloor(index){
   memoryReads++;
   const chat=active?.chat||[];
   if(index!==0||active?.chatId!=='memory-date')return null;
   return {apiVersion:1,chat:{id:'memory-date',length:chat.length},floor:0,role:'assistant',omitted:false,
-   memory:{valid:true,timeEnd:'天元一〇三七年五月二十九日 申时三刻'}};
+   memory:{valid:true,timeEnd:'乙元一〇三七年五月二十九日 申时三刻'}};
  }};
  active=memChat;handlers.chat();api.updateSettings({readMemoryPlugins:true});state=api.getState();
  assert.equal(state.memorySource,'柏宝书');assert.equal(state.storyDate,'1037-05-29');assert.equal(state.dateEstimated,false);
@@ -233,8 +233,8 @@ test('真实宿主：无日期开场本地补足驱动日历、天候、周期�
  const swiped=mk('swiped-open',[{mes:'窗外有风。',is_user:false}]);active=swiped;handlers.chat();
  state=api.getState();const swipeRef=state.storyDate;
  api.updateCycle({pregnancy:{enabled:true,mode:'fixed',probability:0.2}});api.registerPregnancy(8,3);
- swiped.chat[0]={mes:'天元417年5月20日',is_user:false,swipe_id:1,swipes:['窗外有风。','天元417年5月20日']};handlers.swiped();state=api.getState();
- assert.equal(state.storyDate,'0417-05-20');assert.equal(state.dateEstimated,false);assert.match(state.storyDateLabel,/天元/);assert.doesNotMatch(state.storyDateLabel,/2000/);
+ swiped.chat[0]={mes:'乙元417年5月20日',is_user:false,swipe_id:1,swipes:['窗外有风。','乙元417年5月20日']};handlers.swiped();state=api.getState();
+ assert.equal(state.storyDate,'0417-05-20');assert.equal(state.dateEstimated,false);assert.match(state.storyDateLabel,/乙元/);assert.doesNotMatch(state.storyDateLabel,/2000/);
  assert.deepEqual([state.cycleInfo.pregnancy.weeks,state.cycleInfo.pregnancy.days],[8,3]);assert.equal(swiped.chatMetadata.ruchang.pregnancyRegistrations[0].date,swipeRef);
  swiped.chat.push({mes:'次日',is_user:false});handlers.received(1,'normal');state=api.getState();assert.equal(state.storyDate,'0417-05-21');
  assert.deepEqual([state.cycleInfo.pregnancy.weeks,state.cycleInfo.pregnancy.days],[8,4]);

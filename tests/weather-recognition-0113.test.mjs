@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {deriveWeatherEngine, getWeatherPromptView, worldClimateHints} from '../weather-context.js';
 import {simulateWeather} from '../weather.js';
 
-const names={user:'小满',character:'沈知远'};
+const names={user:'小满',character:'丁紫棠'};
 const make=(messages,extra={})=>deriveWeatherEngine({messages:messages.map(m=>typeof m==='string'?{mes:m}:m),names,seed:'local',...extra});
 const person=(engine,id='character')=>engine.current.people.find(p=>p.id===id);
 const generic=(date,region,place)=>simulateWeather({date,location:{region,place},seed:'local',estimate:true}).temperature;
@@ -36,20 +36,20 @@ test('直接读到的室内室外温度相互独立，体温不作为天气',()=
 });
 
 test('明确姓名的架空地区与温度分开，同城天气合并提示',()=>{
- const e=make(['小满在楼兰·王宫，室外-3℃，室内24℃。沈知远在玉京·书院，室外7℃，室内20℃。']);
+ const e=make(['小满在楼兰·王宫，室外-3℃，室内24℃。丁紫棠在玉京·书院，室外7℃，室内20℃。']);
  const u=person(e,'user'),c=person(e);
  assert.deepEqual([u.region,u.place,u.temperature,u.indoorTemperature],['楼兰','王宫',-3,24]);
  assert.deepEqual([c.region,c.place,c.temperature,c.indoorTemperature],['玉京','书院',7,20]);
- const shared=make(['小满在楼兰·王宫，室外-3℃。沈知远在楼兰·书院。']);
+ const shared=make(['小满在楼兰·王宫，室外-3℃。丁紫棠在楼兰·书院。']);
  assert.equal(person(shared,'user').temperature,-3);assert.equal(person(shared).temperature,-3);
  const text=getWeatherPromptView({weather:shared.current,settings:{weatherMode:'notice'}},'notice').actual;
  assert.equal((text.match(/室外-3℃/g)||[]).length,1);
 });
 
 test('旁人、计划、回忆、电话与 NEXT/CAL 不改变当前人物',()=>{
- const e=make(['小满在楼兰·王宫，室外-3℃。沈知远在玉京·书院，室外7℃。',
-  '路人在沙州·客栈，室外40℃。王晴：地点：沙州·客栈｜室外40℃。回忆里沈知远在旧都·皇宫。小满准备去月城·酒馆。小满不在水城·王宫。',
-  '小满给沈知远打电话，沈知远在云城·王宫。',
+ const e=make(['小满在楼兰·王宫，室外-3℃。丁紫棠在玉京·书院，室外7℃。',
+  '路人在沙州·客栈，室外40℃。王晴：地点：沙州·客栈｜室外40℃。回忆里丁紫棠在旧都·皇宫。小满准备去月城·酒馆。小满不在水城·王宫。',
+  '小满给丁紫棠打电话，丁紫棠在云城·王宫。',
   'NEXT｜风城·王宫｜晴｜室外30℃\nCAL｜水城·王宫｜雨｜室外25℃']);
  assert.deepEqual([person(e,'user').region,person(e,'user').temperature],['楼兰',-3]);
  assert.deepEqual([person(e).region,person(e).temperature],['玉京',7]);
@@ -77,8 +77,8 @@ test('单人卡前文路人不屏蔽独立 NOW，合卡无指向不强派人物'
 });
 
 test('隐私开关、手动地点锁与历史仍按现有规则生效',()=>{
- const messages=['2026-01-09。沈知远在楼兰·王宫。天气：晴。室外-3℃。',
-  '2026-01-10。沈知远在玉京·书院。天气：阴。室外7℃。'];
+ const messages=['2026-01-09。丁紫棠在楼兰·王宫。天气：晴。室外-3℃。',
+  '2026-01-10。丁紫棠在玉京·书院。天气：阴。室外7℃。'];
  const e=make(messages);assert.equal(e.forDate('2026-01-09').people.find(p=>p.id==='character').region,'楼兰');
  assert.equal(person(e).region,'玉京');
  const hidden=make(messages,{options:{weatherRegion:false,weatherPlace:false,weatherTemperature:false}});
@@ -137,7 +137,7 @@ test('架空地区明确气候优先，缺少气候时使用场景估算',()=>{
 });
 
 test('场景气候只随明确人物及地区生效，换地区清除并保留历史',()=>{
- const e=make(['2026-06-15。小满在楼兰·王宫。当地气候：干燥。沈知远在玉京·书院。',
+ const e=make(['2026-06-15。小满在楼兰·王宫。当地气候：干燥。丁紫棠在玉京·书院。',
   '2026-06-16。小满在青城·客栈。']);
  const old=e.forDate('2026-06-15'),u=old.people.find(x=>x.id==='user'),c=old.people.find(x=>x.id==='character');
  assert.ok(Number.isFinite(u.temperature));assert.equal(c.temperature,generic('2026-06-15','玉京','书院'));assert.equal(person(e,'user').region,'青城');assert.equal(person(e,'user').temperature,generic('2026-06-16','青城','客栈'));
@@ -147,7 +147,7 @@ test('场景气候只随明确人物及地区生效，换地区清除并保留�
 
 test('明确地区的自然气候描述可用，角色卡只作用于匹配地区的角色',()=>{
  for(const text of ['楼兰常年炎热，昼夜温差大。','楼兰地处沙漠，气候干燥。']){
-  const e=make(['2026-06-15。沈知远在楼兰·王宫。',text]);assert.ok(Number.isFinite(person(e).temperature));
+  const e=make(['2026-06-15。丁紫棠在楼兰·王宫。',text]);assert.ok(Number.isFinite(person(e).temperature));
   const c=make(['2026-06-15。NOW｜楼兰·王宫。'],{card:text});assert.ok(Number.isFinite(person(c).temperature));
   const other=make(['2026-06-15。NOW｜玉京·书院。'],{card:text});assert.equal(person(other).temperature,generic('2026-06-15','玉京','书院'));
  }

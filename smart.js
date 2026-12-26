@@ -1,4 +1,4 @@
-import { validDate, fingerprint, hasBirthdayEvidence } from './timeline.js?v=0.1.41-beta.3';
+import { validDate, fingerprint, hasBirthdayEvidence } from './timeline.js?v=0.1.41-beta.4';
 export const CUSTOM_PREFIX = 'ruchang-custom:';
 const OVERRIDE_CHAT_SOURCES=new Set(['openai','openrouter','custom','mistralai','groq','deepseek','xai','chutes','electronhub','nanogpt','aimlapi','moonshot','claude','makersuite']);
 const OVERRIDE_TEXT_TYPES=new Set(['generic','vllm','ollama','openrouter','featherless','togetherai','infermaticai','aphrodite','huggingface','dreamgen','mancer']);
@@ -121,16 +121,105 @@ export function parseSmartResult(raw) {
     return { ...(Array.isArray(data.weatherRegions)?{weatherRegions:regionResults(data.weatherRegions)}:{}), ...(Object.hasOwn(data,'intimacy')?{intimacy:intimacyResult(data.intimacy)}:{}), storyDate:validDate(data.storyDate)?data.storyDate:null, events:Array.isArray(data.events)?data.events.filter(e=>validDate(e.date)&&typeof e.title==='string'&&e.title.trim()).slice(0,10).map(e=>({id:`smart-${fingerprint(`${e.type}|${e.title}|${e.date}`)}`,title:e.title.slice(0,60),date:e.date,type:['first_meet','first_date','relationship','birthday','anniversary','other'].includes(e.type)?e.type:'other',source:'auto'})):[], weatherPeople:Array.isArray(data.weatherPeople)?data.weatherPeople.filter(p=>p&&typeof p.name==='string').slice(0,12).map(p=>({name:p.name.slice(0,80),region:typeof p.region==='string'?p.region.slice(0,80):'',place:typeof p.place==='string'?p.place.slice(0,80):'',room:typeof p.room==='string'?p.room.slice(0,80):'',weather:typeof p.weather==='string'?p.weather.slice(0,80):null,temperature:typeof p.temperature==='number'&&Number.isFinite(p.temperature)&&p.temperature>=-90&&p.temperature<=60?p.temperature:null})):[] };
 }
 let pending=false;
+// 读取范围：按“轮”取（一轮＝一条玩家输入加它后面的角色回复；开场白和玩家还没说话前的消息算一轮）。
+// 先剔除思考、草稿、注释、审查和计划类的块，保留正文和日期、地点、天气；不整条去标签。
+// 不再每条截到 2000 字；整段太长时优先保留最近完整的轮，省略的轮数写进请求开头，也在状态里说明。
+// 以前就开着、没选过轮数的（smartRounds 未设）沿用旧方式：最近 4 条、每条最多 2000 字，不悄悄扩大发送量。
+export const SMART_BUDGET = 16000;
+const DROP_BLOCKS = /<(think|thinking|reasoning|reason|thought|thoughts|analysis|draft|scratchpad|review|critique|plan|planning|思考|思维链|草稿|审查|自检|计划)\b[^>]*>[\s\S]*?<\/\1\s*>/gi;
+export function cleanForSmart(text) {
+    return String(text || '').replace(/<!--[\s\S]*?-->/g, '\n').replace(DROP_BLOCKS, '\n')
+        .replace(/<(GM笔记|GM暗线|GM调度|NEXT|CAL)(?:\s[^>]*)?>[\s\S]*?<\/\1\s*>/gi, '\n')
+        .replace(/\n{3,}/g, '\n\n').trim();
+}
+export function smartExcerpt(messages, settings = {}, reserve = 0) {
+    const list = (Array.isArray(messages) ? messages : []).filter(m => m && !m.is_system && typeof m.mes === 'string');
+    const rounds = Number.isInteger(settings.smartRounds) && settings.smartRounds >= 1 ? Math.min(20, settings.smartRounds) : null;
+    if (!rounds) {
+        const recent = list.slice(-4).map(m => ({ ...m, mes: m.mes.slice(0, 2000) }));
+        const budget = 6000 - reserve;
+        return { recent, excerpt: recent.map(m => m.mes).join('\n---\n').slice(-budget), budget, legacy: true, omitted: 0, rounds: null };
+    }
+    const cleaned = list.map(m => ({ ...m, mes: cleanForSmart(m.mes) })).filter(m => m.mes);
+    const groups = [];
+    for (const m of cleaned) {
+        if (m.is_user || !groups.length) groups.push([m]);
+        else groups.at(-1).push(m);
+    }
+    const wanted = groups.slice(-rounds), budget = Math.max(2000, SMART_BUDGET - reserve);
+    const kept = []; let used = 0, truncated = false, keptRounds = 0;
+    for (let i = wanted.length - 1; i >= 0; i--) {
+        const g = wanted[i], size = g.reduce((n, m) => n + m.mes.length + 5, 0);
+        if (used + size <= budget) { kept.unshift(...g); used += size; keptRounds++; continue; }
+        if (!kept.length) {
+            // 最近这一轮本身就太长：只保留它最后面的部分
+            let left = budget;
+            for (let j = g.length - 1; j >= 0 && left > 0; j--) { const t = g[j].mes.slice(-left); kept.unshift({ ...g[j], mes: t }); left -= t.length + 5; }
+            truncated = true; keptRounds = 1;
+        }
+        break;
+    }
+    const omitted = wanted.length - keptRounds;
+    const note = omitted || truncated ? `（${[omitted ? `前面还有 ${omitted} 轮因篇幅省略` : '', truncated ? '最近一轮太长，只保留了后面部分' : ''].filter(Boolean).join('；')}）\n` : '';
+    return { recent: kept, excerpt: note + kept.map(m => m.mes).join('\n---\n'), budget, legacy: false, omitted, truncated, rounds };
+}
+// 按所选连接和实际生效的模型发一次请求（识别和测试连接共用）
+async function sendSmartPrompt(context, settings, prompt, customConnection, openai, saved) {
+    const id=settings.smartProfileId || '', selected=typeof settings.smartModels?.[id]==='string' ? settings.smartModels[id].trim() : '';
+    if(id.startsWith(CUSTOM_PREFIX)) {
+        if(!customConnection)throw new Error('独立接口不存在，请重新选择连接');
+        return requestCustom(customConnection,prompt,globalThis.fetch,selected);
+    }
+    if(id) {
+        if(!saved)throw new Error('无法确认已存连接，请重新选择');
+        if(selected && saved.route?.selected==='textgenerationwebui' && !OVERRIDE_TEXT_TYPES.has(saved.route.type)) throw new Error('该连接类型不能可靠指定模型，请选择支持的连接');
+        if(selected && saved.route?.selected==='openai' && !OVERRIDE_CHAT_SOURCES.has(saved.route.source))throw new Error('该连接类型不能可靠指定模型，请选择支持的连接');
+        const override=selected ? {model:selected} : {};
+        return context.ConnectionManagerRequestService.sendRequest(id,prompt,400,{stream:false,extractData:true,includePreset:false,includeInstruct:false},override);
+    }
+    if(!selected) return context.generateRaw({prompt,responseLength:400});
+    if(context.mainApi==='textgenerationwebui') {
+        const type=context.textCompletionSettings?.type;
+        if(!OVERRIDE_TEXT_TYPES.has(type) || typeof context.getTextGenServer!=='function' || typeof context.TextCompletionService?.processRequest!=='function')throw new Error('当前连接不支持独立选择模型，请选用支持的连接');
+        const server=context.getTextGenServer(type);
+        try{const u=new URL(server);if(!['http:','https:'].includes(u.protocol)||u.username||u.password||u.search||u.hash)throw new Error();}catch{throw new Error('当前连接地址无效');}
+        return context.TextCompletionService.processRequest({prompt,api_type:type,api_server:server,model:selected,max_tokens:400,stream:false},{},true);
+    }
+    if(context.mainApi!=='openai' || typeof openai?.createGenerationParameters!=='function' || typeof context.ChatCompletionService?.sendRequest!=='function') throw new Error('当前连接不支持独立选择模型，请选用已存连接或独立接口');
+    const current=context.chatCompletionSettings;
+    if(!current?.chat_completion_source)throw new Error('无法确认当前连接类型');
+    if(!OVERRIDE_CHAT_SOURCES.has(current.chat_completion_source))throw new Error('当前连接类型不能可靠指定模型，请选用支持的连接');
+    if(current.chat_completion_source==='custom' && (String(current.custom_include_body || '').trim() || String(current.custom_exclude_body || '').trim())) throw new Error('当前自定义连接使用了请求体覆盖，无法保证所选模型；请使用已存连接或独立接口');
+    const data=await openai.createGenerationParameters(structuredClone(current),selected,'quiet',[{role:'user',content:prompt}]);
+    if(!data || typeof data!=='object')throw new Error('无法构造当前连接请求');
+    data.model=selected;data.max_tokens=400;data.stream=false;data.enable_web_search=false;data.request_images=false;
+    delete data.tools; delete data.tool_choice;
+    return context.ChatCompletionService.sendRequest(data,true);
+}
+// 测试连接用的固定合成短文：不含任何聊天、卡设或人设
+export const SMART_TEST_PROMPT='这是连接测试。只返回 JSON：{"storyDate":"YYYY-MM-DD或null","events":[]}。剧情：\n2030年1月2日，晴。';
+let testing=false;
+/** 测试智能识别连接：ok＝连得上且能读出识别格式；format＝连得上但返回格式不对；failed＝请求失败。不写任何记录。 */
+export async function testSmartConnection(context, settings, customConnection = null, openai = null, saved = null) {
+    if (!settings.enabled || !settings.smartEnabled) throw new Error('请先开启智能识别');
+    if (testing) return { status: 'busy' };
+    testing = true;
+    try {
+        let raw;
+        try { raw = await sendSmartPrompt(context, settings, SMART_TEST_PROMPT, customConnection, openai, saved); }
+        catch (error) { return { status: 'failed', message: String(error?.message || error || '请求失败') }; }
+        try { parseSmartResult(raw); return { status: 'ok' }; } catch { return { status: 'format' }; }
+    } finally { testing = false; }
+}
 export async function recognize(context, settings, messages, customConnection = null, openai = null, saved = null, weatherScope = null) {
     if (!settings.enabled || !settings.smartEnabled) throw new Error('请先开启智能识别');
     if (pending) throw new Error('识别正在进行');
-    const recent=messages.filter(m=>!m.is_system && typeof m.mes==='string').slice(-4).map(m=>({...m,mes:m.mes.slice(0,2000)}));
     // 亲密记录开着时，在同一次请求里顺带问一句；不另发请求，也不附带角色卡或其他设置。
-    // 多出的这句从剧情摘录的额度里扣，整次请求不比原来大
+    // 只判断最后一段（最新那条消息）；前面的轮只作上下文，不重复记、不重复判
     const intimacyOn=settings.intimacyRecord!==false;
     const intimacyInstruction=intimacyOn?' 另判断最后一段是否明写双方已发生性关系，"intimacy":{"happened":true或false,"protection":"yes|no|unknown","dream":true或false}；回忆、假设、对白、示例和只写体液的不算。':'';
-    const budget=6000-intimacyInstruction.length;
-    const excerpt=recent.map(m=>m.mes).join('\n---\n').slice(-budget);
+    const win=smartExcerpt(messages,settings,intimacyInstruction.length);
+    const {recent,excerpt,budget}=win;
     if (!excerpt) throw new Error('没有可识别的聊天内容');
     const scopedNames=Array.isArray(weatherScope?.names)?weatherScope.names.filter(x=>typeof x==='string'&&x.trim()).slice(0,12):[];
     const weatherOn=settings.weatherEnabled!==false&&settings.weatherAuto!==false;
@@ -138,37 +227,7 @@ export async function recognize(context, settings, messages, customConnection = 
     const prompt='只从以下剧情提取明确的当前剧情日期和已经发生的初见、初次约会、交往、生日等事件。忽略回忆和猜测。不足则填 null 或空数组。只返回 JSON：{"storyDate":"YYYY-MM-DD或null","events":[{"title":"名称","date":"YYYY-MM-DD","type":"first_meet|first_date|relationship|birthday|anniversary|other"}]}。'+weatherInstruction+intimacyInstruction+'剧情：\n'+excerpt;
     pending=true;
     try {
-        const id=settings.smartProfileId || '', selected=typeof settings.smartModels?.[id]==='string' ? settings.smartModels[id].trim() : '';
-        let result;
-        if(id.startsWith(CUSTOM_PREFIX)) {
-            if(!customConnection)throw new Error('独立接口不存在，请重新选择连接');
-            result=await requestCustom(customConnection,prompt,globalThis.fetch,selected);
-        } else if(id) {
-            if(!saved)throw new Error('无法确认已存连接，请重新选择');
-            if(selected && saved.route?.selected==='textgenerationwebui' && !OVERRIDE_TEXT_TYPES.has(saved.route.type)) throw new Error('该连接类型不能可靠指定模型，请选择支持的连接');
-            if(selected && saved.route?.selected==='openai' && !OVERRIDE_CHAT_SOURCES.has(saved.route.source))throw new Error('该连接类型不能可靠指定模型，请选择支持的连接');
-            const override=selected ? {model:selected} : {};
-            result=await context.ConnectionManagerRequestService.sendRequest(id,prompt,400,{stream:false,extractData:true,includePreset:false,includeInstruct:false},override);
-        } else if(!selected) {
-            result=await context.generateRaw({prompt,responseLength:400});
-        } else if(context.mainApi==='textgenerationwebui') {
-            const type=context.textCompletionSettings?.type;
-            if(!OVERRIDE_TEXT_TYPES.has(type) || typeof context.getTextGenServer!=='function' || typeof context.TextCompletionService?.processRequest!=='function')throw new Error('当前连接不支持独立选择模型，请选用支持的连接');
-            const server=context.getTextGenServer(type);
-            try{const u=new URL(server);if(!['http:','https:'].includes(u.protocol)||u.username||u.password||u.search||u.hash)throw new Error();}catch{throw new Error('当前连接地址无效');}
-            result=await context.TextCompletionService.processRequest({prompt,api_type:type,api_server:server,model:selected,max_tokens:400,stream:false},{},true);
-        } else {
-            if(context.mainApi!=='openai' || typeof openai?.createGenerationParameters!=='function' || typeof context.ChatCompletionService?.sendRequest!=='function') throw new Error('当前连接不支持独立选择模型，请选用已存连接或独立接口');
-            const current=context.chatCompletionSettings;
-            if(!current?.chat_completion_source)throw new Error('无法确认当前连接类型');
-            if(!OVERRIDE_CHAT_SOURCES.has(current.chat_completion_source))throw new Error('当前连接类型不能可靠指定模型，请选用支持的连接');
-            if(current.chat_completion_source==='custom' && (String(current.custom_include_body || '').trim() || String(current.custom_exclude_body || '').trim())) throw new Error('当前自定义连接使用了请求体覆盖，无法保证所选模型；请使用已存连接或独立接口');
-            const data=await openai.createGenerationParameters(structuredClone(current),selected,'quiet',[{role:'user',content:prompt}]);
-            if(!data || typeof data!=='object')throw new Error('无法构造当前连接请求');
-            data.model=selected;data.max_tokens=400;data.stream=false;data.enable_web_search=false;data.request_images=false;
-            delete data.tools; delete data.tool_choice;
-            result=await context.ChatCompletionService.sendRequest(data,true);
-        }
+        const result=await sendSmartPrompt(context,settings,prompt,customConnection,openai,saved);
         const parsed=parseSmartResult(result);
         // Only accept new birthdays independently supported by the same excerpt sent for recognition.
         let remaining=budget;const evidence=[];
@@ -180,6 +239,9 @@ export async function recognize(context, settings, messages, customConnection = 
         // 没问就不收；问了没给或给得不对，单独标出来，界面能分清“没认出”和“识别没给结果”
         if(!intimacyOn)delete parsed.intimacy;
         else if(!parsed.intimacy)parsed.intimacy={missing:true};
+        // 读取范围的情况只给状态用，不可枚举：不写进存档
+        Object.defineProperty(parsed,'omitted',{value:(win.omitted||0)+(win.truncated?1:0),enumerable:false});
+        Object.defineProperty(parsed,'legacyWindow',{value:win.legacy===true,enumerable:false});
         return parsed;
     } finally { pending=false; }
 }

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {deriveWeatherEngine} from '../weather-context.js';
 
-const names={user:'小满',character:'沈知远'};
+const names={user:'小满',character:'丁紫棠'};
 const make=(messages,extra={})=>deriveWeatherEngine({messages:messages.map(m=>typeof m==='string'?{mes:m}:m),names,seed:'continuity',...extra});
 const p=(engine,id='character')=>engine.current.people.find(x=>x.id===id);
 
@@ -33,7 +33,7 @@ test('确定日期和当前地点可估算；明文与手动值优先',()=>{
 
 test('人物沿用自己的城市，换场所不串异地或丢同一天气',()=>{
  const messages=[{mes:'2026-06-15。小满在首尔的办公室。天气：晴。室外8℃。',is_user:true},
-  {mes:'沈知远在东京的公寓。'},{mes:'NOW｜书房',is_user:true}];
+  {mes:'丁紫棠在东京的公寓。'},{mes:'NOW｜书房',is_user:true}];
  const e=make(messages),u=p(e,'user'),c=p(e);
  assert.equal(u.region,'首尔');assert.equal(u.weather,'晴');assert.equal(u.temperature,8);assert.equal(c.region,'东京');
  const left=make([...messages,{mes:'小满离开首尔。',is_user:true}]);assert.equal(p(left,'user').region,'');assert.equal(p(left).region,'东京');

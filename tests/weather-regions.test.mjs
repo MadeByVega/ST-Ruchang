@@ -8,7 +8,7 @@ const region=(day,name)=>day.regions.find(x=>x.region===name);
 test('过去的雨天不改变当前晴雨，状态栏阴闷和后续真实降雨能更新下一轮提示',()=>{
  const opts={options:{...options,weatherRegion:false,weatherPlace:false,weatherIndoor:false}};
  const view=lines=>{
-  const weather=make(['2026-01-03。地点：青岛。天气：阴。',...lines],opts).current;
+  const weather=make(['2026-01-03。地点：厦门。天气：阴。',...lines],opts).current;
   return getWeatherPromptView({weather,settings:opts.options},'notice').actual;
  };
  for(const line of ['那只猫是从雨天里抱回来的。','他喜欢雨天。','他讲起了那个雪天。','昨日的大雨冲坏了小桥。','掌声如同一场大雨。']) {
@@ -42,8 +42,8 @@ test('Info 与结尾 NOW 指向场景，同一城市不同楼层不产生多份�
   const weather=make([text]).current;assert.deepEqual(weather.regions.map(r=>r.region),['松岚市']);
   assert.match(weather.regions[0].weather,/晴/);assert.doesNotMatch(getWeatherPromptView({weather},'notice').actual,/Info|访客|上海|北京/);
  }
- const weather=make([info+'\nNOW｜青岛·八大关·2026/01/03 13:50·晴朗']).current;
- assert.deepEqual(weather.regions.map(r=>r.region),['青岛']);
+ const weather=make([info+'\nNOW｜厦门·中央广场·2026/01/03 13:50·晴朗']).current;
+ assert.deepEqual(weather.regions.map(r=>r.region),['厦门']);
 });
 
 test('明确天气温度优先，隐藏地名只发主场景，日历仍保留各地',()=>{
@@ -71,8 +71,8 @@ test('无地名换楼、换房间不换室外天气，明确转晴或下雨仍�
  for(let end=2;end<=lines.length;end++)assert.deepEqual(outdoor(make(lines.slice(0,end),extra).current.regions[0]),first);
  assert.equal(make([...lines,'窗外下雨了。'],extra).current.regions[0].weather,'雨');
  assert.equal(make([...lines,'窗外下雨了。','雨过天晴。'],extra).current.regions[0].weather,'晴');
- const city=make(['地点：青岛。','屋内很安静。'],{...extra,smartValidated:true,smart:[{index:2,weatherRegions:[{region:'',indoorTemperature:22}]}]}).current.regions[0];
- assert.equal(city.region,'青岛');assert.equal(city.indoorTemperature,22);
+ const city=make(['地点：厦门。','屋内很安静。'],{...extra,smartValidated:true,smart:[{index:2,weatherRegions:[{region:'',indoorTemperature:22}]}]}).current.regions[0];
+ assert.equal(city.region,'厦门');assert.equal(city.indoorTemperature,22);
 });
 
 test('明确多地按地区各显示一次，不需人名；名字变化不改变结果',()=>{
@@ -202,31 +202,31 @@ test('天气按预报写法简写，编辑数据保留原值',()=>{
 });
 
 test('状态栏里的数值、待办和动作行不被当成地区',()=>{
- const status='云港市·家中｜4月13日 周日｜细雨 14℃\n失控｜20%\n欲望｜35/100\n待办｜明日交稿\n茶室厨房正蒸制桂花糕｜下午3点\n明月松间照｜第3天';
- const names=make(['2026-01-03。地点：云港市。',status]).current.regions.map(x=>x.region);
- assert.deepEqual(names,['云港市']);
+ const status='示例市·家中｜4月13日 周日｜细雨 14℃\n数值甲｜20%\n数值乙｜35/100\n待办｜交一份稿\n厨房里正在蒸点心｜下午3点\n事件甲｜第3天';
+ const names=make(['2026-01-03。地点：示例市。',status]).current.regions.map(x=>x.region);
+ assert.deepEqual(names,['示例市']);
  assert.ok(region(make(['楼兰｜永安三年腊月初七｜卯时｜晴｜室外-3℃']).current,'楼兰'));
 });
 
 test('常见状态栏字段不当地区，“地点｜”“所在｜”这类竖线写法照样认出地点',()=>{
  const names=text=>make(['2026-01-03。',text]).current.regions.map(x=>[x.region,x.place].filter(Boolean).join('/'));
- for(const text of ['第1天｜4月13日｜细雨','周日｜4月13日｜细雨','上午｜4月13日','体温｜36.5℃','状态｜发烧 38℃','生日｜3月5日','经期｜4月10日','上次见面｜2026-04-01','纪念日｜4月20日','天气｜细雨','心情｜开心\n好感度｜85','备注｜1月3日｜晴','日程｜1月3日｜细雨','姓名｜1月3日｜晴','林夏｜1月3日｜心情不错'])
+ for(const text of ['第1天｜4月13日｜细雨','周日｜4月13日｜细雨','上午｜4月13日','体温｜36.5℃','状态｜发烧 38℃','生日｜3月5日','经期｜4月10日','上次见面｜2026-04-01','纪念日｜4月20日','天气｜细雨','心情｜开心\n好感度｜85','备注｜1月3日｜晴','日程｜1月3日｜细雨','姓名｜1月3日｜晴','乙蓝｜1月3日｜心情不错'])
   assert.deepEqual(names(text).filter(x=>x),[],text);
- assert.deepEqual(names('日期｜2026-01-03\n地点｜云港市\n天气｜细雨'),['云港市']);
- assert.deepEqual(names('当前时间｜2026年1月3日 10:00\n所在｜云港市·咖啡店\n天气｜细雨 14℃'),['云港市/咖啡店']);
+ assert.deepEqual(names('日期｜2026-01-03\n地点｜示例市\n天气｜细雨'),['示例市']);
+ assert.deepEqual(names('当前时间｜2026年1月3日 10:00\n所在｜示例市·咖啡店\n天气｜细雨 14℃'),['示例市/咖啡店']);
  assert.deepEqual(names('首尔｜1月3日｜晴'),['首尔']);
 });
 test('方括号标题里的地点照样认出，状态标题和章节不当地区',()=>{
  const names=text=>make(['2026-01-03。',text]).current.regions.map(x=>[x.region,x.place].filter(Boolean).join('/')).filter(Boolean);
- assert.deepEqual(names('【云港市】1月3日 细雨 14℃'),['云港市']);
- assert.deepEqual(names('【云港市·家中】1月3日 晴'),['云港市/家中']);
+ assert.deepEqual(names('【示例市】1月3日 细雨 14℃'),['示例市']);
+ assert.deepEqual(names('【示例市·家中】1月3日 晴'),['示例市/家中']);
  assert.deepEqual(names('[首尔] 1月3日 小雪 -2℃'),['首尔']);
- assert.deepEqual(names('【2026年1月3日 周六 14:00】【云港市·家中】'),['云港市/家中']);
+ assert.deepEqual(names('【2026年1月3日 周六 14:00】【示例市·家中】'),['示例市/家中']);
  assert.deepEqual(names('【1月3日 14:00】【好感度】85'),[]);
  for(const text of ['【好感度】85','【第一章】1月3日 晴','【系统提示】1月3日','【状态】发烧 38℃','【回忆】那年冬天下雪'])assert.deepEqual(names(text),[],text);
 });
 test('对白、问句、猜测和比喻里的天气不改当天天气，旁白里写明的下雨照常更新',()=>{
- const sky=lines=>make(['2026-01-03。地点：青岛。天气：晴。',...lines]).current.regions[0].weather;
+ const sky=lines=>make(['2026-01-03。地点：厦门。天气：晴。',...lines]).current.regions[0].weather;
  for(const line of ['“今天会下雨吗？”我问。','“说不定会下雪呢。”他开玩笑。','会不会下雨？','看样子快要下雨了。','他说也许会下雪。','他担心明天下雨。','恐怕要下雪了。','她的心情像阴天一样。'])
   assert.equal(sky([line]),'晴',line);
  assert.equal(sky(['窗外忽然下起了雨。']),'雨');
@@ -235,7 +235,7 @@ test('对白、问句、猜测和比喻里的天气不改当天天气，旁白�
  assert.equal(sky(['窗外忽然下起了雨。','“明天说不定会放晴。”']),'雨');
  for(const line of ['他担心地望着窗外的暴雨。','他可能没注意到外面在下雨。','也许是因为下雨，他心情低落。'])assert.notEqual(sky([line]),'晴',line);
  assert.equal(sky(['她低声道：“外面下雨了，\n快进来。”']),'晴','dialogue across lines');
- const now=lines=>make(['2026-01-03。地点：青岛。天气：晴。',...lines]).current.regions[0];
+ const now=lines=>make(['2026-01-03。地点：厦门。天气：晴。',...lines]).current.regions[0];
  assert.deepEqual([now(['NOW｜书房·2026/1/3 19:15·"室外18.6℃阴闷"室内23℃']).weather,now(['NOW｜书房·2026/1/3 19:15·"室外18.6℃阴闷"室内23℃']).temperature],['阴',18.6],'quoted status field kept');
  assert.equal(now(['室外“18.6℃”，天气：阴。']).temperature,18.6);
 });

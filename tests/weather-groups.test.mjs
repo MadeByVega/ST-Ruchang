@@ -2,30 +2,30 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {deriveWeatherEngine,sceneWeatherPeople,getWeatherPromptView,weatherRegionId} from '../weather-context.js';
 
-const names={user:'小满',character:'沈知远'};
+const names={user:'小满',character:'丁紫棠'};
 const make=(messages,extra={})=>deriveWeatherEngine({messages:messages.map(m=>typeof m==='string'?{mes:m}:m),names,seed:'groups',
  options:{weatherRegion:false,weatherPlace:false},...extra});
 const by=(e,id)=>e.current.people.find(p=>p.id===id);
 const prompt=e=>getWeatherPromptView({weather:e.current,settings:{weatherMode:'notice'}},'notice').actual;
 
 test('地点关闭时同城给同一短编号，提示不重复且不泄露地点或编号',()=>{
- const e=make(['2026-01-10。小满在首尔的办公室。沈知远在首尔的公寓。天气：晴。室外8℃。']);
+ const e=make(['2026-01-10。小满在首尔的办公室。丁紫棠在首尔的公寓。天气：晴。室外8℃。']);
  const a=by(e,'user'),b=by(e,'character'),text=prompt(e);
  assert.match(a.outdoorGroupId,/^g\d+$/);assert.equal(a.outdoorGroupId,b.outdoorGroupId);
  assert.deepEqual([a.region,a.place,b.region,b.place],['','','','']);
  assert.doesNotMatch(JSON.stringify(e.current),/首尔|办公室|公寓/);
- assert.equal((text.match(/室外8℃/g)||[]).length,1);assert.doesNotMatch(text,/室外信息相同|小满|沈知远/);
+ assert.equal((text.match(/室外8℃/g)||[]).length,1);assert.doesNotMatch(text,/室外信息相同|小满|丁紫棠/);
  assert.doesNotMatch(text,/首尔|办公室|公寓|g\d+/);
 });
 
 test('异地同温仍独立校正，显示地名时分别提示，隐藏地名时只发主场景',()=>{
  const manual={user:{weather:{value:'晴'},temperature:{value:8}},character:{weather:{value:'晴'},temperature:{value:8}}};
  const regionManual=Object.fromEntries(['首尔','东京'].map(name=>[weatherRegionId(name),{weather:{value:'晴'},temperature:{value:8}}]));
- const e=make(['2026-01-10。小满在首尔。沈知远在东京。'],{manual,regionManual});
+ const e=make(['2026-01-10。小满在首尔。丁紫棠在东京。'],{manual,regionManual});
  const a=by(e,'user'),b=by(e,'character'),text=prompt(e);
  assert.notEqual(a.outdoorGroupId,b.outdoorGroupId);assert.equal(e.current.regions.length,2);
  assert.equal((text.match(/室外8℃/g)||[]).length,1);
- const named=make(['2026-01-10。小满在首尔。沈知远在东京。'],{manual,regionManual,options:{weatherRegion:true,weatherPlace:false}});
+ const named=make(['2026-01-10。小满在首尔。丁紫棠在东京。'],{manual,regionManual,options:{weatherRegion:true,weatherPlace:false}});
  assert.equal((prompt(named).match(/室外8℃/g)||[]).length,2);assert.match(prompt(named),/首尔.*东京/);
  assert.doesNotMatch(text,/室外信息相同|首尔|东京|g\d+/);
 });
@@ -35,13 +35,13 @@ test('一人无位置不猜同地，不从另一人复制天气',()=>{
  const a=by(e,'user'),b=by(e,'character'),view=sceneWeatherPeople(e.current.people);
  assert.ok(a.outdoorGroupId);assert.equal(b.outdoorGroupId,null);assert.equal(b.region,'');assert.equal(b.place,'');
  assert.equal(view.find(p=>p.id==='character').temperature,null);assert.equal(view.find(p=>p.id==='character').weather,null);
- assert.doesNotMatch(prompt(e),/沈知远|首尔|g\d+/);
+ assert.doesNotMatch(prompt(e),/丁紫棠|首尔|g\d+/);
 });
 
 test('同城手动天气统一副本，同级玩家优先，原校正保留',()=>{
  const manual={user:{weather:{value:'晴'},temperature:{value:8}},character:{weather:{value:'雨'},temperature:{value:12}}};
  const regionManual={[weatherRegionId('首尔')]:{weather:{value:'晴'},temperature:{value:8}}};
- const e=make(['2026-01-10。小满在首尔。沈知远在首尔。'],{manual,regionManual});
+ const e=make(['2026-01-10。小满在首尔。丁紫棠在首尔。'],{manual,regionManual});
  const a=by(e,'user'),b=by(e,'character'),view=sceneWeatherPeople(e.current.people),text=prompt(e);
  assert.equal(a.outdoorGroupId,b.outdoorGroupId);assert.equal(view[0].weather,'晴');assert.equal(view[1].weather,'晴');
  assert.equal(view[1].temperature,8);assert.equal(b.weather,'雨');assert.equal(b.temperature,12);
@@ -53,7 +53,7 @@ test('同城手动天气统一副本，同级玩家优先，原校正保留',()=
 
 test('手动位置校正参与实际分组，不沿用自动识别的旧城市',()=>{
  const manual={character:{location:{region:'东京',place:'',room:''}}};
- const e=make(['2026-01-10。小满在首尔。沈知远在首尔。'],{manual});
+ const e=make(['2026-01-10。小满在首尔。丁紫棠在首尔。'],{manual});
  assert.notEqual(by(e,'user').outdoorGroupId,by(e,'character').outdoorGroupId);
  assert.doesNotMatch(JSON.stringify(e.current),/首尔|东京/);
 });

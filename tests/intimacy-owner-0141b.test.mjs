@@ -3,22 +3,22 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {intimacyEvent,intimacyBelongs} from '../cycle.js';
 
-const names={user:'汤圆',character:'林夏'};
+const names={user:'小甲',character:'乙蓝'};
 test('0.1.41-beta.2 intimacyBelongs：第一人称和补充识别词算；写名字的两人都得是玩家和这张卡的角色；纯代词、两个配角不算',()=>{
  const ok=(t,w=[])=>assert.equal(intimacyBelongs(intimacyEvent(t,w),names),true,t);
  const no=(t,w=[])=>assert.equal(intimacyBelongs(intimacyEvent(t,w),names),false,t);
- ok('我们做了爱。');ok('林夏与汤圆发生了关系。');ok('汤圆和林夏圆了房。');ok('林夏和我发生了关系。');ok('他们一夜缠绵。',['一夜缠绵']);
+ ok('我们做了爱。');ok('乙蓝与小甲发生了关系。');ok('小甲和乙蓝圆了房。');ok('乙蓝和我发生了关系。');ok('他们一夜缠绵。',['一夜缠绵']);
  no('他们发生了关系。');no('两人终于做了爱。');no('他和她发生了关系。');
- no('苏白与沈知远发生了关系。');
- no('汤圆看着窗外。苏白与沈知远发生了关系。','the player named elsewhere does not count');
- no('林夏与沈知远发生了关系。','a pair needs the player');
- assert.equal(intimacyBelongs(intimacyEvent('林夏与汤圆发生了关系。'),{user:'汤圆',character:''}),false,'group chat: no single character');
+ no('丙青与丁紫棠发生了关系。');
+ no('小甲看着窗外。丙青与丁紫棠发生了关系。','the player named elsewhere does not count');
+ no('乙蓝与丁紫棠发生了关系。','a pair needs the player');
+ assert.equal(intimacyBelongs(intimacyEvent('乙蓝与小甲发生了关系。'),{user:'小甲',character:''}),false,'group chat: no single character');
 });
 
 const PERSONA="data:text/javascript,export%20let%20user_avatar%3D%22alice%22";
 async function host() {
  const handlers={},shared={};
- const mk=(id,date)=>({chatId:id,characterId:0,groupId:null,characters:[{name:'林夏',avatar:`${id}.png`}],name1:'汤圆',name2:'林夏',chat:[{mes:`${date}。`,is_user:false,send_date:`${id}-0`}],chatMetadata:{},extensionSettings:shared,
+ const mk=(id,date)=>({chatId:id,characterId:0,groupId:null,characters:[{name:'乙蓝',avatar:`${id}.png`}],name1:'小甲',name2:'乙蓝',chat:[{mes:`${date}。`,is_user:false,send_date:`${id}-0`}],chatMetadata:{},extensionSettings:shared,
   mainApi:'openai',eventTypes:{CHAT_CHANGED:'chat',MESSAGE_SENT:'sent',MESSAGE_RECEIVED:'received',MESSAGE_DELETED:'deleted',MESSAGE_EDITED:'edited'},eventSource:{on:(k,fn)=>handlers[k]=fn},saveSettingsDebounced(){},saveMetadataDebounced(){},setExtensionPrompt(){},extensionPrompts:{}});
  const ctx={active:mk('none','2026-01-01')};ctx.active.chatId=undefined;ctx.active.chat=[];
  globalThis.SillyTavern={getContext:()=>ctx.active};globalThis.document={readyState:'complete',addEventListener(){},removeEventListener(){},querySelector(){return null;},querySelectorAll(){return [];}};
@@ -43,14 +43,14 @@ const sure={enabled:true,seed:'s',anchorDate:'2026-03-01',length:28,periodLength
 
 test('0.1.41-beta.2 真实宿主：两个配角、纯代词的第三人称不记亲密、不判怀孕；玩家与角色写名字的、第一人称的照常记和判',async()=>{
  const {api,mk,go,say}=await host();
- for(const [id,t] of [['a','苏白与沈知远发生了关系。'],['b','汤圆在楼下等着。苏白与沈知远发生了关系。'],['c','他们发生了关系。'],['d','两人终于做了爱。']]) {
+ for(const [id,t] of [['a','丙青与丁紫棠发生了关系。'],['b','小甲在楼下等着。丙青与丁紫棠发生了关系。'],['c','他们发生了关系。'],['d','两人终于做了爱。']]) {
   const c=mk(id,'2026-03-10');go(c);api.updateCycle(sure);
   const s=say(c,t);
   assert.deepEqual(s.intimacy.days,{},t+' not recorded');
   assert.equal(meta(c).pregnancyAttempts,undefined,t+' not judged');
   assert.equal(s.cycle.pregnancy.conceivedDate,null);
  }
- for(const [id,t,user] of [['e','林夏与汤圆发生了关系。',false],['f','我们做了爱。',true]]) {
+ for(const [id,t,user] of [['e','乙蓝与小甲发生了关系。',false],['f','我们做了爱。',true]]) {
   const c=mk(id,'2026-03-10');go(c);api.updateCycle(sure);
   const s=say(c,t,user);
   assert.equal(s.intimacy.days['2026-03-10'].story,1,t);

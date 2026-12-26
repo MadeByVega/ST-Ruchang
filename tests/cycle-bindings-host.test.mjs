@@ -5,7 +5,7 @@ import {readFile} from 'node:fs/promises';
 const PERSONA="data:text/javascript,export%20let%20user_avatar%3D%22alice%22%3Bexport%20function%20setAvatar(v)%7Buser_avatar%3Dv%7D";
 async function host() {
  const handlers={},injected=new Map(),shared={};
- const mk=(id,avatar,date,extra={})=>({chatId:id,characterId:0,groupId:null,characters:[{name:avatar,avatar}],name1:'汤圆',name2:avatar,chat:[{mes:`${date}。`,is_user:false}],chatMetadata:{},extensionSettings:shared,
+ const mk=(id,avatar,date,extra={})=>({chatId:id,characterId:0,groupId:null,characters:[{name:avatar,avatar}],name1:'小甲',name2:avatar,chat:[{mes:`${date}。`,is_user:false}],chatMetadata:{},extensionSettings:shared,
   mainApi:'openai',eventTypes:{CHAT_CHANGED:'chat',MESSAGE_SENT:'sent',MESSAGE_DELETED:'deleted',MESSAGE_EDITED:'edited',PERSONA_CHANGED:'persona'},eventSource:{on:(k,fn)=>handlers[k]=fn},saveSettingsDebounced(){},saveMetadataDebounced(){},setExtensionPrompt:(...args)=>injected.set(args[0],args),...extra});
  const ctx={active:mk(null,'none.png','2026-01-01',{chatId:undefined,chat:[]})};
  globalThis.SillyTavern={getContext:()=>ctx.active};globalThis.document={readyState:'complete',addEventListener(){},removeEventListener(){},querySelector(){return null;},querySelectorAll(){return [];}};
@@ -128,7 +128,7 @@ test('审核回归：套用或同步不允许怀孕的方案都不会藏掉正�
  api.endPregnancy('cancel');s=api.getState();assert.equal(s.cycle.pregnancy.enabled,false,'pending off applies once it ended');
  // story pregnancy with a bound default that later disallows pregnancy
  api.setupDefaultCycle({cycleEnabled:true,pregnancyEnabled:true});
- const b=mk('b','b.png','2026-03-01');b.chat.push({mes:'汤圆怀孕四个月了。',is_user:false});s=go(b);
+ const b=mk('b','b.png','2026-03-01');b.chat.push({mes:'小甲怀孕四个月了。',is_user:false});s=go(b);
  assert.ok(s.cycleInfo?.pregnancy,'story pregnancy shown');
  const c=mk('c','c.png','2026-03-01');go(c);api.updateCycle({pregnancy:{...api.getState().cycle.pregnancy,enabled:false}});
  s=go(b);assert.equal(s.cycle.pregnancy.enabled,true);assert.ok(s.cycleInfo?.pregnancy,'story pregnancy kept');

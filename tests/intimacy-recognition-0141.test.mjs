@@ -84,7 +84,7 @@ const PERSONA="data:text/javascript,export%20let%20user_avatar%3D%22alice%22";
 async function host() {
  const handlers={},shared={},prompts=[];
  let reply='{"storyDate":null,"events":[]}';
- const mk=(id,avatar,date)=>({chatId:id,characterId:0,groupId:null,characters:[{name:avatar,avatar,description:'卡设秘密：梦中交合会在现实留下真实感'}],name1:'汤圆',name2:avatar,chat:[{mes:`${date}。`,is_user:false,send_date:`${id}-0`}],chatMetadata:{},extensionSettings:shared,
+ const mk=(id,avatar,date)=>({chatId:id,characterId:0,groupId:null,characters:[{name:avatar,avatar,description:'卡设秘密：梦中交合会在现实留下真实感'}],name1:'小甲',name2:avatar,chat:[{mes:`${date}。`,is_user:false,send_date:`${id}-0`}],chatMetadata:{},extensionSettings:shared,
   mainApi:'openai',generateRaw:async({prompt})=>{prompts.push(prompt);return reply;},
   eventTypes:{CHAT_CHANGED:'chat',MESSAGE_SENT:'sent',MESSAGE_RECEIVED:'received',MESSAGE_DELETED:'deleted',MESSAGE_EDITED:'edited'},eventSource:{on:(k,fn)=>handlers[k]=fn},saveSettingsDebounced(){},saveMetadataDebounced(){},setExtensionPrompt(){},extensionPrompts:{}});
  const ctx={active:mk(null,'none.png','2026-01-01')};ctx.active.chatId=undefined;ctx.active.chat=[];
@@ -164,10 +164,10 @@ test('0.1.41 本地：这张卡开了“梦里的也算”，剧情里梦中明�
 
 
 test('0.1.41-beta.2 本地识别：小说常见的第三人称明写也算；同床、拥抱、猜测、回忆、旁观都不算',()=>{
- for(const t of ['他们发生了关系。','两人终于做了爱。','林夏与沈知远发生了关系，窗外下着雨。','这一夜，他和她圆了房。','他们共度春宵。'])assert.ok(intimacyEvent(t),t);
- for(const t of ['他们同床共枕，一夜无话。','两人相拥而眠。','他们睡在了一起。','他们好像发生了关系。','她以为他们发生了关系。','他们似乎做了爱。','她看着他和沈知远发生了关系。','我想我和你发生了关系。','回忆里，他们发生了关系。','“他们做了爱。”'])assert.equal(intimacyEvent(t),null,t);
+ for(const t of ['他们发生了关系。','两人终于做了爱。','乙蓝与丁紫棠发生了关系，窗外下着雨。','这一夜，他和她圆了房。','他们共度春宵。'])assert.ok(intimacyEvent(t),t);
+ for(const t of ['他们同床共枕，一夜无话。','两人相拥而眠。','他们睡在了一起。','他们好像发生了关系。','她以为他们发生了关系。','他们似乎做了爱。','她看着他和丁紫棠发生了关系。','我想我和你发生了关系。','回忆里，他们发生了关系。','“他们做了爱。”'])assert.equal(intimacyEvent(t),null,t);
  // 归属照旧：只有写明“射入某人体内”这类说法才指定是谁
- assert.equal(intimacyEvent('林夏与沈知远发生了关系。').protection,null);
+ assert.equal(intimacyEvent('乙蓝与丁紫棠发生了关系。').protection,null);
 });
 
 

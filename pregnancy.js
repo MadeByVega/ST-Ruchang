@@ -1,9 +1,9 @@
-import { evaluatePregnancy, isPregnancyOpportunity, intimacyEvent, intimacyOf, intimacyBelongs, DEFAULT_LOSS_PROBABILITY } from './cycle.js?v=0.1.41-beta.3';
-import { addDays, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.41-beta.3';
-import { pregnancyStoryFloorKey } from './pregnancy-story.js?v=0.1.41-beta.3';
-import { messageToken, visibleTokens, isManualToken } from './intimacy.js?v=0.1.41-beta.3';
-export { detectStoryPregnancy, hasSuspectedStoryPregnancy } from './pregnancy-story.js?v=0.1.41-beta.3';
-export { messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './intimacy.js?v=0.1.41-beta.3';
+import { evaluatePregnancy, pregnancyChance, isPregnancyOpportunity, intimacyEvent, intimacyOf, intimacyBelongs, DEFAULT_LOSS_PROBABILITY } from './cycle.js?v=0.1.41-beta.4';
+import { addDays, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.41-beta.4';
+import { pregnancyStoryFloorKey } from './pregnancy-story.js?v=0.1.41-beta.4';
+import { messageToken, visibleTokens, isManualToken } from './intimacy.js?v=0.1.41-beta.4';
+export { detectStoryPregnancy, hasSuspectedStoryPregnancy } from './pregnancy-story.js?v=0.1.41-beta.4';
+export { messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './intimacy.js?v=0.1.41-beta.4';
 
 // A result belongs to the exact visible character message in this chat/persona.
 // Results from a day the player added on the calendar (manual:…) stay until that record is deleted.
@@ -85,7 +85,7 @@ const dayGap=(from,to)=>Math.round((Date.parse(`${to}T00:00:00Z`)-Date.parse(`${
  * the higher of the two chances, and swipes, edits or tests never roll again. A record says its
  * own protection when the story was explicit (true/false); otherwise the card's switch applies.
  */
-export function judgeIntimacy(data,chat,chatId,persona,cycle,settings,{date,token:mark,protection=null,reference=null,unrecorded=false}={}) {
+export function judgeIntimacy(data,chat,chatId,persona,cycle,settings,{date,token:mark,protection=null,reference=null,unrecorded=false,source=null}={}) {
     if (!settings?.enabled || !settings.cycleEnabled || !cycle?.enabled || !cycle.pregnancy?.enabled || !validDate(date) || typeof mark!=='string' || !mark) return false;
     if ((data.pregnancyBlocked || []).includes(`${chatId}:${persona}:${mark}`)) return false;
     const attempts=data.pregnancyAttempts || [];
@@ -96,9 +96,16 @@ export function judgeIntimacy(data,chat,chatId,persona,cycle,settings,{date,toke
     const earlier=attempts.find(a=>a && a.chat===chatId && a.persona===persona && a.date===date && Number.isFinite(a.roll));
     const result=evaluatePregnancy(cycle,{date,id:`${chatId}:${persona}:${date}`,protection:explicit,...(earlier?{roll:earlier.roll}:{})});
     if (!result.eligible) return false;
+    // 判定时实际用的值只存几个数和枚举，供“查看判定”回看：概率、当时阶段、措施来自哪里、记录来源。
+    // 不存正文、不存模型原文；随机数本身不显示
+    const used=pregnancyChance(cycle,date,explicit);
+    const facts={...(Number.isFinite(used?.probability)?{p:Math.round(used.probability*10000)/10000}:{}),
+        phase:typeof used?.phase==='string'?used.phase:'none',
+        prot:explicit===true?'story-yes':explicit===false?'story-no':cycle.pregnancy.protection===true?'switch-on':'switch-off',
+        ...(['story','smart','manual'].includes(source)?{src:source}:{})};
     // 补记时剧情今天还是补足的日期：记下那时的楼层，真实日期出现后受孕日跟着一起平移
     // “记录亲密”关着时判过的这次只算怀孕判定，不在月历上显示成亲密记录
-    data.pregnancyAttempts=[...attempts,{chat:chatId,persona,token:mark,date,conceived:result.conceived,...(Number.isFinite(result.roll)?{roll:result.roll}:{}),...(explicit!==null?{protection:explicit}:{}),...(unrecorded===true?{unrecorded:true}:{}),...referenceFields(reference,reference?.date)}];
+    data.pregnancyAttempts=[...attempts,{chat:chatId,persona,token:mark,date,conceived:result.conceived,...(Number.isFinite(result.roll)?{roll:result.roll}:{}),...(explicit!==null?{protection:explicit}:{}),...(unrecorded===true?{unrecorded:true}:{}),...facts,...referenceFields(reference,reference?.date)}];
     return true;
 }
 // A new story message (really appended, not a swipe or regeneration) that shows intimacy.
@@ -113,7 +120,33 @@ export function considerPregnancy(data, chat, chatId, persona, cycle, settings, 
     if (!found) return false;
     // 宿主给了玩家和角色名时，写名字的第三人称要核对是不是他们俩；只写“他们、两人”的不判
     if (options?.names && !intimacyBelongs(found,options.names)) return false;
-    return judgeIntimacy(data,chat,chatId,persona,cycle,settings,{date,token:token(m,index),protection:found.protection ?? null,unrecorded:options?.unrecorded===true});
+    return judgeIntimacy(data,chat,chatId,persona,cycle,settings,{date,token:token(m,index),protection:found.protection ?? null,unrecorded:options?.unrecorded===true,source:'story'});
+}
+
+/**
+ * 查看判定：近 12 周里每一天的亲密记录和实际生效的判定（取当天实际用过的最高概率）。
+ * 只给日期、来源、当时阶段、措施出处、实际概率和“已判定/未判定”，不给怀孕与否、不给随机数，不抽也不写。
+ * 旧版判定没存的字段原样留空（legacy），不拿现在的设置倒推。records 是当前看得到的亲密记录（{date,source}）。
+ * “记录亲密”关着时判过的那几次（unrecorded）不列出，和月历一致。
+ */
+export function pregnancyDetails(data,chat,chatId,persona,cycle,settings,date,records=[]) {
+    if (!settings?.enabled || !settings.cycleEnabled || !cycle?.enabled || !cycle.pregnancy?.enabled) return {status:'disabled',days:[]};
+    if (!validDate(date)) return {status:'no-date',days:[]};
+    const recent=d=>validDate(d) && d<=date && dayGap(d,date)<=84;
+    const visible=visibleTokens(chat);
+    const attempts=(data.pregnancyAttempts||[]).filter(a=>a && a.chat===chatId && a.persona===persona && typeof a.token==='string' && a.unrecorded!==true && seen(visible,a.token) && recent(a.date));
+    const days=new Map();
+    const day=d=>{if(!days.has(d))days.set(d,{date:d,sources:new Set(),attempts:[]});return days.get(d);};
+    for (const r of Array.isArray(records)?records:[]) if (recent(r?.date)) day(r.date).sources.add(['story','smart','manual'].includes(r.source)?r.source:'story');
+    for (const a of attempts) {const d=day(a.date);d.attempts.push(a);if(['story','smart','manual'].includes(a.src))d.sources.add(a.src);else if(isManualToken(a.token))d.sources.add('manual');}
+    const out=[...days.values()].sort((a,b)=>b.date.localeCompare(a.date)).map(d=>{
+        if (!d.attempts.length) return {date:d.date,sources:[...d.sources],judged:false};
+        const known=d.attempts.filter(a=>Number.isFinite(a.p));
+        const best=known.length ? known.reduce((x,y)=>y.p>x.p?y:x) : null;
+        return {date:d.date,sources:[...d.sources],judged:true,count:d.attempts.length,
+            ...(best?{probability:best.p,phase:typeof best.phase==='string'?best.phase:null,protection:typeof best.prot==='string'?best.prot:null}:{legacy:true})};
+    });
+    return {status:out.length?'ok':'no-record',days:out};
 }
 
 /**

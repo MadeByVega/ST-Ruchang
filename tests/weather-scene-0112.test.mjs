@@ -5,7 +5,7 @@ import {messagesHash} from '../timeline.js';
 
 function sameScene(){return [
  {id:'user',name:'小满',region:'首尔',place:'',room:'',weather:'晴',temperature:7.2,temperatureMin:0.8,temperatureMax:8.2,indoorTemperature:null,locks:{location:true},simulated:{weather:false,temperature:true},climate:{type:'custom',weatherTypes:['clear']}},
- {id:'character',name:'沈知远',region:'',place:'',room:'',weather:'晴朗',temperature:null,temperatureMin:null,temperatureMax:null,indoorTemperature:null,locks:{location:false},simulated:{weather:false,temperature:false}},
+ {id:'character',name:'丁紫棠',region:'',place:'',room:'',weather:'晴朗',temperature:null,temperatureMin:null,temperatureMax:null,indoorTemperature:null,locks:{location:false},simulated:{weather:false,temperature:false}},
 ];}
 
 test('单一已知地区和相容天气共享展示值，不改原人物或假称个人地点',()=>{
@@ -37,14 +37,14 @@ test('同城室外相容可补温度，零值有效，室内及房间从不共�
 test('提示合并重复天气，未知地点不被写成已知地点，模板和关闭开关仍生效',()=>{
  const people=sameScene(),state={weather:{people},settings:{weatherMode:'notice'}};
  const actual=getWeatherPromptView(state,'notice').actual;
- assert.equal(actual.includes('小满：首尔，晴，室外7.2℃'),true);assert.equal(actual.includes('沈知远：室外信息相同'),true);
- assert.equal(actual.includes('沈知远：首尔'),false);assert.equal((actual.match(/晴/g)||[]).length,1);
+ assert.equal(actual.includes('小满：首尔，晴，室外7.2℃'),true);assert.equal(actual.includes('丁紫棠：室外信息相同'),true);
+ assert.equal(actual.includes('丁紫棠：首尔'),false);assert.equal((actual.match(/晴/g)||[]).length,1);
  const custom=getWeatherPromptView({...state,settings:{weatherMode:'custom',weatherTemplate:'天候记录：{内容}'}},'custom').actual;assert.equal(custom.startsWith('天候记录：'),true);
  assert.equal(getWeatherPromptView({...state,settings:{weatherMode:'notice',weatherInject:false}},'notice').actual,'');
 });
 
 
-const departureNames={user:'小满',character:'沈知远'};
+const departureNames={user:'小满',character:'丁紫棠'};
 const departureBase=[{mes:'2026-01-10。小满是女主。',is_user:true},{mes:'我在首尔的办公室。室内24℃。',is_user:true},{mes:'我在东京的公寓。室内19℃。',is_user:false}];
 const departureEngine=(messages,extra={})=>deriveWeatherEngine({messages,storyDate:'2026-01-10',names:departureNames,seed:'chat',...extra});
 const byId=(e,id)=>e.current.people.find(p=>p.id===id);

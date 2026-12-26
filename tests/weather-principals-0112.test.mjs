@@ -4,10 +4,10 @@ import {deriveWeatherEngine,getWeatherPromptView,principalWeatherNames} from '..
 import {messagesHash} from '../timeline.js';
 import {recognize} from '../smart.js';
 
-const names={user:'小满',character:'沈知远'},date='2026-01-10';
+const names={user:'小满',character:'丁紫棠'},date='2026-01-10';
 
 test('单人卡仅保留玩家和当前卡，配角及保安不会污染人物和天气',()=>{
- const messages=[{mes:'2026-01-09。小满在上海。沈知远在首尔。晴天。林乔在东京。下雨了。保安在伦敦。暴雨。'}, {mes:'次日。沈知远在首尔。晴天。'}];
+ const messages=[{mes:'2026-01-09。小满在上海。丁紫棠在首尔。晴天。林乔在东京。下雨了。保安在伦敦。暴雨。'}, {mes:'次日。丁紫棠在首尔。晴天。'}];
  const smart=[{index:messages.length,prefix:messagesHash(messages),weatherPeople:[{name:'林乔',region:'首尔',weather:'暴雨'},{name:'保安',region:'上海',weather:'暴雨'}]}];
  const manual={'person:林乔':{location:{region:'东京',place:'公寓',room:''}}},days={'2026-01-09':{'person:林乔':{weather:'暴雨'}}};
  const before=JSON.stringify({manual,days});
@@ -39,8 +39,8 @@ test('明确主角清单支持多人异地、同处及短名，配角不回流',
 
 test('明确男主和女主标签可识别主角，单人卡名字仍是主体',()=>{
  const card='男主一：林乔\n男主二：王晴\n女主：阿宁\n配角：陈明';
- const allowed=principalWeatherNames({user:'小满',character:'沈知远'},card);
- assert.equal(allowed.includes('沈知远'),true);assert.equal(allowed.includes('林乔'),true);assert.equal(allowed.includes('王晴'),true);assert.equal(allowed.includes('阿宁'),true);assert.equal(allowed.includes('陈明'),false);
+ const allowed=principalWeatherNames({user:'小满',character:'丁紫棠'},card);
+ assert.equal(allowed.includes('丁紫棠'),true);assert.equal(allowed.includes('林乔'),true);assert.equal(allowed.includes('王晴'),true);assert.equal(allowed.includes('阿宁'),true);assert.equal(allowed.includes('陈明'),false);
 });
 
 

@@ -15,7 +15,7 @@ async function host(t) {
  const personaUrl=moduleUrl('export let user_avatar="alice";export function setAvatar(value){user_avatar=value;}')+`#cross-${++hostSequence}`;
  const personas=await import(personaUrl);
  const reply=JSON.stringify({storyDate:null,events:[],intimacy:{happened:true,protection:'no',dream:false}});
- const mk=id=>({chatId:id,characterId:0,groupId:null,characters:[{name:'林夏',avatar:CARD}],name1:'汤圆',name2:'林夏',
+ const mk=id=>({chatId:id,characterId:0,groupId:null,characters:[{name:'乙蓝',avatar:CARD}],name1:'小甲',name2:'乙蓝',
   chat:[{mes:`${DATE}。`,is_user:false,send_date:`${id}-0`}],chatMetadata:{},extensionSettings:shared,mainApi:'openai',
   eventTypes:{CHAT_CHANGED:'chat',MESSAGE_SENT:'sent',MESSAGE_RECEIVED:'received',MESSAGE_DELETED:'deleted',MESSAGE_EDITED:'edited',MESSAGE_UPDATED:'updated',MESSAGE_SWIPED:'swiped',PERSONA_CHANGED:'persona',GENERATION_STARTED:'generating',GENERATION_ENDED:'ended',GENERATION_STOPPED:'stopped',CHARACTER_MESSAGE_RENDERED:'rendered',USER_MESSAGE_RENDERED:'userrendered'},
   eventSource:{on:(key,fn)=>handlers[key]=fn,makeLast:(key,fn)=>handlers[key]=fn},saveSettingsDebounced(){},saveMetadataDebounced(){},setExtensionPrompt(){},extensionPrompts:{},
@@ -76,7 +76,7 @@ test('logic-cross-0141b3 智能认出两个有名配角时不记玩家也不判�
  const {api,mk,go,say,prompts,modelReplies}=await host(t);
  api.updateSettings({smartEnabled:true,smartAutoEnabled:false,weatherEnabled:false});
  const side=mk('smart-side');go(side);api.updateCycle(cycle());
- say(side,'苏白与沈知远发生了关系。');
+ say(side,'丙青与丁紫棠发生了关系。');
  assert.deepEqual(api.getState().intimacy.days,{},'本地先拒绝两个配角');
  assert.equal((meta(side).pregnancyAttempts ?? []).length,0);
  await api.recognizeOnce();
@@ -91,7 +91,7 @@ test('logic-cross-0141b3 智能认出两个有名配角时不记玩家也不判�
 test('logic-cross-0141b3 智能识别当前双方的有名正例和第一人称正例照常记并判孕',async t=>{
  const {api,mk,go,say,prompts}=await host(t);
  api.updateSettings({smartEnabled:true,smartAutoEnabled:false,weatherEnabled:false});
- for(const [id,text] of [['smart-named','林夏与汤圆一夜缠绵。'],['smart-first','我们一夜缠绵。']]) {
+ for(const [id,text] of [['smart-named','乙蓝与小甲一夜缠绵。'],['smart-first','我们一夜缠绵。']]) {
   const c=mk(id);go(c);api.updateCycle(cycle());say(c,text);
   assert.deepEqual(api.getState().intimacy.days,{},'本地词表没覆盖，必须由智能识别补上');
   assert.equal((meta(c).pregnancyAttempts ?? []).length,0);
@@ -131,7 +131,7 @@ test('logic-cross-0141b3 自动智能重生成当前双方正文：重复宿主�
  const firstToken=meta(c).intimacyRecords[0].token;
  assert.equal(meta(c).pregnancyAttempts[0].token,firstToken);
 
- await finishAuto(c,handlers,flush,'regenerate','林夏与汤圆一夜缠绵。');
+ await finishAuto(c,handlers,flush,'regenerate','乙蓝与小甲一夜缠绵。');
  const state=api.getState();
  assert.equal(prompts.length,2,'重生成的新正文仍只识别一次');
  assert.equal(state.intimacy.days[DATE].smart,1);
@@ -154,7 +154,7 @@ test('logic-cross-0141b3 自动智能重生成到配角正文：不新增或错�
  const firstRecord=structuredClone(meta(c).intimacyRecords[0]),firstAttempt=structuredClone(meta(c).pregnancyAttempts[0]);
  assert.equal(firstAttempt.token,firstRecord.token);
 
- await finishAuto(c,handlers,flush,'regenerate','苏白与沈知远一夜缠绵。');
+ await finishAuto(c,handlers,flush,'regenerate','丙青与丁紫棠一夜缠绵。');
  const state=api.getState();
  assert.equal(prompts.length,2,'配角重生成正文识别一次');
  assert.deepEqual({days:state.intimacy.days,recordCount:meta(c).intimacyRecords.length,
@@ -187,7 +187,7 @@ test('logic-cross-0141b3 角色判孕留下的旧记录不得跨玩家人设，�
  state=persona('bob','小柏');
  assert.deepEqual(state.intimacy.days,{},'Bob 不能从角色判孕记录看到 Alice 的亲密');
  assert.deepEqual(character.pregnancyAttempts,saved,'切换人设不删除原判定');
- state=persona('alice','汤圆');
+ state=persona('alice','小甲');
  assert.equal(state.intimacy.days[DATE].story,1,'切回 Alice 恢复');
  assert.equal(state.intimacy.days[DATE].count,1,'旧判定与原记录不能重复计数');
  assert.deepEqual(character.pregnancyAttempts,saved);

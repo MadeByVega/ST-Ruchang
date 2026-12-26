@@ -11,12 +11,12 @@ const derive=(messages,seed='stable-chat',extra={})=>deriveTimelineWithMessageDa
 const weatherOptions={enabled:true,weatherEnabled:true,weatherAuto:true,weatherRegion:true,weatherPlace:false,weatherCondition:true,weatherTemperature:true,weatherIndoor:true};
 
 test('开场线索补足月日：具体月份优先，季节映射与稳定种子，不泄漏内部年',()=>{
-    const spring=derive([m('天元一〇三七年暮春 申时')],'seed-spring');
+    const spring=derive([m('乙元一〇三七年暮春 申时')],'seed-spring');
     assert.match(spring.storyDate,/^1037-05-\d{2}$/);
     assert.equal(spring.dateEstimated,true);assert.equal(spring.dateYearKnown,true);
-    assert.equal(spring.storyEraName,'天元');assert.equal(spring.storyEraYear,'1037');assert.equal(spring.storyEraSeason,'春');
+    assert.equal(spring.storyEraName,'乙元');assert.equal(spring.storyEraYear,'1037');assert.equal(spring.storyEraSeason,'春');
     assert.equal(spring.storyYear,null);assert.equal(spring.storyTime,'申时');
-    assert.equal(spring.storyDateLabel,'天元一〇三七年暮春·五月某日');assert.doesNotMatch(spring.storyDateLabel,/2000|推算|自动补全|模拟/);
+    assert.equal(spring.storyDateLabel,'乙元一〇三七年暮春·五月某日');assert.doesNotMatch(spring.storyDateLabel,/2000|推算|自动补全|模拟/);
     assert.equal(spring.dateSource,'auto');
     for(const [season,pattern] of [['初春',/^2000-03-\d{2}$/],['仲春',/^2000-04-\d{2}$/],['暮春',/^2000-05-\d{2}$/],
         ['夏',/^2000-07-\d{2}$/],['秋',/^2000-10-\d{2}$/],['冬',/^2000-01-\d{2}$/],['初夏',/^2000-06-\d{2}$/],['暮冬',/^2000-02-\d{2}$/]]) {
@@ -136,10 +136,10 @@ test('默认月日提示不带出戏标记，保留时辰，不输出内部参�
 });
 
 test('同楼可信完整日期覆盖本地填充并保留正文时辰，不同纪年/旧楼/手动锁/正文日期不被覆盖',()=>{
-    const body=m('天元一〇三七年暮春 申时'),seed='seed-memory',opts=options(seed);
+    const body=m('乙元一〇三七年暮春 申时'),seed='seed-memory',opts=options(seed);
     const baseline=derive([body],seed);
     assert.equal(baseline.dateEstimated,true);assert.equal(baseline.storyTime,'申时');
-    const memory={index:0,text:'日期：天元一〇三七年五月二十九日\n时间：申时三刻',source:'柏宝书'};
+    const memory={index:0,text:'日期：乙元一〇三七年五月二十九日\n时间：申时三刻',source:'柏宝书'};
     const filled=deriveTimelineWithMessageDates([body],null,'manual',null,false,memory,{},opts);
     assert.equal(filled.storyDate,'1037-05-29');assert.equal(filled.dateEstimated,false);assert.equal(filled.storyTime,'申时');
     assert.equal(filled.storyEraYear,'1037');assert.match(filled.storyDateLabel,/五月二十九日/);
@@ -147,12 +147,12 @@ test('同楼可信完整日期覆盖本地填充并保留正文时辰，不同�
     assert.deepEqual(filled.messageDates,['1037-05-29']);assert.equal(filled.messageDateEstimated[0],false);
     // A different era is not trusted to overwrite the filled date.
     const otherEra=deriveTimelineWithMessageDates([body],null,'manual',null,false,{...memory,text:'日期：苍天历一〇三七年五月二十九日\n时间：申时三刻'},{},opts);
-    assert.equal(otherEra.storyDate,baseline.storyDate);assert.equal(otherEra.dateEstimated,true);assert.equal(otherEra.storyEraYear,'1037');assert.match(otherEra.storyDateLabel,/天元.*某日/);
+    assert.equal(otherEra.storyDate,baseline.storyDate);assert.equal(otherEra.dateEstimated,true);assert.equal(otherEra.storyEraYear,'1037');assert.match(otherEra.storyDateLabel,/乙元.*某日/);
     // Manual lock is never overwritten.
     const locked=deriveTimelineWithMessageDates([body],null,'manual',{index:0,date:'2026-05-01'},false,memory,{},opts);
     assert.equal(locked.storyDate,'2026-05-01');assert.equal(locked.dateEstimated,false);assert.equal(locked.storyDateLabel,null);
     // A real body date wins over memory.
-    const realBody=deriveTimelineWithMessageDates([m('天元一〇三七年五月二十日 申时')],null,'manual',null,false,memory,{},opts);
+    const realBody=deriveTimelineWithMessageDates([m('乙元一〇三七年五月二十日 申时')],null,'manual',null,false,memory,{},opts);
     assert.equal(realBody.storyDate,'1037-05-20');assert.equal(realBody.dateEstimated,false);assert.equal(realBody.storyTime,'申时');assert.match(realBody.storyDateLabel,/五月二十日/);
     // Memory from another floor index does not replace this floor's filled date.
     const oldFloor=deriveTimelineWithMessageDates([body],null,'manual',null,false,{...memory,index:2},{},opts);
@@ -164,10 +164,10 @@ test('公历年配季节、架空年配月保留已知年月；出生与回忆�
     assert.match(gregorian.storyDate,/^2026-05-\d{2}$/);assert.equal(gregorian.dateEstimated,true);assert.equal(gregorian.dateYearKnown,true);
     assert.equal(gregorian.storyYear,'2026');assert.equal(gregorian.storyTime,'申时');
     assert.match(gregorian.storyDateLabel,/2026年.*暮春.*5月/);assert.doesNotMatch(gregorian.storyDateLabel,/2000|推算|自动补全|模拟/);
-    const fictional=derive([m('天元一〇三七年五月 申时')],'seed-era-month');
+    const fictional=derive([m('乙元一〇三七年五月 申时')],'seed-era-month');
     assert.match(fictional.storyDate,/^1037-05-\d{2}$/);assert.equal(fictional.dateEstimated,true);assert.equal(fictional.dateYearKnown,true);
-    assert.equal(fictional.storyEraYear,'1037');assert.equal(fictional.storyEraName,'天元');assert.equal(fictional.storyYear,null);assert.equal(fictional.storyTime,'申时');
-    assert.match(fictional.storyDateLabel,/天元一〇三七年.*五月/);assert.doesNotMatch(fictional.storyDateLabel,/2000|推算|自动补全|模拟/);
+    assert.equal(fictional.storyEraYear,'1037');assert.equal(fictional.storyEraName,'乙元');assert.equal(fictional.storyYear,null);assert.equal(fictional.storyTime,'申时');
+    assert.match(fictional.storyDateLabel,/乙元一〇三七年.*五月/);assert.doesNotMatch(fictional.storyDateLabel,/2000|推算|自动补全|模拟/);
     for(const text of ['她出生于1998年。','她1998年出生。','她回忆起1998年。','她1998年结婚。','两人认识于1996年。','1998年，她出生在一座小城。','1998年，她回忆起往事。','1998年，她那时才五岁。']){
         const result=derive([m(text)],'seed-birth-year');
         assert.equal(result.dateYearKnown,false,text);assert.equal(result.storyYear,null,text);
