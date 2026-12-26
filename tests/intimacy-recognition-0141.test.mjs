@@ -1,0 +1,163 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {intimacyEvent,isPregnancyOpportunity} from '../cycle.js';
+import {recognize,parseSmartResult} from '../smart.js';
+
+test('0.1.41 本地识别：问号、标签、否定都只看那一句；思考、代码、示例、引用块、回忆段落整段不算',()=>{
+ const yes=t=>assert.ok(intimacyEvent(t),t), no=t=>assert.equal(intimacyEvent(t),null,t);
+ yes('我们做了爱。你还好吗？');
+ yes('我们没有吵架。我们做了爱。');
+ yes('<content>我们做了爱。</content>');
+ yes('【NOW 3月5日 夜】\n我们做了爱。');
+ yes('（他笑了笑）我们做了爱。');
+ yes('【回忆】\n那时很冷。\n\n我们做了爱。');
+ no('<think>我们做了爱。</think>今天下雨。');
+ no('<thinking>\n我们做了爱。');
+ no('<!-- 我们做了爱。 -->今天下雨。');
+ no('```\n我们做了爱。\n```');
+ no('`我们做了爱。`');
+ no('示例：我们做了爱。\n今天下雨。');
+ no('> 我们做了爱。');
+ no('assistant: 我们做了爱。');
+ no('【回忆】\n我们做了爱。\n今天下雨。');
+ no('（回忆）我们做了爱。');
+ no('回忆：我们做了爱。');
+ no('我们做了爱吗？');
+ no('“我们做了爱。”');
+ no('{{user}}和我们做了爱。');
+ no('如果我们做了爱，会怎样。');
+ no('我想起我们做了爱的那晚。');
+ // 原有的反例照旧
+ for(const t of ['我们没有发生关系。','我们还没发生性关系。','我们准备发生性关系。','系统提示：我们发生了关系。','我们发生了关系的说法是假的。','````\n我们发生了关系。\n````'])no(t);
+ // 另加的说法也按句子看
+ assert.ok(intimacyEvent('他们一夜缠绵。他问你还好吗？',['一夜缠绵']));
+ assert.equal(intimacyEvent('他们会一夜缠绵吗？',['一夜缠绵']),null);
+});
+
+test('0.1.41 明写的措施：戴了/没戴、没有避孕、套破了分得清；“没戴套”“没有避孕”不当作否定这次亲密',()=>{
+ assert.deepEqual(intimacyEvent('我们做了爱，他戴了套。'),{protection:true});
+ assert.deepEqual(intimacyEvent('我们做了爱，他射在了外面。'),{protection:true});
+ assert.deepEqual(intimacyEvent('我们做了爱，他没戴套。'),{protection:false});
+ assert.deepEqual(intimacyEvent('我们做了爱，没有采取避孕措施。'),{protection:false});
+ assert.deepEqual(intimacyEvent('我们做了爱。套套破了。'),{protection:false});
+ assert.deepEqual(intimacyEvent('我们做了爱。'),{protection:null});
+ assert.deepEqual(intimacyEvent('我们做了爱，却没有安全感。'),null,'没有 here is not about protection');
+ assert.equal(isPregnancyOpportunity('我们做了爱，他戴了套。'),false,'old interface: a protected scene is not an opportunity');
+ assert.equal(isPregnancyOpportunity('我们做了爱，他没戴套。'),true);
+});
+
+test('0.1.41 梦里：只有这张卡写明“梦里的也算”才认，仍要明写发生了关系；不凭体液之类的描写推断',()=>{
+ const dream={dream:true};
+ assert.equal(intimacyEvent('梦里，我们做了爱。'),null);
+ assert.deepEqual(intimacyEvent('梦里，我们做了爱。',[],true,dream),{protection:null,dream:true});
+ assert.deepEqual(intimacyEvent('我们在梦里做了爱。',[],true,dream),{protection:null,dream:true});
+ assert.equal(intimacyEvent('【梦境】\n我们做了爱。'),null);
+ assert.ok(intimacyEvent('【梦境】\n我们做了爱。',[],true,dream));
+ assert.equal(intimacyEvent('【回忆】\n我们做了爱。',[],true,dream),null,'dreams on still keep memories out');
+ for(const t of ['醒来时床单上残留着体液，像是真的发生过什么。','醒来时腿间黏腻，体液的痕迹还在。','梦里缠绵了一整夜，醒来身上还有痕迹。'])
+  assert.equal(intimacyEvent(t,[],true,dream),null,t);
+ assert.deepEqual(intimacyEvent('我们做了爱。',[],true,dream),{protection:null},'an ordinary scene is not a dream');
+});
+
+test('0.1.41 智能识别：只在原请求里加 intimacy 字段；亲密记录关着就不问；没给、给错分得清；不带卡设',async()=>{
+ const prompts=[];let reply='{"storyDate":null,"events":[],"intimacy":{"happened":true,"protection":"no","dream":false}}';
+ const c={generateRaw:async({prompt})=>{prompts.push(prompt);return reply;}};
+ const messages=[{mes:'他们一夜缠绵。'}];
+ let r=await recognize(c,{enabled:true,smartEnabled:true},messages);
+ assert.equal(prompts.length,1,'one request only');
+ assert.match(prompts[0],/"intimacy"/);assert.deepEqual(r.intimacy,{happened:true,protection:false,dream:false});
+ reply='{"storyDate":null,"events":[]}';r=await recognize(c,{enabled:true,smartEnabled:true},messages);assert.deepEqual(r.intimacy,{missing:true});
+ reply='{"storyDate":null,"events":[],"intimacy":"yes"}';r=await recognize(c,{enabled:true,smartEnabled:true},messages);assert.deepEqual(r.intimacy,{invalid:true});
+ reply='{"storyDate":null,"events":[],"intimacy":{"happened":true}}';
+ r=await recognize(c,{enabled:true,smartEnabled:true,intimacyRecord:false},messages);
+ assert.doesNotMatch(prompts.at(-1),/intimacy/,'recording off: not asked');assert.equal(Object.hasOwn(r,'intimacy'),false,'and not accepted');
+ assert.equal(prompts.length,4);
+ assert.deepEqual(parseSmartResult('{"storyDate":null,"events":[],"intimacy":{"happened":false,"protection":"unknown"}}').intimacy,{happened:false,protection:null,dream:false});
+ // 多问的这一句从剧情摘录里扣，整次请求不比原来长
+ const long=Array.from({length:8},(_,i)=>({mes:String(i).repeat(3000)}));
+ await recognize(c,{enabled:true,smartEnabled:true,intimacyRecord:false},long);const off=prompts.at(-1).length;
+ await recognize(c,{enabled:true,smartEnabled:true},long);assert.ok(prompts.at(-1).length<=off,`${prompts.at(-1).length} <= ${off}`);
+});
+
+const PERSONA="data:text/javascript,export%20let%20user_avatar%3D%22alice%22";
+async function host() {
+ const handlers={},shared={},prompts=[];
+ let reply='{"storyDate":null,"events":[]}';
+ const mk=(id,avatar,date)=>({chatId:id,characterId:0,groupId:null,characters:[{name:avatar,avatar,description:'卡设秘密：梦中交合会在现实留下真实感'}],name1:'汤圆',name2:avatar,chat:[{mes:`${date}。`,is_user:false,send_date:`${id}-0`}],chatMetadata:{},extensionSettings:shared,
+  mainApi:'openai',generateRaw:async({prompt})=>{prompts.push(prompt);return reply;},
+  eventTypes:{CHAT_CHANGED:'chat',MESSAGE_SENT:'sent',MESSAGE_RECEIVED:'received',MESSAGE_DELETED:'deleted',MESSAGE_EDITED:'edited'},eventSource:{on:(k,fn)=>handlers[k]=fn},saveSettingsDebounced(){},saveMetadataDebounced(){},setExtensionPrompt(){},extensionPrompts:{}});
+ const ctx={active:mk(null,'none.png','2026-01-01')};ctx.active.chatId=undefined;ctx.active.chat=[];
+ globalThis.SillyTavern={getContext:()=>ctx.active};globalThis.document={readyState:'complete',addEventListener(){},removeEventListener(){},querySelector(){return null;},querySelectorAll(){return [];}};
+ globalThis.location={reload(){}};globalThis.localStorage={getItem(){return null;},setItem(){},removeItem(){}};
+ let source=await readFile(new URL('../index.js',import.meta.url),'utf8');
+ source=source.replace("'/scripts/personas.js'", `'${PERSONA}'`)
+  .replace("'/scripts/user.js'", "'data:text/javascript,export%20function%20getCurrentUserHandle()%7Breturn%20%22account%22%7D'")
+  .replace("'/scripts/extensions.js'", "'data:text/javascript,export%20const%20extensionTypes%3D%7B%7D'")
+  .replace("'/scripts/openai.js'", "'data:text/javascript,export%20const%20proxies%3D%5B%5D'")
+  .replace("'/script.js'", "'data:text/javascript,export%20function%20isGenerating()%7Breturn%20false%7D'")
+  .replace("'/scripts/group-chats.js'", "'data:text/javascript,export%20const%20is_group_generating%3Dfalse'")
+  .replace(/'\.\/ui\.js\?v=[^']+'/, "'data:text/javascript,export%20function%20mountUI(api)%7BglobalThis.__smartItyApi%3Dapi%3Breturn%20%7Brefresh()%7B%7D%7D%7D'");
+ source=source.replace(/'\.\/([a-z-]+\.js)\?v=([^']+)'/g,(m,name,v)=>`'${new URL('../'+name+'?v='+v,import.meta.url).href}'`)+`\n// ${Math.random()}`;
+ await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
+ const api=globalThis.__smartItyApi;
+ const go=c=>{ctx.active=c;handlers.chat?.();return api.getState();};
+ const say=(c,mes)=>{c.chat.push({mes,is_user:true,send_date:`${c.chatId}-${c.chat.length}`});handlers.sent(c.chat.length-1);return api.getState();};
+ return {api,mk,go,say,prompts,setReply:r=>{reply=r;}};
+}
+const yesReply=(protection='no',dream=false)=>JSON.stringify({storyDate:null,events:[],intimacy:{happened:true,protection,dream}});
+const meta=c=>c.chatMetadata.ruchang;
+
+test('0.1.41 真实宿主：本地没认出时智能识别补上并按那天判；本地明确的、玩家删过的优先；不另发请求、不带卡设',async()=>{
+ const {api,mk,go,say,prompts,setReply}=await host();
+ const a=mk('a','a.png','2026-03-10');go(a);api.updateSettings({smartEnabled:true});
+ api.updateCycle({enabled:true,seed:'s',anchorDate:'2026-03-01',length:28,periodLength:5,pregnancy:{enabled:true,mode:'fixed',probability:1}});
+ say(a,'他们一夜缠绵。');
+ assert.deepEqual(api.getState().intimacy.days,{},'the local words do not cover it');
+ setReply(yesReply('no'));await api.recognizeOnce();
+ assert.equal(prompts.length,1,'the one recognition request');
+ assert.doesNotMatch(prompts[0],/卡设秘密/,'card settings are not sent');
+ let s=api.getState();
+ assert.equal(s.intimacy.days['2026-03-10'].smart,1);
+ assert.equal(meta(a).intimacyRecords[0].source,'smart');assert.equal(meta(a).intimacyRecords[0].protection,false);
+ assert.equal(s.cycle.pregnancy.conceivedDate,'2026-03-10','judged on that day like any other record');
+ // 再识别一次同一条：不重复记、不再判
+ await api.recognizeOnce();assert.equal(meta(a).intimacyRecords.length,1);assert.equal(meta(a).pregnancyAttempts.length,1);
+ // 本地明确的优先：同一条消息模型说法不同也不改
+ const b=mk('b','b.png','2026-03-10');go(b);
+ say(b,'我们做了爱，他戴了套。');
+ assert.equal(meta(b).intimacyRecords[0].protection,true);
+ setReply(yesReply('no'));await api.recognizeOnce();
+ assert.equal(meta(b).intimacyRecords.length,1);assert.equal(meta(b).intimacyRecords[0].source,'story');assert.equal(meta(b).intimacyRecords[0].protection,true);
+ // 玩家删过的优先
+ api.removeIntimacy('2026-03-10');await api.recognizeOnce();
+ assert.deepEqual(api.getState().intimacy.days,{},'a deleted record is not brought back by the model');
+ // 模型说“没有”：什么都不记，也不提示错误
+ const d=mk('d','d.png','2026-03-10');go(d);say(d,'今天下雨。');
+ setReply(JSON.stringify({storyDate:null,events:[],intimacy:{happened:false}}));await api.recognizeOnce();
+ s=api.getState();assert.deepEqual(s.intimacy.days,{});assert.equal(s.intimacy.smartNote,'');
+});
+
+test('0.1.41 真实宿主：模型说在梦里，只有这张卡开了“梦里的也算”才记；没给、给错有单独一行说明',async()=>{
+ const {api,mk,go,say,setReply}=await host();
+ const a=mk('a','a.png','2026-03-10');go(a);api.updateSettings({smartEnabled:true});
+ say(a,'梦里他们缠绵了一夜。');
+ setReply(yesReply('unknown',true));await api.recognizeOnce();
+ let s=api.getState();
+ assert.deepEqual(s.intimacy.days,{});assert.match(s.intimacy.smartNote,/梦里.*没有记/);
+ api.setCardDream(true);await api.recognizeOnce();
+ s=api.getState();assert.equal(s.intimacy.days['2026-03-10'].smart,1);assert.equal(s.intimacy.smartNote,'');
+ setReply('{"storyDate":null,"events":[]}');await api.recognizeOnce();
+ assert.match(api.getState().intimacy.smartNote,/没给出亲密结果/);
+ setReply('{"storyDate":null,"events":[],"intimacy":[1]}');await api.recognizeOnce();
+ assert.match(api.getState().intimacy.smartNote,/读不懂/);
+ api.updateSettings({smartEnabled:false});assert.equal(api.getState().intimacy.smartNote,'','smart off: no note');
+});
+
+test('0.1.41 本地：这张卡开了“梦里的也算”，剧情里梦中明写的亲密照样记；没开不记',async()=>{
+ const {api,mk,go,say}=await host();
+ const a=mk('a','a.png','2026-03-10');go(a);
+ say(a,'梦里，我们做了爱。');assert.deepEqual(api.getState().intimacy.days,{});
+ api.setCardDream(true);
+ say(a,'梦里，我们做了爱。醒来身上还有痕迹。');assert.equal(api.getState().intimacy.days['2026-03-10'].story,1);
+});

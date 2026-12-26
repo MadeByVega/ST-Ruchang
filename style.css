@@ -20,12 +20,15 @@
 }
 .rc-root .rc-error { border: 1px solid var(--rc-period, #d46a7e); }
 
-/* 细栏：位于聊天与输入框之间，属于正常文档流，不覆盖输入。 */
+/* 细栏：位于聊天与输入框之间，属于正常文档流，不覆盖输入。
+   放得下就一行；放不下自然换到下一行，每一项都完整露出，超长的一项在项内断行，不横向滚动。 */
 .rc-bar {
     display: flex;
     align-items: center;
     gap: 4px;
     min-height: 28px;
+    max-width: 100%;
+    box-sizing: border-box;
     padding: 2px 6px;
     margin: 0 0 2px;
     border-radius: 10px;
@@ -35,13 +38,25 @@
 }
 .rc-bar-chips {
     display: flex;
+    flex-wrap: wrap;
     gap: 4px;
     flex: 1;
     min-width: 0;
-    overflow-x: auto;
-    scrollbar-width: none;
+    overflow: visible;
 }
-.rc-bar-chips::-webkit-scrollbar { display: none; }
+.rc-root.rc-bar .rc-bar-chips .rc-chip {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 100%;
+    height: auto;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    text-align: left;
+    text-overflow: clip;
+    overflow: visible;
+}
+.rc-root.rc-bar > .rc-icon { flex: 0 0 auto; align-self: center; }
 
 .rc-root .rc-btn {
     font: inherit;
@@ -935,3 +950,27 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 .rc-plan-mode { padding: 2px 0; }
 .rc-ctl-head { margin-top: 2px; font-size: 0.85em; color: var(--rc-muted); }
 @media (prefers-reduced-motion: reduce) { .rc-root .rc-tell-fold > summary.rc-tell-sum::after { transition: none; } }
+/* 0.1.41 亲密记录：左上角一个小心形，不改变格子大小，与右上的天气、底部的纪念日圆点互不遮挡 */
+.rc-root .rc-cell .rc-heart {
+    position: absolute;
+    top: 2px;
+    left: 3px;
+    font-size: 0.58em;
+    font-style: normal;
+    line-height: 1;
+    color: var(--rc-accent);
+    pointer-events: none;
+}
+.rc-root .rc-ity-legend { margin-top: 2px; }
+.rc-root .rc-lg.rc-ity::before { content: none; }
+.rc-root .rc-hint.rc-preg-when, .rc-root .rc-hint.rc-preg-god { display: block; white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
+.rc-root .rc-hint.rc-preg-god { opacity: 0.75; }
+.rc-root .rc-hint.rc-ity-warn { display: block; white-space: normal; }
+/* 0.1.41 新手引导：一屏一列，窄屏也不横向溢出；周期细节收在折叠里 */
+.rc-root .rc-ob-feats { display: flex; flex-direction: column; gap: 6px; min-width: 0; margin: 6px 0; }
+.rc-root .rc-ob-sub { display: flex; flex-direction: column; gap: 4px; padding-left: 1.2em; }
+.rc-root .rc-ob-sub[hidden], .rc-root .rc-ob-cycle[hidden] { display: none; }
+.rc-root .rc-ob-cycle { display: flex; flex-direction: column; gap: 6px; padding-left: 1.2em; min-width: 0; }
+.rc-root .rc-onboard .rc-hint { white-space: normal; overflow-wrap: anywhere; }
+.rc-root .rc-ob-smart { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; margin: 4px 0; }
+.rc-root .rc-ob-actions { flex-wrap: wrap; gap: 6px; }

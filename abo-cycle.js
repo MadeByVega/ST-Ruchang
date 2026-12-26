@@ -1,4 +1,4 @@
-import { ABO_PRESETS } from './profile-copy.js?v=0.1.40';
+import { ABO_PRESETS } from './profile-copy.js?v=0.1.41-beta.1';
 
 const DAY=86400000;
 const ROLES=new Set(['alpha','omega','beta']);

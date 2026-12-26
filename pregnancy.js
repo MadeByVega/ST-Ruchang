@@ -1,11 +1,14 @@
-import { conceptionWindow, evaluatePregnancy, isPregnancyOpportunity, intimacyOf, DEFAULT_LOSS_PROBABILITY } from './cycle.js?v=0.1.40';
-import { addDays, fingerprint, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.40';
-import { pregnancyStoryFloorKey } from './pregnancy-story.js?v=0.1.40';
-export { detectStoryPregnancy, hasSuspectedStoryPregnancy } from './pregnancy-story.js?v=0.1.40';
+import { evaluatePregnancy, isPregnancyOpportunity, intimacyEvent, intimacyOf, DEFAULT_LOSS_PROBABILITY } from './cycle.js?v=0.1.41-beta.1';
+import { addDays, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.41-beta.1';
+import { pregnancyStoryFloorKey } from './pregnancy-story.js?v=0.1.41-beta.1';
+import { messageToken, visibleTokens, isManualToken } from './intimacy.js?v=0.1.41-beta.1';
+export { detectStoryPregnancy, hasSuspectedStoryPregnancy } from './pregnancy-story.js?v=0.1.41-beta.1';
+export { messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './intimacy.js?v=0.1.41-beta.1';
 
 // A result belongs to the exact visible character message in this chat/persona.
-function token(message,index) { return `${message.is_user?'user':'character'}:${fingerprint(message.send_date || `index:${index}`)}:${fingerprint(message.mes || '')}`; }
-function visibleTokens(chat) { return new Set(chat.flatMap((m,i)=>m && !m.is_system && typeof m.mes==='string' ? [token(m,i)] : [])); }
+// Results from a day the player added on the calendar (manual:…) stay until that record is deleted.
+const token = messageToken;
+const seen = (visible, t) => visible.has(t) || isManualToken(t);
 function referenceOf(record) {
     return record && Number.isInteger(record.refIndex) && record.refIndex >= 0 && validDate(record.refDate)
         ? {index:record.refIndex,date:record.refDate,era:typeof record.refEra==='string'?record.refEra:null} : null;
@@ -25,13 +28,13 @@ export function currentPregnancySnapshot(data, chat, chatId, persona, fallback=n
     const manual=(data.pregnancyManual || []).find(a=>a.chat===chatId && a.persona===persona && validDate(a.date));
     const candidates=manual ? [] : (data.pregnancyAttempts || []).filter(a=>a.chat===chatId && a.persona===persona && a.conceived);
     const visible=candidates.length ? visibleTokens(chat) : null;
-    const found=visible ? candidates.find(a=>visible.has(a.token)) : null;
+    const found=visible ? candidates.find(a=>seen(visible,a.token)) : null;
     const suppressed=(data.pregnancyLegacySuppressed || []).some(a=>a.chat===chatId && a.persona===persona);
     const conceivedDate=manual?.date || found?.date || (suppressed ? null : fallback) || null;
     const identity=manual ? JSON.stringify(['manual',manual.date])
         : found ? JSON.stringify(['attempt',found.token,found.date])
         : conceivedDate ? JSON.stringify(['legacy',conceivedDate]) : null;
-    const reference=manual ? referenceOf(manual) : null;
+    const reference=manual ? referenceOf(manual) : found ? referenceOf(found) : null;
     return {registration,conceivedDate,identity,...(reference?{reference}:{})};
 }
 export function currentConception(data, chat, chatId, persona, fallback=null) {
@@ -75,72 +78,66 @@ export function registerPregnancyMonths(data,chat,chatId,persona,date,months,ref
     resetPregnancy(data,chat,chatId,persona);
     data.pregnancyRegistrations.push({chat:chatId,persona,date,ageKind:'approximate',months,...referenceFields(reference,date)});
 }
-export function considerPregnancy(data, chat, chatId, persona, cycle, settings, date, index, type) {
-    if (!settings.enabled || !settings.cycleEnabled || !cycle?.enabled || !cycle.pregnancy?.enabled || !date) return false;
-    if (['swipe','regenerate','continue','append','appendFinal','first_message','impersonate','quiet'].includes(type)) return false;
-    const m=chat[index];
-    if (!m || m.is_system || typeof m.mes!=='string' || !(()=>{const k=intimacyOf(cycle.pregnancy);return isPregnancyOpportunity(m.mes,k.words,k.builtin);})()) return false;
-    const mark=token(m,index);
+const dayGap=(from,to)=>Math.round((Date.parse(`${to}T00:00:00Z`)-Date.parse(`${from}T00:00:00Z`))/86400000);
+/**
+ * One intimacy record gets one judgement. The die belongs to this chat, person and story day
+ * (the same number the story has always used), so a second record on the same day can only use
+ * the higher of the two chances, and swipes, edits or tests never roll again. A record says its
+ * own protection when the story was explicit (true/false); otherwise the card's switch applies.
+ */
+export function judgeIntimacy(data,chat,chatId,persona,cycle,settings,{date,token:mark,protection=null,reference=null,unrecorded=false}={}) {
+    if (!settings?.enabled || !settings.cycleEnabled || !cycle?.enabled || !cycle.pregnancy?.enabled || !validDate(date) || typeof mark!=='string' || !mark) return false;
     if ((data.pregnancyBlocked || []).includes(`${chatId}:${persona}:${mark}`)) return false;
     const attempts=data.pregnancyAttempts || [];
     if (attempts.some(a=>a.chat===chatId && a.persona===persona && a.token===mark)) return false;
     if (cycle.pregnancy.story || currentRegistration(data,chatId,persona) || currentConception(data,chat,chatId,persona,cycle.pregnancy.conceivedDate)) return false;
-    const result=evaluatePregnancy(cycle,{date,id:`${chatId}:${persona}:${date}`});
+    const explicit=protection===true || protection===false ? protection : null;
+    const result=evaluatePregnancy(cycle,{date,id:`${chatId}:${persona}:${date}`,protection:explicit});
     if (!result.eligible) return false;
-    data.pregnancyAttempts=[...attempts,{chat:chatId,persona,token:mark,date,conceived:result.conceived}];
+    // 补记时剧情今天还是补足的日期：记下那时的楼层，真实日期出现后受孕日跟着一起平移
+    // “记录亲密”关着时判过的这次只算怀孕判定，不在月历上显示成亲密记录
+    data.pregnancyAttempts=[...attempts,{chat:chatId,persona,token:mark,date,conceived:result.conceived,...(explicit!==null?{protection:explicit}:{}),...(unrecorded===true?{unrecorded:true}:{}),...referenceFields(reference,reference?.date)}];
     return true;
 }
+// A new story message (really appended, not a swipe or regeneration) that shows intimacy.
+// options.event is an already recognised event ({protection}); options.dream lets this card's dreams count.
+export function considerPregnancy(data, chat, chatId, persona, cycle, settings, date, index, type, options={}) {
+    if (!settings.enabled || !settings.cycleEnabled || !cycle?.enabled || !cycle.pregnancy?.enabled || !date) return false;
+    if (['swipe','regenerate','continue','append','appendFinal','first_message','impersonate','quiet'].includes(type)) return false;
+    const m=chat[index];
+    if (!m || m.is_system || typeof m.mes!=='string') return false;
+    const k=intimacyOf(cycle.pregnancy);
+    const found=options && Object.hasOwn(options,'event') ? options.event : intimacyEvent(m.mes,k.words,k.builtin,{dream:options?.dream===true});
+    if (!found) return false;
+    return judgeIntimacy(data,chat,chatId,persona,cycle,settings,{date,token:token(m,index),protection:found.protection ?? null,unrecorded:options?.unrecorded===true});
+}
 
-// A scene from five days before to one day after the fertile day belongs to this round.
-function nearWindow(windowDate,d) {
-    if(!validDate(d) || !validDate(windowDate))return false;
-    const gap=Math.round((Date.parse(`${windowDate}T00:00:00Z`)-Date.parse(`${d}T00:00:00Z`))/86400000);
-    return gap>=-1 && gap<=5;
-}
-// Visible automatic story rolls for this round. Only used with story dates, so an older round never counts.
-function storyJudged(data,chat,chatId,persona,windowDate,messageDates) {
-    if(!Array.isArray(messageDates) || !messageDates.length)return false;
-    const attempts=(data.pregnancyAttempts||[]).filter(a=>a.chat===chatId && a.persona===persona && nearWindow(windowDate,a.date));
-    if(!attempts.length)return false;
-    const visible=visibleTokens(chat);
-    return attempts.some(a=>visible.has(a.token));
-}
-// Whether the visible story already shows intimacy this test can rely on. With story dates
-// only a scene near the fertile day counts, so a scene from an earlier round never makes every
-// later test positive.
-function storyIntimacy(data,chat,chatId,persona,windowDate,messageDates,kind={builtin:true,words:[]}) {
-    const dated=Array.isArray(messageDates) && messageDates.length>0;
-    const near=d=>nearWindow(windowDate,d);
-    const attempts=(data.pregnancyAttempts||[]).filter(a=>a.chat===chatId && a.persona===persona && (!dated || near(a.date)));
-    if(attempts.length){const visible=visibleTokens(chat);if(attempts.some(a=>visible.has(a.token)))return true;}
-    return (chat||[]).some((m,i)=>m && !m.is_system && typeof m.mes==='string' && (!dated || near(messageDates[i])) && isPregnancyOpportunity(m.mes,kind.words,kind.builtin));
-}
-// A pregnancy test looks back to the latest fertile day (see conceptionWindow) and
-// reads it from ten days later. Without recognised intimacy it first asks the player
-// (intimacy true/false); "not yet" is always one line. A positive result is saved with
-// that day as conception only when commit is true, scoped to this chat and persona.
+/**
+ * 验孕棒（上帝视角）：只读已经判过的结果，不抽、不写、不问，结果不进剧情。
+ * options.records 是这个聊天里看得到的亲密记录（{date}），用来区分“没有记录”和“有记录但当时没判”。
+ * 结果：怀上了（附剧情里验孕棒能测出的日子）、没怀上（附最近一次）、没判定、没有记录。
+ */
 export function tryManualPregnancy(data,chat,chatId,persona,cycle,settings,date,reference=null,owner='user',options={}) {
-    const {intimacy,commit=true,expect,messageDates}=options && typeof options==='object' ? options : {};
+    const {records}=options && typeof options==='object' ? options : {};
     if (!settings.enabled || !settings.cycleEnabled || !cycle?.enabled || !cycle.pregnancy?.enabled) return {eligible:false,conceived:false,reason:'disabled'};
     if (!validDate(date)) return {eligible:false,conceived:false,reason:'no-date'};
-    if (cycle.pregnancy.story || currentRegistration(data,chatId,persona) || currentConception(data,chat,chatId,persona,cycle.pregnancy.conceivedDate)) return {eligible:false,conceived:false,reason:'already-conceived'};
-    const window=conceptionWindow(cycle,date,owner);
-    if (!window || !validDate(window.date)) return {eligible:false,conceived:false,reason:'no-date'};
-    const since=Math.round((Date.parse(`${date}T00:00:00Z`)-Date.parse(`${window.date}T00:00:00Z`))/86400000);
-    if (since<10) return {eligible:false,conceived:false,reason:'too-early',windowDate:window.date,testableDate:addDays(window.date,10)};
-    if (intimacy===false) return {eligible:true,conceived:false,reason:'no-intimacy',line:'none',windowDate:window.date,conceivedDate:null};
-    // The story already rolled for a scene in this window (and it did not take): the test reads that same result, never a second roll
-    if (storyJudged(data,chat,chatId,persona,window.date,messageDates)) return {eligible:true,conceived:false,reason:'story-judged',line:'none',windowDate:window.date,conceivedDate:null};
-    if (intimacy!==true && !storyIntimacy(data,chat,chatId,persona,window.date,messageDates,intimacyOf(cycle.pregnancy))) return {eligible:false,conceived:false,reason:'ask-intimacy',windowDate:window.date};
-    // A fertile day more than 12 weeks back (long ABO or custom rounds) is not a recent chance: one line, nothing saved
-    if (since>84) return {eligible:true,conceived:false,reason:'no-recent',line:'none',windowDate:window.date,conceivedDate:null};
-    const result=evaluatePregnancy(cycle,{date:window.date,id:`${chatId}:${persona}:${window.date}`});
-    if (!result.eligible) return result;
-    // Keeping a previewed result only saves that same result: if the cycle changed in between, show the new one instead
-    const changed=commit && typeof expect==='string' && (!result.conceived || window.date!==expect);
-    const save=result.conceived && commit && !changed;
-    if (save) data.pregnancyManual=[...(data.pregnancyManual||[]),{chat:chatId,persona,date:window.date,testDate:date,...referenceFields(reference,date)}];
-    return {...result,line:!result.conceived?'none':since<14?'faint':'clear',windowDate:window.date,conceivedDate:result.conceived?window.date:null,saved:save,...(changed?{changed:true}:{})};
+    if (cycle.pregnancy.story || currentRegistration(data,chatId,persona)) return {eligible:false,conceived:false,reason:'already-conceived'};
+    const conceivedDate=currentConception(data,chat,chatId,persona,cycle.pregnancy.conceivedDate);
+    // 剧情日退回受孕之前时，那次还没发生，照下面没怀上的情况看
+    if (validDate(conceivedDate) && conceivedDate<=date) {
+        const since=dayGap(conceivedDate,date);
+        return {eligible:true,conceived:true,reason:'conceived',conceivedDate,testableDate:addDays(conceivedDate,10),clearDate:addDays(conceivedDate,14),line:since<10?null:since<14?'faint':'clear'};
+    }
+    // 只看剧情今天之前 12 周内的：更早的、或剧情日退回后还“没发生”的都不算
+    const recent=d=>validDate(d) && d<=date && dayGap(d,date)<=84;
+    const visible=visibleTokens(chat);
+    const judged=(data.pregnancyAttempts||[]).filter(a=>a && a.chat===chatId && a.persona===persona && typeof a.token==='string' && seen(visible,a.token) && recent(a.date))
+        .map(a=>a.date).sort();
+    const listed=(Array.isArray(records)?records:[]).map(r=>r?.date).filter(recent).sort();
+    const lastJudged=judged.at(-1)||null, lastRecord=[lastJudged,listed.at(-1)].filter(Boolean).sort().at(-1)||null;
+    if (lastJudged && lastJudged>=lastRecord) return {eligible:true,conceived:false,reason:'negative',line:'none',lastDate:lastJudged,testableDate:addDays(lastJudged,10)};
+    if (lastRecord) return {eligible:true,conceived:false,reason:'unjudged',line:null,lastDate:lastRecord};
+    return {eligible:true,conceived:false,reason:'no-record',line:null};
 }
 
 // Only a clear named recipient can override the single-profile legacy behavior.

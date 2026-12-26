@@ -4,21 +4,21 @@ import * as stScript from '/script.js';
 import * as stGroup from '/scripts/group-chats.js';
 import * as stExtensions from '/scripts/extensions.js';
 import * as stOpenAI from '/scripts/openai.js';
-import * as uiModule from './ui.js?v=0.1.40';
-import { getCycleInfo, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind } from './cycle.js?v=0.1.40';
-import { addDays, deriveTimeline, deriveTimelineWithMessageDates, fingerprint, messagesHash, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.40';
-import { settings as storedSettings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.40';
-import { recognize, CUSTOM_PREFIX } from './smart.js?v=0.1.40';
-import { createCustomConnections } from './custom-connections.js?v=0.1.40';
-import { currentPregnancySnapshot, currentPregnancyIdentity, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, tryManualPregnancy, pregnancyOpportunityOwner, pregnancyLossPlan, lossDismissed, dismissLoss, lossAnnounced, announceLoss } from './pregnancy.js?v=0.1.40';
-import { getDatePromptView } from './date-prompt.js?v=0.1.40';
-import { createUpdateReloadGuard } from './update-reload.js?v=0.1.40';
-import { expectedLines, checkAssembled } from './request-check.js?v=0.1.40';
-import { createUpdateChecker } from './update-check.js?v=0.1.40';
-import { listModels, getSavedProfile } from './models.js?v=0.1.40';
-import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId } from './weather-context.js?v=0.1.40';
-import { readMemoryScene } from './memory-source.js?v=0.1.40';
-import { cycleSchemeSnapshot, applyCycleSchemeSnapshot, schemeModeOf, firstStartDayOf, firstStartDate } from './cycle-schemes.js?v=0.1.40';
+import * as uiModule from './ui.js?v=0.1.41-beta.1';
+import { getCycleInfo, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind, intimacyEvent, intimacyOf, cardBirthday } from './cycle.js?v=0.1.41-beta.1';
+import { addDays, deriveTimeline, deriveTimelineWithMessageDates, fingerprint, messagesHash, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.41-beta.1';
+import { settings as storedSettings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.41-beta.1';
+import { recognize, CUSTOM_PREFIX } from './smart.js?v=0.1.41-beta.1';
+import { createCustomConnections } from './custom-connections.js?v=0.1.41-beta.1';
+import { currentPregnancySnapshot, currentPregnancyIdentity, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, judgeIntimacy, tryManualPregnancy, pregnancyOpportunityOwner, pregnancyLossPlan, lossDismissed, dismissLoss, lossAnnounced, announceLoss, messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './pregnancy.js?v=0.1.41-beta.1';
+import { getDatePromptView } from './date-prompt.js?v=0.1.41-beta.1';
+import { createUpdateReloadGuard } from './update-reload.js?v=0.1.41-beta.1';
+import { expectedLines, checkAssembled } from './request-check.js?v=0.1.41-beta.1';
+import { createUpdateChecker } from './update-check.js?v=0.1.41-beta.1';
+import { listModels, getSavedProfile } from './models.js?v=0.1.41-beta.1';
+import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId } from './weather-context.js?v=0.1.41-beta.1';
+import { readMemoryScene } from './memory-source.js?v=0.1.41-beta.1';
+import { cycleSchemeSnapshot, applyCycleSchemeSnapshot, schemeModeOf, firstStartDayOf, firstStartDate } from './cycle-schemes.js?v=0.1.41-beta.1';
 
 const context = () => SillyTavern.getContext();
 const customConnections=createCustomConnections(context,()=>stUser.accountsEnabled && !stUser.currentUser ? null : (stUser.getCurrentUserHandle?.() || stUser.currentUser?.handle || 'default-user'));
@@ -99,7 +99,7 @@ function ownerAccess(c,create=false,owner=selectedOwner(c)) {
 // index changes when cards are reordered; inside this chat's metadata resolve one consistent key:
 // exact historic key, then the stable avatar key, then a single historic key of the same single chat
 // that differs only by card index. Ambiguous historic keys are not guessed; no record is migrated.
-const PLAYER_PREGNANCY_FIELDS=['pregnancyRegistrations','pregnancyManual','pregnancyAttempts','pregnancyLegacySuppressed','lactationStates','lactationPreferences'];
+const PLAYER_PREGNANCY_FIELDS=['pregnancyRegistrations','pregnancyManual','pregnancyAttempts','pregnancyLegacySuppressed','lactationStates','lactationPreferences','intimacyRecords'];
 const movedCardKey=(key,c)=>{try{const v=JSON.parse(key);return Array.isArray(v) && v.length===3 && v[0]===null && v[2]===c.chatId
     && (Number.isSafeInteger(v[1]) && v[1]>=0 || typeof v[1]==='string' && /^\d+$/.test(v[1]));}catch{return false;}};
 function playerProfileKey(data,c,persona=user_avatar) {
@@ -121,6 +121,83 @@ function playerProfileKey(data,c,persona=user_avatar) {
     return moved.length===1 ? moved[0] : stable;
 }
 const profileChatKey = (data,c) => data===chatData(c) ? playerProfileKey(data,c) : JSON.stringify(['character',c.chatId ?? null,characterIdentity(c)]);
+// 亲密记录：跟着这个聊天和当前玩家人设，和怀孕开没开无关。关闭“记录亲密”时不再记下任何一次；
+// 旧版怀孕判定留下的记录只读显示，不改写。这张卡写明“梦里的也算”时（玩家在亲密记录里打开），梦里的亲密照样记。
+const intimacyOn = opts => opts.enabled!==false && opts.intimacyRecord!==false;
+const dreamCardsOf = opts => Array.isArray(opts.intimacyDreamCards) ? opts.intimacyDreamCards.filter(x=>typeof x==='string') : [];
+const dreamAllowed = (c,opts=settings(c)) => {const id=characterIdentity(c);return !!id && dreamCardsOf(opts).includes(id);};
+function intimacyScope(c) {const data=chatData(c);return {data,chatId:profileChatKey(data,c),persona:user_avatar};}
+function profileDatas(c) {
+    const user=chatData(c),list=[{data:user,chatId:profileChatKey(user,c),persona:user_avatar}];
+    const id=characterIdentity(c),record=id ? characterProfileData(c,id,false) : null;
+    if(record)list.push({data:record,chatId:JSON.stringify(['character',c.chatId ?? null,id]),persona:'character'});
+    return list;
+}
+function legacyIntimacy(c) {
+    return profileDatas(c).flatMap(({data,chatId,persona})=>(Array.isArray(data.pregnancyAttempts)?data.pregnancyAttempts:[]).filter(a=>a && a.chat===chatId && a.persona===persona && a.unrecorded!==true));
+}
+const currentIntimacy = c => {const {data,chatId,persona}=intimacyScope(c);return intimacyRecords(data,c.chat,chatId,persona,legacyIntimacy(c));};
+// 谁可能因为这次亲密怀孕：明确写了是谁就是谁；否则只有一份档案允许怀孕时就是那一份；两份都允许时，
+// 剧情里的那次分不清是谁就不判，玩家在月历上补记的那次算正在编辑的那一份
+function intimacyRecipient(c,s,m=null,manual=false) {
+    if(cycleModeOf(s.settings)==='regular')return 'user';
+    const profiles=s.cycleProfiles,user=profiles.user,character=profiles.character;
+    const enabled=p=>p.available && p.cycle.enabled!==false && p.cycle.pregnancy?.enabled===true;
+    const explicit=m ? pregnancyOpportunityOwner(m,{user:user.name,character:character.available?character.name:''}) : null;
+    if(explicit==='user' || explicit==='character')return explicit;
+    if(explicit)return null;
+    if(enabled(user) && !enabled(character))return 'user';
+    if(enabled(character) && !enabled(user))return 'character';
+    if(manual && enabled(user) && enabled(character))return selectedOwner(c);
+    return null;
+}
+function judgeFor(c,s,recipient,input) {
+    const profile=recipient && s.cycleProfiles?.[recipient];
+    if(!profile?.available || profile.cycle?.enabled===false || profile.cycle?.pregnancy?.enabled!==true)return false;
+    const access=ownerAccess(c,true,recipient);
+    return judgeIntimacy(access.data,c.chat,profileChatKey(access.data,c),access.persona,profile.cycle,s.settings,input);
+}
+const NOT_APPENDED=['swipe','regenerate','continue','append','appendFinal','first_message','impersonate','quiet'];
+// 按两份档案各自的“算作发生了关系的说法”认；任一份认出就记一次（亲密是两个人的事，只记一条）
+function storyIntimacyEvent(s,m,dream) {
+    const kinds=[s.cycleProfiles?.user?.cycle?.pregnancy,s.cycleProfiles?.character?.available ? s.cycleProfiles.character.cycle?.pregnancy : null]
+        .filter((p,i)=>i===0 || p).map(p=>intimacyOf(p));
+    for(const k of kinds){const found=intimacyEvent(m.mes,k.words,k.builtin,{dream});if(found)return found;}
+    return null;
+}
+function recordStoryIntimacy(c,s,n,m,type,dream) {
+    if(!intimacyOn(s.settings) || NOT_APPENDED.includes(type) || !m || m.is_system || typeof m.mes!=='string' || !validDate(s.storyDate))return false;
+    const found=storyIntimacyEvent(s,m,dream);
+    if(!found)return false;
+    const {data,chatId,persona}=intimacyScope(c);
+    return recordIntimacy(data,chatId,persona,{date:s.storyDate,token:messageToken(m,n),source:'story',protection:found.protection ?? null});
+}
+// 智能识别顺带给的亲密结果，只在本地没认出时补上：玩家删过的、本地已经记下的同一条消息都不再改；
+// 写在梦里而这张卡没开“梦里的也算”的不记。只用识别时那条最新消息，不另发请求
+function applySmartIntimacy(c,result,length) {
+    const opts=settings(c),found=result?.intimacy;
+    if(!intimacyOn(opts) || !found || found.happened!==true || !Number.isInteger(length) || length<1)return false;
+    const n=length-1,m=c.chat[n];
+    if(!m || m.is_system || typeof m.mes!=='string')return false;
+    if(found.dream===true && !dreamAllowed(c,opts))return false;
+    const s=state(),date=validDate(s.messageDates?.[n]) ? s.messageDates[n] : s.storyDate;
+    if(!validDate(date))return false;
+    const token=messageToken(m,n),{data,chatId,persona}=intimacyScope(c);
+    const protection=found.protection===true || found.protection===false ? found.protection : null;
+    if(!recordIntimacy(data,chatId,persona,{date,token,source:'smart',protection}))return false;
+    judgeFor(c,s,intimacyRecipient(c,s,m),{date,token,protection});
+    return true;
+}
+// 设置里那一行小字：上次智能识别的亲密结果（没给出、读不懂、梦里没开）和“没认出”分得清
+function smartIntimacyNote(smart,c,opts) {
+    const last=[...smart].reverse().find(x=>x && Object.hasOwn(x,'intimacy'));
+    const found=last?.intimacy;
+    if(!found || typeof found!=='object')return '';
+    if(found.missing)return '智能识别上次没给出亲密结果，照本地识别记。';
+    if(found.invalid)return '智能识别上次给的亲密结果读不懂，照本地识别记。';
+    if(found.happened===true && found.dream===true && !dreamAllowed(c,opts))return '智能识别说上次是在梦里，这张卡没开“梦里的也算”，没有记。';
+    return '';
+}
 const dateFitsSeason=(date,season)=>!season || ({春:[3,4,5],夏:[6,7,8],秋:[9,10,11],冬:[12,1,2]})[season]?.includes(+date.slice(5,7))===true;
 function storyCardMessageId(chat) {if(!Array.isArray(chat))return null;for(let i=chat.length-1;i>=0;i--){const m=chat[i];if(m&&!m.is_user&&!m.is_system&&typeof m.mes==='string'&&m.mes.trim())return i;}return null;}
 let partnerCacheKey='',partnerCacheValue='角色';
@@ -513,7 +590,7 @@ async function runSmartRecognition(auto, job=null) {
         } catch { throw staleSmartError('智能识别连接已变化，识别结果未保存'); }
         if(smartConnectionSnapshot(nowOpts,nowCustom,nowSaved)!==connection)throw staleSmartError('智能识别连接已变化，识别结果未保存');
         if(auto&&job&&!autoJobReady(job,now))throw staleSmartError('聊天或设置已变化，识别结果未保存');
-        const d=chatData(now);d.smart??=[];d.smart=d.smart.filter(x=>x.prefix!==hash);d.smart.push({...result,index,prefix:hash});now.saveMetadataDebounced();refresh();return result;
+        const d=chatData(now);d.smart??=[];d.smart=d.smart.filter(x=>x.prefix!==hash);d.smart.push({...result,index,prefix:hash});applySmartIntimacy(now,result,index);now.saveMetadataDebounced();refresh();return result;
     } finally {
         recognizing--;
         if(!recognizing){while(smartIdleWaiters.length)smartIdleWaiters.shift()();}
@@ -557,6 +634,44 @@ function onMemoryChanged(event) {
     if (memoryRefreshPending) return;
     memoryRefreshPending=true;
     queueMicrotask(()=>{memoryRefreshPending=false;const now=context(),current=settings(now);if(now.chatId && current.enabled && current.readMemoryPlugins===true)refresh();});
+}
+// 读取角色卡生日（默认关）：只读当前单人卡的描述与性格，派生一条只显示的生日，不写入聊天、不改卡、不发给角色。
+// 年份取剧情今天的年份（2 月 29 日在平年用前一个闰年），月历从那年起每年显示；剧情或手动已有同一天的生日、
+// 或手动已有这个角色的生日时让给它们；删掉后不再出现；关掉开关、换卡后这一条就没了
+let cardBirthdayKey='',cardBirthdayValue=null,personaBirthdayKey='',personaBirthdayValue=null;
+// 这条生日是谁的：“林夏的生日”“林夏生日”都读成“林夏”；读不出就不算任何人
+const birthdayOwner=title=>typeof title==='string' ? title.trim().replace(/(?:的)?生日$/,'').trim() : '';
+function derivedBirthday({id,md,who,fallback},data,events,storyDate) {
+    if(!md || (data.tombstones||[]).includes(id))return null;
+    const mmdd=`${String(md.month).padStart(2,'0')}-${String(md.day).padStart(2,'0')}`;
+    // 只和同一个人的生日去重：剧情里认出的、手动加的（哪天都算，手动优先），或改过这一条本身；
+    // 别人（角色卡、人设或手动加的第三人）同一天过生日照样保留
+    const taken=events.some(e=>e && !e.deleted && e.type==='birthday' && typeof e.date==='string'
+        && (e.id===id || (!!who && birthdayOwner(e.title)===who)));
+    if(taken)return null;
+    let year=+storyDate.slice(0,4),date=`${String(year).padStart(4,'0')}-${mmdd}`;
+    while(!validDate(date) && year>1){year--;date=`${String(year).padStart(4,'0')}-${mmdd}`;}
+    if(!validDate(date))return null;
+    return {id,title:`${who||fallback}生日`,date,type:'birthday',source:'card'};
+}
+// 默认开启，玩家关过（存了 false）就照旧关着
+function cardBirthdayEvent(c,opts,data,events,storyDate,name) {
+    if(opts.enabled===false || opts.calendarEnabled===false || opts.cardBirthday===false || !validDate(storyDate))return null;
+    const avatar=characterIdentity(c),card=avatar ? c.characters?.[c.characterId] : null;
+    if(!card)return null;
+    const fields=[card.description,card.personality,card.data?.description,card.data?.personality].filter(x=>typeof x==='string');
+    const key=JSON.stringify([avatar,name,fields]);
+    if(key!==cardBirthdayKey){cardBirthdayKey=key;cardBirthdayValue=cardBirthday(fields,name,'char');}
+    return derivedBirthday({id:`card-birthday-${fingerprint(avatar)}`,md:cardBirthdayValue,who:typeof name==='string'?name.trim():'',fallback:'角色'},data,events,storyDate);
+}
+// 读取我的人设生日：只读当前玩家人设的描述；换人设就按新人设读，旧的那条随之去掉
+function personaBirthdayEvent(c,opts,data,events,storyDate,name) {
+    if(opts.enabled===false || opts.calendarEnabled===false || opts.personaBirthday===false || !validDate(storyDate) || !c.chatId)return null;
+    const text=typeof c.personaDescription==='string' ? c.personaDescription : '';
+    if(!text.trim())return null;
+    const key=JSON.stringify([user_avatar ?? null,name,text]);
+    if(key!==personaBirthdayKey){personaBirthdayKey=key;personaBirthdayValue=cardBirthday([text],name,'user');}
+    return derivedBirthday({id:`persona-birthday-${fingerprint(String(user_avatar ?? name ?? ''))}`,md:personaBirthdayValue,who:typeof name==='string'?name.trim():'',fallback:'我'},data,events,storyDate);
 }
 function mergeDerivedEvents(localEvents,smartEvents,data) {
     const all=[...new Map([...localEvents,...smartEvents].map(e=>[e.id,e])).values()];
@@ -810,6 +925,10 @@ function state(previous=null) {
     const {cycle,cycleInfo,pregnancyVariationKey,cycleSharingSuppressed,discoveryPartnerName:partnerName}=selected;
     const events=mergeDerivedEvents(result.events,smart.flatMap(x=>x.events||[]),data);
     events.push(...(data.events||[]));
+    const cardEvent=cardBirthdayEvent(c,opts,data,events,result.storyDate,names.character);
+    if(cardEvent)events.push(cardEvent);
+    const personaEvent=personaBirthdayEvent(c,opts,data,events,result.storyDate,names.user);
+    if(personaEvent)events.push({...personaEvent,source:'persona'});
     const storyDateLabel=dateMode==='auto' && (result.dateSource==='auto' || !result.storyDate) ? result.storyDateLabel ?? null : null;
     const model={settings:opts,cycleOwner:owner,cycleProfiles,weatherChatKey:chatKey(c),memorySource:memory?.source || null,cycleSchemes:cycleSchemes(c).map(({id,name})=>({id,name})),cycleSchemeShared:owner==='user' && playerShared(c),cycleSchemeScope:JSON.stringify([chatKey(c),user_avatar ?? null,owner,owner==='character'?characterIdentity(c):null,cycleMode,owner==='user' && playerShared(c)]),...bindingModel(c),storyCardMessageId:storyCardMessageId(c.chat),storyDate:result.storyDate,storyYear:result.storyYear,storyEraYear:result.storyEraYear,storyDateLabel,dateEstimated:result.dateEstimated===true,dateYearKnown:result.dateYearKnown!==false,storyTime:result.storyTime ?? null,pregnancyVariationKey,cycleSharingSuppressed,discoveryPartnerName:partnerName,dateSource:result.dateSource,dateMode,events,cycle};
     const climate=opts.enabled && opts.weatherEnabled && opts.weatherAuto && climateGeneration?.chat===chatKey(c) ? climateGeneration.hints : [];
@@ -817,6 +936,10 @@ function state(previous=null) {
     if(wk!==weatherKey) {weatherEngine=deriveWeatherEngine({messages:c.chat,storyDate:model.storyDate,storyTime:model.storyTime,messageDates:result.messageDates,names,card,smart,smartValidated:true,memoryScene:memory,worldClimateHints:climate,manual:data.weatherManual||{},days:data.weatherDays||{},regionManual:data.weatherRegionManual||{},regionDays:data.weatherRegionDays||{},regionCurrent:data.weatherRegionCurrent||null,seed:fillSeed,options:{...opts,weatherManualDate:dateMode==='manual'}});weatherKey=wk;weatherMonths=new Map();}
     model.weather=weatherEngine.current;
     model.cycleInfo=cycleInfo;
+    {
+        const on=intimacyOn(opts),records=on ? currentIntimacy(c) : [];
+        model.intimacy={enabled:on,marks:opts.intimacyMarks!==false,dream:dreamAllowed(c,opts),cardAvailable:!!characterIdentity(c),days:intimacyDays(records),smartNote:on && opts.smartEnabled===true ? smartIntimacyNote(smart,c,opts) : ''};
+    }
     Object.defineProperty(model,'cyclePromptDates',{value:cyclePromptDates,enumerable:false});
     Object.defineProperty(model,'messageDates',{value:Array.isArray(result.messageDates)?result.messageDates:[],enumerable:false});
     const referenceIndex=result.dateEstimated&&result.storyDate
@@ -1084,7 +1207,7 @@ const api={
     },
     setDateMode(mode) { if(!['auto','manual'].includes(mode))throw new Error('日期模式无效');const c=requireChat(), data=chatData(c), before=state();if(before.dateMode===mode)return;if(mode==='manual'){data.manualDate=validDate(before.storyDate)?before.storyDate:null;data.manualSince=c.chat.length;}data.dateMode=mode;c.saveMetadataDebounced();refresh(); },
     setStoryDate(date) { if(!date)return api.setDateMode('auto');if(!validDate(date))throw new Error('日期无效');const c=requireChat(), data=chatData(c);data.dateMode='manual';data.manualDate=date;data.manualSince=c.chat.length;c.saveMetadataDebounced();refresh(); },
-    saveEvent(event) { const c=requireChat(), data=chatData(c); if (!validDate(event.date) || !String(event.title||'').trim()) throw new Error('请填写名称和有效日期'); data.events ??=[]; data.overrides ??={}; const id=event.id || `manual-${crypto.randomUUID()}`; const record={...event,id,title:String(event.title).trim(),source:event.source||'manual'}; if (record.source==='auto' || id.startsWith('auto-') || id.startsWith('smart-')) data.overrides[id]=record; else { const i=data.events.findIndex(e=>e.id===id); if(i<0) data.events.push(record); else data.events[i]=record; } c.saveMetadataDebounced(); refresh(); },
+    saveEvent(event) { const c=requireChat(), data=chatData(c); if (!validDate(event.date) || !String(event.title||'').trim()) throw new Error('请填写名称和有效日期'); data.events ??=[]; data.overrides ??={}; const id=event.id || `manual-${crypto.randomUUID()}`; const record={...event,id,title:String(event.title).trim(),source:event.source==='card'||event.source==='persona'?'manual':event.source||'manual'}; if (record.source==='auto' || id.startsWith('auto-') || id.startsWith('smart-')) data.overrides[id]=record; else { const i=data.events.findIndex(e=>e.id===id); if(i<0) data.events.push(record); else data.events[i]=record; } c.saveMetadataDebounced(); refresh(); },
     deleteEvent(id) { const c=requireChat(), d=chatData(c); d.events=(d.events||[]).filter(e=>e.id!==id); d.tombstones ??=[]; if (!d.tombstones.includes(id)) d.tombstones.push(id); c.saveMetadataDebounced(); refresh(); },
     updateCycle(patch) {
         const c=requireChat(),opts=settings(c),before=state(),{shared,target,data,persona}=ownerAccess(c,true);
@@ -1177,7 +1300,42 @@ const api={
     saveCustomConnection(data) { const id=customConnections.save(data); refresh(); return id; },
     deleteCustomConnection(id) { customConnections.delete(id); refresh(); },
     async recognizeOnce() { return runSmartRecognition(false); },
-    tryPregnancy(options={}) {const c=requireChat(),s=state(),{data,persona}=ownerAccess(c,true),result=tryManualPregnancy(data,c.chat,profileChatKey(data,c),persona,s.cycle,s.settings,s.storyDate,s.storyReference||null,selectedOwner(c),{...(options&&typeof options==='object'?options:{}),messageDates:s.messageDates});if(result.conceived && result.saved!==false){c.saveMetadataDebounced();refresh();}return result;},
+    // 验孕棒：上帝视角，只读已判过的结果，不抽、不写、不进剧情
+    tryPregnancy() {const c=requireChat(),s=state(),{data,persona}=ownerAccess(c,false);return tryManualPregnancy(data,c.chat,profileChatKey(data,c),persona,s.cycle,s.settings,s.storyDate,null,selectedOwner(c),{records:intimacyOn(s.settings)?currentIntimacy(c):[]});},
+    // 月历上补记一次亲密：记在这一天；允许怀孕的那份档案按这一天固定的数判一次（同一天已判过就取较高的概率）
+    addIntimacy(date) {
+        const c=requireChat(),s=state();
+        if(!intimacyOn(s.settings))throw new Error('先打开“记录亲密”。');
+        if(!validDate(date))throw new Error('日期无效');
+        if(validDate(s.storyDate) && date>s.storyDate)throw new Error('只能补记剧情今天和以前的日子。');
+        const {data,chatId,persona}=intimacyScope(c),token=addManualIntimacy(data,chatId,persona,date);
+        judgeFor(c,s,intimacyRecipient(c,s,null,true),{date,token,protection:null,reference:s.storyReference||null});
+        c.saveMetadataDebounced();refresh();return token;
+    },
+    // 删掉这一天的亲密记录（认错了）：这一天的怀孕判定一并撤掉，原消息还在也不再算
+    removeIntimacy(date) {
+        const c=requireChat();
+        if(!validDate(date))throw new Error('日期无效');
+        const {data,chatId,persona}=intimacyScope(c),tokens=removeIntimacyDay(data,c.chat,chatId,persona,date,legacyIntimacy(c));
+        if(!tokens.length)return false;
+        const drop=new Set(tokens);
+        for(const p of profileDatas(c)) {
+            const mine=a=>a && a.chat===p.chatId && a.persona===p.persona && drop.has(a.token);
+            if(!(p.data.pregnancyAttempts||[]).some(mine))continue;
+            p.data.pregnancyAttempts=p.data.pregnancyAttempts.filter(a=>!mine(a));
+            const marks=tokens.filter(t=>!isManualToken(t)).map(t=>`${p.chatId}:${p.persona}:${t}`);
+            if(marks.length)p.data.pregnancyBlocked=[...new Set([...(p.data.pregnancyBlocked||[]),...marks])];
+        }
+        c.saveMetadataDebounced();refresh();return true;
+    },
+    // 这张卡写明了梦里的亲密会留在现实：只对这张角色卡生效
+    setCardDream(on) {
+        const c=requireChat(),id=characterIdentity(c);
+        if(!id)throw new Error('群聊和没有角色卡的聊天不能单独设置。');
+        const g=globalData(c),list=dreamCardsOf(g.settings).filter(x=>x!==id);
+        g.settings={...g.settings,intimacyDreamCards:on===true?[...list,id]:list};
+        c.saveSettingsDebounced();refresh();
+    },
     registerPregnancy(weeks,days) {
         const c=requireChat(),s=state(),{data,persona}=ownerAccess(c,true),root=lactationRecord(data,c,persona);
         const oldKey=s.cycle.pregnancy.story?.identity || currentPregnancyIdentity(data,c.chat,profileChatKey(data,c),persona,data.cycle?.pregnancy?.conceivedDate);
@@ -1263,24 +1421,20 @@ function onNewMessage(index,type,fromUser) {
     if (key!==observedChat) { observedChat=key; observedCount=c.chat.length; refresh(); return; }
     const m=c.chat[n];
     if (Number.isInteger(n) && n>=observedCount && n===c.chat.length-1 && m && !!m.is_user===fromUser) {
-        const s=state();
+        const s=state(),dream=dreamAllowed(c,s.settings),unrecorded=!intimacyOn(s.settings);
+        // 亲密记录先记（只在真的新发了一条时；翻页、重新生成、继续写不另记），再看要不要判怀孕
+        const recorded=recordStoryIntimacy(c,s,n,m,type,dream);
         if(cycleModeOf(s.settings)==='regular') {
-            const changed=considerPregnancy(chatData(c),c.chat,profileChatKey(chatData(c),c),user_avatar,s.cycle,s.settings,s.storyDate,n,type);
-            if(changed)c.saveMetadataDebounced();
-            observedCount=c.chat.length;if(changed)refresh();else publishState(s);return;
+            const changed=considerPregnancy(chatData(c),c.chat,profileChatKey(chatData(c),c),user_avatar,s.cycle,s.settings,s.storyDate,n,type,{dream,unrecorded});
+            if(changed||recorded)c.saveMetadataDebounced();
+            observedCount=c.chat.length;if(changed||recorded)refresh();else publishState(s);return;
         }
-        const profiles=s.cycleProfiles, user=profiles.user, character=profiles.character;
-        const enabled=p=>p.available && p.cycle.enabled!==false && p.cycle.pregnancy?.enabled===true;
-        const explicit=pregnancyOpportunityOwner(m,{user:user.name,character:character.available?character.name:''});
-        let recipient=explicit;
-        if(!recipient) {
-            if(enabled(user) && !enabled(character))recipient='user';
-            else if(enabled(character) && !enabled(user))recipient='character';
-        }
-        const access=recipient && profiles[recipient] && enabled(profiles[recipient]) ? ownerAccess(c,true,recipient) : null;
-        const changed=!!access && considerPregnancy(access.data,c.chat,profileChatKey(access.data,c),access.persona,profiles[recipient].cycle,s.settings,s.storyDate,n,type);
-        if (changed) c.saveMetadataDebounced();
-        observedCount=c.chat.length;if(changed)refresh();else publishState(s);return;
+        const profiles=s.cycleProfiles;
+        const recipient=intimacyRecipient(c,s,m);
+        const access=recipient && profiles[recipient] && profiles[recipient].available && profiles[recipient].cycle.enabled!==false && profiles[recipient].cycle.pregnancy?.enabled===true ? ownerAccess(c,true,recipient) : null;
+        const changed=!!access && considerPregnancy(access.data,c.chat,profileChatKey(access.data,c),access.persona,profiles[recipient].cycle,s.settings,s.storyDate,n,type,{dream,unrecorded});
+        if (changed||recorded) c.saveMetadataDebounced();
+        observedCount=c.chat.length;if(changed||recorded)refresh();else publishState(s);return;
     }
     observedCount=c.chat.length; refresh();
 }

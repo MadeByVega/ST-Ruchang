@@ -1,4 +1,4 @@
-import { validDate, fingerprint, hasBirthdayEvidence } from './timeline.js?v=0.1.40';
+import { validDate, fingerprint, hasBirthdayEvidence } from './timeline.js?v=0.1.41-beta.1';
 export const CUSTOM_PREFIX = 'ruchang-custom:';
 const OVERRIDE_CHAT_SOURCES=new Set(['openai','openrouter','custom','mistralai','groq','deepseek','xai','chutes','electronhub','nanogpt','aimlapi','moonshot','claude','makersuite']);
 const OVERRIDE_TEXT_TYPES=new Set(['generic','vllm','ollama','openrouter','featherless','togetherai','infermaticai','aphrodite','huggingface','dreamgen','mancer']);
@@ -105,24 +105,35 @@ function supportedRegions(regions,messages) {
         return [{region:r.region,place,room,weather,temperature,...(indoor!==null?{indoorTemperature:indoor}:{})}];
     });
 }
+// 智能识别给的亲密结果：只收 happened（是/否）、措施（有/没有/不知道）和是否在梦里；别的都不收
+function intimacyResult(value) {
+    if(!value || typeof value!=='object' || Array.isArray(value) || typeof value.happened!=='boolean')return {invalid:true};
+    const protection=value.protection==='yes'||value.protection===true?true:value.protection==='no'||value.protection===false?false:null;
+    return {happened:value.happened,protection,dream:value.dream===true};
+}
 export function parseSmartResult(raw) {
     const text=typeof raw === 'string' ? raw : raw?.content;
     const json=String(text || '').match(/\{[\s\S]*\}/)?.[0];
     if (!json) throw new Error('识别结果格式不正确');
     const data=JSON.parse(json);
-    return { ...(Array.isArray(data.weatherRegions)?{weatherRegions:regionResults(data.weatherRegions)}:{}), storyDate:validDate(data.storyDate)?data.storyDate:null, events:Array.isArray(data.events)?data.events.filter(e=>validDate(e.date)&&typeof e.title==='string'&&e.title.trim()).slice(0,10).map(e=>({id:`smart-${fingerprint(`${e.type}|${e.title}|${e.date}`)}`,title:e.title.slice(0,60),date:e.date,type:['first_meet','first_date','relationship','birthday','anniversary','other'].includes(e.type)?e.type:'other',source:'auto'})):[], weatherPeople:Array.isArray(data.weatherPeople)?data.weatherPeople.filter(p=>p&&typeof p.name==='string').slice(0,12).map(p=>({name:p.name.slice(0,80),region:typeof p.region==='string'?p.region.slice(0,80):'',place:typeof p.place==='string'?p.place.slice(0,80):'',room:typeof p.room==='string'?p.room.slice(0,80):'',weather:typeof p.weather==='string'?p.weather.slice(0,80):null,temperature:typeof p.temperature==='number'&&Number.isFinite(p.temperature)&&p.temperature>=-90&&p.temperature<=60?p.temperature:null})):[] };
+    return { ...(Array.isArray(data.weatherRegions)?{weatherRegions:regionResults(data.weatherRegions)}:{}), ...(Object.hasOwn(data,'intimacy')?{intimacy:intimacyResult(data.intimacy)}:{}), storyDate:validDate(data.storyDate)?data.storyDate:null, events:Array.isArray(data.events)?data.events.filter(e=>validDate(e.date)&&typeof e.title==='string'&&e.title.trim()).slice(0,10).map(e=>({id:`smart-${fingerprint(`${e.type}|${e.title}|${e.date}`)}`,title:e.title.slice(0,60),date:e.date,type:['first_meet','first_date','relationship','birthday','anniversary','other'].includes(e.type)?e.type:'other',source:'auto'})):[], weatherPeople:Array.isArray(data.weatherPeople)?data.weatherPeople.filter(p=>p&&typeof p.name==='string').slice(0,12).map(p=>({name:p.name.slice(0,80),region:typeof p.region==='string'?p.region.slice(0,80):'',place:typeof p.place==='string'?p.place.slice(0,80):'',room:typeof p.room==='string'?p.room.slice(0,80):'',weather:typeof p.weather==='string'?p.weather.slice(0,80):null,temperature:typeof p.temperature==='number'&&Number.isFinite(p.temperature)&&p.temperature>=-90&&p.temperature<=60?p.temperature:null})):[] };
 }
 let pending=false;
 export async function recognize(context, settings, messages, customConnection = null, openai = null, saved = null, weatherScope = null) {
     if (!settings.enabled || !settings.smartEnabled) throw new Error('请先开启智能识别');
     if (pending) throw new Error('识别正在进行');
     const recent=messages.filter(m=>!m.is_system && typeof m.mes==='string').slice(-4).map(m=>({...m,mes:m.mes.slice(0,2000)}));
-    const excerpt=recent.map(m=>m.mes).join('\n---\n').slice(-6000);
+    // 亲密记录开着时，在同一次请求里顺带问一句；不另发请求，也不附带角色卡或其他设置。
+    // 多出的这句从剧情摘录的额度里扣，整次请求不比原来大
+    const intimacyOn=settings.intimacyRecord!==false;
+    const intimacyInstruction=intimacyOn?' 另判断最后一段是否明写双方已发生性关系，"intimacy":{"happened":true或false,"protection":"yes|no|unknown","dream":true或false}；回忆、假设、对白、示例和只写体液的不算。':'';
+    const budget=6000-intimacyInstruction.length;
+    const excerpt=recent.map(m=>m.mes).join('\n---\n').slice(-budget);
     if (!excerpt) throw new Error('没有可识别的聊天内容');
     const scopedNames=Array.isArray(weatherScope?.names)?weatherScope.names.filter(x=>typeof x==='string'&&x.trim()).slice(0,12):[];
     const weatherOn=settings.weatherEnabled!==false&&settings.weatherAuto!==false;
     const weatherInstruction=weatherOn?' 同时只按明确的当前地区提取天候，一地一条；不同地区分别列出，不写人物姓名。只写城市或地区，不能用建筑或房间名代替；没有地区名但天候明确时留空地区。忽略回忆、梦、计划、电话对面、预报和示例；不确定的字段留空。weatherRegions 为 [{"region":"地区","weather":"天气或null","temperature":"室外摄氏数值或null","indoorTemperature":"室内摄氏数值或null"}]。':'';
-    const prompt='只从以下剧情提取明确的当前剧情日期和已经发生的初见、初次约会、交往、生日等事件。忽略回忆和猜测。不足则填 null 或空数组。只返回 JSON：{"storyDate":"YYYY-MM-DD或null","events":[{"title":"名称","date":"YYYY-MM-DD","type":"first_meet|first_date|relationship|birthday|anniversary|other"}]}。'+weatherInstruction+'剧情：\n'+excerpt;
+    const prompt='只从以下剧情提取明确的当前剧情日期和已经发生的初见、初次约会、交往、生日等事件。忽略回忆和猜测。不足则填 null 或空数组。只返回 JSON：{"storyDate":"YYYY-MM-DD或null","events":[{"title":"名称","date":"YYYY-MM-DD","type":"first_meet|first_date|relationship|birthday|anniversary|other"}]}。'+weatherInstruction+intimacyInstruction+'剧情：\n'+excerpt;
     pending=true;
     try {
         const id=settings.smartProfileId || '', selected=typeof settings.smartModels?.[id]==='string' ? settings.smartModels[id].trim() : '';
@@ -158,12 +169,15 @@ export async function recognize(context, settings, messages, customConnection = 
         }
         const parsed=parseSmartResult(result);
         // Only accept new birthdays independently supported by the same excerpt sent for recognition.
-        let remaining=6000;const evidence=[];
+        let remaining=budget;const evidence=[];
         for(let i=recent.length-1;i>=0&&remaining>0;i--) {const m=recent[i],text=m.mes.slice(-remaining);if(text)evidence.unshift({...m,mes:text});remaining-=text.length;if(i>0)remaining=Math.max(0,remaining-5);}
         parsed.events=parsed.events.filter(event=>event.type!=='birthday' || hasBirthdayEvidence(evidence,event,weatherScope?.identity || {}));
         if(!weatherOn) {parsed.weatherRegions=[];parsed.weatherPeople=[];}
         else if(parsed.weatherRegions) parsed.weatherRegions=supportedRegions(parsed.weatherRegions,evidence);
         if(weatherScope&&scopedNames.length){const allowed=new Set(scopedNames);parsed.weatherPeople=parsed.weatherPeople.filter(p=>allowed.has(p.name)||/^(?:玩家|user|我)$/i.test(p.name)||(weatherScope.allowCharacterAlias&&/^(?:角色|character)$/i.test(p.name)));}
+        // 没问就不收；问了没给或给得不对，单独标出来，界面能分清“没认出”和“识别没给结果”
+        if(!intimacyOn)delete parsed.intimacy;
+        else if(!parsed.intimacy)parsed.intimacy={missing:true};
         return parsed;
     } finally { pending=false; }
 }

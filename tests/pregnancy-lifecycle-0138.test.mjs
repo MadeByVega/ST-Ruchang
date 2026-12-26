@@ -64,7 +64,7 @@ test('0.1.39 内置说法可以改：没改过用更宽的内置认法；改过�
  assert.equal(isPregnancyOpportunity('刚刚我和你做了爱。'),true,'untouched: the wider built-in reading still works');
  assert.deepEqual(intimacyOf({intimacyList:null,intimacyWords:['一夜缠绵']}),{builtin:true,words:['一夜缠绵']},'null means back to default');
  const r=tryManualPregnancy({},[{mes:'我们做了爱。',is_user:true,send_date:'a'}],'c','p',{...regular,pregnancy:{enabled:true,mode:'fixed',probability:1,intimacyList:['一夜缠绵']}},{enabled:true,cycleEnabled:true},'2026-01-28');
- assert.equal(r.reason,'ask-intimacy','the test asks once the phrase is not on the list');
+ assert.equal(r.reason,'no-record','0.1.41: the phrase is not on the list, so there is nothing recorded; the test no longer asks');
  assert.deepEqual(cycleSchemeSnapshot({pregnancy:{intimacyList:['一夜缠绵']}}).pregnancy.intimacyList,['一夜缠绵'],'schemes carry the list');
  assert.equal(cycleSchemeSnapshot({pregnancy:{intimacyList:null}}).pregnancy.intimacyList,null,'a scheme on the default clears a card that had its own list');
 });

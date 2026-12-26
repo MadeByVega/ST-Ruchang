@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {getCycleInfo, buildInjection, getPromptView, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_PREGNANCY_BABY, DEFAULT_PREGNANCY_REACTIONS, DEFAULT_DISCOVERY_TEXTS} from '../cycle.js';
-import {registerPregnancy, registerPregnancyMonths, currentRegistration, currentConception, resetPregnancy, tryManualPregnancy, considerPregnancy} from '../pregnancy.js';
+import {registerPregnancy, registerPregnancyMonths, currentRegistration, currentConception, resetPregnancy, tryManualPregnancy, considerPregnancy, judgeIntimacy} from '../pregnancy.js';
 
 const chat=[{mes:'我们发生了性关系。',is_user:true,send_date:'one'}];
 const settings={enabled:true,cycleEnabled:true,injectEnabled:true};
@@ -74,7 +74,10 @@ test('登记和结束隔离聊天及人设，结束后旧判定和旧共享受�
  assert.equal(currentConception(data,chat,'a','p','2025-12-01'),null);
  assert.equal(currentConception(data,chat,'b','p','2025-12-01'),'2025-12-01');
  assert.equal(considerPregnancy(data,chat,'a','p',base,settings,'2026-01-10',0,'sent'),false);
- assert.equal(tryManualPregnancy(data,chat,'a','p',base,settings,'2026-01-10').conceived,true);
+ // 结束后旧楼不复活；之后新补记的一次照样能判
+ assert.equal(tryManualPregnancy(data,chat,'a','p',base,settings,'2026-01-10').conceived,false,'the test never rolls');
+ assert.equal(judgeIntimacy(data,chat,'a','p',base,settings,{date:'2026-01-10',token:'manual:new'}),true);
+ assert.equal(currentConception(data,chat,'a','p'),'2026-01-10');
 });
 
 test('四位低年份跨世纪时周期、孕龄和预产期使用同一日期口径',()=>{

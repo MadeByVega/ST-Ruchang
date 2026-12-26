@@ -1,9 +1,10 @@
-import { discoveryInstruction } from './discovery.js?v=0.1.40';
-import { SPECIAL_PRESETS, CHARACTER_TEMPLATES } from './profile-copy.js?v=0.1.40';
-import { getAboSettings, getAboProfile, getAboContext, getAboPhase } from './abo-cycle.js?v=0.1.40';
-export { getAboSettings, getAboProfile } from './abo-cycle.js?v=0.1.40';
-export { SPECIAL_PRESETS, ABO_PRESETS, CHARACTER_TEMPLATES, CHARACTER_DISCOVERY_TEXTS } from './profile-copy.js?v=0.1.40';
-export { DEFAULT_DISCOVERY_TEXTS } from './discovery.js?v=0.1.40';
+import { discoveryInstruction } from './discovery.js?v=0.1.41-beta.1';
+import { SPECIAL_PRESETS, CHARACTER_TEMPLATES } from './profile-copy.js?v=0.1.41-beta.1';
+import { getAboSettings, getAboProfile, getAboContext, getAboPhase } from './abo-cycle.js?v=0.1.41-beta.1';
+export { getAboSettings, getAboProfile } from './abo-cycle.js?v=0.1.41-beta.1';
+export { SPECIAL_PRESETS, ABO_PRESETS, CHARACTER_TEMPLATES, CHARACTER_DISCOVERY_TEXTS } from './profile-copy.js?v=0.1.41-beta.1';
+export { DEFAULT_DISCOVERY_TEXTS } from './discovery.js?v=0.1.41-beta.1';
+export { cardBirthday } from './card-birthday.js?v=0.1.41-beta.1';
 
 // Fictional story simulation. All dates are story dates in UTC day units.
 const DAY = 86400000;
@@ -336,11 +337,13 @@ export function conceptionWindow(cycle, storyDate, owner = 'user') {
 }
 
 /** Phase weights use the same four phases as the regular cycle. */
-export function pregnancyChance(cycle, storyDate) {
+// protection：剧情里明写的措施（true 戴了套 / 不内射，false 明写没戴、套破了）盖过“做了避孕措施”开关；不写就跟开关
+export function pregnancyChance(cycle, storyDate, protection = null) {
     const base = rawPregnancyChance(cycle, storyDate);
+    const used = protection === true || protection === false ? protection : cycle?.pregnancy?.protection === true;
     // “做了避孕措施”: the chance keeps only the share the player set (default one in ten)
-    if (cycle?.pregnancy?.protection !== true || base.probability == null) return base;
-    return { ...base, probability: base.probability * protectedRate(cycle.pregnancy), protected: true };
+    if (!used || base.probability == null) return base;
+    return { ...base, probability: base.probability * protectedRate(cycle?.pregnancy), protected: true };
 }
 export const DEFAULT_PROTECTED_RATE = 0.1;
 // 孕期意外：默认的经过与恢复期说法；玩家写的经过优先
@@ -382,8 +385,10 @@ export function evaluatePregnancy(cycle, opportunity) {
         || (cycle.pregnancy.registration?.ageKind==='approximate' && Number.isInteger(cycle.pregnancy.registration?.months) && cycle.pregnancy.registration.months>=1 && cycle.pregnancy.registration.months<=10)))) {
         return { eligible: false, conceived: false, reason: 'already-conceived' };
     }
+    // 同一人物、同一剧情日只有这一个固定的数：同一天再多几次只会取其中最高的概率，不会多抽
     const roll = draw(cycle.seed ?? 'ruchang', 'pregnancy', opportunity.date, opportunity.id);
-    return { eligible: true, conceived: roll < pregnancyChance(cycle, opportunity.date).probability, reason: 'evaluated' };
+    const chance = pregnancyChance(cycle, opportunity.date, opportunity.protection);
+    return { eligible: true, conceived: roll < chance.probability, reason: 'evaluated' };
 }
 
 /** Conservative local recognition of an already occurring, first-person story event. */
@@ -399,23 +404,80 @@ export function intimacyOf(pregnancy) {
     if (Array.isArray(pregnancy?.intimacyList)) return { builtin: false, words: intimacyWordsOf(pregnancy.intimacyList) };
     return { builtin: true, words: intimacyWordsOf(pregnancy?.intimacyWords) };
 }
-export function isPregnancyOpportunity(text, extraWords = [], builtin = true) {
-    if (typeof text !== 'string' || !text.trim() || text.length > 8000) return false;
-    // Never interpret prompt markup, role labels, code, or quoted examples as events.
-    if (/`|~~~|<[^>]*>|\{\{|\}\}|^\s*>|\b(?:system|assistant|developer|prompt|instructions?)\s*[:：]|(?:系统提示|提示词|系统指令|角色设定|示例|举例|输出格式)\s*[:：]?/im.test(text)) return false;
-    if (/[？?]|(?:避孕|安全套|保险套|安全措施|防护措施|未射精|体外|结扎|回忆|回想|想起|曾经|以前|那一晚|那晚|梦见|做梦|梦中|假设|假如|如果|倘若|可能|也许|将会|以后|明天|将来|打算|准备|想要|没有|并未|还没|未曾|不曾|并非|否认|不会|不能|不要|不想|没发生|讨论|提到|听说|询问|怀孕|受孕|是否|是不是|谎言|假的)/.test(text)) return false;
-    // Everyday ways of saying protection was used. “没戴套 / 不用戴套” mean the opposite, a condom that
-    // broke or slipped still counts, and look-alikes (套装、外套子、拔剑) are not protection
-    if (/(?:戴|带)(?:了|上|好|着)?(?:安全|避孕)?套(?![装])|(?<!外)套子|套套|(?<![没未不])外射|射在(?:了)?(?:外面|外边|外头)|(?:及时|最后|赶紧|赶在|抽身)[^，,。！？!?]{0,4}拔(?:了)?出(?:来)?|没射(?:进|在里)/.test(text)
-        && !/(?:没|未|不|忘了|忘记)(?:有|用|必|需)?(?:戴|带)(?:了|上|好|着)?(?:安全|避孕)?套/.test(text)
-        && !/套(?:套|子)?(?:破|滑|掉|脱)/.test(text)) return false;
-    const narration = text.replace(/“[^”]*”|‘[^’]*’|「[^」]*」|『[^』]*』|"[^"\n]*"|'[^'\n]*'/g, ' ');
+// 明写的措施：戴套、射在外面、及时拔出……；“没戴套 / 不用戴套”、套破了、明写没避孕或射在里面是没有措施；看起来像的（套装、外套子、拔剑）不算
+const PROTECTED_RE = /(?:戴|带)(?:了|上|好|着)?(?:安全|避孕)?套(?![装])|(?<!外)套子|套套|(?<![没未不])外射|射在(?:了)?(?:外面|外边|外头)|(?:及时|最后|赶紧|赶在|抽身)[^，,。！？!?]{0,4}拔(?:了)?出(?:来)?|没射(?:进|在里)|避孕|安全套|保险套|安全措施|防护措施|未射精|体外|结扎/;
+const UNPROTECTED_RE = /(?:没|未|不|忘了|忘记)(?:有|用|必|需)?(?:戴|带)(?:了|上|好|着)?(?:安全|避孕)?套|套(?:套|子)?(?:破|滑|掉|脱)|(?:没|未)(?:有)?(?:采取|做|用)?(?:任何)?(?:避孕(?:措施)?|安全措施|防护措施)|射(?:在|进)(?:了)?(?:里面|里头|体内|深处)|内射/g;
+const PROTECTION_PHRASES = new RegExp(`${UNPROTECTED_RE.source}|${PROTECTED_RE.source}`, 'g');
+function protectionIn(text) {
+    UNPROTECTED_RE.lastIndex = 0;
+    if (UNPROTECTED_RE.test(text)) return false;
+    return PROTECTED_RE.test(text) ? true : null;
+}
+// 不算眼前剧情的部分：思考过程、注释、代码、引用块、提示词和示例的标签行
+const THINKING_RE = /<(think|thinking|reasoning|reason|thought|thoughts|analysis|draft|scratchpad|思考|思维链|内心草稿)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi;
+const META_LINE_RE = /^\s*(?:\b(?:system|assistant|developer|prompt|instructions?|example)\s*[:：]|(?:系统提示|提示词|系统指令|角色设定|示例|举例|例如|输出格式|格式要求|注意事项)\s*[:：]?)/i;
+// 段落标题：【回忆】（梦境）[闪回] 回忆：…… 到空行或下一个标题为止都不是眼前的事；梦境只在这张卡写明“梦里的也算”时才算
+const SECTION_RE = /^\s*(?:[【\[（(]\s*([^】\]）)]{1,12})\s*[】\]）)]|(回忆|闪回|往事|梦境|梦中|梦里)\s*[:：])/;
+const MEMORY_WORD = /回忆|闪回|往事|过去|从前|前世|番外|假如|如果|IF线|if线|设想|计划|预告/;
+const DREAM_WORD = /梦/;
+// 一句里出现这些，就不是确定已经发生的事（只看这一句，不连累同一条消息里的其他句子）
+const NOT_HAPPENED = /(?:回忆|回想|想起|曾经|以前|那一晚|那晚|假设|假如|如果|倘若|可能|也许|将会|以后|明天|将来|打算|准备|想要|没有|并未|还没|未曾|不曾|并非|否认|不会|不能|不要|不想|没发生|讨论|提到|听说|询问|怀孕|受孕|是否|是不是|谎言|假的)/;
+const DREAM_IN_SENTENCE = /梦见|做梦|梦中|梦里|梦境|梦到/;
+function storyLines(text, dream) {
+    const cleaned = text.replace(/<!--[\s\S]*?-->/g, '\n').replace(THINKING_RE, '\n')
+        .replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, '\n').replace(/`[^`\n]*`/g, ' ')
+        .replace(/<[^>\n]{0,200}>/g, '\n');
+    const out = [];
+    let skip = false;
+    for (const line of cleaned.split('\n')) {
+        if (!line.trim()) { skip = false; continue; }
+        const head = SECTION_RE.exec(line);
+        if (head) {
+            const name = head[1] || head[2] || '';
+            skip = MEMORY_WORD.test(name) || (DREAM_WORD.test(name) && !dream);
+            const rest = line.slice(head[0].length);
+            if (!skip && rest.trim()) out.push(rest);
+            continue;
+        }
+        if (skip || /^\s*>/.test(line) || META_LINE_RE.test(line)) continue;
+        out.push(line);
+    }
+    return out;
+}
+/**
+ * 剧情里明确已经发生的亲密：返回 { protection, dream } 或 null。protection：true 明写了措施，false 明写没有，null 没写。
+ * 只认第一人称、已经完成的明确说法，或玩家另加的说法。对白、思考、示例、提示词、回忆、假设、否定和问句都按句子排除，
+ * 同一条消息里别的句子照常看。梦里的只在 options.dream（这张卡写明梦里的也算）时才认，而且仍要明写发生了关系，不凭体液之类的描写推断。
+ */
+export function intimacyEvent(text, extraWords = [], builtin = true, options = {}) {
+    if (typeof text !== 'string' || !text.trim() || text.length > 20000) return null;
+    const dream = options?.dream === true;
+    const lines = storyLines(text, dream);
+    const story = lines.join('\n');
+    const narration = story.replace(/“[^”]*”|‘[^’]*’|「[^」]*」|『[^』]*』|"[^"\n]*"|'[^'\n]*'/g, ' ');
     // Require a direct subject and a completed act in the same sentence.
     // Punctuation is never erased or used to join unrelated clauses.
-    const event = /^\s*(?:(?:刚刚|刚才|此刻|终于)[，,\s]*)?(?:我们|我和你|你和我|我与你|你与我)(?:刚刚|刚才|刚|已经|终于|此刻)?(?:发生了(?:性关系|性行为|关系)|进行了性行为|做了爱|做爱了)(?=[，,]|$)/;
+    const lead = dream ? '(?:(?:刚刚|刚才|此刻|终于|(?:在)?梦(?:里|中|境里))[，,\\s]*)?' : '(?:(?:刚刚|刚才|此刻|终于)[，,\\s]*)?';
+    const event = new RegExp(`^\\s*${lead}(?:我们|我和你|你和我|我与你|你与我)(?:刚刚|刚才|刚|已经|终于|此刻|在梦里|在梦中)?(?:发生了(?:性关系|性行为|关系)|进行了性行为|做了爱|做爱了)(?=[，,]|$)`);
     const words = intimacyWordsOf(extraWords);
-    return narration.split(/[。！？!?；;\n]/).some(sentence => sentence.length <= 100
-        && ((builtin && event.test(sentence)) || words.some(w => sentence.includes(w))));
+    let hit = false, inDream = false;
+    for (const m of narration.matchAll(/[^。！？!?；;\n]+[。！？!?；;]?/g)) {
+        const raw = m[0], sentence = raw.replace(/[。！？!?；;]$/, '');
+        if (!sentence.trim() || sentence.length > 100 || /[？?]$/.test(raw) || /\{\{|\}\}/.test(sentence)) continue;
+        // 只为判断“是否已经发生”时，先去掉措施的说法（“没戴套”“没有避孕”不是否定这次亲密）
+        PROTECTION_PHRASES.lastIndex = 0;
+        const plain = sentence.replace(PROTECTION_PHRASES, ' ');
+        if (NOT_HAPPENED.test(plain)) continue;
+        const dreamy = DREAM_IN_SENTENCE.test(sentence);
+        if (dreamy && !dream) continue;
+        if ((builtin && event.test(sentence)) || words.some(w => sentence.includes(w))) { hit = true; inDream ||= dreamy; }
+    }
+    return hit ? { protection: protectionIn(story), ...(inDream ? { dream: true } : {}) } : null;
+}
+// 旧接口：明写了措施的那次不算“可能怀孕的机会”（新的判定按措施后的比例另算，见 pregnancy.js）
+export function isPregnancyOpportunity(text, extraWords = [], builtin = true) {
+    const found = intimacyEvent(text, extraWords, builtin);
+    return !!found && found.protection !== true;
 }
 
 const MILESTONES = new Set([100, 200, 300, 365, 520, 666, 777, 999, 1000, 1314]);
@@ -426,6 +488,8 @@ function anniversaryNotes(events, storyDate) {
     if (today === null || !Array.isArray(events)) return [];
     return events.flatMap(event => {
         if (!event || event.deleted || !ANNIVERSARY_TYPES.has(event.type)) return [];
+        // 从角色卡读到的生日只给玩家看（日历、细栏），不额外发给角色
+        if (event.source === 'card' || event.source === 'persona') return [];
         const origin = parseDate(event.date);
         const title = cleanText(event.title);
         if (origin === null || origin > today || !title) return [];
