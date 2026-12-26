@@ -1,10 +1,10 @@
-import { discoveryInstruction } from './discovery.js?v=0.1.41-beta.2';
-import { SPECIAL_PRESETS, CHARACTER_TEMPLATES } from './profile-copy.js?v=0.1.41-beta.2';
-import { getAboSettings, getAboProfile, getAboContext, getAboPhase } from './abo-cycle.js?v=0.1.41-beta.2';
-export { getAboSettings, getAboProfile } from './abo-cycle.js?v=0.1.41-beta.2';
-export { SPECIAL_PRESETS, ABO_PRESETS, CHARACTER_TEMPLATES, CHARACTER_DISCOVERY_TEXTS } from './profile-copy.js?v=0.1.41-beta.2';
-export { DEFAULT_DISCOVERY_TEXTS } from './discovery.js?v=0.1.41-beta.2';
-export { cardBirthday } from './card-birthday.js?v=0.1.41-beta.2';
+import { discoveryInstruction } from './discovery.js?v=0.1.41-beta.3';
+import { SPECIAL_PRESETS, CHARACTER_TEMPLATES } from './profile-copy.js?v=0.1.41-beta.3';
+import { getAboSettings, getAboProfile, getAboContext, getAboPhase } from './abo-cycle.js?v=0.1.41-beta.3';
+export { getAboSettings, getAboProfile } from './abo-cycle.js?v=0.1.41-beta.3';
+export { SPECIAL_PRESETS, ABO_PRESETS, CHARACTER_TEMPLATES, CHARACTER_DISCOVERY_TEXTS } from './profile-copy.js?v=0.1.41-beta.3';
+export { DEFAULT_DISCOVERY_TEXTS } from './discovery.js?v=0.1.41-beta.3';
+export { cardBirthday } from './card-birthday.js?v=0.1.41-beta.3';
 
 // Fictional story simulation. All dates are story dates in UTC day units.
 const DAY = 86400000;
@@ -386,9 +386,13 @@ export function evaluatePregnancy(cycle, opportunity) {
         return { eligible: false, conceived: false, reason: 'already-conceived' };
     }
     // 同一人物、同一剧情日只有这一个固定的数：同一天再多几次只会取其中最高的概率，不会多抽
-    const roll = draw(cycle.seed ?? 'ruchang', 'pregnancy', opportunity.date, opportunity.id);
+    const roll = Number.isFinite(opportunity.roll) && opportunity.roll >= 0 && opportunity.roll < 1
+        ? opportunity.roll : draw(cycle.seed ?? 'ruchang', 'pregnancy', opportunity.date, opportunity.id);
     const chance = pregnancyChance(cycle, opportunity.date, opportunity.protection);
-    return { eligible: true, conceived: roll < chance.probability, reason: 'evaluated' };
+    const out = { eligible: true, conceived: roll < chance.probability, reason: 'evaluated' };
+    // 这次用的数：同一聊天、同一人、同一天之后再判时沿用（切换共享周期、换了周期的 seed 也不重掷）
+    Object.defineProperty(out, 'roll', { value: roll, enumerable: false });
+    return out;
 }
 
 /** Conservative local recognition of an already occurring, first-person story event. */
@@ -510,6 +514,28 @@ export function intimacyEvent(text, extraWords = [], builtin = true, options = {
  * （名字以玩家名、角色名结尾，或是“我 / 你”）。只有“他们、两人”这类代词时不知道是谁，不算；
  * 两个配角之间的、只在别处提到玩家名的，也不算。names 是 { user, character }（群聊没有单一角色时 character 为空）。
  */
+/**
+ * 智能识别说“发生了”时，本地再核对一次是谁：消息里有第一人称（我们、我和你……），或同一句里同时写着
+ * 玩家名和角色名（或玩家名配“我/你”）就算当前双方；只写了别的两个人名字连在一起（“苏白与沈知远”）的不算；
+ * 什么名字都没写（“他们”“两人”）时交给模型的判断。
+ */
+export function smartIntimacyBelongs(text, names = {}) {
+    if (typeof text !== 'string' || !text.trim()) return false;
+    const user = typeof names.user === 'string' ? names.user.trim() : '', character = typeof names.character === 'string' ? names.character.trim() : '';
+    const narration = text.replace(/“[^”]*”|「[^」]*」|『[^』]*』|"[^"\n]*"/g, ' ');
+    if (/我们|咱们|我和你|你和我|我与你|你与我|我跟你|你跟我/.test(narration)) return true;
+    const sentences = narration.split(/[。！？!?；;\n]/);
+    const pair = /[\u4e00-\u9fff·A-Za-z]{1,6}(?:和|与|跟)[\u4e00-\u9fff·A-Za-z]/;
+    let named = false;
+    for (const s of sentences) {
+        if (!pair.test(s)) continue;
+        named = true;
+        const hasUser = !!user && s.includes(user), hasChar = !!character && s.includes(character);
+        if (hasUser && (hasChar || /我|你/.test(s))) return true;
+        if (hasChar && /(?:我|你)(?:和|与|跟)|(?:和|与|跟)(?:我|你)/.test(s)) return true;
+    }
+    return !named;
+}
 export function intimacyBelongs(found, names = {}) {
     if (!found) return false;
     const who = found.who;

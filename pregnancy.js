@@ -1,9 +1,9 @@
-import { evaluatePregnancy, isPregnancyOpportunity, intimacyEvent, intimacyOf, intimacyBelongs, DEFAULT_LOSS_PROBABILITY } from './cycle.js?v=0.1.41-beta.2';
-import { addDays, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.41-beta.2';
-import { pregnancyStoryFloorKey } from './pregnancy-story.js?v=0.1.41-beta.2';
-import { messageToken, visibleTokens, isManualToken } from './intimacy.js?v=0.1.41-beta.2';
-export { detectStoryPregnancy, hasSuspectedStoryPregnancy } from './pregnancy-story.js?v=0.1.41-beta.2';
-export { messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './intimacy.js?v=0.1.41-beta.2';
+import { evaluatePregnancy, isPregnancyOpportunity, intimacyEvent, intimacyOf, intimacyBelongs, DEFAULT_LOSS_PROBABILITY } from './cycle.js?v=0.1.41-beta.3';
+import { addDays, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.41-beta.3';
+import { pregnancyStoryFloorKey } from './pregnancy-story.js?v=0.1.41-beta.3';
+import { messageToken, visibleTokens, isManualToken } from './intimacy.js?v=0.1.41-beta.3';
+export { detectStoryPregnancy, hasSuspectedStoryPregnancy } from './pregnancy-story.js?v=0.1.41-beta.3';
+export { messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './intimacy.js?v=0.1.41-beta.3';
 
 // A result belongs to the exact visible character message in this chat/persona.
 // Results from a day the player added on the calendar (manual:…) stay until that record is deleted.
@@ -92,11 +92,13 @@ export function judgeIntimacy(data,chat,chatId,persona,cycle,settings,{date,toke
     if (attempts.some(a=>a.chat===chatId && a.persona===persona && a.token===mark)) return false;
     if (cycle.pregnancy.story || currentRegistration(data,chatId,persona) || currentConception(data,chat,chatId,persona,cycle.pregnancy.conceivedDate)) return false;
     const explicit=protection===true || protection===false ? protection : null;
-    const result=evaluatePregnancy(cycle,{date,id:`${chatId}:${persona}:${date}`,protection:explicit});
+    // 同一聊天、同一人、同一天已判过：沿用那次的数（旧记录没存数时按当前 seed 重算，与旧版一致）
+    const earlier=attempts.find(a=>a && a.chat===chatId && a.persona===persona && a.date===date && Number.isFinite(a.roll));
+    const result=evaluatePregnancy(cycle,{date,id:`${chatId}:${persona}:${date}`,protection:explicit,...(earlier?{roll:earlier.roll}:{})});
     if (!result.eligible) return false;
     // 补记时剧情今天还是补足的日期：记下那时的楼层，真实日期出现后受孕日跟着一起平移
     // “记录亲密”关着时判过的这次只算怀孕判定，不在月历上显示成亲密记录
-    data.pregnancyAttempts=[...attempts,{chat:chatId,persona,token:mark,date,conceived:result.conceived,...(explicit!==null?{protection:explicit}:{}),...(unrecorded===true?{unrecorded:true}:{}),...referenceFields(reference,reference?.date)}];
+    data.pregnancyAttempts=[...attempts,{chat:chatId,persona,token:mark,date,conceived:result.conceived,...(Number.isFinite(result.roll)?{roll:result.roll}:{}),...(explicit!==null?{protection:explicit}:{}),...(unrecorded===true?{unrecorded:true}:{}),...referenceFields(reference,reference?.date)}];
     return true;
 }
 // A new story message (really appended, not a swipe or regeneration) that shows intimacy.

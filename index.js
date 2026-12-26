@@ -4,21 +4,21 @@ import * as stScript from '/script.js';
 import * as stGroup from '/scripts/group-chats.js';
 import * as stExtensions from '/scripts/extensions.js';
 import * as stOpenAI from '/scripts/openai.js';
-import * as uiModule from './ui.js?v=0.1.41-beta.2';
-import { getCycleInfo, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind, intimacyEvent, intimacyOf, intimacyBelongs, cardBirthday } from './cycle.js?v=0.1.41-beta.2';
-import { addDays, deriveTimeline, deriveTimelineWithMessageDates, fingerprint, messagesHash, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.41-beta.2';
-import { settings as storedSettings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.41-beta.2';
-import { recognize, CUSTOM_PREFIX } from './smart.js?v=0.1.41-beta.2';
-import { createCustomConnections } from './custom-connections.js?v=0.1.41-beta.2';
-import { currentPregnancySnapshot, currentPregnancyIdentity, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, judgeIntimacy, tryManualPregnancy, pregnancyOpportunityOwner, pregnancyLossPlan, lossDismissed, dismissLoss, lossAnnounced, announceLoss, messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './pregnancy.js?v=0.1.41-beta.2';
-import { getDatePromptView } from './date-prompt.js?v=0.1.41-beta.2';
-import { createUpdateReloadGuard } from './update-reload.js?v=0.1.41-beta.2';
-import { expectedLines, checkAssembled } from './request-check.js?v=0.1.41-beta.2';
-import { createUpdateChecker } from './update-check.js?v=0.1.41-beta.2';
-import { listModels, getSavedProfile } from './models.js?v=0.1.41-beta.2';
-import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId } from './weather-context.js?v=0.1.41-beta.2';
-import { readMemoryScene } from './memory-source.js?v=0.1.41-beta.2';
-import { cycleSchemeSnapshot, applyCycleSchemeSnapshot, schemeModeOf, firstStartDayOf, firstStartDate } from './cycle-schemes.js?v=0.1.41-beta.2';
+import * as uiModule from './ui.js?v=0.1.41-beta.3';
+import { getCycleInfo, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind, intimacyEvent, intimacyOf, intimacyBelongs, smartIntimacyBelongs, cardBirthday } from './cycle.js?v=0.1.41-beta.3';
+import { addDays, deriveTimeline, deriveTimelineWithMessageDates, fingerprint, messagesHash, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.41-beta.3';
+import { defaults, settings as storedSettings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.41-beta.3';
+import { recognize, CUSTOM_PREFIX } from './smart.js?v=0.1.41-beta.3';
+import { createCustomConnections } from './custom-connections.js?v=0.1.41-beta.3';
+import { currentPregnancySnapshot, currentPregnancyIdentity, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, judgeIntimacy, tryManualPregnancy, pregnancyOpportunityOwner, pregnancyLossPlan, lossDismissed, dismissLoss, lossAnnounced, announceLoss, messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './pregnancy.js?v=0.1.41-beta.3';
+import { getDatePromptView } from './date-prompt.js?v=0.1.41-beta.3';
+import { createUpdateReloadGuard } from './update-reload.js?v=0.1.41-beta.3';
+import { expectedLines, checkAssembled } from './request-check.js?v=0.1.41-beta.3';
+import { createUpdateChecker } from './update-check.js?v=0.1.41-beta.3';
+import { listModels, getSavedProfile } from './models.js?v=0.1.41-beta.3';
+import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId } from './weather-context.js?v=0.1.41-beta.3';
+import { readMemoryScene } from './memory-source.js?v=0.1.41-beta.3';
+import { cycleSchemeSnapshot, applyCycleSchemeSnapshot, schemeModeOf, firstStartDayOf, firstStartDate } from './cycle-schemes.js?v=0.1.41-beta.3';
 
 const context = () => SillyTavern.getContext();
 const customConnections=createCustomConnections(context,()=>stUser.accountsEnabled && !stUser.currentUser ? null : (stUser.getCurrentUserHandle?.() || stUser.currentUser?.handle || 'default-user'));
@@ -134,7 +134,12 @@ function profileDatas(c) {
     return list;
 }
 function legacyIntimacy(c) {
-    return profileDatas(c).flatMap(({data,chatId,persona})=>(Array.isArray(data.pregnancyAttempts)?data.pregnancyAttempts:[]).filter(a=>a && a.chat===chatId && a.persona===persona && a.unrecorded!==true));
+    // 玩家档案的旧判定本来就按玩家人设分开。角色档案的判定不分玩家人设：
+    // 同一条消息已有新版亲密记录（属于某个玩家人设）时，只由那条记录决定谁看得到，旧判定不再单独显示；
+    // 没有任何新版记录的旧判定（0.1.41 之前留下的）照旧显示，不迁移
+    const owned=new Set((Array.isArray(chatData(c).intimacyRecords)?chatData(c).intimacyRecords:[]).map(r=>r && r.token).filter(Boolean));
+    return profileDatas(c).flatMap(({data,chatId,persona})=>(Array.isArray(data.pregnancyAttempts)?data.pregnancyAttempts:[])
+        .filter(a=>a && a.chat===chatId && a.persona===persona && a.unrecorded!==true && (persona!=='character' || !owned.has(a.token))));
 }
 const currentIntimacy = c => {const {data,chatId,persona}=intimacyScope(c);return intimacyRecords(data,c.chat,chatId,persona,legacyIntimacy(c));};
 // 谁可能因为这次亲密怀孕：明确写了是谁就是谁；否则只有一份档案允许怀孕时就是那一份；两份都允许时，
@@ -184,6 +189,8 @@ function applySmartIntimacy(c,result,length) {
     if(found.dream===true && !dreamAllowed(c,opts))return false;
     const s=state(),date=validDate(s.messageDates?.[n]) ? s.messageDates[n] : s.storyDate;
     if(!validDate(date))return false;
+    // 模型说发生了，也要本地核对是不是当前玩家和角色：写着两个配角名字的不记、不判
+    if(!smartIntimacyBelongs(m.mes,intimacyNames(c,s)))return false;
     const token=messageToken(m,n),{data,chatId,persona}=intimacyScope(c);
     const protection=found.protection===true || found.protection===false ? found.protection : null;
     if(!recordIntimacy(data,chatId,persona,{date,token,source:'smart',protection}))return false;
@@ -520,6 +527,10 @@ function onAutoGenerationStopped(c) {
     if(autoRound&&autoRound.chat===chatKey(c)&&autoRound.persona===user_avatar){autoRound.stopped=true;autoRound.invoked=true;}
 }
 function resetAutoSmart() {autoSession++;autoRound=null;autoQueue=[];}
+// 恢复默认设置会重置的通用开关；其余（连接、模型、模板、方案、周期模式、共享、梦境卡、引导状态）原样保留
+const RESET_KEYS=['enabled','timeEnabled','dateMode','calendarEnabled','cycleEnabled','barEnabled','storyCardEnabled','remindersEnabled','injectEnabled',
+    'weatherEnabled','weatherAuto','weatherRegion','weatherPlace','weatherCondition','weatherTempEnabled','weatherTemperature','weatherIndoor','weatherInject','weatherMode',
+    'intimacyRecord','cardBirthday','personaBirthday'];
 function kickAutoQueue() {
     if(autoProcessing||!autoQueue.length)return;
     processAutoQueue().catch(()=>{});
@@ -940,7 +951,7 @@ function state(previous=null) {
     model.cycleInfo=cycleInfo;
     {
         const on=intimacyOn(opts),records=on ? currentIntimacy(c) : [];
-        model.intimacy={enabled:on,marks:opts.intimacyMarks!==false,dream:dreamAllowed(c,opts),cardAvailable:!!characterIdentity(c),days:intimacyDays(records),smartNote:on && opts.smartEnabled===true ? smartIntimacyNote(smart,c,opts) : ''};
+        model.intimacy={enabled:on,dream:dreamAllowed(c,opts),cardAvailable:!!characterIdentity(c),days:intimacyDays(records),smartNote:on && opts.smartEnabled===true ? smartIntimacyNote(smart,c,opts) : ''};
     }
     Object.defineProperty(model,'cyclePromptDates',{value:cyclePromptDates,enumerable:false});
     Object.defineProperty(model,'messageDates',{value:Array.isArray(result.messageDates)?result.messageDates:[],enumerable:false});
@@ -1171,6 +1182,20 @@ const api={
         if(patch===null||(!next.weather&&next.temperature==null)) {if(d[field]?.[date]){delete d[field][date][id];if(!Object.keys(d[field][date]).length)delete d[field][date];}}
         else {d[field]??={};d[field][date]??={};d[field][date][id]=next;}
         c.saveMetadataDebounced();refresh();
+    },
+    // 恢复默认设置：只重置下面这些插件通用开关（白名单）。智能识别和读取记忆插件回到默认关；
+    // 已关掉的“记录亲密”保持关闭，不因重置重新开始记录。连接、密钥、模型选择、模板、方案、绑定、
+    // 周期模式和共享方式、梦境卡、引导状态以及所有聊天数据都不动
+    resetSettings() {
+        const c=context(),g=globalData(c),old=g.settings||{},next={...old};
+        for(const key of RESET_KEYS){if(Object.hasOwn(defaults,key))next[key]=structuredClone(defaults[key]);else delete next[key];}
+        delete next.intimacyMarks;
+        next.smartEnabled=false;next.smartAutoEnabled=false;next.readMemoryPlugins=false;
+        if(old.intimacyRecord===false)next.intimacyRecord=false;
+        const ann=old.anniversaries && typeof old.anniversaries==='object' ? old.anniversaries : {};
+        next.anniversaries={...ann,enabled:defaults.anniversaries.enabled,mode:defaults.anniversaries.mode};
+        smartControlEpoch++;resetAutoSmart();
+        g.settings=next;c.saveSettingsDebounced();refresh();
     },
     updateSettings(patch) {
         const c=context(),g=globalData(c),previous=g.settings.backgroundGuidance;

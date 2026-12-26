@@ -29,3 +29,22 @@ test('0.1.41-beta.2 架空和真实地区照常识别；同一天的天气在两
   const b = deriveWeatherEngine({ messages: [{ mes: '2026-04-14。她在尺码单上改宽了胸省。', is_user: false }], storyDate: '2026-04-14', seed: 's', options: opts }).current.regions[0].weather;
   assert.equal(a, b);
 });
+
+
+test('0.1.41-beta.3 家中、卧室、被窝不是地区：结构化地点和状态栏里写成这样，地区按未知，室温照常', () => {
+  for (const t of ['地点：卧室被窝', '位置｜卧室被窝', 'NOW｜4月14日 23:00｜家中｜小雨', '【4月14日 23:00】【汤圆家·卧室】', '【汤圆的家】4月14日 细雨', '地点：家中卧室·被窝'])
+    assert.deepEqual(regionsOf(t), [''], t);
+  const e = deriveWeatherEngine({ messages: [{ mes: '2026-04-14。地点：卧室被窝。室内 22℃。', is_user: false }], storyDate: '2026-04-14', seed: 's', options: opts });
+  assert.equal(e.current.regions[0].indoorTemperature, 22, 'indoor reading kept');
+  // 真正的地区照常：带后缀的、方括号里的
+  assert.deepEqual(regionsOf('【2026年4月14日 23:00】【云港市·家中】\n雨夜。'), ['云港市']);
+  assert.deepEqual(regionsOf('地点：天星城'), ['天星城']);
+});
+
+test('0.1.41-beta.3 共梦：两人各在自己家里睡着、梦里相见，两地分别保留，梦里的地方不算搬家；醒着真的移动照常更新', () => {
+  assert.deepEqual(regionsOf('汤圆在云港市的家中睡着了。林夏在北京的家里睡着了。梦里，两人在雪国城的海边相遇。'), ['云港市', '北京']);
+  const run = msgs => deriveWeatherEngine({ messages: msgs.map((m, i) => ({ mes: m, is_user: i % 2 === 1 })), storyDate: '2026-04-14', seed: 's', options: opts }).current.regions.map(r => r.region);
+  assert.deepEqual(run(['2026-04-14。汤圆在云港市的家中睡着了。', '梦里，我来到了雪国城。']), ['云港市']);
+  assert.deepEqual(run(['2026-04-14。汤圆在云港市的家中睡着了。', '我做梦来到了雪国城。']), ['云港市']);
+  assert.deepEqual(run(['2026-04-14。我们在云港市的家中。', '我们来到了北京。']), ['北京'], 'a real move still updates');
+});

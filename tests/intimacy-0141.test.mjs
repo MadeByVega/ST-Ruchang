@@ -62,7 +62,7 @@ test('0.1.41 intimacy.js：只记日期、来源和明写的措施，不存正�
 test('0.1.41 真实宿主：亲密记录不靠怀孕；关掉“记录亲密”不记任何一次，重开后旧的再显示；翻页、改写、撤回不串',async()=>{
  const {api,mk,go,say,handlers}=await host();
  const a=mk('a','a.png','2026-03-01');let s=go(a);
- assert.equal(s.intimacy.enabled,true,'on by default');assert.equal(s.intimacy.marks,true);
+ assert.equal(s.intimacy.enabled,true,'on by default');assert.equal(Object.hasOwn(s.intimacy,'marks'),false,'0.1.41-beta.3: no separate calendar-mark switch');
  assert.deepEqual(s.intimacy.days,{});
  s=say(a,'我们做了爱。');
  assert.equal(s.intimacy.days['2026-03-01'].count,1,'pregnancy is off, the record is still kept');

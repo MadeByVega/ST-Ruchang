@@ -1,0 +1,280 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+
+// 合成宿主和虚构聊天；模型回复、存储和更新检查均为本地桩。
+const DATE='2026-03-10',CARD='linxia.png';
+const moduleUrl=source=>'data:text/javascript,'+encodeURIComponent(source);
+let hostSequence=0;
+
+async function host(t) {
+ const globals=['SillyTavern','document','location','localStorage','fetch','__logicCrossApi'];
+ const descriptors=new Map(globals.map(key=>[key,Object.getOwnPropertyDescriptor(globalThis,key)]));
+ t.after(()=>{for(const [key,descriptor] of descriptors)if(descriptor)Object.defineProperty(globalThis,key,descriptor);else delete globalThis[key];});
+ const handlers={},shared={},prompts=[],modelReplies=[];
+ const personaUrl=moduleUrl('export let user_avatar="alice";export function setAvatar(value){user_avatar=value;}')+`#cross-${++hostSequence}`;
+ const personas=await import(personaUrl);
+ const reply=JSON.stringify({storyDate:null,events:[],intimacy:{happened:true,protection:'no',dream:false}});
+ const mk=id=>({chatId:id,characterId:0,groupId:null,characters:[{name:'林夏',avatar:CARD}],name1:'汤圆',name2:'林夏',
+  chat:[{mes:`${DATE}。`,is_user:false,send_date:`${id}-0`}],chatMetadata:{},extensionSettings:shared,mainApi:'openai',
+  eventTypes:{CHAT_CHANGED:'chat',MESSAGE_SENT:'sent',MESSAGE_RECEIVED:'received',MESSAGE_DELETED:'deleted',MESSAGE_EDITED:'edited',MESSAGE_UPDATED:'updated',MESSAGE_SWIPED:'swiped',PERSONA_CHANGED:'persona',GENERATION_STARTED:'generating',GENERATION_ENDED:'ended',GENERATION_STOPPED:'stopped',CHARACTER_MESSAGE_RENDERED:'rendered',USER_MESSAGE_RENDERED:'userrendered'},
+  eventSource:{on:(key,fn)=>handlers[key]=fn,makeLast:(key,fn)=>handlers[key]=fn},saveSettingsDebounced(){},saveMetadataDebounced(){},setExtensionPrompt(){},extensionPrompts:{},
+  generateRaw:async({prompt})=>{prompts.push(prompt);modelReplies.push(JSON.parse(reply));return reply;}});
+ const ctx={active:mk('boot')};ctx.active.chatId=undefined;ctx.active.chat=[];
+ globalThis.SillyTavern={getContext:()=>ctx.active};
+ globalThis.document={readyState:'complete',addEventListener(){},removeEventListener(){},querySelector(){return null;},querySelectorAll(){return [];}};
+ globalThis.location={reload(){}};
+ globalThis.localStorage={getItem(){return null;},setItem(){},removeItem(){}};
+ globalThis.fetch=()=>{throw new Error('合成宿主禁止联网');};
+ let source=await readFile(new URL('../index.js',import.meta.url),'utf8');
+ source=source.replace("'/scripts/personas.js'",`'${personaUrl}'`)
+  .replace("'/scripts/user.js'","'data:text/javascript,export%20function%20getCurrentUserHandle()%7Breturn%20%22account%22%7D'")
+  .replace("'/scripts/extensions.js'","'data:text/javascript,export%20const%20extensionTypes%3D%7B%7D'")
+  .replace("'/scripts/openai.js'","'data:text/javascript,export%20const%20proxies%3D%5B%5D'")
+  .replace("'/script.js'","'data:text/javascript,export%20function%20isGenerating()%7Breturn%20false%7D'")
+  .replace("'/scripts/group-chats.js'","'data:text/javascript,export%20const%20is_group_generating%3Dfalse'")
+  .replace(/'\.\/ui\.js\?v=[^']+'/,`'${moduleUrl('export function mountUI(api){globalThis.__logicCrossApi=api;return {refresh(){}}} ')}'`)
+  .replace(/'\.\/update-check\.js\?v=[^']+'/,`'${moduleUrl('export function createUpdateChecker(){return {check(){},invalidate(){}}} ')}'`);
+ source=source.replace(/'\.\/([a-z-]+\.js)\?v=([^']+)'/g,(match,name,version)=>`'${new URL('../'+name+'?v='+version,import.meta.url).href}'`)+`\n// logic-cross host ${hostSequence}`;
+ await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
+ const api=globalThis.__logicCrossApi;
+ const go=c=>{ctx.active=c;handlers.chat();return api.getState();};
+ const say=(c,text,user=false)=>{
+  const index=c.chat.length;
+  c.chat.push({mes:text,is_user:user,send_date:`${c.chatId}-${index}`});
+  if(user)handlers.sent(index);else handlers.received(index,'normal');
+  return api.getState();
+ };
+ const persona=(avatar,name)=>{personas.setAvatar(avatar);ctx.active.name1=name;handlers.persona();return api.getState();};
+ const flush=async()=>{for(let i=0;i<15;i++)await Promise.resolve();await new Promise(resolve=>setTimeout(resolve,0));for(let i=0;i<15;i++)await Promise.resolve();};
+ return {api,mk,go,say,persona,shared,prompts,modelReplies,handlers,flush};
+}
+const meta=c=>c.chatMetadata.ruchang;
+const cycle=(seed='cross',probability=1,enabled=true)=>({enabled,seed,anchorDate:'2026-03-01',length:28,periodLength:5,
+ pregnancy:{enabled:true,mode:'fixed',probability}});
+
+// 只用于挑选与 0.1.41 旧掷骰实现相反的两个合成 seed，不用生产判定函数作为断言的预言机。
+function legacyRoll(seed,chatId) {
+ const key=JSON.stringify(['user',chatId,CARD]);
+ const input=JSON.stringify([seed,'pregnancy',DATE,`${key}:alice:${DATE}`]);
+ let hash=2166136261;
+ for(let i=0;i<input.length;i++){hash^=input.charCodeAt(i);hash=Math.imul(hash,16777619);}
+ hash^=hash>>>16;hash=Math.imul(hash,0x7feb352d);hash^=hash>>>15;hash=Math.imul(hash,0x846ca68b);
+ return ((hash^(hash>>>16))>>>0)/4294967296;
+}
+function opposingSeeds(chatId) {
+ let negative=null,positive=null;
+ for(let n=0;n<1024 && (!negative || !positive);n++) {
+  const seed=`cross-seed-${n}`;
+  if(legacyRoll(seed,chatId)<0.5)positive??=seed;else negative??=seed;
+ }
+ assert.ok(negative && positive && negative!==positive,'fixture needs opposing legacy results at 50%');
+ return {negative,positive};
+}
+
+test('logic-cross-0141b3 智能认出两个有名配角时不记玩家也不判孕',async t=>{
+ const {api,mk,go,say,prompts,modelReplies}=await host(t);
+ api.updateSettings({smartEnabled:true,smartAutoEnabled:false,weatherEnabled:false});
+ const side=mk('smart-side');go(side);api.updateCycle(cycle());
+ say(side,'苏白与沈知远发生了关系。');
+ assert.deepEqual(api.getState().intimacy.days,{},'本地先拒绝两个配角');
+ assert.equal((meta(side).pregnancyAttempts ?? []).length,0);
+ await api.recognizeOnce();
+ assert.equal(prompts.length,1);assert.match(prompts[0],/"intimacy"/);
+ assert.equal(modelReplies[0].intimacy.happened,true,'模型桩确实说发生了');
+ const state=api.getState();
+ assert.deepEqual({days:state.intimacy.days,recordCount:(meta(side).intimacyRecords ?? []).length,
+  attempts:(meta(side).pregnancyAttempts ?? []).map(x=>x.conceived),conceivedDate:state.cycle.pregnancy.conceivedDate},
+ {days:{},recordCount:0,attempts:[],conceivedDate:null},'模型不能把配角亲密归给玩家或替玩家判孕');
+});
+
+test('logic-cross-0141b3 智能识别当前双方的有名正例和第一人称正例照常记并判孕',async t=>{
+ const {api,mk,go,say,prompts}=await host(t);
+ api.updateSettings({smartEnabled:true,smartAutoEnabled:false,weatherEnabled:false});
+ for(const [id,text] of [['smart-named','林夏与汤圆一夜缠绵。'],['smart-first','我们一夜缠绵。']]) {
+  const c=mk(id);go(c);api.updateCycle(cycle());say(c,text);
+  assert.deepEqual(api.getState().intimacy.days,{},'本地词表没覆盖，必须由智能识别补上');
+  assert.equal((meta(c).pregnancyAttempts ?? []).length,0);
+  const before=prompts.length,recognized=await api.recognizeOnce();
+  assert.equal(prompts.length,before+1);assert.equal(recognized.intimacy.happened,true);
+  assert.equal(api.getState().intimacy.days[DATE].smart,1,text);
+  assert.equal(meta(c).intimacyRecords[0].source,'smart');
+  assert.equal(meta(c).pregnancyAttempts.length,1);
+  assert.equal(meta(c).pregnancyAttempts[0].conceived,true);
+  assert.equal(api.getState().cycle.pregnancy.conceivedDate,DATE);
+ }
+});
+
+async function finishAuto(c,handlers,flush,type,text) {
+ handlers.generating(type,{},false);
+ const index=c.chat.length-1;
+ if(type==='normal')c.chat.push({mes:text,is_user:false,send_date:'auto-floor'});
+ else c.chat[index]={...c.chat[index],mes:text};
+ const floor=c.chat.length-1;
+ handlers.received(floor,type);handlers.received(floor,type);
+ handlers.rendered(floor,type);handlers.rendered(floor,type);
+ handlers.ended(c.chat.length);handlers.ended(c.chat.length);
+ await flush();
+}
+
+test('logic-cross-0141b3 自动智能重生成当前双方正文：重复宿主事件不重复，旧页不与新页重复显示',async t=>{
+ const {api,mk,go,prompts,handlers,flush}=await host(t);
+ const c=mk('auto-regenerate-own');go(c);
+ api.updateSettings({smartEnabled:true,smartAutoEnabled:true,weatherEnabled:false});
+ api.updateCycle(cycle('auto-regenerate-own-seed',0));
+ await finishAuto(c,handlers,flush,'normal','我们一夜缠绵。');
+ assert.equal(prompts.length,1,'一轮重复宿主事件只发一次智能请求');
+ assert.equal(api.getState().intimacy.days[DATE].smart,1);
+ assert.equal(meta(c).intimacyRecords.length,1);
+ assert.equal(meta(c).pregnancyAttempts.length,1);
+ assert.equal(meta(c).pregnancyAttempts[0].conceived,false);
+ const firstToken=meta(c).intimacyRecords[0].token;
+ assert.equal(meta(c).pregnancyAttempts[0].token,firstToken);
+
+ await finishAuto(c,handlers,flush,'regenerate','林夏与汤圆一夜缠绵。');
+ const state=api.getState();
+ assert.equal(prompts.length,2,'重生成的新正文仍只识别一次');
+ assert.equal(state.intimacy.days[DATE].smart,1);
+ assert.equal(state.intimacy.days[DATE].count,1,'当前楼层不与已替换旧页重复显示');
+ assert.equal(meta(c).intimacyRecords.length,2,'两份正文各留一个 token，只有当前 token 可见');
+ assert.equal(meta(c).pregnancyAttempts.length,2,'两次属于当前双方的正文各判一次');
+ assert.deepEqual(meta(c).pregnancyAttempts.map(x=>x.conceived),[false,false]);
+ assert.equal(meta(c).pregnancyAttempts[1].token,meta(c).intimacyRecords[1].token);
+ assert.notEqual(meta(c).intimacyRecords[1].token,firstToken);
+ assert.equal(api.tryPregnancy().reason,'negative');
+});
+
+test('logic-cross-0141b3 自动智能重生成到配角正文：不新增或错归亲密记录和判孕',async t=>{
+ const {api,mk,go,prompts,handlers,flush}=await host(t);
+ const c=mk('auto-regenerate-side');go(c);
+ api.updateSettings({smartEnabled:true,smartAutoEnabled:true,weatherEnabled:false});
+ api.updateCycle(cycle('auto-regenerate-side-seed',0));
+ await finishAuto(c,handlers,flush,'normal','我们一夜缠绵。');
+ assert.equal(prompts.length,1);assert.equal(api.getState().intimacy.days[DATE].smart,1);
+ const firstRecord=structuredClone(meta(c).intimacyRecords[0]),firstAttempt=structuredClone(meta(c).pregnancyAttempts[0]);
+ assert.equal(firstAttempt.token,firstRecord.token);
+
+ await finishAuto(c,handlers,flush,'regenerate','苏白与沈知远一夜缠绵。');
+ const state=api.getState();
+ assert.equal(prompts.length,2,'配角重生成正文识别一次');
+ assert.deepEqual({days:state.intimacy.days,recordCount:meta(c).intimacyRecords.length,
+  attemptCount:meta(c).pregnancyAttempts.length,attempts:meta(c).pregnancyAttempts.map(x=>x.conceived),testReason:api.tryPregnancy().reason},
+ {days:{},recordCount:1,attemptCount:1,attempts:[firstAttempt.conceived],testReason:'no-record'},
+ '当前配角页不能继承或新增玩家亲密，也不能新增或错归判孕');
+ assert.deepEqual(meta(c).intimacyRecords,[firstRecord]);assert.deepEqual(meta(c).pregnancyAttempts,[firstAttempt]);
+});
+
+test('logic-cross-0141b3 角色判孕留下的旧记录不得跨玩家人设，切回原人设恢复',async t=>{
+ const {api,mk,go,say,persona}=await host(t);
+ const c=mk('persona-legacy');go(c);
+ api.updateSettings({advancedMode:true,personaSharing:false,weatherEnabled:false});
+ api.updateCycle({enabled:false,pregnancy:{enabled:false,mode:'fixed',probability:0}});
+ api.selectCycleOwner('character');api.updateCycle(cycle('character-seed',0));
+ const ready=api.getState();
+ assert.equal(ready.cycleProfiles.user.cycle.enabled,false);
+ assert.equal(ready.cycleProfiles.character.cycle.pregnancy.enabled,true);
+ assert.equal(ready.cycleProfiles.character.cycle.pregnancy.probability,0);
+ let state=say(c,'我们做了爱。',true);
+ assert.equal(state.intimacy.days[DATE].story,1);
+ assert.equal(meta(c).intimacyRecords.length,1);
+ assert.equal(meta(c).intimacyRecords[0].persona,'alice');
+ assert.equal((meta(c).pregnancyAttempts ?? []).length,0,'只有角色档案判孕');
+ const character=meta(c).characterCycleProfiles[CARD];
+ assert.equal(character.pregnancyAttempts.length,1);
+ assert.equal(character.pregnancyAttempts[0].conceived,false);
+ assert.equal(character.pregnancyAttempts[0].token,meta(c).intimacyRecords[0].token);
+ const saved=structuredClone(character.pregnancyAttempts);
+ state=persona('bob','小柏');
+ assert.deepEqual(state.intimacy.days,{},'Bob 不能从角色判孕记录看到 Alice 的亲密');
+ assert.deepEqual(character.pregnancyAttempts,saved,'切换人设不删除原判定');
+ state=persona('alice','汤圆');
+ assert.equal(state.intimacy.days[DATE].story,1,'切回 Alice 恢复');
+ assert.equal(state.intimacy.days[DATE].count,1,'旧判定与原记录不能重复计数');
+ assert.deepEqual(character.pregnancyAttempts,saved);
+});
+
+for(const sharedFirst of [false,true]) {
+ const direction=sharedFirst?'共享到本地':'本地到共享';
+ test(`logic-cross-0141b3 ${direction}已有不同 seed：同一天同概率不重掷，更高概率仍生效`,async t=>{
+  const {api,mk,go,say,shared}=await host(t);
+  const id=sharedFirst?'seed-shared-local':'seed-local-shared',c=mk(id),{negative,positive}=opposingSeeds(id);
+  const localSeed=sharedFirst?positive:negative,sharedSeed=sharedFirst?negative:positive;
+  assert.ok(legacyRoll(negative,id)>=0.5 && legacyRoll(positive,id)<0.5,'旧算法下先阴后阳的夹具');
+  go(c);api.updateSettings({personaSharing:false,weatherEnabled:false});
+  api.updateCycle(cycle(localSeed,0.5));
+  api.updateSettings({personaSharing:true});api.updateCycle(cycle(sharedSeed,0.5));
+  assert.equal(meta(c).cycle.seed,localSeed);assert.equal(shared.ruchang.personas.alice.seed,sharedSeed);
+  assert.notEqual(localSeed,sharedSeed,'两份周期在第一次判定前都已经存在');
+  api.updateSettings({personaSharing:sharedFirst});
+  assert.equal(api.getState().cycle.seed,negative);
+  let state=say(c,'我们做了爱。',true);
+  assert.equal(meta(c).pregnancyAttempts.length,1);
+  assert.equal(meta(c).pregnancyAttempts[0].conceived,false,'第一个 seed 在 50% 时为阴性');
+  assert.equal(state.cycle.pregnancy.conceivedDate,null);
+  assert.equal(api.tryPregnancy().reason,'negative');
+  api.updateSettings({personaSharing:!sharedFirst});
+  assert.equal(api.getState().cycle.seed,positive,'切到旧算法会阳性的另一份周期');
+  assert.equal(api.getState().cycle.pregnancy.probability,0.5);
+  state=say(c,'我们发生了关系。',true);
+  assert.equal(state.intimacy.days[DATE].story,2);
+  const sameProbability={attempts:meta(c).pregnancyAttempts.map(a=>a.conceived),conceivedDate:state.cycle.pregnancy.conceivedDate,
+   testReason:api.tryPregnancy().reason};
+  api.updateCycle({pregnancy:{...api.getState().cycle.pregnancy,enabled:true,mode:'fixed',probability:1}});
+  api.addIntimacy(DATE);state=api.getState();
+  const higherProbability={attempts:meta(c).pregnancyAttempts.map(a=>a.conceived),conceivedDate:state.cycle.pregnancy.conceivedDate,
+   manual:state.intimacy.days[DATE].manual};
+  assert.deepEqual({sameProbability,higherProbability},{
+   sameProbability:{attempts:[false,false],conceivedDate:null,testReason:'negative'},
+   higherProbability:{attempts:[false,false,true],conceivedDate:DATE,manual:1}},
+  '同日同人同聊天同概率沿用原数，更高概率仍按同一个数生效');
+  api.updateSettings({personaSharing:sharedFirst});
+  assert.equal(api.getState().cycle.pregnancy.conceivedDate,DATE,'切回也保留同一聊天的结果');
+ });
+}
+
+for(const globalOff of [true,false]) {
+ const label=globalOff?'全局周期关闭':'玩家周期档案关闭';
+ test(`logic-cross-0141b3 ${label}仍记亲密、不判孕，重新开启不追判`,async t=>{
+  const {api,mk,go,say}=await host(t);
+  const c=mk(globalOff?'global-cycle-off':'profile-cycle-off');go(c);
+  api.updateSettings({cycleEnabled:!globalOff,weatherEnabled:false});
+  api.updateCycle(cycle('disabled-cycle',1,globalOff));
+  const ready=api.getState();
+  if(globalOff){assert.equal(ready.settings.cycleEnabled,false);assert.equal(ready.cycle.enabled,true);}
+  else {assert.equal(ready.settings.cycleEnabled,true);assert.equal(ready.cycle.enabled,false);}
+  let state=say(c,'我们做了爱。',true);
+  assert.equal(state.intimacy.days[DATE].story,1);
+  assert.equal(meta(c).intimacyRecords.length,1);
+  assert.deepEqual(meta(c).pregnancyAttempts ?? [],[]);
+  assert.equal(api.tryPregnancy().reason,'disabled');
+  if(globalOff)api.updateSettings({cycleEnabled:true});else api.updateCycle({enabled:true});
+  state=api.getState();
+  assert.equal(state.intimacy.days[DATE].story,1);
+  assert.deepEqual(meta(c).pregnancyAttempts ?? [],[],'打开周期不补判旧记录');
+  assert.equal(state.cycle.pregnancy.conceivedDate,null);
+  assert.equal(api.tryPregnancy().reason,'unjudged');
+ });
+}
+
+test('logic-cross-0141b3 关闭记录时本地仍判孕但不显示，智能请求不问也不收亲密字段',async t=>{
+ const {api,mk,go,say,prompts}=await host(t);
+ const c=mk('record-off');go(c);
+ api.updateSettings({intimacyRecord:false,cycleEnabled:true,smartEnabled:true,smartAutoEnabled:false,weatherEnabled:false});
+ api.updateCycle(cycle());
+ let state=say(c,'我们做了爱。',true);
+ assert.equal(state.intimacy.enabled,false);assert.deepEqual(state.intimacy.days,{});
+ assert.deepEqual(meta(c).intimacyRecords ?? [],[]);
+ assert.equal(meta(c).pregnancyAttempts.length,1);
+ assert.equal(meta(c).pregnancyAttempts[0].unrecorded,true);
+ assert.equal(meta(c).pregnancyAttempts[0].conceived,true,'仅本地判孕成功');
+ assert.equal(state.cycle.pregnancy.conceivedDate,DATE);
+ const result=await api.recognizeOnce();
+ assert.equal(prompts.length,1);assert.doesNotMatch(prompts[0],/intimacy/,'关闭记录不向模型询问亲密字段');
+ assert.equal(Object.hasOwn(result,'intimacy'),false,'模型桩即使多返回也不接收');
+ assert.equal(Object.hasOwn(meta(c).smart.at(-1),'intimacy'),false);
+ assert.equal(meta(c).pregnancyAttempts.length,1,'智能识别不另判一次');
+ api.updateSettings({intimacyRecord:true});state=api.getState();
+ assert.deepEqual(state.intimacy.days,{},'重新打开也不显示关闭期间的记录');
+ assert.deepEqual(meta(c).intimacyRecords ?? [],[]);
+ assert.equal(state.cycle.pregnancy.conceivedDate,DATE,'已有的本地判孕结果保留');
+});

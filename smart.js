@@ -1,4 +1,4 @@
-import { validDate, fingerprint, hasBirthdayEvidence } from './timeline.js?v=0.1.41-beta.2';
+import { validDate, fingerprint, hasBirthdayEvidence } from './timeline.js?v=0.1.41-beta.3';
 export const CUSTOM_PREFIX = 'ruchang-custom:';
 const OVERRIDE_CHAT_SOURCES=new Set(['openai','openrouter','custom','mistralai','groq','deepseek','xai','chutes','electronhub','nanogpt','aimlapi','moonshot','claude','makersuite']);
 const OVERRIDE_TEXT_TYPES=new Set(['generic','vllm','ollama','openrouter','featherless','togetherai','infermaticai','aphrodite','huggingface','dreamgen','mancer']);
@@ -45,6 +45,8 @@ function regionResults(value) {
         if(!item||typeof item!=='object')continue;
         const r={region:shortField(item.region),place:shortField(item.place),room:shortField(item.room),
             weather:shortField(item.weather)||null,temperature:temperatureField(item.temperature)};
+        // 模型把家里、卧室、被窝这类室内说法填成地区时，挪到场所，不当地区显示
+        if(r.region&&/家|卧室|被窝|床|房间|屋|室|厅|宿舍|寝|窝/.test(r.region)&&!/(?:省|市|城|州|郡|县|镇|村|岛|国|都|京|港|区|旗|盟)$/.test(r.region)){r.place||=r.region;r.region='';}
         const indoor=temperatureField(item.indoorTemperature);
         if(indoor!==null)r.indoorTemperature=indoor;
         if(!r.region&&!r.place&&!r.room&&!r.weather&&r.temperature===null&&indoor===null)continue;
@@ -65,7 +67,7 @@ function regionResults(value) {
 }
 // New regional results require current-scene evidence in the sent excerpt.
 function supportedRegions(regions,messages) {
-    const ignored=/回忆|回想|想起|曾经|从前|以前|往事|梦见|梦中|电话|通话|视频|短信|计划|打算|准备|明天|后天|将来|预计|预报|预测|示例|例如|假设|假如|如果|听说|据说|提到|谈到|聊起|新闻|报道|想去|可能|也许/;
+    const ignored=/回忆|回想|想起|曾经|从前|以前|往事|梦见|梦中|梦里|梦境|梦到|做梦|电话|通话|视频|短信|计划|打算|准备|明天|后天|将来|预计|预报|预测|示例|例如|假设|假如|如果|听说|据说|提到|谈到|聊起|新闻|报道|想去|可能|也许/;
     const clauses=messages.flatMap(m=>String(m.mes||'')
         .replace(/<!--[\s\S]*?-->|\x60{3}[\s\S]*?\x60{3}|~~~[\s\S]*?~~~/g,'')
         .replace(/<(GM变量|GM笔记|GM暗线|GM调度|NEXT|CAL|think|thinking|analysis|draft|character_card|world_info|lorebook|system|developer|examples?)(?:\s[^>]*)?>[\s\S]*?<\/\1\s*>/gi,'')

@@ -1,13 +1,13 @@
-import {deriveRegions,weatherRegionId} from './weather-regions.js?v=0.1.41-beta.2';
-export {weatherRegionId} from './weather-regions.js?v=0.1.41-beta.2';
-import {parseDate, parseSceneClock, messagesHash, validDate} from './timeline.js?v=0.1.41-beta.2';
-import {simulateWeather} from './weather.js?v=0.1.41-beta.2';
+import {deriveRegions,weatherRegionId} from './weather-regions.js?v=0.1.41-beta.3';
+export {weatherRegionId} from './weather-regions.js?v=0.1.41-beta.3';
+import {parseDate, parseSceneClock, messagesHash, validDate} from './timeline.js?v=0.1.41-beta.3';
+import {simulateWeather} from './weather.js?v=0.1.41-beta.3';
 
 const clean=v=>typeof v==='string' ? v.trim().slice(0,80) : '';
 const absent=/回忆|回想|想起|曾经|曾在|曾去|曾到|以前|从前|早年|当年|往事|梦见|梦中|做梦|计划|打算|准备(?:去|到|在|前往)|想去|(?:没有|并未|不|未曾|尚未|如果|假如)(?:在|到达|来到|抵达|去|前往)|将来|天气预报|预报|预计|预测|明天(?:去|到|会|要|见)|电话|视频通话|短信|出生|原籍|remembered|recalled|flashback|dream(?:ed|ing)?|planned|want to|born in|next (?:day|week)|tomorrow|phone|called|texted/i;
 const futureMarker=/明天|明日|后天|大后天|下周|下星期|下个月|下月|明年|以后(?=会|将|要|可能|也许|预计|大概|有可能)|^以后|未来|将来|tomorrow|the day after tomorrow|next (?:week|month|year)|in the future/i;
 function currentClauses(text) {
-    const output=[];let forecast=false,remote=false;
+    const output=[];let forecast=false,remote=false,dreaming=false;
     // NEXT and CAL are separate status sections, not the present scene.
     const current=String(text).replace(/<!--[\s\S]*?-->/g,'').replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g,'')
         .replace(/<(?:NEXT|CAL)(?:\s[^>]*)?>[\s\S]*?<\/(?:NEXT|CAL)\s*>/gi,'')
@@ -22,12 +22,15 @@ function currentClauses(text) {
     const parts=narration.split(/([。！？!?\n；;，,])/);
     for(let i=0;i<parts.length;i++) {
         const part=parts[i];
-        if(/^[。！？!?\n；;]$/.test(part)){forecast=false;remote=false;continue;}
+        if(/^[。！？!?\n；;]$/.test(part)){forecast=false;remote=false;dreaming=false;continue;}
         if(/^[，,]$/.test(part))continue;
         // 问句不是在描述眼前（“会下雨吗？”）
         if(/^[？?]$/.test(parts[i+1]||''))continue;
         if(/电话|视频通话|短信|phone|called|texted/i.test(part)){remote=true;continue;}
         if(remote)continue;
+        // 梦里的地点和天气不是人在现实里的位置（共梦卡：各自在家睡着、梦里相见），这一句后面的都不算
+        if(/梦里|梦中|梦境|梦见|梦到|做梦|入梦|梦乡|in (?:a|the|my|his|her) dream/i.test(part)){dreaming=true;continue;}
+        if(dreaming)continue;
         if(forecast&&/(?:现在|此刻|目前|今天|当下|次日|翌日|第二天|the next day)/i.test(part))forecast=false;
         if(forecast)continue;
         const at=part.search(futureMarker);const current=at<0?part:part.slice(0,at);
@@ -84,6 +87,9 @@ function tempOf(s) {
 function indoorOf(s) {const m=s.match(/(?:室内|屋里|房间内|房间里|indoors?|room temperature)[^\d+\-零下]{0,15}(零下|minus\s*)?([+-]?\d{1,2}(?:\.\d+)?)\s*(?:°\s*c|℃|摄氏度|度|celsius)/i);if(!m)return null;const n=Number(m[2])*(m[1]?-1:1);return n>=-90&&n<=60?n:null;}
 // Accept arbitrary fictional names only where the text marks a location field or
 // uses a structured scene line. Free prose must contain a bounded place form.
+// 室内、住处、床铺一类的说法（家中、汤圆家、卧室被窝、宿舍……）不能当地区；以省市州县等结尾的照常是地区
+const indoorLike=value=>/家|卧室|被窝|被子|床|房间|屋|室|厅|厨房|书房|浴室|卫生间|阳台|宿舍|寝|楼上|楼下|窝|里$|内$|中$/.test(value)
+    &&!/(?:省|市|城|州|郡|县|镇|村|岛|国|都|京|港|区|旗|盟)$/.test(value);
 function markedLocation(s) {
     const labelled=s.match(/(?:地点|位置|所在地)\s*[：:]\s*([^｜|\s，,。；;！!\]】]+)/)||s.match(/(?:^|[\s｜|>】])(?:地点|位置|所在地|所在|当前位置|当前地点)\s*[｜|]\s*([^｜|\s，,。；;！!\]】<]+)/);
     const now=/^\s*(?:NOW\s*[｜|：:]\s*)?\[?\s*(?:场景\s*[｜|：:]\s*)?/i;
@@ -124,6 +130,8 @@ function markedLocation(s) {
     const [region,...rest]=value.split(separators);
     // A venue is a place, not a city. Keep the full chain for display.
     if(venueEnd.test(region))return {region:'',place:value};
+    // 家里、卧室、被窝这类室内或住处说法不是地区：留作场所（只用于室温），地区按未知处理
+    if(indoorLike(region))return {region:'',place:value};
     if(rest.length && /(?:城|市|州|郡|镇|村|岛)$/.test(region)
         && rest.some(part=>/(?:城|市|州|郡|镇|村|岛)$/.test(part)))return null;
     if((value.match(cityPattern)||[]).length>1&&rest.length)return null;
@@ -230,7 +238,7 @@ const PROVINCES='内蒙古|新疆|西藏|宁夏|广西|黑龙江|吉林|辽宁|�
 const REGION_SUFFIX='(?:特别行政区|自治区|自治州|省|市|城|州|郡|县|镇|村|岛|旗|盟)';
 const REGION_END='(?=$|[\\s，,。；;、！!｜|]|的)';
 const NOT_DE='(?:(?!的)[\\u4e00-\\u9fa5])';
-const strongRegion=new RegExp(`(?:抵达|到达|来到|回到|位于|身处|地点[：:]\\s*)(${PROVINCES}|${NOT_DE}{1,8}${REGION_SUFFIX})${REGION_END}`);
+const strongRegion=new RegExp(`(?:抵达|到达|来到|回到|位于|身处|地点[：:]\\s*)(?:了)?(${PROVINCES}|${NOT_DE}{1,8}${REGION_SUFFIX})${REGION_END}`);
 const homeRegion=new RegExp(`在(${NOT_DE}{2,6}${REGION_SUFFIX})的(?:家|家中|公寓|住处|宅|府|宫|酒店|学校|公司|店)`);
 const bareRegion=new RegExp(`在(${PROVINCES}|${NOT_DE}{2,4}(?:自治区|市|城|县|镇|村|州|岛|旗|盟))(?=$|[\\s，,。；;、！!｜|])`);
 function fictionalRegion(s) {
