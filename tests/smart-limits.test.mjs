@@ -1,13 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {recognize,requestCustom,requestIntimacyBatch,smartFailureKind,testSmartConnection} from '../smart.js';
+import {recognize,requestCustom,smartFailureKind,testSmartConnection} from '../smart.js';
 
 const opts={enabled:true,smartEnabled:true};
 const messages=[{mes:'合成当前回复',is_user:false}];
-const items=[{index:4,text:'合成历史楼'}];
 const dailyReply='{"storyDate":null,"events":[]}';
-const batchReply='{"items":[{"index":4,"happened":false,"protection":"unknown","dream":false,"belongs":false}]}';
-const reply=prompt=>prompt.includes('你只做历史楼分类')?batchReply:dailyReply;
 const connection={url:'https://synthetic.example.test/v1',model:'base',key:'synthetic-key'};
 const customOpts={...opts,smartProfileId:'ruchang-custom:synthetic',smartModels:{'ruchang-custom:synthetic':'chosen'}};
 const savedOpts={...opts,smartProfileId:'saved',smartModels:{saved:'chosen'}};
@@ -29,13 +26,15 @@ function fakeClock(t){
 }
 
 // All routes are in-process stubs, including the independent fetch.
-test('三种请求用途在非 DS 各路线使用同一预算表，成功后清除唯一的定时器',async t=>{
- const clock=fakeClock(t),sent=[];
- const record=(route,prompt,maxTokens,model)=>{sent.push([route,maxTokens,model]);return reply(prompt);};
+test('识别和测试在非 DS 各路线使用各自预算，成功后清除唯一的定时器',async t=>{
+ const clock=fakeClock(t),sent=[],savedOptions=[];
+ const record=(route,_prompt,maxTokens,model)=>{sent.push([route,maxTokens,model]);return dailyReply;};
  const config={chat_completion_source:'openai',openai_model:'primary'};
  const context={mainApi:'openai',chatCompletionSettings:config,
   generateRaw:({prompt,responseLength,model})=>record('native',prompt,responseLength,model),
-  ConnectionManagerRequestService:{sendRequest:(id,prompt,maxTokens,options,override)=>record(id,prompt,maxTokens,override.model)},
+  ConnectionManagerRequestService:{sendRequest:(id,prompt,maxTokens,options,override)=>{
+   savedOptions.push(options);return {content:record(id,prompt,maxTokens,override.model),reasoning:''};
+  }},
   ChatCompletionService:{sendRequest:data=>record('chat',data.messages[0].content,data.max_tokens,data.model)},
  };
  const openai={createGenerationParameters:(settings,_model,_type,messages)=>{settings.openai_model='unused';return {model:'host-default',max_tokens:12,messages};}};
@@ -53,11 +52,16 @@ test('三种请求用途在非 DS 各路线使用同一预算表，成功后清�
  ];
  for(const [route,model,ctx,settings,custom,oa,profile] of routes){
   await recognize(ctx,settings,messages,custom,oa,profile);
-  await requestIntimacyBatch(ctx,settings,items,custom,oa,profile);
   assert.deepEqual(await testSmartConnection(ctx,settings,custom,oa,profile),{status:'ok'});
-  assert.deepEqual(sent.splice(0),[2048,4096,1024].map(tokens=>[route,tokens,model]));
-  assert.deepEqual(clock.scheduled.splice(0),[30_000,60_000,30_000]);
-  assert.equal(clock.cleared.splice(0).length,3);
+  assert.deepEqual(sent.splice(0),[2048,1024].map(tokens=>[route,tokens,model]));
+  if(route==='saved'){
+   const options=savedOptions.splice(0);
+   assert.deepEqual(options.map(option=>option.extractData),[true,true]);
+   for(const option of options){assert.equal(option.stream,false);assert.ok(option.signal instanceof AbortSignal);assert.equal(option.signal.aborted,false);}
+   assert.equal(new Set(options.map(option=>option.signal)).size,2);
+  }
+  assert.deepEqual(clock.scheduled.splice(0),[30_000,30_000]);
+  assert.equal(clock.cleared.splice(0).length,2);
   assert.equal(clock.active.size,0);
  }
  assert.equal(config.openai_model,'primary');
@@ -112,24 +116,20 @@ test('当前聊天补全的参数构造计入时限，构造迟到不能再发�
  assert.equal(builds,2);assert.equal(clock.cleared.length,2);
 });
 
-test('已存连接测试 30 秒释放忙状态，历史批次 60 秒；宿主迟到结果不解析',async t=>{
- const clock=fakeClock(t),history=deferred(),firstTest=deferred();let testCalls=0,batchCalls=0,lateReads=0;
- const context={generateRaw:()=>assert.fail('must not fall back'),ConnectionManagerRequestService:{sendRequest:(_id,prompt)=>{
-  if(prompt.includes('历史楼分类')){batchCalls++;return history.promise;}
-  return ++testCalls===1?firstTest.promise:dailyReply;
+test('已存连接测试 30 秒释放忙状态并 Abort，宿主迟到结果不解析',async t=>{
+ const clock=fakeClock(t),firstTest=deferred(),signals=[];let lateReads=0;
+ const context={generateRaw:()=>assert.fail('must not fall back'),ConnectionManagerRequestService:{sendRequest:(_id,_prompt,_tokens,{signal})=>{
+  signals.push(signal);return signals.length===1?firstTest.promise:{content:dailyReply,reasoning:''};
  }}};
- const overdueBatch=assert.rejects(requestIntimacyBatch(context,savedOpts,items,null,null,saved),isTimeout);
- const overdueTest=testSmartConnection(context,savedOpts,null,null,saved);
+ const overdue=testSmartConnection(context,savedOpts,null,null,saved);
  assert.deepEqual(await testSmartConnection(context,savedOpts,null,null,saved),{status:'busy'});
  clock.advance(30_000);
- assert.deepEqual(await overdueTest,{status:'failed',reason:'timeout'});
- assert.equal(clock.active.size,1);assert.equal(testCalls,1);assert.equal(batchCalls,1);
+ assert.deepEqual(await overdue,{status:'failed',reason:'timeout'});
+ assert.equal(signals.length,1);assert.equal(signals[0].aborted,true);assert.equal(clock.active.size,0);
  assert.deepEqual(await testSmartConnection(context,savedOpts,null,null,saved),{status:'ok'});
+ assert.equal(signals.length,2);assert.equal(signals[1].aborted,false);
  firstTest.resolve({get content(){lateReads++;return dailyReply;}});
- clock.advance(29_999);assert.equal(clock.active.size,1);
- clock.advance(1);await overdueBatch;
- history.resolve({get content(){lateReads++;return batchReply;}});
  await Promise.resolve();await Promise.resolve();
- assert.equal(lateReads,0);assert.equal(testCalls,2);assert.equal(batchCalls,1);
- assert.deepEqual(clock.scheduled,[60_000,30_000,30_000]);assert.equal(clock.cleared.length,3);assert.equal(clock.active.size,0);
+ assert.equal(lateReads,0);
+ assert.deepEqual(clock.scheduled,[30_000,30_000]);assert.equal(clock.cleared.length,2);assert.equal(clock.active.size,0);
 });

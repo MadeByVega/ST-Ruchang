@@ -6,25 +6,25 @@ const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 // id, latitude, January mean, July mean, wetness, wet season peak (day of year), aliases.
 const places = [
     ['seoul', 37.6, -2, 25, .48, 205, '首尔|汉城|Seoul'],
-    ['beijing', 39.9, -3, 27, .34, 205, '北京|Beijing|Peking'],
-    ['shanghai', 31.2, 5, 28, .53, 175, '上海|Shanghai'],
-    ['tokyo', 35.7, 5, 26, .51, 250, '东京|東京|Tokyo'],
+    ['beijing', 39.9, -3, 27, .34, 205, '北京|北京市|Beijing|Peking'],
+    ['shanghai', 31.2, 5, 28, .53, 175, '上海|上海市|Shanghai'],
+    ['tokyo', 35.7, 5, 26, .51, 250, '东京|東京|东京都|東京都|日本东京|日本東京|Tokyo'],
     ['london', 51.5, 5, 19, .59, 345, '伦敦|倫敦|London'],
     ['bangkok', 13.8, 27, 29, .65, 255, '曼谷|Bangkok'],
-    ['guangzhou', 23.1, 14, 29, .56, 165, '广州|廣州|Guangzhou|Canton'],
-    ['shenzhen', 22.5, 15, 29, .59, 175, '深圳|Shenzhen'],
+    ['guangzhou', 23.1, 14, 29, .56, 165, '广州|廣州|广州市|廣州市|广州府|廣州府|Guangzhou|Canton'],
+    ['shenzhen', 22.5, 15, 29, .59, 175, '深圳|深圳市|Shenzhen'],
     ['hongkong', 22.3, 16, 29, .58, 185, '香港|Hong Kong|Hongkong'],
-    ['taipei', 25, 16, 30, .62, 210, '台北|臺北|Taipei'],
-    ['chengdu', 30.7, 6, 26, .56, 210, '成都|Chengdu'],
-    ['chongqing', 29.6, 8, 29, .56, 185, '重庆|重慶|Chongqing'],
-    ['hangzhou', 30.3, 5, 29, .55, 175, '杭州|Hangzhou'],
-    ['nanjing', 32.1, 3, 28, .49, 185, '南京|Nanjing'],
-    ['wuhan', 30.6, 4, 29, .50, 180, '武汉|武漢|Wuhan'],
-    ['xian', 34.3, 0, 27, .38, 245, '西安|Xi’an|Xi\'an|Xian'],
-    ['harbin', 45.8, -18, 23, .36, 205, '哈尔滨|哈爾濱|Harbin'],
-    ['shenyang', 41.8, -11, 24, .39, 205, '沈阳|瀋陽|Shenyang'],
-    ['kunming', 25, 9, 20, .49, 205, '昆明|Kunming'],
-    ['lhasa', 29.7, -1, 16, .31, 205, '拉萨|拉薩|Lhasa'],
+    ['taipei', 25, 16, 30, .62, 210, '台北|臺北|台北市|臺北市|Taipei'],
+    ['chengdu', 30.7, 6, 26, .56, 210, '成都|成都市|成都府|Chengdu'],
+    ['chongqing', 29.6, 8, 29, .56, 185, '重庆|重慶|重庆市|重慶市|Chongqing'],
+    ['hangzhou', 30.3, 5, 29, .55, 175, '杭州|杭州市|杭州府|临安府|臨安府|Hangzhou'],
+    ['nanjing', 32.1, 3, 28, .49, 185, '南京|南京市|江宁府|江寧府|建康府|金陵|Nanjing'],
+    ['wuhan', 30.6, 4, 29, .50, 180, '武汉|武漢|武汉市|武漢市|Wuhan'],
+    ['xian', 34.3, 0, 27, .38, 245, '西安|西安市|西安府|京兆府|长安|長安|Xi’an|Xi\'an|Xian'],
+    ['harbin', 45.8, -18, 23, .36, 205, '哈尔滨|哈爾濱|哈尔滨市|哈爾濱市|Harbin'],
+    ['shenyang', 41.8, -11, 24, .39, 205, '沈阳|瀋陽|沈阳市|瀋陽市|Shenyang'],
+    ['kunming', 25, 9, 20, .49, 205, '昆明|昆明市|Kunming'],
+    ['lhasa', 29.7, -1, 16, .31, 205, '拉萨|拉薩|拉萨市|拉薩市|Lhasa'],
     ['sapporo', 43.1, -3, 22, .48, 245, '札幌|Sapporo'],
     ['osaka', 34.7, 6, 28, .50, 180, '大阪|Osaka'],
     ['singapore', 1.3, 27, 28, .75, 340, '新加坡|Singapore'],
@@ -61,24 +61,30 @@ const places = [
     ['northern-temperate', 40, 1, 26, .45, 205, '北半球温带|北半球溫帶|northern temperate'],
 ];
 
-const aliases = places.flatMap(p => p[6].split('|').map(name => ({name: name.toLowerCase(), profile: p})))
-    .sort((a, b) => b.name.length - a.name.length);
+// Borrow an existing seasonal model, not historical observations. Keep the
+// outdoor seed separate for different cities that share the same model.
+const borrowedPlaces = [
+    ['central-cn', 'xian', '河南|河南省|中原'],
+    ['kaifeng', 'xian', '开封|開封|开封市|開封市|开封府|開封府|东京开封府|東京開封府|汴京|汴梁|汴州|Kaifeng'],
+    ['ruzhou', 'xian', '汝州|汝州市'],
+    ['huaiyang', 'xian', '陈州|陳州|淮阳|淮陽|淮阳区|淮陽區'],
+    ['luoyang', 'xian', '洛阳|洛陽|洛阳市|洛陽市|河南府|西京河南府'],
+    ['zhenjiang', 'nanjing', '润州|潤州|润州区|潤州區|镇江|鎮江|镇江市|鎮江市|镇江府|鎮江府'],
+    ['yangzhou', 'nanjing', '扬州|揚州|扬州市|揚州市|扬州府|揚州府'],
+    ['poyang', 'wuhan', '饶州|饒州|饶州府|饒州府|鄱阳|鄱陽|鄱阳县|鄱陽縣'],
+    ['jiaxing', 'jiangnan', '嘉兴|嘉興|嘉兴市|嘉興市|嘉兴府|嘉興府'],
+    ['ningbo', 'hangzhou', '明州|宁波|寧波|宁波市|寧波市|宁波府|寧波府'],
+    ['jingzhou', 'wuhan', '江陵|江陵县|江陵縣|江陵府|荆州|荊州|荆州市|荊州市|荆州府|荊州府'],
+    ['xuancheng', 'jiangnan', '宣州|宣州区|宣州區|宣城|宣城市|宁国府|寧國府'],
+    ['suzhou', 'jiangnan', '苏州|蘇州|苏州市|蘇州市|苏州府|蘇州府|平江府|姑苏|姑蘇'],
+].map(([id, from, names]) => {
+    const [, latitude, jan, jul, wet, peak] = places.find(p => p[0] === from);
+    return [id, latitude, jan, jul, wet, peak, names];
+});
 
-function findPlace(location) {
-    // A room does not establish the outdoor climate. Prefer the specific place over its region.
-    for (const value of [location?.place, location?.region]) {
-        if (typeof value !== 'string') continue;
-        const s = value.toLowerCase();
-        for (const {name, profile} of aliases) {
-            const i = s.indexOf(name);
-            if (i < 0) continue;
-            // Avoid matching English names inside unrelated words.
-            if (/^[a-z]/i.test(name) && ((i > 0 && /[a-z]/i.test(s[i - 1])) || /[a-z]/i.test(s[i + name.length] || ''))) continue;
-            return profile;
-        }
-    }
-    return null;
-}
+const aliases = new Map([...places, ...borrowedPlaces].flatMap(p => p[6].split('|').map(name => [name.toLowerCase(), p])));
+const placeName = value => typeof value === 'string' ? value.trim().normalize('NFKC').toLowerCase() : '';
+const findPlace = name => aliases.get(placeName(name));
 
 function hash(s) {
     let h = 2166136261;
@@ -176,32 +182,38 @@ function possible(b) { return b[0] <= b[1]; }
 
 // Temperature and weather are local to the city, not the person, room or specific venue.
 // A manually selected climate also works for a fictional or unknown location.
-export function simulateWeather({date=null, time=null, location=null, seed='', weather=null, temperature=null, climate=null, fallbackClimate=null, estimate=false} = {}) {
+// Only callers that distinguish an observed reading from a manual override opt in to its range.
+export function simulateWeather({date=null, time=null, location=null, seed='', weather=null, temperature=null, climate=null, fallbackClimate=null, estimate=false, observedRange=false} = {}) {
     const explicitWeather = typeof weather === 'string' && weather.trim() ? weather : null;
     const explicitTemp = typeof temperature === 'number' && Number.isFinite(temperature) ? temperature : null;
     const result = {weather:explicitWeather, temperature:explicitTemp, temperatureMin:null, temperatureMax:null,
         simulated:{weather:false, temperature:false}};
     const day = parseDay(date);
     if (day === null) return result;
-    const place = findPlace(location);
+    // The region is already extracted. An exact place name is a legacy fallback, not a room match.
+    const region = placeName(location?.region);
+    const place = aliases.get(region) || findPlace(location?.place);
     const selectedKind = climate?.type || 'auto';
-    const kind = selectedKind==='auto'&&!place&&location?.region&&presets[fallbackClimate] ? fallbackClimate :
-        selectedKind==='auto'&&!place&&estimate ? 'temperate' : selectedKind;
-    const preset = presets[kind];
+    const autoUnknown = selectedKind === 'auto' && !place;
+    const fallback = autoUnknown && region && Object.hasOwn(presets, fallbackClimate) ? fallbackClimate : null;
+    const reference = autoUnknown && region && !fallback ? findPlace(location?.climateReference) : null;
+    const source = place || reference;
+    const kind = fallback || (autoUnknown && !reference && estimate ? 'temperate' : selectedKind);
+    const preset = Object.hasOwn(presets, kind) ? presets[kind] : null;
     const custom = kind === 'custom' && Number.isFinite(climate?.min) && Number.isFinite(climate?.max)
         && climate.min >= -90 && climate.max <= 60 && climate.min <= climate.max;
-    if (!place && !preset && !custom) return result;
+    if (!source && !preset && !custom) return result;
     if (kind !== 'auto' && !preset && !custom) return result;
 
-    const profile = preset || (place && [place[2], place[3], place[4], place[5]]);
+    const profile = preset || (source && [source[2], source[3], source[4], source[5]]);
     const min = custom ? climate.min : -90, max = custom ? climate.max : 60;
     // Custom limits describe the full outdoor temperature range, including the daily cycle.
-    const southern = Boolean(place && place[1] < 0);
+    const southern = Boolean(source && source[1] < 0);
     const jan = custom ? min + (max-min)*(southern ? .88 : .12) : preset && southern ? profile[1] : profile[0];
     const jul = custom ? min + (max-min)*(southern ? .12 : .88) : preset && southern ? profile[0] : profile[1];
     const wet = custom ? .48 : profile[2];
     const peak = custom ? (southern ? 23 : 205) : preset && southern ? 23 : profile[3];
-    // A move between unnamed venues is not a change of outdoor region.
+    // Neither a move between venues nor a borrowed model changes the region's seed.
     const cityKey = place?.[0] || String(location?.region || 'fictional').trim().toLowerCase();
     const key = `${String(seed)}|${cityKey}|${kind}`;
     const hour = hourOf(time);
@@ -230,6 +242,21 @@ export function simulateWeather({date=null, time=null, location=null, seed='', w
         return value;
     };
     const rounded = value => clamp(Math.round(value * 10) / 10, min, max);
+    const setObservedRange = type => {
+        if (!observedRange || explicitTemp === null) return;
+        const [limitLow, limitHigh] = intersect([min,max], bounds(type));
+        if (limitLow >= limitHigh || explicitTemp < limitLow || explicitTemp > limitHigh) return;
+        const [low, high] = dailyTemperatureBounds(key, day, yearStart, jan, jul);
+        // Move the day's range just enough to cover the reading without widening it.
+        const width = Math.min(high - low, limitHigh - limitLow);
+        const start = clamp(low + (explicitTemp - clamp(explicitTemp, low, high)), limitLow, limitHigh - width);
+        const rangeLow = Math.min(explicitTemp, clamp(rounded(start), limitLow, limitHigh));
+        const rangeHigh = Math.max(explicitTemp, clamp(rounded(start + width), limitLow, limitHigh));
+        if (rangeLow < rangeHigh) {
+            result.temperatureMin = rangeLow;
+            result.temperatureMax = rangeHigh;
+        }
+    };
     if (explicitTemp === null) {
         temp = rounded(constrain(temp));
         result.temperature = temp;
@@ -238,7 +265,10 @@ export function simulateWeather({date=null, time=null, location=null, seed='', w
         result.temperatureMax = rounded(constrain(high));
         result.simulated.temperature = true;
     }
-    if (explicitWeather) return result;
+    if (explicitWeather) {
+        setObservedRange(explicitType);
+        return result;
+    }
 
     // Sample the weather system once per story day. Only the thermometer follows
     // the clock. Use the same daily range for rain/snow decisions at every hour.
@@ -262,6 +292,8 @@ export function simulateWeather({date=null, time=null, location=null, seed='', w
         for (const field of ['temperature','temperatureMin','temperatureMax']) {
             result[field] = clamp(result[field], ...limits);
         }
+    } else {
+        setObservedRange(chosen);
     }
     result.weather = labels[chosen];
     result.simulated.weather = true;

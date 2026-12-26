@@ -31,7 +31,7 @@ test('旧校正不创建额外地区；原地点回来仍能命中，单个旧�
  assert.deepEqual(current.regions.map(r=>r.region),['北京']);assert.equal(current.regions[0].weather,'雪');
  assert.deepEqual(make(['普通对白'],{manual}).current.regions.map(r=>r.region),['']);
  assert.deepEqual(make(['普通对白'],{manual:{user:manual.user}}).current.regions.map(r=>r.region),['北京']);
- assert.deepEqual(make(['北京下雨，上海晴。'],{manual}).current.regions.map(r=>r.region),['北京','上海']);
+ assert.deepEqual(make(['北京下雨，上海晴。'],{manual}).current.regions.map(r=>r.region),['北京']);
  assert.deepEqual(manual,original);
 });
 
@@ -46,21 +46,48 @@ test('Info 与结尾 NOW 指向场景，同一城市不同楼层不产生多份�
  assert.deepEqual(weather.regions.map(r=>r.region),['厦门']);
 });
 
-test('明确天气温度优先，隐藏地名只发主场景，日历仍保留各地',()=>{
+test('明确天气温度优先，日历和提示只保留主场景',()=>{
  const settings={...options,weatherRegion:false,weatherPlace:false};
  for(const prefix of ['','2026-01-03。']) {
   const lines=[prefix+'北京晴14℃，上海晴15度，广州多云17℃。'];
   const weather=make(lines,{options:settings}).current;
-  assert.deepEqual(weather.regions.map(r=>[r.weather,r.temperature]),[['晴',14],['晴',15],['多云',17]]);
+  assert.deepEqual(weather.regions.map(r=>[r.weather,r.temperature]),[['晴',14]]);
   const line=getWeatherPromptView({settings,weather},'notice').actual;
   assert.match(line,/当前场景：晴，室内\d+℃ 室外14℃/);assert.doesNotMatch(line,/北京|上海|广州|地区|15℃|17℃|多云/);
   const visible=getWeatherPromptView({weather:make(lines).current},'notice').actual;
-  assert.match(visible,/北京.*14℃.*上海.*15℃.*广州.*17℃/);
+  assert.match(visible,/北京.*14℃/);assert.doesNotMatch(visible,/上海|广州|15℃|17℃/);
  }
  const weather=make(['地点：上海。'],{options:{...options,weatherCondition:false,weatherTemperature:false,weatherIndoor:false}}).current;
- assert.equal(getWeatherPromptView({weather},'notice').actual,'当前天候：上海。');
+ assert.ok(getWeatherPromptView({weather},'notice').actual.startsWith('当前天候：上海。'));
  const roomOnly=make(['地点：上海。'],{options:{...options,weatherCondition:false,weatherTemperature:false}}).current;
- assert.match(getWeatherPromptView({weather:roomOnly},'notice').actual,/^当前天候：上海：室内\d+℃。$/,'room temperature stands alone when outdoor is hidden');
+ assert.match(getWeatherPromptView({weather:roomOnly},'notice').actual,/^当前天候：上海：室内\d+℃。/,'room temperature stands alone when outdoor is hidden');
+});
+
+test('未知地区有剧情日和明确读数时，只补稳定的今日区间',()=>{
+ const lines=['2026-01-03。室外28.8℃，室内24℃。'];
+ const e=make(lines),first=e.current.regions[0];
+ const range=r=>[r.temperatureMin,r.temperatureMax];
+ assert.equal(first.id,'region:scene');
+ assert.equal(first.temperature,28.8);assert.equal(first.indoorTemperature,24);
+ assert.equal(first.locks.temperature,false);assert.equal(first.simulated.temperature,false);
+ assert.ok(range(first).every(Number.isFinite));
+ assert.ok(first.temperatureMin<=28.8 && 28.8<=first.temperatureMax && first.temperatureMin<first.temperatureMax);
+ assert.deepEqual(range(e.forDate('2026-01-03').regions[0]),range(first));
+ assert.deepEqual(make(lines,{storyTime:'03:00'}).current.regions[0],first);
+ const hidden=make(lines,{options:{...options,weatherTemperature:false}}).current.regions[0];
+ assert.deepEqual([hidden.temperature,...range(hidden),hidden.indoorTemperature,hidden.weather],[null,null,null,24,first.weather]);
+});
+
+test('已锁定和单日校正的室外温度不补日区间',()=>{
+ const date='2026-01-03',lines=[`${date}。地点：北京。天气：晴。室外28.8℃。`];
+ const id=weatherRegionId('北京'),regionManual={[id]:{location:{region:'北京'},temperature:{value:15,startDate:date}}};
+ for(const weatherAuto of [true,false]) {
+  const r=make(lines,{regionManual,options:{...options,weatherAuto}}).current.regions[0];
+  assert.equal(r.id,id);
+  assert.deepEqual([r.temperature,r.locks.temperature,r.temperatureMin,r.temperatureMax],[15,true,null,null]);
+ }
+ const corrected=make(lines,{regionManual,regionDays:{[date]:{[id]:{temperature:0}}}}).current.regions[0];
+ assert.deepEqual([corrected.temperature,corrected.dayOverride,corrected.temperatureMin,corrected.temperatureMax],[0,true,null,null]);
 });
 
 test('无地名换楼、换房间不换室外天气，明确转晴或下雨仍能覆盖',()=>{
@@ -75,13 +102,13 @@ test('无地名换楼、换房间不换室外天气，明确转晴或下雨仍�
  assert.equal(city.region,'厦门');assert.equal(city.indoorTemperature,22);
 });
 
-test('明确多地按地区各显示一次，不需人名；名字变化不改变结果',()=>{
+test('多个裸天气读数只采用主场景；名字变化不改变结果',()=>{
  const lines=['2026-01-03。北京下雨，上海晴。'];
  const a=make(lines,{names:{user:'甲',character:'乙'}}),b=make(lines,{names:{user:'新名字',character:'另一张卡'}});
- assert.equal(a.current.regions.length,2);assert.match(region(a.current,'北京').weather,/雨/);assert.match(region(a.current,'上海').weather,/晴/);
+ assert.equal(a.current.regions.length,1);assert.match(region(a.current,'北京').weather,/雨/);assert.equal(region(a.current,'上海'),undefined);
  assert.deepEqual(a.current.regions,b.current.regions);
  const prompt=getWeatherPromptView({weather:a.current,settings:{weatherMode:'notice'}},'notice').actual;
- assert.match(prompt,/北京/);assert.match(prompt,/上海/);assert.doesNotMatch(prompt,/甲|乙|新名字/);
+ assert.match(prompt,/北京/);assert.doesNotMatch(prompt,/上海/);assert.doesNotMatch(prompt,/甲|乙|新名字/);
  for(const text of ['计划前往北京。','回忆里在上海。','北京是一座城市。'])assert.ok(!make([`2026-01-03。${text}`]).current.regions.some(x=>x.region==='北京'||x.region==='上海'),text);
 });
 

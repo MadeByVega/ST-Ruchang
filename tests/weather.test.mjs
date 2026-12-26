@@ -58,6 +58,68 @@ test('城市别名、热带与温带、古风地域有合理差异', () => {
     assert.deepEqual(sim({location:{place:'东京'}}), sim({location:{place:'Tokyo'}}));
 });
 
+test('古代州府整名匹配，同一城市的古今名称共用模拟', () => {
+    for (const [historical, modern] of [
+        ['汝州','汝州市'], ['润州','镇江'], ['陈州','淮阳'], ['饶州','鄱阳'], ['开封府','开封'],
+        ['广州府','广州'], ['扬州府','扬州'], ['嘉兴府','嘉兴'], ['明州','宁波'], ['江陵府','荆州'],
+        ['宣州','宣城'], ['平江府','苏州'], ['临安府','杭州'], ['成都府','成都'],
+    ]) {
+        const ancient = sim({location:{region:historical}});
+        assert.deepEqual(ancient.simulated, {weather:true, temperature:true}, historical);
+        assert.deepEqual(ancient, sim({location:{region:modern}}), historical);
+    }
+    const kaifeng = sim({location:{region:'开封府'}});
+    const tokyo = sim({location:{region:'东京'}});
+    assert.deepEqual(sim({location:{region:' 东京开封府 ',place:'东京'}}), kaifeng);
+    assert.deepEqual(sim({location:{region:'東京開封府'}}), kaifeng);
+    assert.deepEqual(tokyo, sim({location:{region:'Tokyo'}}));
+    assert.notDeepEqual(kaifeng, tokyo);
+    for (const region of ['赵府','汝州侯府','明州王府','东京别府','开封府邸','成都府衙']) {
+        assert.deepEqual(sim({location:{region}}).simulated, {weather:false, temperature:false}, region);
+    }
+    assert.deepEqual(sim({location:{region:'东京',place:'开封府邸'}}), tokyo);
+});
+
+test('河南、中原和开封有四季温差，借用同一模型的不同城市仍有自己的模拟', () => {
+    const at = (region, date) => sim({date, location:{region}, weather:'晴'});
+    const dates = ['1037-01-15','1037-04-15','1037-07-15','1037-10-15'];
+    for (const region of ['河南','中原','开封府']) {
+        const [winter, spring, summer, fall] = dates.map(date => at(region, date).temperature);
+        assert.ok(summer - winter > 15, region);
+        assert.ok(winter < spring && spring < summer, region);
+        assert.ok(winter < fall && fall < summer, region);
+    }
+    assert.deepEqual(dates.map(date => at('河南省', date)), dates.map(date => at('中原', date)));
+    assert.notDeepEqual(dates.map(date => at('润州', date)), dates.map(date => at('扬州', date)));
+});
+
+test('仅未知地区借用气候参考，保留地区种子，显式气候和明确读数优先', () => {
+    const location = {region:'星河城', climateReference:'河南'};
+    const dates = ['1037-01-15','1037-07-15'];
+    const borrowed = dates.map(date => sim({date,location,weather:'晴'}));
+    assert.ok(borrowed.every(r => r.simulated.temperature));
+    assert.ok(borrowed[1].temperature - borrowed[0].temperature > 15);
+    const at = (region, climateReference) => dates.map(date => sim({date,location:{region,climateReference},weather:'晴'}));
+    assert.deepEqual(at('星河城','中原'), borrowed);
+    assert.notDeepEqual(at('星河城','广州'), borrowed);
+    assert.notDeepEqual(at('河南'), borrowed);
+    assert.notDeepEqual(at('云河城','河南'), borrowed);
+    assert.deepEqual(at('开封府','广州'), at('开封府'));
+    assert.deepEqual(sim({location:{region:'星河城',climateReference:'河南侯府'}}).simulated, {weather:false, temperature:false});
+    assert.deepEqual(sim({location,estimate:true}), sim({location}));
+    for (const overrides of [
+        {fallbackClimate:'hot',estimate:true},
+        {fallbackClimate:'hot',climate:{type:'cold'}},
+        {fallbackClimate:'hot',climate:{type:'custom',min:-12,max:-3,weatherTypes:['snow']}},
+    ]) {
+        assert.deepEqual(sim({location,...overrides}), sim({location:{region:location.region},...overrides}));
+    }
+    assert.ok(sim({location,fallbackClimate:'hot'}).temperature > 20);
+    assert.deepEqual(sim({location,weather:'小雨',temperature:12}), {
+        weather:'小雨', temperature:12, temperatureMin:null, temperatureMax:null, simulated:{weather:false, temperature:false},
+    });
+});
+
 test('未知或非法日期和未知地点不编造；明确值保留', () => {
     const empty = {weather:null, temperature:null, temperatureMin:null, temperatureMax:null, simulated:{weather:false, temperature:false}};
     for (const patch of [{date:null}, {date:'2026-02-30'}, {location:{place:'未命名城堡'}}, {location:{room:'首尔'}}]) {
@@ -101,6 +163,34 @@ test('日内温差稳定覆盖当前温度，手动温度不推造范围', () =>
     assert.equal(sim({temperature:12}).temperatureMin, null);
     assert.equal(sim({temperature:12}).temperatureMax, null);
     assert.equal(sim({location:{place:'未知城'}}).temperatureMin, null);
+});
+
+test('明确室外读数只补稳定的日区间，沿用当天温差', () => {
+    const temperature = 28.85;
+    const original = sim({temperature});
+    const at = time => sim({time, temperature, observedRange:true});
+    const {temperatureMin, temperatureMax} = at(null);
+    assert.ok(Number.isFinite(temperatureMin) && Number.isFinite(temperatureMax));
+    assert.ok(temperatureMin <= temperature && temperature <= temperatureMax);
+    const baseline = sim({weather:'晴'});
+    const dailySwing = baseline.temperatureMax - baseline.temperatureMin;
+    assert.ok(Math.abs((temperatureMax - temperatureMin) - dailySwing) < .2);
+    for (const time of [null, '03:00', '15:00', '21:00']) {
+        assert.deepEqual(at(time), {...original, temperatureMin, temperatureMax});
+    }
+});
+
+test('明确读数的日区间受气候和天气限制，有冲突时保持原值', () => {
+    const climate = {type:'custom', min:-8, max:2};
+    const wet = sim({climate, weather:'小雨', temperature:.9, observedRange:true});
+    assert.equal(wet.temperature, .9);
+    assert.equal(wet.weather, '小雨');
+    assert.ok(.1 <= wet.temperatureMin && wet.temperatureMin <= .9);
+    assert.ok(.9 <= wet.temperatureMax && wet.temperatureMax <= 2);
+    for (const patch of [{climate, temperature:28.8}, {weather:'雪', temperature:30},
+        {date:null, temperature:28.8}, {location:{place:'未知城'}, temperature:28.8}]) {
+        assert.deepEqual(sim({...patch, observedRange:true}), sim(patch));
+    }
 });
 
 test('自定义气候和明确天气限制日内范围', () => {

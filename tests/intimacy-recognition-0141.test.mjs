@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {intimacyEvent,isPregnancyOpportunity} from '../cycle.js';
+import {DEFAULT_INTIMACY_WORDS,intimacyEvent,intimacyOf,intimacyWordsOf,isPregnancyOpportunity} from '../cycle.js';
 import {recognize,parseSmartResult} from '../smart.js';
 
 test('0.1.41 本地识别：问号、标签、否定都只看那一句；思考、代码、示例、引用块、回忆段落整段不算',()=>{
@@ -183,4 +183,76 @@ test('0.1.41-beta.2 明写没有内射算措施：未/没有/没/并未/不内�
  assert.equal(intimacyEvent('如果我们发生了关系，没有内射。'),null);
  assert.deepEqual(intimacyEvent('我们做了爱，他戴了套。'),{protection:true});
  assert.deepEqual(intimacyEvent('我们做了爱。'),{protection:null});
+});
+
+test('本地新语境：长句里有明确动作与双方，或交合处紧邻动作，才算',()=>{
+ const long=`${'墙上的钟走得很慢，窗外还下着雨，'.repeat(10)}你们的交合处随着一下一下的抽送而起伏，雨声渐渐小了。`;
+ assert.ok(long.length>100);
+ for(const text of [long,'你们交合处还连在一起，随后又反复抽插了两下。','你们的交合处仍在律动。',
+  '你们依旧紧贴，交合处随着他一次次的抽送而起伏。','我与她交合了两次。','他顶入了你的体内。',
+  '风把窗帘掀起，他在你的体内缓缓抽插着。']) {
+  assert.deepEqual(intimacyEvent(text),{protection:null},text);
+ }
+ assert.deepEqual(intimacyEvent('你和他交合了，未内射。'),{protection:true});
+ assert.deepEqual(intimacyEvent('我们做了爱，乙蓝向小甲没内射。'),{protection:true});
+ for(const text of ['他在你的体内射了。','他在我体内射精了。','他把精液射进了你的体内。','她对我内射了。']) {
+  assert.deepEqual(intimacyEvent(text),{protection:false},text);
+ }
+ assert.deepEqual(intimacyEvent('你们交合了，他戴了套。灯光投射在了里面。'),{protection:true});
+ assert.deepEqual(intimacyEvent('他在我体内抽送了几下。套套破了。'),{protection:false});
+});
+
+test('本地新语境：射击、照明、口部、余痕、高潮、回忆和否定不触发',()=>{
+ for(const text of ['射。','你们射了。','他射进你的体内。','投射在了里面。','阳光从窗户射进房间。',
+  '你们看着光线折射、反射，再照射到墙上。','他端起枪向你射击。','他把精液射进你的嘴里。',
+  '他把精液射进你的口腔深处。','你看到精液的痕迹。','他射精了，你只站在门口。','你们达到了高潮。',
+  '你们的交合处留有精液。','他们聊过交合处，你见到水面深处的律动。','你们把闩顶入孔中。',
+  '你们的交合处紧贴。随后又抽送了两下。','你们只站在门边，交合处随着抽送起伏。','想起当年他在你体内抽插的情形。',
+  '回忆里，窗外雨声很大。你们交合了。','我没和他交合。','他没有在你体内射精。',
+  '他在你体内射了么？','要是你们交合了，后面再说。','她看见，他在我体内抽插。',
+  '“他顶入了你的体内。”','<blockquote>你们交合了。</blockquote>']) {
+  assert.equal(intimacyEvent(text),null,text);
+  assert.equal(isPregnancyOpportunity(text),false,text);
+ }
+});
+
+test('本地新语境：明确梦境受当前卡开关控制；醒来后的实事单独判断',()=>{
+ for(const text of ['梦里，他在你体内抽送了几下。','【梦境】\n你们的交合处紧贴，仍然连在一起。\n他在你的体内缓缓抽插。',
+  '梦里，窗外在下雨。随后你们交合了。','我做了一个梦。\n你们交合了。','你们在梦里交合了。']) {
+  assert.equal(intimacyEvent(text),null,text);
+  assert.deepEqual(intimacyEvent(text,[],true,{dream:true}),{protection:null,dream:true},text);
+ }
+ assert.equal(intimacyEvent('梦里你们达到了高潮，醒来时只有精液的痕迹。',[],true,{dream:true}),null);
+ assert.deepEqual(intimacyEvent('梦里你们交合了。醒来后他在你体内抽送了几下。'),{protection:null});
+ assert.deepEqual(intimacyEvent('我做了一个梦。\n我从梦中醒来。\n他在我体内抽送了几下。'),{protection:null});
+});
+
+test('本地先取完整正文，再限可见字数；草稿、状态、引用里的伪正文不算',()=>{
+ const draft=`<thinking>${'占位草稿。'.repeat(4100)}<content>我们做了爱，他内射了。</content></thinking>`;
+ const prose='屋里很安静。'.repeat(600);
+ const tail='你们的交合处紧贴，随后他又抽送了两下。';
+ const raw=`${draft}<status>我们做了爱，他内射了。</status><content class="body">${prose}${tail}</content>`;
+ assert.ok(raw.length>20000);
+ assert.deepEqual(intimacyEvent(raw),{protection:null});
+ for(const text of [`${draft}<content>${prose}</content>我们做了爱。`,
+  '<content><草稿>我们做了爱。</草稿>屋里很安静。<mise-en-scene>你们交合了。</mise-en-scene></content>',
+  '<草稿>我们做了爱。</草稿>屋里很安静。<状态栏>你们交合了。</状态栏>',
+  '状态栏｜你们交合了。','> <content>你们交合了。</content>','“<content>你们交合了。</content>”']) {
+  assert.equal(intimacyEvent(text),null,text.slice(0,80));
+ }
+ assert.ok(intimacyEvent('<content>窗外还下着雨。</content><content>你们交合了。</content>'));
+});
+
+test('补充词兼容中英文逗号和换行；旧默认名单与旧清单仍只按原字面认',()=>{
+ assert.deepEqual(intimacyWordsOf('一夜缠绵，射,共赴云雨\r\n一夜缠绵、爱'),['一夜缠绵','射','共赴云雨']);
+ assert.deepEqual(intimacyOf({intimacyWords:'一夜缠绵，射\n共赴云雨'}),{builtin:true,words:['一夜缠绵','射','共赴云雨']});
+ assert.deepEqual(DEFAULT_INTIMACY_WORDS,['我们发生了关系','我们发生了性关系','我们做了爱','我们做爱了','我们进行了性行为']);
+ const old=intimacyOf({intimacyList:[...DEFAULT_INTIMACY_WORDS,'一夜缠绵'],intimacyWords:['共赴云雨']});
+ assert.deepEqual(old,{builtin:false,words:[...DEFAULT_INTIMACY_WORDS,'一夜缠绵']});
+ for(const text of ['我们做了爱。','他们一夜缠绵。'])assert.ok(intimacyEvent(text,old.words,old.builtin),text);
+ for(const text of ['我和他交合了。','他在我体内射了。','两人共赴云雨。'])assert.equal(intimacyEvent(text,old.words,old.builtin),null,text);
+ for(const text of ['你们射了。','你们看光线投射在地上。','他把精液射进你的嘴里。','你们交合了。']){
+  assert.equal(intimacyEvent(text,['射'],false),null,text);
+ }
+ assert.deepEqual(intimacyEvent('他在我体内射了。',['射'],false),{protection:false});
 });

@@ -142,7 +142,7 @@ function makeApi(initial = defaultState()) {
 }
 const tick = () => new Promise(r => setTimeout(r, 0));
 // 提示词模板编辑框（不含阶段描述与设置页那条共同叙事提示）
-const promptAreas = root => root.findAll(n => n.tagName === 'TEXTAREA' && n.attributes['aria-label'] !== '阶段描述' && n.attributes['aria-label'] !== '共同叙事提示' && n.attributes['aria-label'] !== '亲密行为补充识别词（开启智能识别后无需添加）');
+const promptAreas = root => root.findAll(n => n.tagName === 'TEXTAREA' && n.attributes['aria-label'] !== '阶段描述' && n.attributes['aria-label'] !== '共同叙事提示' && n.attributes['aria-label'] !== '补充识别词');
 const byText = (root, text) => root.findAll(n => n.tagName === 'BUTTON' && n.textContent === text)[0];
 const hasCls = (n, c) => (' ' + n.className + ' ').includes(' ' + c + ' ');
 const overlays = doc => doc.body.children.filter(n => hasCls(n, 'rc-overlay'));
@@ -2071,12 +2071,12 @@ test('current profile: weather merges people at the same place with the same wea
     t2.ui.destroy();
 });
 
-test('ui.js imports cycle.js, smart.js and weather-context.js with the 0.1.41-beta.9 cache key', async () => {
+test('ui.js imports cycle.js, smart.js and weather-context.js with the 0.1.41-beta.10 cache key', async () => {
     const { readFile } = await import('node:fs/promises');
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
-    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.41-beta\.9'/);
-    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.41-beta\.9'/);
-    assert.match(src, /from '\.\/smart\.js\?v=0\.1\.41-beta\.9'/);
+    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.41-beta\.10'/);
+    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.41-beta\.10'/);
+    assert.match(src, /from '\.\/smart\.js\?v=0\.1\.41-beta\.10'/);
     assert.doesNotMatch(src, /\?v=0\.1\.(?:[6-9]|1[0123456])'/);
 });
 
@@ -3403,12 +3403,16 @@ test('0.1.41-beta.2 补充识别词: lives in 高级设置, empty by default, ad
     assert.equal(byAria(overlays(doc)[0], '算作发生了关系的说法'), undefined, 'gone from the pregnancy card');
     assert.doesNotMatch(overlays(doc)[0].textContent, /算作发生了关系的说法/);
     ui.open('settings');
-    assert.equal(byAria(overlays(doc)[0], '亲密行为补充识别词（开启智能识别后无需添加）'), undefined, '0.1.41-beta.4: no longer at the bottom of settings');
+    assert.equal(byAria(overlays(doc)[0], '补充识别词'), undefined, '0.1.41-beta.4: no longer at the bottom of settings');
     ui.open('calendar');
     let ov = overlays(doc)[0];
-    const box = () => byAria(overlays(doc)[0], '亲密行为补充识别词（开启智能识别后无需添加）');
+    const box = () => byAria(overlays(doc)[0], '补充识别词');
     assert.ok(specialFold(doc) && specialFold(doc).contains(box()), 'in 特殊场景与识别词 inside 亲密记录');
     assert.equal(box().value, '', 'empty by default, no built-in phrases prefilled');
+    assert.equal(box().getAttribute('rows'), '1');
+    box().value = '共赴巫山,一夜缠绵，巫山云雨'; box().dispatch('change'); await tick();
+    assert.deepEqual(api.calls.at(-1)[1].pregnancy.intimacyWords, ['共赴巫山','一夜缠绵','巫山云雨']);
+    assert.equal(box().value, '共赴巫山，一夜缠绵，巫山云雨');
     box().value = '一夜缠绵\n我们做了爱'; box().dispatch('change');
     await tick();
     let p = api.calls.at(-1)[1].pregnancy;
@@ -3475,7 +3479,7 @@ test('weather draft is dropped when the current character changes', async () => 
     api.setWeatherPerson = async (id, patch) => { api.calls.push(['setWeatherPerson', id, JSON.stringify(patch)]); };
     const chip = form.findAll(n => n.tagName === 'BUTTON' && n.attributes['data-rc-focus'] === 'weather')[0];
     assert.ok(chip, 'bar has a weather chip');
-    assert.equal(chip.textContent, '上海 · 晴 · 室外 12°');
+    assert.equal(chip.textContent, '晴 · 室外 12°');
     chip.dispatch('click');
     let ov = overlays(doc)[0];
     assert.equal(ov.findAll(n => hasCls(n, 'rc-weather')).length, 1, 'chip opens the weather fold');
@@ -3598,7 +3602,7 @@ test('weather detail: same place and weather merged with separate edit entries; 
     const { doc, form, api, ui } = setup(s => { s.settings.onboardingDone = true; s.weather = { date: '2025-03-10', time: '18:00', people }; });
     api.setWeatherPerson = async (id, patch) => { api.calls.push(['setWeatherPerson', id, JSON.stringify(patch)]); };
     const barChips = form.findAll(n => n.tagName === 'BUTTON' && n.attributes['data-rc-focus'] === 'weather');
-    assert.deepEqual(barChips.map(n => n.textContent), ['首尔 · 晴 · 室外 -2°'], 'bar: the player\'s own scene only, other places not counted');
+    assert.deepEqual(barChips.map(n => n.textContent), ['晴 · 室外 -2°'], 'bar: the player\'s own scene readings, without places');
     assert.equal(barChips[0].attributes.title, '天候');
     assert.doesNotMatch(barChips.map(n => n.textContent + (n.attributes.title || '')).join('|'), /另有|\+\d|釜山|小雨/, 'no count or other place in the bar chip or its title');
     const chip = barChips[0];
@@ -3683,9 +3687,9 @@ test('weather grouping helpers: same place one outdoor weather, different places
     const { barWeather, outdoorGroups, hasWeatherFacts, factPeople } = await import('../ui.js');
     const P = (id, name, region, weather, temperature, extra = {}) => ({ id, name, region, place: '', room: '', weather, temperature, ...extra });
     // 同城三人：一份室外天气，不带名字
-    assert.deepEqual(barWeather({ people: [P('user', '甲', '首尔', '晴', 8), P('character', '乙', '首尔', '晴', 8), P('person:丙', '丙', '首尔', '晴', 8)] }).map(x => x.text), ['首尔 · 晴 · 室外 8°']);
+    assert.deepEqual(barWeather({ people: [P('user', '甲', '首尔', '晴', 8), P('character', '乙', '首尔', '晴', 8), P('person:丙', '丙', '首尔', '晴', 8)] }).map(x => x.text), ['晴 · 室外 8°']);
     // 异地同温不合并：细栏只放玩家所在地，不计其他地方个数
-    assert.deepEqual(barWeather({ people: [P('user', '甲', '东京', '晴', 20), P('person:乙', '乙', '北京', '晴', 20)] }).map(x => [x.text, x.more]), [['东京 · 晴 · 室外 20°', undefined]]);
+    assert.deepEqual(barWeather({ people: [P('user', '甲', '东京', '晴', 20), P('person:乙', '乙', '北京', '晴', 20)] }).map(x => [x.text, x.more]), [['晴 · 室外 20°', undefined]]);
     // 玩家没有天候时不借当前角色或配角的天气来填
     assert.deepEqual(barWeather({ people: [P('person:丙', '丙', '北京', '雪', 1), P('character', '乙', '首尔', '晴', 8)] }), [], 'no one else\'s weather stands in for the player');
     assert.equal(outdoorGroups([P('user', '甲', '东京', '晴', 20), P('person:乙', '乙', '北京', '晴', 20)]).length, 2, 'different cities stay apart');
@@ -3727,7 +3731,7 @@ test('multi-character card: bar, weather fold and profile list real people only;
     const people = MP();
     const { doc, form, api, ui } = setupMulti(people);
     const chips = form.findAll(n => n.tagName === 'BUTTON' && n.attributes['data-rc-focus'] === 'weather').map(n => n.textContent);
-    assert.deepEqual(chips, ['上海 · 晴 · 室外 20°'], 'bar keeps the player\'s own place; other cities are not counted');
+    assert.deepEqual(chips, ['晴 · 室外 20°'], 'bar keeps the player\'s own readings without any place');
     assert.doesNotMatch(form.textContent, /群像合集/);
     form.findAll(n => n.attributes['data-rc-focus'] === 'weather')[0].dispatch('click');
     const box = overlays(doc)[0].findAll(n => hasCls(n, 'rc-weather'))[0];
@@ -3858,7 +3862,7 @@ test('same region with different places shares one outdoor weather and keeps eac
     const g = outdoorGroups(people);
     assert.equal(g.length, 1, 'one city, one outdoor weather');
     assert.deepEqual(g[0].loc, ['首尔', '']);
-    assert.deepEqual(barWeather({ people }).map(x => x.text), ['首尔 · 晴 · 室外 8°']);
+    assert.deepEqual(barWeather({ people }).map(x => x.text), ['晴 · 室外 8°']);
     // 不同地区同温仍分开
     assert.equal(outdoorGroups([people[0], { ...people[1], region: '釜山' }]).length, 2);
     // 天候栏保留各人场所
@@ -3886,7 +3890,7 @@ test('0.1.12 scene weather: a person with no place but the same weather joins th
     const { doc, form, api, ui } = setupMulti(people);
     api.unlockWeatherPerson = async (id, field) => { api.calls.push(['unlockWeatherPerson', id, field]); };
     const chips = () => form.findAll(n => n.tagName === 'BUTTON' && n.attributes['data-rc-focus'] === 'weather');
-    assert.deepEqual(chips().map(n => n.textContent), ['首尔 · 晴 · 室外 7°'], 'bar: one scene, whole degrees, no names');
+    assert.deepEqual(chips().map(n => n.textContent), ['晴 · 室外 7°'], 'bar: one scene, whole degrees, no names');
     chips()[0].dispatch('click');
     const box = () => overlays(doc)[0].findAll(n => hasCls(n, 'rc-weather'))[0];
     const scenes = box().findAll(n => hasCls(n, 'rc-wx-scene'));
@@ -3946,7 +3950,7 @@ test('0.1.12 scene weather: different places or different weather stay apart; a 
     ];
     const { doc, form, ui } = setupMulti(people, { '2025-03-14': { date: '2025-03-14', time: null, people } });
     const barTexts = form.findAll(n => n.tagName === 'BUTTON' && n.attributes['data-rc-focus'] === 'weather').map(n => n.textContent);
-    assert.deepEqual(barTexts, ['首尔 · 晴 · 室外 8°'], 'bar: the player only; unknown place with other weather is not pulled into a city, others not counted');
+    assert.deepEqual(barTexts, ['晴 · 室外 8°'], 'bar: player readings only; other scenes are not counted');
     ui.open('calendar');
     weatherShown(doc);
     const scenes = overlays(doc)[0].findAll(n => hasCls(n, 'rc-wx-scene'));
@@ -4257,7 +4261,7 @@ test('story card: right after the latest character message text, outside it; tex
     assert.deepEqual(scTexts(main), ['3月10日 周一', '经期 · 第3天'], 'first line: date and phase');
     assert.ok(hasCls(main.children[1], 'rc-period'));
     const extra = cards[0].findAll(n => hasCls(n, 'rc-sc-extra'))[0];
-    assert.deepEqual(scTexts(extra), ['上海 · 小雨 · 室外 12°'], 'weather as the quieter second line');
+    assert.deepEqual(scTexts(extra), ['小雨 · 室外 12°'], 'weather without the city on the quieter second line');
     assert.equal(cards[0].attributes['aria-label'], '剧情状态');
     assert.doesNotMatch(cards[0].textContent, /模拟|发送|提示词|潮汐月信/, 'no technical words');
     assert.ok(!api.calls.length, 'showing writes nothing');
@@ -4272,8 +4276,8 @@ test('story card: tapping date opens the calendar, phase opens cycle, weather op
     let bubbled = 0;
     rows[2].mes.addEventListener('click', () => { bubbled++; });
     const chip = t => scCards(doc)[0].findAll(n => hasCls(n, 'rc-sc-chip') && n.textContent === t)[0];
-    assert.ok(chip('上海 · 晴 · 室外 20°'), 'player\'s own weather only, other city not counted');
-    assert.doesNotMatch(scCards(doc)[0].textContent, /另有|东京|雨/, 'no other place and no count in the card');
+    assert.ok(chip('晴 · 室外 20°'), 'player\'s own weather only');
+    assert.doesNotMatch(scCards(doc)[0].textContent, /另有|上海|东京|雨/, 'no places and no count in the card');
     chip('3月10日 周一').dispatch('click');
     let ov = overlays(doc)[0];
     assert.equal(ov.findAll(n => hasCls(n, 'rc-tab') && hasCls(n, 'rc-on'))[0].textContent, '日历');
@@ -4282,7 +4286,7 @@ test('story card: tapping date opens the calendar, phase opens cycle, weather op
     ov = overlays(doc)[0];
     assert.equal(ov.findAll(n => hasCls(n, 'rc-tab') && hasCls(n, 'rc-on'))[0].textContent, '周期');
     byText(ov, '×').dispatch('click');
-    chip('上海 · 晴 · 室外 20°').dispatch('click');
+    chip('晴 · 室外 20°').dispatch('click');
     ov = overlays(doc)[0];
     assert.ok(ov.findAll(n => hasCls(n, 'rc-weather'))[0].findAll(n => hasCls(n, 'rc-wx-scene')).length > 0, 'weather view shown');
     assert.equal(ov.findAll(n => hasCls(n, 'rc-wx-scene')).length, 2, 'both places viewable there');
@@ -6434,7 +6438,7 @@ test('0.1.16 bar and story card: player only; different cities at the same weath
     const { barWeather } = await import('../ui.js');
     const P = (id, gid, extra = {}) => ({ id, name: id, region: '', place: '', room: '', weather: '晴', temperature: 20, hasFacts: true, locks: {}, outdoorGroupId: gid, ...extra });
     // 朋友在别的城市（同温）：只放玩家所在地
-    assert.deepEqual(barWeather({ people: [P('user', 'a', { region: '上海' }), P('person:林乔', 'b', { region: '东京' })] }), [{ id: 'user', text: '上海 · 晴 · 室外 20°' }]);
+    assert.deepEqual(barWeather({ people: [P('user', 'a', { region: '上海' }), P('person:林乔', 'b', { region: '东京' })] }), [{ id: 'user', text: '晴 · 室外 20°' }]);
     // 只有角色有独立地点，玩家不明：不借
     assert.deepEqual(barWeather({ people: [P('user', null, { weather: null, temperature: null, hasFacts: false }), P('character', 'a', { region: '东京', weather: '雨', temperature: 9 })] }), []);
     assert.deepEqual(barWeather({ people: [P('character', 'a', { region: '东京' })] }), [], 'no user at all: nothing');
@@ -6450,9 +6454,9 @@ test('0.1.16 bar and story card: player only; different cities at the same weath
     const { doc, ui } = setupCard(s => { s.weather = { date: '2025-03-10', time: null, people: [
         P('user', 'a', { name: '我', region: '上海' }), P('character', 'b', { name: '他', region: '东京', weather: '雨', temperature: 9 }), P('person:丙', 'c', { name: '丙', region: '北京' })] }; });
     const chip = scCards(doc)[0].findAll(n => hasCls(n, 'rc-sc-chip') && n.textContent.includes('晴'))[0];
-    assert.equal(chip.textContent, '上海 · 晴 · 室外 20°');
+    assert.equal(chip.textContent, '晴 · 室外 20°');
     assert.equal(chip.attributes.title, '天候');
-    assert.doesNotMatch(scCards(doc)[0].textContent, /另有|\+\d|东京|北京/);
+    assert.doesNotMatch(scCards(doc)[0].textContent, /另有|\+\d|上海|东京|北京/);
     ui.destroy();
     // 窄屏：日期时刻与天气整体换行，天气本身不拆开
     const css = await (await import('node:fs/promises')).readFile(new URL('../style.css', import.meta.url), 'utf8');
@@ -7222,63 +7226,80 @@ test('regions: unknown region shows one 当前场景 row with the full line and 
     e.ui.destroy();
 });
 
-test('regions: one city shows one row; two cities with the same weather still show two full rows; bar, story card and preview follow', async () => {
-    const one = regionSetup(regionDay('2025-06-15', [R('region:a1', '北京')]), { settings: { weatherPlace: true } });
+test('regions: calendar and preview keep just the current scene of an old multi-row snapshot', () => {
+    const one = regionSetup(regionDay('2025-06-15', [R('region:a1', '北京', { place: '公寓' })]), { settings: { weatherPlace: true } });
     one.ui.open('calendar');
     assert.deepEqual(wxNames(one.doc), ['北京']);
-    assert.deepEqual(wxBarTexts(one.form), ['北京 · 晴 · 室外 15°']);
+    assert.deepEqual(wxBarTexts(one.form), ['晴 · 室外 15°']);
     one.ui.destroy();
     const two = regionSetup(regionDay('2025-06-15', [R('region:a1', '北京'), R('region:b2', '上海')]),
-        { preview: '北京，晴，室外15℃；上海，晴，室外15℃。' });
-    two.ui.open('calendar');
-    assert.deepEqual(wxNames(two.doc), ['北京', '上海'], 'same weather, not merged');
-    assert.deepEqual(wxInfos(two.doc), ['晴 室外 15°今日10~18°', '晴 室外 15°今日10~18°']);
-    assert.ok(byAria(overlays(two.doc)[0], '校正北京') && byAria(overlays(two.doc)[0], '校正上海'));
-    assert.deepEqual(wxBarTexts(two.form), ['北京 · 晴 · 室外 15°'], 'bar shows the main region only');
+        { preview: '北京：晴，室外15℃。' });
+    two.form.findAll(n => n.attributes['data-rc-focus'] === 'weather')[0].dispatch('click');
+    assert.deepEqual(wxNames(two.doc), ['北京'], 'only the first row even when the weather matches');
+    assert.deepEqual(wxInfos(two.doc), ['晴 室外 15°今日10~18°']);
+    assert.ok(byAria(overlays(two.doc)[0], '校正北京'));
+    assert.equal(byAria(overlays(two.doc)[0], '校正上海'), undefined);
+    assert.deepEqual(wxBarTexts(two.form), ['晴 · 室外 15°'], 'bar shows the current weather without the city');
     two.ui.open('settings');
-    assert.deepEqual(profileText(overlays(two.doc)[0], 'weather'), ['北京：晴 室外 15°', '上海：晴 室外 15°']);
+    assert.deepEqual(profileText(overlays(two.doc)[0], 'weather'), ['北京 · 晴 室外 15°']);
     assert.doesNotMatch(profileOf(overlays(two.doc)[0], 'weather').textContent, OLD_NAMES);
     two.ui.destroy();
 });
 
+test('regions: story card shares the bar reading and link without any city or place', () => {
+    const { doc, form, api, ui } = setupCard(s => { s.weather = regionDay('2025-03-10', [
+        R('region:a1', '北京', { place: '公寓', indoorTemperature: 22 }), R('region:b2', '上海', { weather: '雪' }),
+    ]); });
+    const storyWeather = () => scCards(doc)[0].findAll(n => n.attributes['data-rc-focus'] === 'weather');
+    assert.deepEqual(storyWeather().map(n => n.textContent), ['晴 · 室内 22°　室外 15°']);
+    assert.deepEqual(wxBarTexts(form), ['晴 · 室内 22°　室外 15°']);
+    storyWeather()[0].dispatch('click');
+    assert.deepEqual(wxNames(doc), ['北京'], 'the link still opens calendar weather with its city');
+    api.raw.settings.weatherEnabled = false; ui.refresh();
+    assert.deepEqual(storyWeather(), []);
+    assert.deepEqual(wxBarTexts(form), []);
+    ui.destroy();
+});
+
 test('regions: 校正 targets the region id; a renamed region gets a new id and the old editor never writes to it', async () => {
-    const t = regionSetup(regionDay('2025-06-15', [R('region:a1', '北京'), R('region:b2', '上海', { weather: '小雨' })]));
+    const t = regionSetup(regionDay('2025-06-15', [R('region:a1', '北京', { weather: '小雨' }), R('region:b2', '上海')]));
     t.ui.open('calendar');
-    byAria(overlays(t.doc)[0], '校正上海').dispatch('click');
+    byAria(overlays(t.doc)[0], '校正北京').dispatch('click');
     const edit = () => overlays(t.doc)[0].findAll(n => hasCls(n, 'rc-wx-edit'))[0];
-    assert.equal(edit().attributes['data-region'], 'region:b2');
-    assert.equal(edit().attributes['aria-label'], '校正上海的天候');
+    assert.equal(edit().attributes['data-region'], 'region:a1');
+    assert.equal(edit().attributes['aria-label'], '校正北京的天候');
     const wx = edit().findAll(n => n.tagName === 'INPUT' && n.attributes['aria-label'] === '天气')[0];
-    assert.equal(wx.value, '小雨', 'own values of that region');
+    assert.equal(wx.value, '小雨', 'own values of the current scene');
     wx.value = '阴'; wx.dispatch('input');
     byText(edit(), '保存').dispatch('click');
     await tick(); await tick();
-    assert.deepEqual(t.api.calls.filter(c => c[0] === 'setWeatherPerson'), [['setWeatherPerson', 'region:b2', { weather: '阴' }]]);
-    // 北京改名为广州：宿主换了新 id。旧的编辑草稿收起，下次按新 id 写
+    assert.deepEqual(t.api.calls.filter(c => c[0] === 'setWeatherPerson'), [['setWeatherPerson', 'region:a1', { weather: '阴' }]]);
+    // 当前场景换了 id；即使旧 id 还在第二行，草稿也要收起，之后只按第一行写。
     byAria(overlays(t.doc)[0], '校正北京').dispatch('click');
     assert.ok(edit());
-    t.api.raw.weather = regionDay('2025-06-15', [R('region:c3', '广州'), R('region:b2', '上海', { weather: '阴' })]);
+    t.api.raw.weather = regionDay('2025-06-15', [R('region:c3', '广州'), R('region:a1', '北京', { weather: '阴' })]);
     t.ui.refresh();
     assert.equal(edit(), undefined, 'stale editor for the old id closed');
-    assert.deepEqual(wxNames(t.doc), ['广州', '上海']);
+    assert.deepEqual(wxNames(t.doc), ['广州']);
     byAria(overlays(t.doc)[0], '校正广州').dispatch('click');
     const w2 = edit().findAll(n => n.tagName === 'INPUT' && n.attributes['aria-label'] === '天气')[0];
     w2.value = '多云'; w2.dispatch('input');
     byText(edit(), '保存').dispatch('click');
     await tick(); await tick();
-    assert.deepEqual(t.api.calls.filter(c => c[0] === 'setWeatherPerson').at(-1), ['setWeatherPerson', 'region:c3', { weather: '多云' }]);
-    assert.ok(!t.api.calls.some(c => c[0] === 'setWeatherPerson' && c[1] === 'region:a1'), 'old id never written');
+    assert.deepEqual(t.api.calls.filter(c => c[0] === 'setWeatherPerson'), [
+        ['setWeatherPerson', 'region:a1', { weather: '阴' }], ['setWeatherPerson', 'region:c3', { weather: '多云' }],
+    ], 'no later write to the old or secondary id');
     t.ui.destroy();
 });
 
-test('regions: region switched off and old place data never leak; climate still editable; two hidden regions become 地区一/地区二', async () => {
+test('regions: with region names off only 当前场景 shows; old places never leak and climate stays editable', () => {
     const day = regionDay('2025-06-15', [R('region:a1', '北京', { place: '公寓' }), R('region:b2', '上海', { place: '咖啡馆' })]);
-    const t = regionSetup(day, { settings: { weatherRegion: false, weatherPlace: false }, preview: '地区一，晴；地区二，晴。' });
+    const t = regionSetup(day, { settings: { weatherRegion: false, weatherPlace: false }, preview: '当前场景：晴，室外15℃。' });
     t.ui.open('calendar');
-    assert.deepEqual(wxNames(t.doc), ['地区一', '地区二']);
+    assert.deepEqual(wxNames(t.doc), ['当前场景']);
     assert.doesNotMatch(weatherShown(t.doc).textContent, /北京|上海|公寓|咖啡馆/);
     assert.deepEqual(wxBarTexts(t.form), ['晴 · 室外 15°']);
-    byAria(overlays(t.doc)[0], '校正地区一').dispatch('click');
+    byAria(overlays(t.doc)[0], '校正当前场景').dispatch('click');
     const edit = overlays(t.doc)[0].findAll(n => hasCls(n, 'rc-wx-edit'))[0];
     assert.equal(edit.findAll(n => n.attributes['aria-label'] === '地区').length, 0, 'region input hidden');
     assert.doesNotMatch(edit.textContent, /北京|公寓/);
@@ -7308,7 +7329,7 @@ test('regions: indoor/outdoor stay labelled, today range gets its own line, and 
     const regionRow = regRows(t.doc)[0];
     assert.equal(regionRow.findAll(n => hasCls(n, 'rc-wx-sky'))[0].textContent, '晴 室内 22°　室外 14°');
     assert.equal(regionRow.findAll(n => hasCls(n, 'rc-wx-today'))[0].textContent, '今日10~18°', 'today range is a separate second line');
-    assert.deepEqual(wxBarTexts(t.form), ['北京 · 晴 · 室内 22°　室外 14°'], 'bar uses the same complete labels');
+    assert.deepEqual(wxBarTexts(t.form), ['晴 · 室内 22°　室外 14°'], 'bar uses the same complete labels without the city');
     byAria(overlays(t.doc)[0], '校正北京').dispatch('click');
     const ed = overlays(t.doc)[0].findAll(n => hasCls(n, 'rc-wx-edit'))[0];
     const row = ed.findAll(n => hasCls(n, 'rc-wx-temps'))[0];
@@ -7327,18 +7348,18 @@ test('regions: indoor/outdoor stay labelled, today range gets its own line, and 
     const o = regionSetup(regionDay('2025-06-15', [R('region:a1', '北京', { temperature: 14, temperatureMin: null, temperatureMax: null })]));
     o.ui.open('calendar');
     assert.equal(wxInfos(o.doc)[0], '晴 室外 14°');
-    assert.deepEqual(wxBarTexts(o.form), ['北京 · 晴 · 室外 14°']);
+    assert.deepEqual(wxBarTexts(o.form), ['晴 · 室外 14°']);
     o.ui.destroy();
     const i = regionSetup(regionDay('2025-06-15', [R('region:a1', '北京', { indoorTemperature: 22, temperature: 14, temperatureMin: null, temperatureMax: null })]), { settings: { weatherTemperature: false } });
     i.ui.open('calendar');
     assert.equal(wxInfos(i.doc)[0], '晴 室内 22°');
-    assert.deepEqual(wxBarTexts(i.form), ['北京 · 晴 · 室内 22°'], 'outdoor off: the outdoor value never leaks');
+    assert.deepEqual(wxBarTexts(i.form), ['晴 · 室内 22°'], 'outdoor off: the outdoor value never leaks');
     i.ui.destroy();
     // 温度总开关关闭：两项都不显示，天气与地区照常；校正里也没有温度输入
     const m = regionSetup(regionDay('2025-06-15', [R('region:a1', '北京', { indoorTemperature: 22, temperature: 14 })]), { settings: { weatherTempEnabled: false }, preview: '北京，晴。' });
     m.ui.open('calendar');
     assert.equal(wxInfos(m.doc)[0], '晴');
-    assert.deepEqual(wxBarTexts(m.form), ['北京 · 晴']);
+    assert.deepEqual(wxBarTexts(m.form), ['晴']);
     byAria(overlays(m.doc)[0], '校正北京').dispatch('click');
     const ed2 = overlays(m.doc)[0].findAll(n => hasCls(n, 'rc-wx-edit'))[0];
     assert.equal(byAria(ed2, '室内°C'), undefined); assert.equal(byAria(ed2, '室外°C'), undefined);
@@ -7355,71 +7376,96 @@ test('regions: indoor/outdoor stay labelled, today range gets its own line, and 
     w.ui.destroy();
 });
 
-test('regions: calendar cell shows only the main region icon; history day editor picks regions by id; past day uses its own regions', async () => {
+test('regions: calendar icon, details and day editor all use the selected date’s first row', async () => {
     const months = { '2025-06': {
         '2025-06-12': regionDay('2025-06-12', [R('region:a1', '北京', { weather: '小雨' }), R('region:b2', '上海', { weather: '雪' })]),
-        '2025-06-15': regionDay('2025-06-15', [R('region:a1', '北京')]),
+        '2025-06-15': regionDay('2025-06-15', [R('region:c3', '广州', { weather: null }), R('region:b2', '上海', { weather: '雪', dayOverride: true })]),
     } };
-    const t = regionSetup(months['2025-06']['2025-06-15'], { months });
+    const today = regionDay('2025-06-15', [R('region:c3', '广州')]);
+    const t = regionSetup(today, { months });
     t.ui.open('calendar');
+    assert.equal(cellOf(t.doc, '2025-06-15').attributes.title, '晴', 'a secondary override does not block the current weather');
     const c12 = cellOf(t.doc, '2025-06-12');
     assert.equal(c12.findAll(n => hasCls(n, 'rc-wx-ico')).length, 1, 'one icon, not stacked');
-    assert.equal(wxIco(c12).attributes['data-wx'], 'rain', 'main region (first row)');
-    assert.equal(c12.attributes.title, '小雨（北京）');
+    assert.equal(wxIco(c12).attributes['data-wx'], 'rain', 'first row');
+    assert.equal(c12.attributes.title, '小雨');
     c12.dispatch('click');
-    assert.deepEqual(wxNames(t.doc), ['北京', '上海'], 'that day’s own regions');
+    assert.deepEqual(wxNames(t.doc), ['北京'], 'the selected day keeps its own first row');
+    assert.deepEqual(wxInfos(t.doc), ['小雨 室外 15°今日10~18°']);
     assert.equal(byAria(overlays(t.doc)[0], '校正北京'), undefined, 'history rows are read-only; use the day editor');
     byText(overlays(t.doc)[0], '改这天天气').dispatch('click');
     const box = overlays(t.doc)[0].findAll(n => hasCls(n, 'rc-wx-day'))[0];
-    assert.deepEqual(byAria(box, '改哪个地区的天气').children.map(b => b.textContent), ['北京', '上海']);
-    assert.doesNotMatch(box.textContent, OLD_NAMES);
-    byText(byAria(box, '改哪个地区的天气'), '上海').dispatch('click');
-    const box2 = overlays(t.doc)[0].findAll(n => hasCls(n, 'rc-wx-day'))[0];
-    const wx = box2.findAll(n => n.tagName === 'INPUT' && n.attributes['aria-label'] === '天气')[0];
-    assert.equal(wx.value, '雪');
+    assert.equal(box.findAll(n => n.tagName === 'B')[0].textContent, '北京');
+    assert.equal(byAria(box, '改哪个地区的天气'), undefined);
+    assert.doesNotMatch(box.textContent, /旧人名|旧城|雪|-9|上海|广州/);
+    const wx = byAria(box, '天气');
+    assert.equal(wx.value, '小雨');
+    assert.equal(byAria(box, '室外°C').value, '15');
     wx.value = '晴'; wx.dispatch('input');
-    byText(box2, '保存').dispatch('click');
+    byText(box, '保存').dispatch('click');
     await tick(); await tick();
-    assert.deepEqual(t.api.calls.filter(c => c[0] === 'setWeatherDay').at(-1), ['setWeatherDay', 'region:b2', '2025-06-12', { weather: '晴' }]);
+    assert.deepEqual(t.api.calls.filter(c => c[0] === 'setWeatherDay'), [['setWeatherDay', 'region:a1', '2025-06-12', { weather: '晴' }]]);
     t.ui.destroy();
 });
 
-// ---------- 会发给角色：只列宿主 weatherPromptRegions 真正发送的地区 ----------
-const sentNote = doc => overlays(doc)[0].findAll(n => hasCls(n, 'rc-wx-sent-note'))[0];
-test('regions preview: names hidden sends only the main scene with a short note outside the sent rows; the calendar keeps every region', async () => {
+test('weather template: the full default fits the taller editor and its wording can be edited, removed and restored', async () => {
+    const { DEFAULT_WEATHER_TEMPLATE, getWeatherPromptView } = await import('../weather-context.js');
+    const { doc, api, ui } = regionSetup(regionDay('2025-06-15', [R('region:a1', '北京')]));
+    const getView = api.getPromptView;
+    api.getPromptView = (kind, mode) => kind === 'weather' ? getWeatherPromptView(api.raw, mode) : getView(kind, mode);
+    ui.open('calendar');
+    const tell = wxSettings(doc).findAll(n => n.attributes['data-tell'] === 'tell:weather')[0];
+    tell.open = true; tell.dispatch('toggle');
+    const box = () => promptBox(doc, 'weather:');
+    const area = () => tplArea(box())[0];
+    assert.ok(tell.contains(area()), 'editable in the existing 告诉角色天候 row');
+    assert.equal(area().getAttribute('rows'), '5');
+    assert.equal(area().value, DEFAULT_WEATHER_TEMPLATE);
+    assert.match(area().value, /同城.*室温.*异地时/);
+    assert.equal(tplArea(promptBox(doc, 'date:'))[0].getAttribute('rows'), '2', 'the date template stays compact');
+    assert.equal(tplArea(promptBox(doc, 'anniversaries:'))[0].getAttribute('rows'), '2', 'the anniversary template stays compact');
+    const save = async text => {
+        typeTpl(box(), text);
+        byText(box(), '保存模板').dispatch('click');
+        await tick(); await tick();
+        assert.deepEqual(api.calls.filter(c => c[0] === 'updateSettings').at(-1), ['updateSettings', { weatherTemplate: text }]);
+        assert.equal(area().value, text);
+    };
+    const edited = '当前天候：{内容}。\n同城只共用室外天气。';
+    await save(edited);
+    assert.match(getWeatherPromptView(api.raw, 'notice').actual, /同城只共用室外天气/);
+    await save('当前天候：{内容}。');
+    assert.doesNotMatch(getWeatherPromptView(api.raw, 'notice').actual, /同城|异地时/, 'deleting the wording does not leave it appended');
+    byText(box(), '恢复默认模板').dispatch('click');
+    await tick(); await tick();
+    assert.deepEqual(api.calls.filter(c => c[0] === 'updateSettings').at(-1), ['updateSettings', { weatherTemplate: '' }]);
+    assert.equal(area().value, DEFAULT_WEATHER_TEMPLATE);
+    ui.open('cycle');
+    assert.equal(tplArea(promptBox(doc, 'cycle:'))[0].getAttribute('rows'), '2', 'the cycle template stays compact');
+    ui.destroy();
+});
+
+// ---------- 会发给角色：只列当前场景 ----------
+test('regions preview: with names off only the current scene is shown, with no extra-scenes note', () => {
     const day = regionDay('2025-06-15', [R('region:a1', '北京', { place: '公寓' }), R('region:b2', '上海', { weather: '小雨', temperature: 20 }), R('region:c3', '广州', { weather: '多云', temperature: 17 })]);
     const t = regionSetup(day, { settings: { weatherRegion: false, weatherPlace: false }, preview: '当前场景：晴，室外15℃。' });
     t.ui.open('calendar');
-    assert.deepEqual(wxNames(t.doc), ['地区一', '地区二', '地区三'], 'calendar keeps all regions for correction');
+    assert.deepEqual(wxNames(t.doc), ['当前场景']);
     t.ui.open('settings');
     const ov = overlays(t.doc)[0];
-    assert.deepEqual(profileText(ov, 'weather'), ['晴 室外 15°'], 'only the main scene, as sent');
-    const note = sentNote(t.doc);
-    assert.ok(note, 'short note shown');
-    assert.match(note.textContent, /只告诉角色主场景；另 2 处/);
-    assert.ok(!ov.findAll(n => hasCls(n, 'rc-profile'))[0].contains(note), 'note is not one of the sent rows');
-    assert.doesNotMatch(ov.findAll(n => hasCls(n, 'rc-sendview'))[0].textContent, /北京|上海|广州|公寓|小雨|多云/, 'no hidden names or unsent rows');
+    assert.deepEqual(profileText(ov, 'weather'), ['晴 室外 15°'], 'only the current scene, as sent');
+    assert.doesNotMatch(ov.findAll(n => hasCls(n, 'rc-sendview'))[0].textContent, /北京|上海|广州|公寓|小雨|多云|另 \d+ 处/, 'no hidden names, unsent rows or note');
     t.ui.destroy();
 });
 
-test('regions preview: real names keep every named region and no note; unnamed regions with names on send one scene', async () => {
-    const two = regionSetup(regionDay('2025-06-15', [R('region:a1', '北京'), R('region:b2', '上海', { weather: '小雨' })]),
-        { preview: '北京：晴，室外15℃；上海：小雨，室外15℃。' });
-    two.ui.open('settings');
-    assert.deepEqual(profileText(overlays(two.doc)[0], 'weather'), ['北京：晴 室外 15°', '上海：小雨 室外 15°']);
-    assert.equal(sentNote(two.doc), undefined);
-    two.ui.destroy();
-    const anon = regionSetup(regionDay('2025-06-15', [R('region:x1', '', { region: '' }), R('region:x2', '', { region: '', weather: '雪' })]),
+test('regions preview: an unnamed first row stays unnamed, and turning off sending removes the weather preview', () => {
+    const t = regionSetup(regionDay('2025-06-15', [R('region:x1', ''), R('region:b2', '上海', { weather: '雪' })]),
         { preview: '当前场景：晴，室外15℃。' });
-    anon.ui.open('settings');
-    assert.deepEqual(profileText(overlays(anon.doc)[0], 'weather'), ['晴 室外 15°']);
-    assert.match(sentNote(anon.doc).textContent, /另 1 处/);
-    anon.ui.destroy();
-    // 不发送天候时不出现说明
-    const off = regionSetup(regionDay('2025-06-15', [R('region:a1', '北京'), R('region:b2', '上海')]), { settings: { weatherRegion: false, weatherInject: false } });
-    off.ui.open('settings');
-    assert.equal(sentNote(off.doc), undefined);
-    off.ui.destroy();
+    t.ui.open('settings');
+    assert.deepEqual(profileText(overlays(t.doc)[0], 'weather'), ['晴 室外 15°']);
+    t.api.raw.settings.weatherInject = false; t.ui.refresh();
+    assert.equal(profileOf(overlays(t.doc)[0], 'weather'), undefined);
+    t.ui.destroy();
 });
 
 // ---------- 0.1.33：设置页不再放“周期 / 校正天候”直达按钮 ----------
@@ -7457,7 +7503,7 @@ test('0.1.27 an opening without a written day reads like the story: no 推算 or
 
 test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newest first, plain words only', async () => {
     const { CHANGELOG } = await import('../ui.js');
-    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.41-beta.9', '0.1.41-beta.8', '0.1.41-beta.7', '0.1.41-beta.6', '0.1.41-beta.5', '0.1.41-beta.4', '0.1.41-beta.3', '0.1.41-beta.2', '0.1.41-beta.1', '0.1.40', '0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
+    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.41-beta.10', '0.1.41-beta.9', '0.1.41-beta.8', '0.1.41-beta.7', '0.1.41-beta.6', '0.1.41-beta.5', '0.1.41-beta.4', '0.1.41-beta.3', '0.1.41-beta.2', '0.1.41-beta.1', '0.1.40', '0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
     const all = CHANGELOG.flatMap(x => x[1]).join('');
     // 不含私人信息或技术细节：路径、邮箱、网址、账号句柄、模型名
     assert.doesNotMatch(all, /[A-Za-z]:[\\/]|\/(?:home|Users)\/|@[\w-]+\.\w|https?:\/\/|\bwww\.|@\w{2,}|模型|Claude|GPT|聊天记录/);
@@ -7478,10 +7524,13 @@ test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newe
     assert.equal(ov.findAll(n => hasCls(n, 'rc-title'))[0].textContent, '潮汐月信', 'plugin title has no version');
     fold.open = true; fold.dispatch('toggle');
     ov = overlays(t.doc)[0];
-    const [currentLog, ...logs] = ov.findAll(n => hasCls(n, 'rc-log'));
-    assert.equal(currentLog.attributes['data-version'], '0.1.41-beta.9');
-    assert.match(currentLog.textContent, /先看到日历/);
-    assert.match(currentLog.textContent, /回溯以往剧情/);
+    const [currentLog, previousLog, ...logs] = ov.findAll(n => hasCls(n, 'rc-log'));
+    assert.equal(currentLog.attributes['data-version'], '0.1.41-beta.10');
+    assert.match(currentLog.textContent, /天候跟随当前场景/);
+    assert.match(currentLog.textContent, /撤下历史回溯/);
+    assert.equal(previousLog.attributes['data-version'], '0.1.41-beta.9');
+    assert.match(previousLog.textContent, /先看到日历/);
+    assert.match(previousLog.textContent, /回溯以往剧情/);
     assert.deepEqual(logs.map(n => n.attributes['data-version']), ['0.1.41-beta.8', '0.1.41-beta.7', '0.1.41-beta.6', '0.1.41-beta.5', '0.1.41-beta.4', '0.1.41-beta.3', '0.1.41-beta.2', '0.1.41-beta.1', '0.1.40', '0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
     assert.match(logs[0].textContent, /开场缺日期时直接显示月日/);
     assert.match(logs[0].textContent, /最近识别可分项查看/);
@@ -7733,91 +7782,12 @@ test('0.1.41 calendar: intimacy hearts; tap a day to 补记 (up to story today) 
     assert.equal(byText(ov(), '补记亲密'), undefined);
     ui.destroy();
 });
-test('intimacy history review is explicit, private, cancellable and commits only selected floors', async () => {
-    const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; s.settings.smartEnabled = true; s.settings.smartAutoEnabled = true; s.intimacy = { enabled: true, marks: true, dream: false, cardAvailable: true, days: {} }; s.cycleSchemeScope = 'scope-a'; });
-    let progress, scan;
-    api.planIntimacyHistory = mode => { api.calls.push(['planIntimacyHistory', mode]); return { id: `plan-${mode}`, requests: mode === 'smart' ? 3 : 0, scanned: 20, skipped: 2, canJudge: true }; };
-    api.scanIntimacyHistory = (id, cb) => { api.calls.push(['scanIntimacyHistory', id]); progress = cb; scan = deferred(); return scan.p; };
-    api.cancelIntimacyHistory = id => api.calls.push(['cancelIntimacyHistory', id]);
-    api.commitIntimacyHistory = async (id, options) => { api.calls.push(['commitIntimacyHistory', id, options]); return { days: 1, judged: options.judge ? 1 : 0 }; };
+test('日历只保留逐轮亲密记录与手动补记，不再启动历史回溯', () => {
+    const {doc,ui}=setup(s=>{s.settings.onboardingDone=true;s.intimacy={enabled:true,dream:false,cardAvailable:true,days:{}};});
     ui.open('calendar');
-    const ov = () => overlays(doc)[0];
-    const fold = () => ov().findAll(n => n.tagName === 'DETAILS' && n.attributes['data-tell'] === 'ity')[0];
-    fold().open = true; fold().dispatch('toggle');
-    byText(ov(), '回溯识别').dispatch('click');
-    assert.deepEqual(api.calls.at(-1), ['planIntimacyHistory', 'local']);
-    const modes = () => byAria(ov(), '回溯识别方式');
-    byText(modes(), '智能').dispatch('click');
-    assert.deepEqual(api.calls.at(-1), ['planIntimacyHistory', 'smart']);
-    assert.match(ov().textContent, /历史楼层发给所选模型，共约 3 次请求，可能计费/);
-    assert.match(ov().textContent, /跳过 2 个楼层.*扫描当前聊天记录/);
-    assert.doesNotMatch(ov().textContent, /仅检查近 12 周/);
-    byText(ov(), '开始识别').dispatch('click');
-    await tick();
-    assert.deepEqual(api.calls.at(-1), ['scanIntimacyHistory', 'plan-smart']);
-    progress({ done: 3, total: 8 });
-    assert.doesNotMatch(ov().textContent, /识别中 3\/8/, 'progress does not redraw every message');
-    progress({ done: 5, total: 8 });
-    assert.match(ov().textContent, /识别中 5\/8/);
-    scan.resolve({ id: 'plan-smart', items: [{ index: 11, date: '2025-03-05', estimated: false, text: 'private-sentinel' }, { index: 3, date: '2025-03-02', estimated: true, mes: 'private-sentinel' }], skipped: 2, canJudge: true });
-    await tick(); await tick();
-    assert.match(ov().textContent, /第 11 楼 · 3月5日/);
-    assert.match(ov().textContent, /第 3 楼 · 3月2日（估算）/);
-    assert.doesNotMatch(ov().textContent, /private-sentinel/, 'no raw history content anywhere in the panel');
-    assert.doesNotMatch(ov().findAll(n => hasCls(n, 'rc-ity-history-list'))[0].textContent, /原始|正文|消息内容/, 'candidate list contains no message text');
-    const judge = labelInput(ov(), '同时补判怀孕');
-    assert.equal(judge.checked, false);
-    assert.match(judge.parentNode.textContent, /仅对近 12 周内能判定的记录，按当前设置和当天阶段判定，可能改变本聊天的孕期/);
-    judge.checked = true; judge.dispatch('change');
-    const candidates = ov().findAll(n => hasCls(n, 'rc-ity-history-item'));
-    candidates[1].findAll(n => n.tagName === 'INPUT')[0].checked = false; candidates[1].findAll(n => n.tagName === 'INPUT')[0].dispatch('change');
-    byText(ov(), '补记所选').dispatch('click');
-    await tick(); await tick();
-    assert.deepEqual(api.calls.at(-1), ['commitIntimacyHistory', 'plan-smart', { indices: [11], judge: true }]);
-    assert.match(ov().textContent, /已补记 1 天 · 已判定 1 条/);
-
-    byText(ov(), '取消').dispatch('click');
-    byText(ov(), '回溯识别').dispatch('click');
-    byText(ov(), '开始识别').dispatch('click');
-    byText(ov(), '停止').dispatch('click');
-    assert.deepEqual(api.calls.at(-1), ['cancelIntimacyHistory', 'plan-local']);
-    assert.ok(byText(ov(), '回溯识别'), 'stop returns to the explicit entry without starting another scan');
-
-    api.scanIntimacyHistory = () => { throw { reason: 'stale', detail: 'raw-private' }; };
-    byText(ov(), '回溯识别').dispatch('click');
-    byText(ov(), '开始识别').dispatch('click');
-    await tick(); await tick();
-    assert.match(ov().textContent, /识别失败，本次未补记 · 计划已失效，请重新开始/);
-    assert.doesNotMatch(ov().textContent, /raw-private/);
-
-    byText(ov(), '取消').dispatch('click');
-    api.scanIntimacyHistory = async () => ({ id: 'expired-plan', items: [], skipped: 0, canJudge: false });
-    byText(ov(), '回溯识别').dispatch('click');
-    byText(ov(), '开始识别').dispatch('click');
-    await tick(); await tick();
-    assert.match(ov().textContent, /识别失败，本次未补记 · 计划已失效，请重新开始/);
-
-    byText(ov(), '取消').dispatch('click');
-    api.scanIntimacyHistory = async id => ({ id, items: [{ index: 6, date: '2025-03-01', estimated: false }], skipped: 0, canJudge: false });
-    api.commitIntimacyHistory = () => { throw { reason: 'invalid-selection', detail: 'raw-selection' }; };
-    byText(ov(), '回溯识别').dispatch('click');
-    byText(ov(), '开始识别').dispatch('click');
-    await tick(); await tick();
-    byText(ov(), '补记所选').dispatch('click');
-    await tick(); await tick();
-    assert.match(ov().textContent, /识别失败，本次未补记 · 所选记录已失效/);
-    assert.doesNotMatch(ov().textContent, /raw-selection/);
-
-    byText(ov(), '取消').dispatch('click');
-    let late = deferred();
-    api.scanIntimacyHistory = () => late.p;
-    byText(ov(), '回溯识别').dispatch('click');
-    byText(ov(), '开始识别').dispatch('click');
-    api.raw.cycleSchemeScope = 'scope-b'; ui.refresh();
-    assert.deepEqual(api.calls.at(-1), ['cancelIntimacyHistory', 'plan-local'], 'scope switch cancels the active history plan');
-    late.resolve({ id: 'plan-local', items: [{ index: 8, date: '2025-03-01', estimated: false }], skipped: 0, canJudge: false });
-    await tick(); await tick();
-    assert.equal(ov().findAll(n => hasCls(n, 'rc-ity-history-item')).length, 0, 'late result cannot cross chats or personas');
+    const section=overlays(doc)[0].findAll(n=>n.attributes['data-tell']==='ity')[0];
+    assert.match(section.textContent,/记录亲密/);
+    assert.doesNotMatch(section.textContent,/回溯识别|智能复查|同时补判/);
     ui.destroy();
 });
 
@@ -8109,8 +8079,8 @@ test('0.1.41-beta.4 dream switch lives in 日历 → 亲密记录 → 特殊场�
     api.setCardDream = async v => { api.calls.push(['setCardDream', v]); api.raw.intimacy.dream = v; ui.refresh(); };
     ui.open('calendar');
     const fold = () => specialFold(doc);
-    assert.match(fold().findAll(n => hasCls(n, 'rc-special-head'))[0].textContent, /^特殊场景与识别词$/, 'a plain heading, not another fold');
-    assert.match(fold().textContent, /仅对当前角色卡生效。梦里明写发生关系也记一次亲密；允许怀孕时同样按当天概率判定/);
+    assert.equal(fold().findAll(n => hasCls(n, 'rc-special-head')).length, 0, 'no redundant inner heading');
+    assert.match(fold().textContent, /仅对这张卡生效。若允许怀孕，梦中也按当天概率判定/);
     const dream = labelInput(overlays(doc)[0], '梦境计入亲密记录'); dream.checked = true; dream.dispatch('change');
     await tick();
     assert.deepEqual(api.calls.at(-1), ['setCardDream', true]);
@@ -8240,8 +8210,8 @@ test('0.1.41-beta.3 copy: 孕期意外 says 流产; the protection hint gives th
     assert.doesNotMatch(ov.textContent, /概率只剩/);
     ui.open('calendar');
     const adv = specialFold(doc);
-    assert.match(adv.textContent, /亲密行为补充识别词（开启智能识别后无需添加）/);
-    assert.match(adv.textContent, /留空也能正常识别/);
+    assert.match(adv.textContent, /补充识别词/);
+    assert.equal(byAria(adv, '补充识别词').getAttribute('placeholder'), '用逗号隔开');
     assert.doesNotMatch(adv.textContent, /平时不用开/);
     ui.destroy();
 });
@@ -8276,18 +8246,25 @@ test('0.1.41-beta.3 settings: smart recognition is an open card; the diagnostics
     ui.destroy();
 });
 
-test('0.1.41-beta.3 bar weather: groups split by the same dot as the cycle chip; no 卧室被窝 as a region; nothing left for missing parts; the date chip has no time', async () => {
+test('bar weather: readings keep their dot and spacing; no city, place or empty group; the date chip has no time', async () => {
     const { barWeather } = await import('../ui.js');
-    const R = (region, extra = {}) => ({ date: '2025-03-10', time: '00:12', regions: [{ id: 'region:a', name: region || '当前场景', region, weather: '多云', temperature: 10, indoorTemperature: 19, ...extra }] });
-    assert.deepEqual(barWeather(R('示例市')).map(x => x.text), ['示例市 · 多云 · 室内 19°　室外 10°']);
-    assert.deepEqual(barWeather(R('示例市', { indoorTemperature: -2, temperature: 0 })).map(x => x.text), ['示例市 · 多云 · 室内 -2°　室外 0°'], 'zero and negative readings are kept');
-    assert.deepEqual(barWeather(R('示例家原')).map(x => x.text), ['示例家原 · 多云 · 室内 19°　室外 10°'], 'a normal region containing 家 is kept');
-    assert.deepEqual(barWeather(R('样本家界')).map(x => x.text), ['样本家界 · 多云 · 室内 19°　室外 10°'], 'a region containing 家 does not need a city suffix');
-    assert.deepEqual(barWeather(R('旧档卧室被窝')).map(x => x.text), ['多云 · 室内 19°　室外 10°'], 'an old indoor value is not shown as a region');
-    assert.deepEqual(barWeather(R('示例市', { weather: null })).map(x => x.text), ['示例市 · 室内 19°　室外 10°'], 'no empty dot for a missing weather');
-    assert.deepEqual(barWeather(R('示例市', { temperature: null, indoorTemperature: null })).map(x => x.text), ['示例市 · 多云']);
-    assert.deepEqual(barWeather({ people: [{ id: 'user', name: '我', region: '', place: '卧室被窝', weather: '晴', temperature: 8 }] }).map(x => x.text), ['晴 · 室外 8°'], 'old hosts: no bedroom as the spot');
-    assert.deepEqual(barWeather({ people: [{ id: 'user', name: '我', region: '', place: '床铺', weather: '晴', temperature: 8 }] }).map(x => x.text), ['晴 · 室外 8°'], 'old hosts: no bed as the spot');
+    const current = (region, extra = {}) => regionDay('2025-03-10', [R('region:a', region, { weather: '多云', temperature: 10, indoorTemperature: 19, ...extra })]);
+    for (const name of ['示例市', '示例家原', '样本家界', '旧档卧室被窝']) {
+        assert.deepEqual(barWeather(current(name)).map(x => x.text), ['多云 · 室内 19°　室外 10°'], `no location: ${name}`);
+    }
+    assert.deepEqual(barWeather(current('示例市', { indoorTemperature: -2, temperature: 0 })).map(x => x.text), ['多云 · 室内 -2°　室外 0°'], 'zero and negative readings are kept');
+    assert.deepEqual(barWeather(current('示例市', { weather: null })).map(x => x.text), ['室内 19°　室外 10°'], 'no empty dot for missing weather');
+    assert.deepEqual(barWeather(current('示例市', { temperature: null, indoorTemperature: null })).map(x => x.text), ['多云']);
+    assert.deepEqual(barWeather(current('示例市'), { weatherCondition: false, weatherTempEnabled: false }), [], 'hidden readings do not leave an empty chip');
+    const onlyPlace = current('示例市', { weather: null, temperature: null, indoorTemperature: null });
+    onlyPlace.regions.push(R('region:b', '上海'));
+    assert.deepEqual(barWeather(onlyPlace), [], 'no button for a location-only first row, even if the next row has readings');
+    onlyPlace.regions[0].hasFacts = false;
+    assert.deepEqual(barWeather(onlyPlace), [], 'a hidden first row does not promote the next one');
+    for (const place of ['卧室被窝', '床铺', '咖啡馆']) {
+        assert.deepEqual(barWeather({ people: [{ id: 'user', name: '我', region: '示例市', place, weather: '晴', temperature: 8 }] }).map(x => x.text), ['晴 · 室外 8°']);
+    }
+    assert.deepEqual(barWeather({ people: [{ id: 'user', region: '示例市', place: '咖啡馆' }] }), [], 'old hosts: no button for a location alone');
     const { form, ui } = setup(s => { s.settings.onboardingDone = true; s.storyTime = '00:12'; });
     const chip = form.children[0].findAll(n => n.attributes['data-rc-tab'] === 'calendar')[0];
     assert.equal(chip.textContent, '3月10日 周一');

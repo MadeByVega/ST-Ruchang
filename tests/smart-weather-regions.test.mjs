@@ -13,17 +13,17 @@ const result=async (text,regions,extra={})=>{
     return {data,prompt};
 };
 
-test('智能天气按地区去重，不发送人物名，温度分室内外',async()=>{
+test('智能天气优先玩家当前场景，不发送额外人名，温度分室内外',async()=>{
     const {data,prompt}=await result('小满在楼兰·王宫，天气晴，室外-3℃，室内24℃。丁紫棠在玉京·书院，天气阴，室外7℃。',[
+        {region:'玉京',place:'书院',weather:'阴',temperature:7},
         {name:'小满',region:'楼兰',place:'王宫',weather:'晴',temperature:-3,indoorTemperature:24},
         {name:'林乔',region:'楼兰',place:'王宫',weather:'晴',temperature:-3},
-        {region:'玉京',place:'书院',weather:'阴',temperature:7},
     ]);
     const instructions=prompt.split('剧情：\n')[0];
     assert.match(instructions,/weatherRegions/);assert.doesNotMatch(instructions,/林乔|小满|weatherPeople|"place"|"room"/);
+    assert.match(instructions,/玩家当前场景的一条天候/);
     assert.deepEqual(data.weatherRegions,[
         {region:'楼兰',place:'王宫',room:'',weather:'晴',temperature:-3,indoorTemperature:24},
-        {region:'玉京',place:'书院',room:'',weather:'阴',temperature:7},
     ]);
     assert.equal(data.events[0].type,'first_meet');assert.equal(data.storyDate,'2026-01-10');
 });

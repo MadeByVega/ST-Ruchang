@@ -18,7 +18,7 @@ test('地区校正、逐日覆盖与退回剧情日期保持地域归属',async(
   .replace("'/script.js'", "'data:text/javascript,export%20function%20isGenerating()%7Breturn%20false%7D'")
   .replace("'/scripts/group-chats.js'", "'data:text/javascript,export%20const%20is_group_generating%3Dfalse'")
   .replace(/'\.\/ui\.js\?v=[^']+'/, "'data:text/javascript,export%20function%20mountUI(api)%7BglobalThis.__regionHostApi%3Dapi%3Breturn%20%7Brefresh()%7B%7D%7D%7D'");
- for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.41-beta.9'`,`'${new URL('../'+name+'?v=0.1.41-beta.9',import.meta.url).href}'`);
+ for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.41-beta.10'`,`'${new URL('../'+name+'?v=0.1.41-beta.10',import.meta.url).href}'`);
  await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
  const api=globalThis.__regionHostApi;
  const bj=api.getWeatherForDate('2026-01-01').regions.find(x=>x.region==='北京').id;
@@ -44,26 +44,27 @@ test('地区校正、逐日覆盖与退回剧情日期保持地域归属',async(
  assert.equal(api.getState().weather.regions[0].region,'上海');
  changed.chat[1].mes='2026-01-02。普通对白。';changed.chat[1].swipe_id=1;handlers.swiped();
  assert.equal(api.getState().weather.regions[0].region,'北京');
- // Two independent corrections must coexist and unlock independently.
- const multi=mk('multiple');multi.chat=[{mes:'2026-01-05。北京下雨，上海晴。',is_user:false}];active=multi;handlers.chat();
- let regions=api.getState().weather.regions;
- const beijing=regions.find(x=>x.region==='北京').id,shanghai=regions.find(x=>x.region==='上海').id;
+ // One current scene. Corrections stay attached to each city when the scene moves.
+ const multi=mk('multiple');multi.chat=[{mes:'2026-01-05。乙在上海，天气晴。甲在北京，窗外下雨。',is_user:false}];active=multi;handlers.chat();
+ const firstRegion=()=>api.getState().weather.regions[0];
+ const beijing=firstRegion().id;
  for(const weatherRegion of [false,true]) {
   api.updateSettings({weatherRegion,weatherPlace:false});
   const state=api.getState(),line=api.getPromptView('weather','notice').actual;
   assert.ok(line && state.preview.includes(line));assert.equal(multi.sent,state.preview);
-  assert.equal(api.getWeatherForDate('2026-01-05').regions.length,2);
-  if(weatherRegion)assert.match(line,/北京.*雨.*上海.*晴/);
-  else {assert.match(line,/当前场景.*雨/);assert.doesNotMatch(line,/地区|北京|上海|晴/);}
+  assert.equal(api.getWeatherForDate('2026-01-05').regions.length,1);
+  assert.match(line,weatherRegion?/北京.*雨/:/当前场景.*雨/);
+  assert.doesNotMatch(line,/上海|晴/);
  }
- api.setWeatherPerson(beijing,{region:'东京'});regions=api.getState().weather.regions;
- const tokyoId=regions.find(x=>x.region==='东京').id;assert.ok(regions.some(x=>x.region==='上海'));
- api.setWeatherPerson(shanghai,{region:'伦敦'});regions=api.getState().weather.regions;
- const londonId=regions.find(x=>x.region==='伦敦').id;assert.ok(regions.some(x=>x.region==='东京'));
- api.unlockWeatherPerson(tokyoId,'location');regions=api.getState().weather.regions;
- assert.ok(regions.some(x=>x.region==='北京'));assert.ok(regions.some(x=>x.region==='伦敦'));
- api.unlockWeatherPerson(londonId,'location');regions=api.getState().weather.regions;
- assert.ok(regions.some(x=>x.region==='北京'));assert.ok(regions.some(x=>x.region==='上海'));
+ api.setWeatherPerson(beijing,{region:'东京'});const tokyoId=firstRegion().id;assert.equal(firstRegion().region,'东京');
+ multi.chat.push({mes:'2026-01-06。我到了上海。',is_user:true});handlers.edited(1);
+ const shanghai=firstRegion().id;assert.equal(firstRegion().region,'上海');
+ api.setWeatherPerson(shanghai,{region:'伦敦'});const londonId=firstRegion().id;assert.equal(firstRegion().region,'伦敦');
+ assert.equal(api.getWeatherForDate('2026-01-05').regions[0].id,tokyoId);
+ api.unlockWeatherPerson(londonId,'location');assert.equal(firstRegion().region,'上海');
+ multi.chat.push({mes:'2026-01-07。我回到北京。',is_user:true});handlers.edited(2);
+ assert.equal(firstRegion().region,'东京');api.unlockWeatherPerson(tokyoId,'location');assert.equal(firstRegion().region,'北京');
+ assert.equal(api.getWeatherForDate('2026-01-06').regions[0].id,shanghai);
  // Even an older chat with places enabled must not publish the building or room.
  const indoor=mk('indoor');indoor.chat=[{mes:'2026-01-05。地点：上海·旧公寓·书房。天气：晴。',is_user:false}];active=indoor;handlers.chat();
  api.updateSettings({weatherPlace:true,weatherRegion:true,weatherIndoor:true,weatherTemperature:true});

@@ -4,21 +4,21 @@ import * as stScript from '/script.js';
 import * as stGroup from '/scripts/group-chats.js';
 import * as stExtensions from '/scripts/extensions.js';
 import * as stOpenAI from '/scripts/openai.js';
-import * as uiModule from './ui.js?v=0.1.41-beta.9';
-import { getCycleInfo, projectAutomaticCycleDate, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind, intimacyEvent, intimacyOf, intimacyBelongs, smartIntimacyBelongs, cardBirthday } from './cycle.js?v=0.1.41-beta.9';
-import { addDays, deriveTimeline, deriveTimelineWithMessageDates, openingTimeConstraint, fingerprint, messagesHash, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.41-beta.9';
-import { defaults, settings as storedSettings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.41-beta.9';
-import * as smartModule from './smart.js?v=0.1.41-beta.9';
-import { createCustomConnections } from './custom-connections.js?v=0.1.41-beta.9';
-import { currentPregnancySnapshot, currentPregnancyIdentity, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, judgeIntimacy, tryManualPregnancy, pregnancyDetails, pregnancyOpportunityOwner, pregnancyLossPlan, lossDismissed, dismissLoss, lossAnnounced, announceLoss, messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './pregnancy.js?v=0.1.41-beta.9';
-import { getDatePromptView } from './date-prompt.js?v=0.1.41-beta.9';
-import { createUpdateReloadGuard } from './update-reload.js?v=0.1.41-beta.9';
-import { expectedLines, checkAssembled } from './request-check.js?v=0.1.41-beta.9';
-import { createUpdateChecker } from './update-check.js?v=0.1.41-beta.9';
-import { listModels, getSavedProfile } from './models.js?v=0.1.41-beta.9';
-import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId, cardResidenceRegion } from './weather-context.js?v=0.1.41-beta.9';
-import { readMemoryScene } from './memory-source.js?v=0.1.41-beta.9';
-import { cycleSchemeSnapshot, applyCycleSchemeSnapshot, schemeModeOf, firstStartDayOf, firstStartDate } from './cycle-schemes.js?v=0.1.41-beta.9';
+import * as uiModule from './ui.js?v=0.1.41-beta.10';
+import { getCycleInfo, projectAutomaticCycleDate, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind, intimacyEvent, intimacyOf, intimacyBelongs, smartIntimacyBelongs, cardBirthday } from './cycle.js?v=0.1.41-beta.10';
+import { addDays, deriveTimeline, deriveTimelineWithMessageDates, openingTimeConstraint, fingerprint, messagesHash, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.41-beta.10';
+import { defaults, settings as storedSettings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.41-beta.10';
+import * as smartModule from './smart.js?v=0.1.41-beta.10';
+import { createCustomConnections } from './custom-connections.js?v=0.1.41-beta.10';
+import { currentPregnancySnapshot, currentPregnancyIdentity, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, judgeIntimacy, tryManualPregnancy, pregnancyDetails, pregnancyOpportunityOwner, pregnancyLossPlan, lossDismissed, dismissLoss, lossAnnounced, announceLoss, messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './pregnancy.js?v=0.1.41-beta.10';
+import { getDatePromptView } from './date-prompt.js?v=0.1.41-beta.10';
+import { createUpdateReloadGuard } from './update-reload.js?v=0.1.41-beta.10';
+import { expectedLines, checkAssembled } from './request-check.js?v=0.1.41-beta.10';
+import { createUpdateChecker } from './update-check.js?v=0.1.41-beta.10';
+import { listModels, getSavedProfile } from './models.js?v=0.1.41-beta.10';
+import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId, cardResidenceRegion } from './weather-context.js?v=0.1.41-beta.10';
+import { readMemoryScene } from './memory-source.js?v=0.1.41-beta.10';
+import { cycleSchemeSnapshot, applyCycleSchemeSnapshot, schemeModeOf, firstStartDayOf, firstStartDate } from './cycle-schemes.js?v=0.1.41-beta.10';
 
 const {recognize,testSmartConnection,buildSmartStatusRows,smartFailureKind,CUSTOM_PREFIX}=smartModule;
 const context = () => SillyTavern.getContext();
@@ -1146,155 +1146,9 @@ function unlockRegionWeather(id,field) {
     if(field==='location') {const prior=activeRegionBinding(data.weatherRegionCurrent,day,id);if(prior?.id===id){data.weatherRegionCurrent??=[];data.weatherRegionCurrent.push({startDate:day,value:{sourceId:prior.sourceId,id:prior.sourceId,startDate:day}});}}
     c.saveMetadataDebounced();refresh();
 }
-const INTIMACY_HISTORY_MODES=new Set(['local','smart']),INTIMACY_HISTORY_SMART_SEGMENT=1600,INTIMACY_HISTORY_SMART_FLOOR=12000,INTIMACY_HISTORY_LOCAL_FLOOR=20000,INTIMACY_HISTORY_BATCH_LIMIT=4800,INTIMACY_HISTORY_LOCAL_BATCH=16;
-const INTIMACY_HISTORY_ERRORS={'invalid-mode':'历史回溯方式无效。','record-off':'请先打开“记录亲密”。','invalid-plan':'这次历史回溯计划已失效。',stale:'聊天、角色或连接已经变化，请重新开始历史回溯。',canceled:'历史回溯已取消。',used:'这次历史回溯计划已经使用过。','not-scanned':'请先完成历史扫描。','invalid-selection':'选择的历史楼层无效。','scan-failed':'历史扫描失败，请稍后重试。','commit-failed':'历史记录保存失败，请刷新后重试。',setup:'智能识别连接或模型设置不可用。',auth:'智能识别鉴权失败。',notfound:'智能识别服务或模型不存在。',rate:'智能识别请求过多或额度不足。',server:'上游服务异常。',http:'智能识别请求被拒绝。',network:'智能识别暂时无法连接。',timeout:'智能识别等待超时。',emptyReply:'智能识别返回内容为空。',truncated:'智能识别输出被截断。',format:'智能识别返回内容无法读取。',busy:'智能识别正在进行。',empty:'没有可识别的历史正文。',other:'智能历史识别失败。'};
-function intimacyHistoryError(kind){const safe=Object.hasOwn(INTIMACY_HISTORY_ERRORS,kind)?kind:'other',error=new Error(INTIMACY_HISTORY_ERRORS[safe]);error.code=`RUCHANG_INTIMACY_HISTORY_${safe.toUpperCase().replaceAll('-','_')}`;error.reason=safe;return error;}
-function intimacyHistoryErrorKind(error){
-    const key=error?.reason;
-    return typeof key==='string'&&Object.hasOwn(INTIMACY_HISTORY_ERRORS,key)&&error.code===`RUCHANG_INTIMACY_HISTORY_${key.toUpperCase().replaceAll('-','_')}`?key:null;
-}
-const INTIMACY_HIDDEN_TAGS='(?:think|thinking|thought|analysis|draft|scratchpad|reasoning|思考|思维链|推理|分析|草稿|GM笔记|GM暗线|GM调度|NEXT|CAL|character_card|character_description|world_info|lorebook|system|developer|examples?)';
-function stripIntimacyHistoryHidden(value){return String(value||'').replace(/<!--[\s\S]*?-->/g,'\n').replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g,'\n').replace(/`[^`\n]*`/g,' ')
-    .replace(new RegExp(`<${INTIMACY_HIDDEN_TAGS}(?:\\s[^>]*)?>[\\s\\S]*?<\\/${INTIMACY_HIDDEN_TAGS}\\s*>`,'gi'),'\n').replace(new RegExp(`<${INTIMACY_HIDDEN_TAGS}(?:\\s[^>]*)?>[\\s\\S]*$`,'gi'),'\n');}
-function normalizeIntimacyHistoryText(value){return String(value||'').split('\n').filter(line=>!/^\s*(?:>|(?:assistant|system|developer)\s*:|(?:NEXT|CAL|GM笔记|GM暗线|GM调度)(?:\b|[|｜:：]))/i.test(line)).join('\n').replace(/<[^>]*>/g,' ').replace(/[ \t]+/g,' ').replace(/\n{3,}/g,'\n\n').trim();}
-function cleanLocalIntimacyHistoryText(value){return normalizeIntimacyHistoryText(stripIntimacyHistoryHidden(value));}
-function cleanSmartIntimacyHistoryText(value){
-    const raw=stripIntimacyHistoryHidden(value),content=[...raw.matchAll(/<content(?:\s[^>]*)?>([\s\S]*?)<\/content\s*>/gi)].map(match=>match[1]);let text=content.length?content.join('\n'):raw;
-    text=stripIntimacyHistoryHidden(text).replace(/<(?:status|state|scene|mise-en-scene|bbs_start|bbs_end|calendar|date-card|weather-card|状态栏|状态卡|场景卡)(?:\s[^>]*)?>[\s\S]*?<\/(?:status|state|scene|mise-en-scene|bbs_start|bbs_end|calendar|date-card|weather-card|状态栏|状态卡|场景卡)\s*>/gi,'\n');
-    return normalizeIntimacyHistoryText(text.split('\n').filter(line=>!/^\s*(?:NOW|日期|时间|地点|位置|天气|气温|状态|场景)\s*[|｜:：]/i.test(line)).join('\n'));
-}
-function splitSmartIntimacyHistoryText(text){
-    if(!text||text.length>INTIMACY_HISTORY_SMART_FLOOR)return null;if(text.length<=INTIMACY_HISTORY_SMART_SEGMENT)return [text];
-    const units=text.match(/[^。！？!?；;\n]+[。！？!?；;]?|\n+/g)||[text],parts=[];let current='';
-    const push=()=>{const value=current.trim();if(value)parts.push(value);current='';};
-    for(let unit of units){if(/^\n+$/.test(unit)){if(current.length>INTIMACY_HISTORY_SMART_SEGMENT/2)push();continue;}unit=unit.trim();if(unit.length<=INTIMACY_HISTORY_SMART_SEGMENT){if(current&&current.length+unit.length>INTIMACY_HISTORY_SMART_SEGMENT)push();current+=unit;continue;}if(current){const room=INTIMACY_HISTORY_SMART_SEGMENT-current.length;current+=unit.slice(0,room);unit=unit.slice(room);push();}while(unit.length>INTIMACY_HISTORY_SMART_SEGMENT){parts.push(unit.slice(0,INTIMACY_HISTORY_SMART_SEGMENT));unit=unit.slice(INTIMACY_HISTORY_SMART_SEGMENT);}current=unit;}
-    push();return parts.length&&parts.length<=Math.ceil(INTIMACY_HISTORY_SMART_FLOOR/INTIMACY_HISTORY_SMART_SEGMENT)?parts:null;
-}
-function createIntimacyHistoryController({capture,currentScope,detectLocal,requestSmart,commit}){
-    const plans=new Map();let serial=0;const count=value=>Number.isInteger(value)&&value>=0?value:0,protect=value=>value===true||value===false?value:null;
-    const makeId=()=>{for(let attempt=0;attempt<20;attempt++){const id=globalThis.crypto?.randomUUID?.()||`history-${Date.now().toString(36)}-${(++serial).toString(36)}-${Math.random().toString(36).slice(2)}`;if(typeof id==='string'&&id&&!plans.has(id))return id;}throw intimacyHistoryError('invalid-plan');};
-    const clear=plan=>{plan.candidates=null;plan.batches=null;},cancelPlan=plan=>{if(!plan||['committed','canceled'].includes(plan.status))return false;plan.status='canceled';plan.items=[];clear(plan);return true;};
-    const live=plan=>{if(plan.status==='canceled')throw intimacyHistoryError('canceled');if(currentScope(plan.mode)!==plan.scope){plan.status='stale';plan.items=[];clear(plan);throw intimacyHistoryError('stale');}};
-    const progress=(fn,done,total)=>{if(typeof fn==='function')try{fn({done:Math.min(total,Math.max(0,done)),total});}catch{/* progress UI is isolated */}};
-    const publicResult=plan=>({id:plan.id,items:plan.items.map(item=>({index:item.index,date:item.date,estimated:item.estimated===true})),skipped:plan.skipped,canJudge:plan.items.some(item=>item.canJudge===true)});
-    const smartWork=items=>{const units=[],max=items.reduce((value,item)=>Math.max(value,item.segments.length),0);for(let segment=0;segment<max;segment++)for(const item of items)if(item.segments[segment])units.push({index:item.index,segment,text:item.segments[segment]});return units;};
-    const batchesOf=units=>{const out=[];let batch=[],chars=0,indices=new Set();for(const unit of units){if(batch.length&&(batch.length>=6||chars+unit.text.length>INTIMACY_HISTORY_BATCH_LIMIT||indices.has(unit.index))){out.push(batch);batch=[];chars=0;indices=new Set();}batch.push(unit);indices.add(unit.index);chars+=unit.text.length;}if(batch.length)out.push(batch);return out;};
-    const accepted=(candidate,result)=>!result||result.happened!==true||result.belongs!==true||result.dream===true&&candidate.allowDream!==true?null:{...candidate,text:undefined,segments:undefined,protection:protect(result.protection),dream:result.dream===true};
-    const validSmartResponse=(response,payload)=>{if(!Array.isArray(response)||response.length!==payload.length)throw intimacyHistoryError('format');const expected=new Set(payload.map(item=>item.index)),seen=new Set();for(const item of response){if(!item||!Number.isInteger(item.index)||!expected.has(item.index)||seen.has(item.index)||typeof item.happened!=='boolean'||typeof item.dream!=='boolean'||typeof item.belongs!=='boolean'||![true,false,null].includes(item.protection))throw intimacyHistoryError('format');seen.add(item.index);}return new Map(response.map(item=>[item.index,item]));};
-    const yieldHistory=()=>new Promise(resolve=>setTimeout(resolve,0));
-    function plan(mode){
-        if(!INTIMACY_HISTORY_MODES.has(mode))throw intimacyHistoryError('invalid-mode');for(const old of plans.values())if(['planned','scanning','scanned'].includes(old.status))cancelPlan(old);
-        let snapshot;try{snapshot=capture(mode);}catch{throw intimacyHistoryError('invalid-plan');}if(!snapshot?.enabled)throw intimacyHistoryError('record-off');if(mode==='smart'&&snapshot.smartAvailable!==true)throw intimacyHistoryError('setup');const scanned=count(snapshot.scanned),prepared=[];let skipped=count(snapshot.skipped);
-        for(const raw of Array.isArray(snapshot.items)?snapshot.items:[]){if(!raw||!Number.isInteger(raw.index)||raw.index<0||typeof raw.date!=='string'||typeof raw.token!=='string'){skipped++;continue;}const text=mode==='smart'?cleanSmartIntimacyHistoryText(raw.text):cleanLocalIntimacyHistoryText(raw.text),segments=mode==='smart'?splitSmartIntimacyHistoryText(text):null;if(!text||mode==='smart'&&!segments||mode==='local'&&text.length>INTIMACY_HISTORY_LOCAL_FLOOR){skipped++;continue;}prepared.push({...raw,text,segments,estimated:raw.estimated===true,allowDream:raw.allowDream===true,canJudge:raw.canJudge===true});}
-        const requestBatches=mode==='smart'?batchesOf(smartWork(prepared)):[],id=makeId();
-        const entry={id,mode,scope:snapshot.scope,status:'planned',scanned,skipped,candidates:prepared.map(({text,segments,...item})=>({...item,segmentCount:segments?.length||0})),batches:requestBatches.map(batch=>batch.map(item=>({index:item.index,segment:item.segment}))),items:[],promise:null};plans.set(id,entry);
-        while(plans.size>20){const first=plans.keys().next().value;if(first===id)break;plans.delete(first);}return {id,requests:requestBatches.length,scanned,skipped,canJudge:prepared.some(item=>item.canJudge)};
-    }
-    const hydrate=entry=>{const fail=()=>{entry.status='stale';entry.items=[];clear(entry);throw intimacyHistoryError('stale');},snapshot=capture(entry.mode);if(snapshot?.scope!==entry.scope)fail();const available=new Map((Array.isArray(snapshot.items)?snapshot.items:[]).map(item=>[`${item?.index}|${item?.token}`,item])),items=[];
-        for(const meta of entry.candidates){const raw=available.get(`${meta.index}|${meta.token}`),text=entry.mode==='smart'?cleanSmartIntimacyHistoryText(raw?.text):cleanLocalIntimacyHistoryText(raw?.text),segments=entry.mode==='smart'?splitSmartIntimacyHistoryText(text):null;if(!raw||raw.date!==meta.date||(raw.estimated===true)!==meta.estimated||!text||entry.mode==='local'&&text.length>INTIMACY_HISTORY_LOCAL_FLOOR||entry.mode==='smart'&&segments?.length!==meta.segmentCount)fail();items.push({...meta,text,...(entry.mode==='smart'?{segments}: {})});}return {items,localContext:snapshot.localContext||null};};
-    async function perform(entry,onProgress){try{live(entry);const hydrated=hydrate(entry),candidates=hydrated.items,byCandidate=new Map(candidates.map(item=>[item.index,item])),total=entry.scanned;let done=Math.min(total,entry.skipped),found=[];progress(onProgress,done,total);
-            if(entry.mode==='local'){for(let offset=0;offset<candidates.length;offset+=INTIMACY_HISTORY_LOCAL_BATCH){if(offset)live(entry);const batch=candidates.slice(offset,offset+INTIMACY_HISTORY_LOCAL_BATCH);for(const candidate of batch){const item=accepted(candidate,detectLocal(candidate,hydrated.localContext));if(item)found.push(item);}done+=batch.length;progress(onProgress,done,total);if(offset+batch.length<candidates.length)await yieldHistory();}}
-            else {const units=new Map();for(const candidate of candidates)candidate.segments.forEach((text,segment)=>units.set(`${candidate.index}:${segment}`,{candidate,text}));const remaining=new Map(candidates.map(item=>[item.index,item.segments.length])),foundByIndex=new Map();
-                for(let batchIndex=0;batchIndex<entry.batches.length;batchIndex++){if(batchIndex)live(entry);const refs=entry.batches[batchIndex],batch=refs.map(ref=>({ref,unit:units.get(`${ref.index}:${ref.segment}`)}));if(batch.some(item=>!item.unit))throw intimacyHistoryError('stale');const payload=batch.map(({ref,unit})=>({index:ref.index,text:unit.text})),response=await requestSmart(payload);live(entry);const byIndex=validSmartResponse(response,payload);
-                    for(const {ref,unit} of batch){if(!foundByIndex.has(ref.index)){const item=accepted(unit.candidate,byIndex.get(ref.index));if(item)foundByIndex.set(ref.index,item);}const left=(remaining.get(ref.index)||1)-1;remaining.set(ref.index,left);if(left===0)done++;}progress(onProgress,done,total);}
-                found=[...foundByIndex.values()];}
-            live(entry);entry.items=found;entry.status='scanned';clear(entry);if(done<total)progress(onProgress,total,total);return publicResult(entry);
-        }catch(error){if(entry.status!=='canceled'&&entry.status!=='stale')entry.status='failed';clear(entry);const kind=intimacyHistoryErrorKind(error);throw intimacyHistoryError(kind||'scan-failed');}}
-    function scan(id,onProgress){const entry=plans.get(id);if(!entry)throw intimacyHistoryError('invalid-plan');if(entry.status==='scanned')return Promise.resolve(publicResult(entry));if(entry.status==='scanning')return entry.promise;if(entry.status==='committed')throw intimacyHistoryError('used');if(entry.status==='canceled')throw intimacyHistoryError('canceled');if(entry.status!=='planned')throw intimacyHistoryError('invalid-plan');entry.status='scanning';entry.promise=perform(entry,onProgress);return entry.promise;}
-    function commitPlan(id,options={}){const entry=plans.get(id);if(!entry)throw intimacyHistoryError('invalid-plan');if(entry.status==='committed')throw intimacyHistoryError('used');if(entry.status==='canceled')throw intimacyHistoryError('canceled');if(entry.status!=='scanned')throw intimacyHistoryError('not-scanned');live(entry);const raw=Array.isArray(options?.indices)?options.indices:[],indices=[...new Set(raw)];if(indices.some(index=>!Number.isInteger(index)||!entry.items.some(item=>item.index===index)))throw intimacyHistoryError('invalid-selection');let result;try{result=commit(entry.items.filter(item=>indices.includes(item.index)),{judge:options?.judge===true,mode:entry.mode});}catch(error){const kind=intimacyHistoryErrorKind(error);throw intimacyHistoryError(kind||'commit-failed');}entry.status='committed';entry.items=[];return {days:count(result?.days),judged:count(result?.judged)};}
-    return {plan,scan,cancel:id=>cancelPlan(plans.get(id)),commit:commitPlan};
-}
-function intimacyHistoryConnection(c,opts=settings(c)) {
-    let custom=null,saved=null,signature='unavailable',ready=false;
-    try {
-        custom=opts.smartProfileId?.startsWith(CUSTOM_PREFIX)?customConnections.resolve(opts.smartProfileId):null;
-        saved=opts.smartProfileId&&!custom?getSavedProfile(c,opts.smartProfileId,stOpenAI):null;
-        signature=smartConnectionSnapshot(opts,custom,saved);ready=opts.enabled!==false&&opts.smartEnabled===true&&typeof c.generateRaw==='function'&&typeof smartModule.requestIntimacyBatch==='function';
-    } catch {signature='unavailable';}
-    return {custom,saved,signature,ready};
-}
-function intimacyHistoryScopeKey(mode,resolvedConnection=null) {
-    const c=context();if(!c?.chatId||!Array.isArray(c.chat))return '';
-    const opts=settings(c),connection=resolvedConnection||intimacyHistoryConnection(c,opts),data=chatData(c),card=characterIdentity(c);
-    const chatPrint=fingerprint(JSON.stringify(c.chat.map(m=>[m?.mes,m?.is_user,m?.is_system,m?.send_date,m?.swipe_id,m?.swipeId,m?.is_hidden,m?.hidden,m?.deleted,m?.isTool,m?.tool_call_id,m?.extra?.bbs_omit,m?.extra?.type,m?.extra?.is_hidden,m?.extra?.placeholder,m?.extra?.isTool,m?.role])));
-    const cyclePrint=fingerprint(JSON.stringify([data.cycle,data.periodManualAnchors,card?characterProfileData(c,card,false)?.cycle:null,selectedOwner(c)]));
-    const datePrint=fingerprint(JSON.stringify([data.dateMode??null,data.manualDate??null,data.manualSince??null,data.calibration??null,memoryRevision,(Array.isArray(data.smart)?data.smart:[]).map(item=>[item?.index,item?.prefix,item?.storyDate])]));
-    return JSON.stringify([mode,chatKey(c),card,user_avatar??null,c.name1||'',c.name2||'',chatPrint,opts.enabled!==false,opts.intimacyRecord!==false,opts.cycleEnabled!==false,dreamAllowed(c,opts),smartControlEpoch,connection.signature,cyclePrint,datePrint]);
-}
-function intimacyHistoryFloor(message) {
-    const extra=message?.extra;
-    if(!message||message.is_system||message.is_hidden===true||message.hidden===true||message.deleted===true||message.isTool===true||message.tool===true||message.tool_call===true||message.tool_calls||message.tool_call_id||extra?.bbs_omit||extra?.is_hidden===true||extra?.hidden===true||extra?.placeholder===true||extra?.is_placeholder===true||extra?.isTool===true||extra?.tool===true||typeof message.mes!=='string')return false;
-    if(typeof message.role==='string'&&['system','tool'].includes(message.role.toLowerCase()))return false;
-    const kind=String(extra?.type??extra?.kind??extra?.role??'').toLowerCase();
-    return !/(?:system|tool|command|placeholder)/.test(kind);
-}
-const dateDistance=(from,to)=>validDate(from)&&validDate(to)?Math.round((Date.parse(`${to}T00:00:00Z`)-Date.parse(`${from}T00:00:00Z`))/86400000):null;
-function intimacyHistoryDate(timeline,index) {
-    const date=timeline?.messageDates?.[index];if(!validDate(date))return null;
-    if(timeline.messageDateEstimated?.[index]!==true)return {date,estimated:false};
-    const calibration=timeline.dateCalibration,gap=calibration?dateDistance(calibration.temporaryDate,calibration.actualDate):null;
-    if(Number.isInteger(gap)&&Number.isInteger(calibration?.index)&&index<calibration.index){const projected=addDays(date,gap);return validDate(projected)?{date:projected,estimated:true}:null;}
-    const messageEra=timeline.messageDateEra?.[index]||null,currentEra=timeline.storyEraName||null;
-    return !calibration&&timeline.dateEstimated===true&&validDate(timeline.storyDate)&&messageEra===currentEra&&date<=timeline.storyDate?{date,estimated:true}:null;
-}
-function intimacyHistoryHandled(c,data,chatId,persona) {
-    const records=(Array.isArray(data.intimacyRecords)?data.intimacyRecords:[]).filter(r=>r&&r.chat===chatId&&r.persona===persona),tokens=new Set(records.map(r=>r.token).filter(Boolean));
-    const manualDays=new Set(records.filter(r=>isManualToken(r.token)&&validDate(r.date)).map(r=>r.date)),removed=new Set(Array.isArray(data.intimacyRemoved)?data.intimacyRemoved:[]),judged=new Set();
-    for(const profile of profileDatas(c))for(const attempt of Array.isArray(profile.data.pregnancyAttempts)?profile.data.pregnancyAttempts:[])if(attempt?.chat===profile.chatId&&attempt.persona===profile.persona&&typeof attempt.token==='string')judged.add(attempt.token);
-    return {tokens,manualDays,judged,removed,removedKey:token=>`${chatId}|${persona}|${token}`};
-}
-function intimacyHistoryJudgeTarget(c,s,message,date) {
-    if(!validDate(s.storyDate)||!validDate(date))return {recipient:null,canJudge:false};
-    const days=dateDistance(date,s.storyDate),recipient=intimacyRecipient(c,s,message),profile=recipient&&s.cycleProfiles?.[recipient];
-    const canJudge=Number.isInteger(days)&&days>=0&&days<=84&&s.settings.enabled!==false&&s.settings.cycleEnabled!==false&&profile?.available&&profile.cycle?.enabled!==false&&profile.cycle?.pregnancy?.enabled===true;
-    return {recipient,canJudge:!!canJudge};
-}
-function captureIntimacyHistory(mode) {
-    const c=requireChat(),s=state(),timeline=cachedTimeline,{data,chatId,persona}=intimacyScope(c),handled=intimacyHistoryHandled(c,data,chatId,persona),items=[];let scanned=0,skipped=0;
-    for(let index=0;index<c.chat.length;index++) {
-        const message=c.chat[index];if(!intimacyHistoryFloor(message))continue;scanned++;
-        const time=intimacyHistoryDate(timeline,index);if(!time||(validDate(s.storyDate)&&time.date>s.storyDate)){skipped++;continue;}
-        const token=messageToken(message,index);
-        if(handled.tokens.has(token)||handled.judged.has(token)||handled.removed.has(handled.removedKey(token))||handled.manualDays.has(time.date)){skipped++;continue;}
-        const judgement=intimacyHistoryJudgeTarget(c,s,message,time.date);
-        items.push({index,date:time.date,estimated:time.estimated,text:message.mes,token,allowDream:dreamAllowed(c,s.settings),canJudge:judgement.canJudge,recipient:judgement.recipient,era:timeline?.messageDateEra?.[index]||null});
-    }
-    const connection=intimacyHistoryConnection(c,s.settings),scope=intimacyHistoryScopeKey(mode,connection);
-    return {scope,enabled:intimacyOn(s.settings),smartAvailable:connection.ready,scanned,skipped,items,...(mode==='local'?{localContext:{state:s,names:intimacyNames(c,s),dream:dreamAllowed(c,s.settings)}}:{})};
-}
-function detectLocalIntimacyHistory(item,scan) {
-    const c=requireChat(),message=c.chat[item.index];if(!message||messageToken(message,item.index)!==item.token||!scan?.state)return null;
-    const found=storyIntimacyEvent(scan.state,{...message,mes:item.text},scan.dream,scan.names);
-    return found?{index:item.index,happened:true,protection:found.protection??null,dream:found.dream===true,belongs:true}: {index:item.index,happened:false,protection:null,dream:false,belongs:false};
-}
-async function requestSmartIntimacyHistory(items) {
-    const c=requireChat(),opts=settings(c),connection=intimacyHistoryConnection(c,opts);if(!connection.ready)throw intimacyHistoryError('setup');
-    const names=intimacyNames(c,state()),texts=new Map(items.map(item=>[item.index,item.text]));let result;
-    try{result=await smartModule.requestIntimacyBatch(c,opts,items,connection.custom,stOpenAI,connection.saved);}catch(error){throw intimacyHistoryError(smartErrorKind(error));}
-    return Array.isArray(result)?result.map(item=>({...item,belongs:item?.belongs===true&&smartIntimacyBelongs(texts.get(item.index)||'',names)})):result;
-}
-function commitIntimacyHistory(items,{judge,mode}) {
-    const c=requireChat(),s=state(),{data,chatId,persona}=intimacyScope(c),handled=intimacyHistoryHandled(c,data,chatId,persona),days=new Set();let judged=0;
-    for(const item of items) {
-        const message=c.chat[item.index];if(!message||messageToken(message,item.index)!==item.token)continue;
-        if(handled.tokens.has(item.token)||handled.judged.has(item.token)||handled.removed.has(handled.removedKey(item.token))||handled.manualDays.has(item.date))continue;
-        if(!recordIntimacy(data,chatId,persona,{date:item.date,token:item.token,source:mode==='smart'?'smart':'story',protection:item.protection}))continue;
-        handled.tokens.add(item.token);days.add(item.date);
-        if(judge===true) {
-            const target=intimacyHistoryJudgeTarget(c,s,message,item.date);
-            if(target.canJudge&&target.recipient&&judgeFor(c,s,target.recipient,{date:item.date,token:item.token,protection:item.protection,reference:item.estimated?{index:item.index,date:item.date,era:item.era}:null,source:mode==='smart'?'smart':'story'}))judged++;
-        }
-    }
-    if(days.size||judged){c.saveMetadataDebounced();refresh();}
-    return {days:days.size,judged};
-}
-const intimacyHistory=createIntimacyHistoryController({capture:captureIntimacyHistory,currentScope:intimacyHistoryScopeKey,detectLocal:detectLocalIntimacyHistory,requestSmart:requestSmartIntimacyHistory,commit:commitIntimacyHistory});
 const api={
     getState:state,
-    planIntimacyHistory(mode='local') {return intimacyHistory.plan(mode);},
-    scanIntimacyHistory(id,onProgress) {return intimacyHistory.scan(id,onProgress);},
-    cancelIntimacyHistory(id) {return intimacyHistory.cancel(id);},
-    commitIntimacyHistory(id,options={}) {return intimacyHistory.commit(id,options);},
+
     selectCycleOwner(owner) {
         const c=requireChat();selectedOwner(c);
         if(!['user','character'].includes(owner))throw new Error('档案无效');

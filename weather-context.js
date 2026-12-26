@@ -1,7 +1,7 @@
-import {deriveRegions,weatherRegionId} from './weather-regions.js?v=0.1.41-beta.9';
-export {weatherRegionId} from './weather-regions.js?v=0.1.41-beta.9';
-import {parseDate, parseSceneClock, messagesHash, validDate} from './timeline.js?v=0.1.41-beta.9';
-import {simulateWeather} from './weather.js?v=0.1.41-beta.9';
+import {deriveRegions,weatherRegionId} from './weather-regions.js?v=0.1.41-beta.10';
+export {weatherRegionId} from './weather-regions.js?v=0.1.41-beta.10';
+import {parseDate, parseSceneClock, messagesHash, validDate} from './timeline.js?v=0.1.41-beta.10';
+import {simulateWeather} from './weather.js?v=0.1.41-beta.10';
 
 const clean=v=>typeof v==='string' ? v.trim().slice(0,80) : '';
 const absent=/回忆|回想|想起|曾经|曾在|曾去|曾到|以前|从前|早年|当年|往事|梦见|梦中|做梦|计划|打算|准备(?:去|到|在|前往)|想去|(?:没有|并未|不|未曾|尚未|如果|假如)(?:在|到达|来到|抵达|去|前往)|将来|天气预报|预报|预计|预测|明天(?:去|到|会|要|见)|电话|视频通话|短信|出生|原籍|remembered|recalled|flashback|dream(?:ed|ing)?|planned|want to|born in|next (?:day|week)|tomorrow|phone|called|texted/i;
@@ -184,6 +184,38 @@ function regionClimateOf(text) {
     if(/回忆|曾经|从前|以前|家乡|故乡|老家|原籍|计划|打算|将来|未来|如果|假如|可能|也许|据说|听说|并非|不是|没有/.test(text))return null;
     const m=text.match(/^\s*([\u4e00-\u9fa5A-Za-z·-]{2,24}?)(?:(?:常年|终年|全年)(干燥|炎热|湿润|寒冷|温和)|地处(沙漠|荒漠))(?=$|[，,。；;｜|])/);
     return m&&isClimateRegion(m[1])?{region:m[1],type:climateCodes[m[2]||m[3]]}:null;
+}
+// A named setting may locate a scene. A real-world prototype only supplies climate
+// after the story independently places the characters in that fictional region.
+function storyGeography(card) {
+    const settings=new Set(),climates=new Map(),references=new Map();
+    const unique=(map,key,value)=>map.set(key,map.has(key)&&map.get(key)!==value?null:value);
+    for(const line of new Set(String(card||'').split(/\r?\n/))){
+        const field=line.match(/^\s*(?:[-*]\s*)?(?:所处环境|当前地区|故事舞台|故事发生地|主要舞台)\s*[：:]\s*([^，。；;\r\n]+)(.*)$/);
+        if(field&&!/(?:回忆|原籍|曾经|将来|计划|假如|可能|多个|或者|、|\/)/.test(field[1])){
+            const region=field[1].split(/[·＞>]/).map(x=>x.trim()).reverse().find(x=>isClimateRegion(x)&&outdoorRegion(x)===x&&/(?:城|市|县|镇|岛|州|郡|国|省)$/.test(x));
+            if(region){
+                settings.add(region);
+                const detail=field[2].split(/[。；;]/,1)[0];
+                if(!/(?:并非|不是|没有|好像|如同|仿佛|曾经|原本)/.test(detail)){
+                    const climate=detail.match(/(?:常年|终年|全年|气候[：:为]?)(炎热|湿润|寒冷|干燥|温和)/)?.[1];
+                    if(climate)unique(climates,region,climateCodes[climate]);
+                    else if(/(?:地处|位于|坐落于|横跨|处在|四周是|周围是)(?:[\u4e00-\u9fff]*?)(?:大漠|沙漠|荒漠)/.test(detail))unique(climates,region,'dry');
+                }
+            }
+        }
+        for(const m of line.matchAll(/(?:^|[\s：:，,。；;]|出生于|家乡在|设定在|位于|现居|住在)([\u4e00-\u9fff]+?)(?:（|\()\s*(?:地理|城市|地区)?原型(?:城市|地区)?\s*(?:为|是|[:：])\s*([\u4e00-\u9fff]+)\s*[）)]/g)){
+            const region=m[1].replace(/^.*?(?:出生于|家乡在|设定在|位于|现居|住在)/,'');
+            if(!isClimateRegion(region)||!isClimateRegion(m[2])||!/(?:市|城|郡|县|镇|州|省)/.test(region))continue;
+            unique(references,region,m[2]);
+            const parts=region.match(/^(.+?[省市])(.+)$/);
+            if(parts){
+                if(isClimateRegion(parts[1]))unique(references,parts[1],m[2]);
+                if(isClimateRegion(parts[2]))unique(references,parts[2],m[2]);
+            }
+        }
+    }
+    return {setting:settings.size===1?[...settings][0]:'',climates,references};
 }
 // Activated world entries are reduced immediately to exact region/type pairs.
 export function worldClimateHints(entries) {
@@ -759,7 +791,8 @@ export function effectiveWeatherOptions(options) {
 // callers that still ask for them, so the new interface does not identify people.
 export function deriveWeatherEngine(args={}) {
     args={...args,options:effectiveWeatherOptions(args.options)};
-    const regional=deriveRegions(args,{currentClauses,factOf,sceneSeason,outdoorRegion,splitAutoLocation,messagesHash});
+    const geography=storyGeography(args.options.weatherAuto===false?'':args.card);
+    const regional=deriveRegions(args,{currentClauses,factOf,sceneSeason,outdoorRegion,splitAutoLocation,messagesHash,geography});
     let legacy=null;const old=()=>legacy ||= deriveLegacyWeatherEngine(args);
     const combine=(snapshot,current)=>{
         const result={...snapshot};
@@ -872,17 +905,16 @@ export function hasSeparateOutdoorScenes(people) {
     return false;
 }
 
-// When names are private the first (calendar) scene is all the model can identify.
-// Keep every region in the local calendar for corrections and day history.
-export function weatherPromptRegions(weather,settings) {
-    const rows=(weather?.regions || []).filter(r=>r && r.hasFacts!==false);
-    return settings?.weatherRegion===false || (rows.length>1 && rows.every(r=>!r.region)) ? rows.slice(0,1) : rows;
+// Older snapshots may still carry more than one region. Use the same scene as the calendar.
+export function weatherPromptRegions(weather) {
+    const scene=weather?.regions?.[0];
+    return scene && scene.hasFacts!==false?[scene]:[];
 }
-export const DEFAULT_WEATHER_TEMPLATE='当前天候：{内容}。';
+export const DEFAULT_WEATHER_TEMPLATE='当前天候：{内容}。\n以上是玩家所在地的天气。同城共享天气，室温随所在房间而定。异地时，角色所在地的天气依剧情而定，角色只通过合理途径得知玩家那边的天气。';
 export function getWeatherPromptView(state,mode) {
     if(!['player','notice','care','custom'].includes(mode))return {template:'',defaultTemplate:'',actual:'',example:''};
     const s=effectiveWeatherOptions(state?.settings);
-    const fallback=mode==='custom'?'':DEFAULT_WEATHER_TEMPLATE;
+    const fallback=mode==='custom'?'':mode==='care'?'当前天候：{内容}。':DEFAULT_WEATHER_TEMPLATE;
     const saved=typeof s.weatherTemplate==='string'?s.weatherTemplate.trim():'';
     const template=saved||fallback;
     const render=value=>!value||!template?'':(template.includes('{内容}')?template.replaceAll('{内容}',value):`${value} ${template}`)+(mode==='care'?' 可结合天候自然参与剧情。':'');

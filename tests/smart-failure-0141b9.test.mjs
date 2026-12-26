@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {parseSmartResult,recognize,requestCustom,requestIntimacyBatch,smartFailureKind,testSmartConnection} from '../smart.js';
+import {parseSmartResult,recognize,requestCustom,smartFailureKind,testSmartConnection} from '../smart.js';
 
 const opts={enabled:true,smartEnabled:true};
 const gateway={error:{type:'upstream_error',message:'Bad Gateway'}};
@@ -23,8 +23,8 @@ test('安全错误分类兼容原类别，并从 HTTP 状态与 Error.cause 识�
 });
 
 test('200 下错误对象和纯错误 JSON 不能成为成功，正常结果里的同词不误判',()=>{
- const payloads=[gateway,{error:true,message:'Bad Gateway'},{status:200,data:gateway},{error:{code:502}},JSON.stringify(gateway),{content:JSON.stringify(gateway)},'Bad Gateway','{"status":503,"message":"Service Unavailable"}'];
- for(const payload of payloads)assert.throws(()=>parseSmartResult(payload),error=>error?.code==='RUCHANG_SMART_FAILURE'&&smartFailureKind(error)==='server'&&!/Bad Gateway|upstream_error/.test(error.message));
+ const payloads=[gateway,{error:true,message:'Bad Gateway'},{status:200,data:gateway},{error:{code:502}},JSON.stringify(gateway),{content:JSON.stringify(gateway)},'Bad Gateway','{"status":503,"message":"Service Unavailable"}',{code:'RUCHANG_SMART_FAILURE',error:gateway,message:'合成原始回包'}];
+ for(const payload of payloads)assert.throws(()=>parseSmartResult(payload),error=>error instanceof Error&&error.code==='RUCHANG_SMART_FAILURE'&&smartFailureKind(error)==='server'&&!/Bad Gateway|upstream_error|合成原始回包/.test(error.message));
  const normalRaw=JSON.stringify({storyDate:null,message:'Bad Gateway',events:[{title:'upstream_error 与 502 是剧情标题',date:'2032-04-05',type:'other'}]});
  const normal=parseSmartResult(normalRaw);
  assert.equal(normal.events.length,1);assert.match(normal.events[0].title,/upstream_error/);assert.equal(smartFailureKind(normalRaw),'other');
@@ -32,7 +32,7 @@ test('200 下错误对象和纯错误 JSON 不能成为成功，正常结果里�
 
 test('正式内容兼容字符串、content、choices、结构化对象和文本块，思考内容不作结果',()=>{
  const json='{"storyDate":"2032-04-05","events":[]}';
- const variants=[json,{content:json},{choices:[{message:{content:json},finish_reason:'stop'}]},{storyDate:'2032-04-05',events:[]},
+ const variants=[json,{content:json},{content:json,reasoning:'不要采用'},{choices:[{message:{content:json},finish_reason:'stop'}]},{storyDate:'2032-04-05',events:[]},
   {choices:[{message:{content:[{type:'thinking',thinking:'不要采用'},{type:'text',text:'```json\n'+json+'\n```'}]}}]},
   '<think>{"storyDate":"2099-01-01","events":[]}</think>\n正式结果：\n```json\n'+json+'\n```'];
  for(const value of variants)assert.equal(parseSmartResult(value).storyDate,'2032-04-05');
@@ -43,6 +43,7 @@ test('正式内容兼容字符串、content、choices、结构化对象和文本
 test('空回复、明确上限截断、含糊多份、半截和无关对象严格分开',()=>{
  const failures=[
   [{choices:[{message:{content:'',reasoning_content:'{"storyDate":"2099-01-01"}'},finish_reason:'stop'}]},'emptyReply'],
+  [{content:'',reasoning:'{"storyDate":"2099-01-01"}'},'emptyReply'],
   [{choices:[]},'emptyReply'],
   [{content:[{type:'reasoning',text:'{"storyDate":"2099-01-01"}'}]},'emptyReply'],
   ['<think>{"storyDate":"2099-01-01"}</think>','emptyReply'],
@@ -67,15 +68,14 @@ test('独立接口的常见 content、HTTP 200 错误体与 5xx 状态各只请�
  assert.equal(smartFailureKind(error),'server');assert.equal(calls,3,'no retry');
 });
 
-test('仅官方独立 DeepSeek Flash 为识别、测试和历史请求禁用思考，使用各自预算与同一连接',async()=>{
+test('仅官方独立 DeepSeek Flash 为识别和测试禁用思考，保留各自预算与同一连接',async()=>{
  const previous=globalThis.fetch,bodies=[];
- globalThis.fetch=async(url,init)=>{const body=JSON.parse(init.body);bodies.push({url,body});const history=body.messages[0].content.includes('历史楼分类');return {ok:true,status:200,json:async()=>({choices:[{message:{content:history?'{"items":[{"index":4,"happened":false,"protection":"unknown","dream":false,"belongs":false}]}':'{"storyDate":null,"events":[]}'}}]})};};
+ globalThis.fetch=async(url,init)=>{const body=JSON.parse(init.body);bodies.push({url,body});return {ok:true,status:200,json:async()=>({choices:[{message:{content:'{"storyDate":null,"events":[]}'}}]})};};
  try {
   const connection={url:'https://api.deepseek.com/v1',model:'deepseek-flash',key:'synthetic-key'},settings={...opts,smartProfileId:'ruchang-custom:official',smartModels:{'ruchang-custom:official':'deepseek-flash'}};
   await recognize({},settings,[{mes:'示例剧情',is_user:false}],connection);
   assert.deepEqual(await testSmartConnection({},settings,connection),{status:'ok'});
-  assert.deepEqual(await requestIntimacyBatch({},settings,[{index:4,text:'示例历史楼'}],connection),[{index:4,happened:false,protection:null,dream:false,belongs:false}]);
-  assert.deepEqual(bodies.map(({body})=>body.max_tokens),[2048,1024,4096]);
+  assert.deepEqual(bodies.map(({body})=>body.max_tokens),[2048,1024]);
   for(const {url,body} of bodies){assert.equal(new URL(url).origin,'https://api.deepseek.com');assert.equal(body.model,'deepseek-flash');assert.deepEqual(body.thinking,{type:'disabled'});}
  } finally {if(previous===undefined)delete globalThis.fetch;else globalThis.fetch=previous;}
 });
@@ -107,6 +107,66 @@ test('酒馆原生 DeepSeek 仅确定官方 Flash 且无代理时做本次 inclu
   {route:{selected:'openai',source:'deepseek'},profile:{model:'deepseek-flash','api-url':'https://proxy.example/v1'}},
   {route:{selected:'openai',source:'custom'},profile:{model:'deepseek-flash','api-url':'https://api.deepseek.com/v1'}},
  ]){sent=await runSaved(saved);assert.equal(Object.hasOwn(sent[3],'overridePayload'),false);assert.equal(Object.hasOwn(sent[4],'include_reasoning'),false);}
+});
+
+test('酒馆已存 custom 官方 Flash 仅本次以第五参关闭思考，仍走已选连接和模型',async()=>{
+ const calls=[],settings=Object.freeze({...opts,smartProfileId:'saved',smartModels:Object.freeze({saved:'deepseek-flash'})});
+ const profile=Object.freeze({model:'saved-default','api-url':'https://api.deepseek.com/v1'});
+ const saved=Object.freeze({route:Object.freeze({selected:'openai',source:'custom'}),profile});
+ const content='{"storyDate":null,"events":[]}';
+ const chatCompletionSettings=Object.freeze({chat_completion_source:'openai',openai_model:'main-model',custom_include_body:'',custom_exclude_body:' '});
+ const context={chatCompletionSettings,generateRaw:()=>assert.fail('no main fallback'),ConnectionManagerRequestService:{sendRequest:async(id,_prompt,maxTokens,options,override)=>{
+  calls.push({id,maxTokens,options,override});return {content,reasoning:'不作为正式内容'};
+ }}};
+ await recognize(context,settings,[{mes:'合成当前剧情'}],null,null,saved);
+ assert.deepEqual(await testSmartConnection(context,settings,null,null,saved),{status:'ok'});
+ assert.deepEqual(calls.map(call=>call.maxTokens),[2048,1024]);
+ for(const {id,options,override} of calls){
+  assert.equal(id,'saved');assert.equal(options.stream,false);assert.equal(options.extractData,true);assert.ok(options.signal instanceof AbortSignal);
+  assert.equal(Object.hasOwn(options,'overridePayload'),false);
+  assert.deepEqual(override,{model:'deepseek-flash',custom_include_body:JSON.stringify({thinking:{type:'disabled'}})});
+ }
+ assert.equal(profile.model,'saved-default');assert.equal(chatCompletionSettings.openai_model,'main-model');
+ await recognize(context,{...settings,smartModels:{}},[{mes:'合成当前剧情'}],null,null,{...saved,profile:{...profile,model:'deepseek-flash'}});
+ assert.deepEqual(calls[2].override,{custom_include_body:JSON.stringify({thinking:{type:'disabled'}})});
+ assert.equal(calls.length,3);
+});
+
+test('官方 Flash 自定义连接的根地址与 v1 地址兼容末尾斜杠',async()=>{
+ for(const suffix of ['', '/', '/v1', '/v1/']){
+  const saved={route:{selected:'openai',source:'custom'},profile:{model:'deepseek-flash','api-url':'https://api.deepseek.com'+suffix}};
+  let sent;const context={ConnectionManagerRequestService:{sendRequest:async(...args)=>{sent=args;return {content:'{"events":[]}'}}}};
+  await recognize(context,{...opts,smartProfileId:'saved'},[{mes:'普通剧情。'}],null,null,saved);
+  assert.deepEqual(JSON.parse(sent[4].custom_include_body),{thinking:{type:'disabled'}});
+ }
+});
+
+test('酒馆已存 custom 不碰已有 body、代理、非精确官方地址或其他模型',async()=>{
+ const base={model:'deepseek-flash','api-url':'https://api.deepseek.com/v1'},route={selected:'openai',source:'custom'};
+ const variants=[
+  {profile:{proxy:'synthetic-proxy'}},
+  {profile:{'api-url':'https://relay.example.test/v1'}},
+  {profile:{'api-url':'https://api.deepseek.com.example.test/v1'}},
+  {profile:{'api-url':'http://api.deepseek.com/v1'}},
+  {profile:{'api-url':'https://api.deepseek.com:443/v1'}},
+  {profile:{'api-url':'https://api.deepseek.com/v1/proxy/'}},
+  {profile:{'api-url':'https://api.deepseek.com/v1/chat/completions'}},
+  {profile:{'api-url':'https://api.deepseek.com/v1?relay=1'}},
+  {model:'deepseek-reasoner'},{model:'custom-deepseek-flash'},{model:'DeepSeek-Flash'},
+  {profile:{model:'deepseek-reasoner'}},{route:{selected:'openai',source:'openrouter'}},
+  {profile:{'custom-include-body':'thinking: {type: enabled}'}},
+  {profile:{custom_include_body:'{"temperature":0.25}'}},
+  {profile:{custom_exclude_body:'- thinking'}},
+  {current:{custom_include_body:'temperature: 0.25'}},
+  {current:{custom_exclude_body:'- thinking'}},
+ ];
+ for(const variant of variants){
+  const profile=Object.freeze({...base,...variant.profile}),current=Object.freeze({...variant.current});let calls=0,override;
+  const context={chatCompletionSettings:current,ConnectionManagerRequestService:{sendRequest:async(_id,_prompt,_max,_options,payload)=>{calls++;override=payload;return {content:'{"storyDate":null,"events":[]}'};}}};
+  const settings={...opts,smartProfileId:'saved',smartModels:{saved:variant.model}};
+  await recognize(context,settings,[{mes:'合成当前剧情'}],null,null,{profile,route:variant.route||route});
+  assert.equal(calls,1);assert.deepEqual(override,variant.model?{model:variant.model}:{},JSON.stringify(variant));
+ }
 });
 
 test('酒馆当前原生 DeepSeek 保持原模型选择和安全路径，仅本次关闭 reasoning',async()=>{

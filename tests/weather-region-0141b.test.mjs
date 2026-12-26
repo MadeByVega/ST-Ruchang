@@ -47,8 +47,8 @@ test('0.1.41-beta.3 家中、卧室、被窝不是地区：结构化地点和状
   assert.deepEqual(regionsOf('地点：天星城'), ['天星城']);
 });
 
-test('0.1.41-beta.3 共梦：两人各在自己家里睡着、梦里相见，两地分别保留，梦里的地方不算搬家；醒着真的移动照常更新', () => {
-  assert.deepEqual(regionsOf('小甲在示例市的家中睡着了。乙蓝在北京的家里睡着了。梦里，两人在雪国城的海边相遇。'), ['示例市', '北京']);
+test('0.1.41-beta.3 共梦：两人各在自己家里睡着、梦里相见，只保留主场景，梦里的地方不算搬家；醒着真的移动照常更新', () => {
+  assert.deepEqual(regionsOf('小甲在示例市的家中睡着了。乙蓝在北京的家里睡着了。梦里，两人在雪国城的海边相遇。'), ['示例市']);
   const run = msgs => deriveWeatherEngine({ messages: msgs.map((m, i) => ({ mes: m, is_user: i % 2 === 1 })), storyDate: '2026-04-14', seed: 's', options: opts }).current.regions.map(r => r.region);
   assert.deepEqual(run(['2026-04-14。小甲在示例市的家中睡着了。', '梦里，我来到了雪国城。']), ['示例市']);
   assert.deepEqual(run(['2026-04-14。小甲在示例市的家中睡着了。', '我做梦来到了雪国城。']), ['示例市']);

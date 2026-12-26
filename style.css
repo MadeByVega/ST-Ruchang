@@ -690,7 +690,7 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 .rc-preg-folds { display: flex; flex-direction: column; border-top: 1px solid var(--rc-line); padding-top: 2px; }
 .rc-preg-folds > .rc-tell-fold + .rc-tell-fold { border-top: 1px dashed var(--rc-line); }
 .rc-preg-phase-reset { margin-top: -4px; }
-.rc-root textarea.rc-words-input { line-height: 1.45; }
+.rc-root textarea.rc-words-input { line-height: 1.45; min-height: 2.5em; resize: vertical; field-sizing: content; max-height: 7em; }
 .rc-stick { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: flex-end; width: 46px; height: 14px; padding: 0 6px 0 4px; box-sizing: border-box; border-radius: 7px; background: var(--rc-soft); border: 1px solid var(--rc-line); }
 .rc-stick-win { display: flex; align-items: center; gap: 5px; height: 8px; padding: 0 4px; border-radius: 2px; background: var(--rc-bg); }
 .rc-stick i { display: block; width: 2px; height: 8px; border-radius: 1px; background: var(--rc-period); }
@@ -1044,12 +1044,8 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 /* 亲密记录：心形和图例更显眼一些 */
 .rc-root .rc-cell .rc-heart { font-size: 0.72em; }
 .rc-root .rc-ity-legend { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
-.rc-ity-history { display: flex; flex-direction: column; gap: 7px; padding: 8px 0 2px; }
-.rc-ity-history-modes { width: 100%; }
-.rc-root .rc-ity-history-modes .rc-btn { flex: 1 1 0; min-width: 0; }
-.rc-ity-history-list { display: flex; flex-direction: column; gap: 4px; max-height: 220px; overflow-y: auto; }
-.rc-ity-history-item { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 3px 0; cursor: pointer; }
-.rc-ity-history-item > span { min-width: 0; overflow-wrap: anywhere; }
+.rc-root [data-tell="ity"] :is(.rc-switch-text, .rc-btn, .rc-words-input) { font-size: 14px; font-weight: 400; }
+.rc-root [data-tell="ity"] .rc-hint { font-size: 12px; line-height: 1.5; }
 .rc-root .rc-ity-legend .rc-ity { color: var(--rc-accent); }
 
 /* 0.1.41-beta.2 日历顶部：自动/手动整组铺满、等宽居中；日期框与 −1 +1 垂直居中对齐 */

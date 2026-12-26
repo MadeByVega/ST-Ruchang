@@ -15,6 +15,20 @@ test('0.1.41-beta.2 intimacyBelongs：第一人称和补充识别词算；写名
  assert.equal(intimacyBelongs(intimacyEvent('乙蓝与小甲发生了关系。'),{user:'小甲',character:''}),false,'group chat: no single character');
 });
 
+test('本地新语境：按参与动作的人核对归属，不借附近的玩家名或代词',()=>{
+ for(const t of ['我和他自愿发生了性关系。','你与她交合了。','她在我体内抽插了。','乙蓝在小甲体内反复抽送。',
+  '窗外下着雨，你们的交合处还连在一起，随后她缓缓抽插。']){
+  assert.equal(intimacyBelongs(intimacyEvent(t),names),true,t);
+ }
+ for(const t of ['你和他的朋友交合了。','他们的交合处贴合，接着又抽送了几下。','乙蓝在丁紫棠体内抽送了。',
+  '我和你并肩看雨，丙青与丁紫棠交合了。','小甲等在门口。丙青把精液射进了丁紫棠的体内。',
+  '配角乙蓝在小甲体内抽送了。']){
+  assert.equal(intimacyBelongs(intimacyEvent(t),names),false,t);
+ }
+ assert.equal(intimacyBelongs(intimacyEvent('乙蓝在小甲体内抽送了。'),{user:'小甲',character:''}),false);
+ assert.equal(intimacyBelongs(intimacyEvent('乙蓝在丁紫棠体内射了。',['射'],false),names),false);
+});
+
 const PERSONA="data:text/javascript,export%20let%20user_avatar%3D%22alice%22";
 async function host() {
  const handlers={},shared={};
@@ -59,4 +73,27 @@ test('0.1.41-beta.2 真实宿主：两个配角、纯代词的第三人称不记
  // 补充识别词照旧算
  const g=mk('g','2026-03-10');go(g);api.updateCycle({...sure,pregnancy:{...sure.pregnancy,intimacyWords:['一夜缠绵']}});
  assert.equal(say(g,'他们一夜缠绵。').intimacy.days['2026-03-10'].story,1);
+});
+
+test('合成宿主：新说法仍要过归属和措施，才按原规则判怀孕',async()=>{
+ const {api,mk,go,say}=await host();
+ const date='2026-03-10';
+ const opts={...sure,pregnancy:{...sure.pregnancy,protectedRate:0,intimacyWords:['射']}};
+ for(const [i,t] of ['我和你并肩看雨，丙青在丁紫棠体内抽送。','他把精液射进你的嘴里。',
+  '灯光投射进了房间。','梦里，你们交合了。'].entries()){
+  const c=mk(`context-no-${i}`,date);go(c);api.updateCycle(opts);
+  const s=say(c,t);
+  assert.deepEqual(s.intimacy.days,{},t);
+  assert.equal(meta(c).pregnancyAttempts,undefined,t);
+  assert.equal(s.cycle.pregnancy.conceivedDate,null,t);
+ }
+ for(const [i,t,protection] of [[1,'风吹动窗帘，乙蓝在小甲体内射了。',false],
+  [2,'你们的交合处相贴，仍在反复抽送。他戴了套。',true]]){
+  const c=mk(`context-yes-${i}`,date);go(c);api.updateCycle(opts);
+  const s=say(c,t);
+  assert.equal(s.intimacy.days[date].story,1,t);
+  assert.equal(meta(c).intimacyRecords[0].protection,protection,t);
+  assert.equal(meta(c).pregnancyAttempts[0].protection,protection,t);
+  assert.equal(s.cycle.pregnancy.conceivedDate,protection?null:date,t);
+ }
 });
