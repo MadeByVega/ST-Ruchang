@@ -1,0 +1,31 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { deriveWeatherEngine } from '../weather-context.js';
+
+const opts = { enabled: true, weatherEnabled: true, weatherAuto: true, weatherRegion: true, weatherCondition: true, weatherTempEnabled: true, weatherTemperature: true, weatherIndoor: true };
+const regionsOf = (mes, date = '2026-04-14') => {
+  const e = deriveWeatherEngine({ messages: [{ mes: `${date}。${mes}`, is_user: false }], storyDate: date, names: { user: '汤圆', character: '林夏' }, seed: 's', options: opts });
+  return e.current.regions.map(r => r.region);
+};
+
+test('0.1.41-beta.2 地区只认像地名的：裁缝的“胸省”“腰省”、节省、反省不当成省', () => {
+  for (const t of ['她在尺码单上改宽了胸省。', '她在尺码单上改宽了胸省，窗外下着小雨。', '她在衣服上把腰省放了一指。', '他在会上反省。', '她在月底节省。'])
+    assert.deepEqual(regionsOf(t), [''], t + ' (unknown region, shown as 当前场景)');
+});
+
+test('0.1.41-beta.2 架空和真实地区照常识别；同一天的天气在两次读取里稳定', () => {
+  assert.deepEqual(regionsOf('我们抵达天元省。'), ['天元省']);
+  assert.deepEqual(regionsOf('我们在云港市的家中。'), ['云港市'], 'only the region, not the room');
+  assert.deepEqual(regionsOf('她在上海，窗外阴沉沉的。'), ['上海']);
+  // 不再靠禁词：含“过、将、给”的地名和省级名称照常认
+  assert.deepEqual(regionsOf('我们抵达将军城。'), ['将军城']);
+  assert.deepEqual(regionsOf('马车来到给水镇。'), ['给水镇']);
+  assert.deepEqual(regionsOf('他们回到过云县。'), ['过云县']);
+  assert.deepEqual(regionsOf('她们来到内蒙古，草原上起了风。'), ['内蒙古']);
+  assert.deepEqual(regionsOf('她在星月城，雨还没停。'), ['星月城']);
+  // 只认表示所在位置的说法：“在门口的超市”“在尺码单上……”都不是
+  assert.deepEqual(regionsOf('他在门口的超市买了伞。'), ['']);
+  const a = deriveWeatherEngine({ messages: [{ mes: '2026-04-14。她在尺码单上改宽了胸省。', is_user: false }], storyDate: '2026-04-14', seed: 's', options: opts }).current.regions[0].weather;
+  const b = deriveWeatherEngine({ messages: [{ mes: '2026-04-14。她在尺码单上改宽了胸省。', is_user: false }], storyDate: '2026-04-14', seed: 's', options: opts }).current.regions[0].weather;
+  assert.equal(a, b);
+});

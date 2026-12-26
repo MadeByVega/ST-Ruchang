@@ -621,7 +621,7 @@ test('date and stages stay independent: date writes keep manual stages, stage wr
     ui.open('cycle');
     const label = `${ABO_PRESETS.omega.stages[0].name}开始`;
     byAria(ovOf(doc), label).dispatch('click');
-    byText(ovOf(doc), '剧情今天').dispatch('click');
+    byText(ovOf(doc), '今天').dispatch('click');
     await settle();
     assert.deepEqual(cycleWrites(api).at(-1), ['updateCycle', 'user', { abo: { profiles: { omega: { anchorDate: '2025-03-10' } } } }]);
     assert.deepEqual(api.raw.user.cycle.abo.profiles.omega.stages, manual, 'manual stages untouched');
@@ -664,7 +664,7 @@ test('quick archive switch: a stale stage restore from the other page is not wri
     assert.equal(api.raw.user.cycle.abo.profiles.omega.stages[1].days, 4, 'player stages kept');
     // 角色页自己的日期写入只落在角色身份上
     byAria(ovOf(doc), `${ABO_PRESETS.alpha.stages[0].name}开始`).dispatch('click');
-    byText(ovOf(doc), '剧情今天').dispatch('click');
+    byText(ovOf(doc), '今天').dispatch('click');
     await settle();
     assert.deepEqual(cycleWrites(api).at(-1), ['updateCycle', 'character', { abo: { profiles: { alpha: { anchorDate: '2025-03-10' } } } }]);
     assert.equal(api.raw.character.cycle.abo.profiles.alpha.stages[0].days, 6);

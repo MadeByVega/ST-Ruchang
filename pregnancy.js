@@ -1,9 +1,9 @@
-import { evaluatePregnancy, isPregnancyOpportunity, intimacyEvent, intimacyOf, DEFAULT_LOSS_PROBABILITY } from './cycle.js?v=0.1.41-beta.1';
-import { addDays, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.41-beta.1';
-import { pregnancyStoryFloorKey } from './pregnancy-story.js?v=0.1.41-beta.1';
-import { messageToken, visibleTokens, isManualToken } from './intimacy.js?v=0.1.41-beta.1';
-export { detectStoryPregnancy, hasSuspectedStoryPregnancy } from './pregnancy-story.js?v=0.1.41-beta.1';
-export { messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './intimacy.js?v=0.1.41-beta.1';
+import { evaluatePregnancy, isPregnancyOpportunity, intimacyEvent, intimacyOf, intimacyBelongs, DEFAULT_LOSS_PROBABILITY } from './cycle.js?v=0.1.41-beta.2';
+import { addDays, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.41-beta.2';
+import { pregnancyStoryFloorKey } from './pregnancy-story.js?v=0.1.41-beta.2';
+import { messageToken, visibleTokens, isManualToken } from './intimacy.js?v=0.1.41-beta.2';
+export { detectStoryPregnancy, hasSuspectedStoryPregnancy } from './pregnancy-story.js?v=0.1.41-beta.2';
+export { messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './intimacy.js?v=0.1.41-beta.2';
 
 // A result belongs to the exact visible character message in this chat/persona.
 // Results from a day the player added on the calendar (manual:…) stay until that record is deleted.
@@ -109,6 +109,8 @@ export function considerPregnancy(data, chat, chatId, persona, cycle, settings, 
     const k=intimacyOf(cycle.pregnancy);
     const found=options && Object.hasOwn(options,'event') ? options.event : intimacyEvent(m.mes,k.words,k.builtin,{dream:options?.dream===true});
     if (!found) return false;
+    // 宿主给了玩家和角色名时，写名字的第三人称要核对是不是他们俩；只写“他们、两人”的不判
+    if (options?.names && !intimacyBelongs(found,options.names)) return false;
     return judgeIntimacy(data,chat,chatId,persona,cycle,settings,{date,token:token(m,index),protection:found.protection ?? null,unrecorded:options?.unrecorded===true});
 }
 

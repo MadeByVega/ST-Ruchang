@@ -1,4 +1,4 @@
-import { validDate, fingerprint, hasBirthdayEvidence } from './timeline.js?v=0.1.41-beta.1';
+import { validDate, fingerprint, hasBirthdayEvidence } from './timeline.js?v=0.1.41-beta.2';
 export const CUSTOM_PREFIX = 'ruchang-custom:';
 const OVERRIDE_CHAT_SOURCES=new Set(['openai','openrouter','custom','mistralai','groq','deepseek','xai','chutes','electronhub','nanogpt','aimlapi','moonshot','claude','makersuite']);
 const OVERRIDE_TEXT_TYPES=new Set(['generic','vllm','ollama','openrouter','featherless','togetherai','infermaticai','aphrodite','huggingface','dreamgen','mancer']);

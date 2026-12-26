@@ -246,7 +246,7 @@ test('specialOf: custom only, normalized copy with summed length', () => {
 test('ui.js and style.css: no new static import; ABO data comes through the cycle module', async () => {
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
     const imports = [...src.matchAll(/^import[^;]*from\s+'([^']+)'/gm)].map(m => m[1]);
-    assert.deepEqual([...new Set(imports)].sort(), ['./cycle.js?v=0.1.41-beta.1', './weather-context.js?v=0.1.41-beta.1']);
+    assert.deepEqual([...new Set(imports)].sort(), ['./cycle.js?v=0.1.41-beta.2', './weather-context.js?v=0.1.41-beta.2']);
     assert.doesNotMatch(src, /profile-copy/);
 });
 
@@ -660,7 +660,7 @@ test('custom: first-stage start date saves into the custom profile; postpartum k
     const first = SPECIAL_PRESETS.custom.stages[0].name;
     assert.match(ovOf(doc).findAll(n => hasCls(n, 'rc-postpartum'))[0].textContent, /产后/);
     byAria(ovOf(doc), `${first}开始`).dispatch('click');
-    byText(ovOf(doc), '剧情今天').dispatch('click');
+    byText(ovOf(doc), '今天').dispatch('click');
     await settle();
     assert.equal(writes(api).at(-1)[2].specialProfiles.custom.anchorDate, '2025-03-10');
     ui.destroy();

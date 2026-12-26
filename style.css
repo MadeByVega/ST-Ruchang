@@ -974,3 +974,25 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 .rc-root .rc-onboard .rc-hint { white-space: normal; overflow-wrap: anywhere; }
 .rc-root .rc-ob-smart { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; margin: 4px 0; }
 .rc-root .rc-ob-actions { flex-wrap: wrap; gap: 6px; }
+
+/* 0.1.41-beta.2 一行收起的设置：只留右边一个箭头；值不带底色（以前“会告诉”后面那条灰条）；
+   各卡里收起的标题（如“阶段与反应”）和其他标题同级同色 */
+.rc-root .rc-tell-fold > summary.rc-tell-sum::before { content: none; }
+.rc-root .rc-tell-v.rc-on { background: none; border: 0; }
+.rc-root .rc-fold > summary { color: var(--rc-fg); font-weight: 600; }
+.rc-root .rc-fold.rc-tell-fold > summary .rc-tell-v { font-weight: 400; }
+.rc-root .rc-fold.rc-tell-fold > summary .rc-tell-v.rc-on { font-weight: 600; }
+/* 验孕结果：一列竖排，不截断 */
+.rc-root .rc-preg-out .rc-preg-result { white-space: normal; overflow: visible; text-overflow: clip; }
+/* 亲密记录：心形和图例更显眼一些 */
+.rc-root .rc-cell .rc-heart { font-size: 0.72em; }
+.rc-root .rc-ity-legend { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
+.rc-root .rc-ity-legend .rc-ity { color: var(--rc-accent); }
+
+/* 0.1.41-beta.2 日历顶部：自动/手动整组铺满、等宽居中；日期框与 −1 +1 垂直居中对齐 */
+.rc-root .rc-story-mode { display: flex; justify-content: center; }
+.rc-root .rc-story-mode > .rc-seg { display: flex; flex: 1 1 auto; width: 100%; }
+.rc-root .rc-story-mode > .rc-seg > .rc-btn { flex: 1 1 0; min-width: 0; justify-content: center; text-align: center; }
+.rc-root .rc-story-row { display: flex; align-items: center; gap: 6px; }
+.rc-root .rc-story-row > .rc-datefield { flex: 1 1 auto; min-width: 0; align-self: stretch; display: flex; align-items: center; }
+.rc-root .rc-story-row > .rc-btn { flex: 0 0 auto; align-self: center; }

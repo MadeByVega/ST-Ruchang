@@ -1,7 +1,7 @@
-import {deriveRegions,weatherRegionId} from './weather-regions.js?v=0.1.41-beta.1';
-export {weatherRegionId} from './weather-regions.js?v=0.1.41-beta.1';
-import {parseDate, parseSceneClock, messagesHash, validDate} from './timeline.js?v=0.1.41-beta.1';
-import {simulateWeather} from './weather.js?v=0.1.41-beta.1';
+import {deriveRegions,weatherRegionId} from './weather-regions.js?v=0.1.41-beta.2';
+export {weatherRegionId} from './weather-regions.js?v=0.1.41-beta.2';
+import {parseDate, parseSceneClock, messagesHash, validDate} from './timeline.js?v=0.1.41-beta.2';
+import {simulateWeather} from './weather.js?v=0.1.41-beta.2';
 
 const clean=v=>typeof v==='string' ? v.trim().slice(0,80) : '';
 const absent=/回忆|回想|想起|曾经|曾在|曾去|曾到|以前|从前|早年|当年|往事|梦见|梦中|做梦|计划|打算|准备(?:去|到|在|前往)|想去|(?:没有|并未|不|未曾|尚未|如果|假如)(?:在|到达|来到|抵达|去|前往)|将来|天气预报|预报|预计|预测|明天(?:去|到|会|要|见)|电话|视频通话|短信|出生|原籍|remembered|recalled|flashback|dream(?:ed|ing)?|planned|want to|born in|next (?:day|week)|tomorrow|phone|called|texted/i;
@@ -222,13 +222,27 @@ function observedSky(s) {
         && !(before.trim()==='' && /^(?:$|[\s。！”」】\]｜|·]|\d)/.test(after))) return null;
     return match[0];
 }
+// 正文里没见过的地区名，只从明确表示“人在哪儿”的说法里取，不靠禁词：
+// 抵达/来到/回到/位于/身处/地点：后面紧跟的地名（最多 8 个字加省市州县等）；
+// 单个“在”后面只认 2～4 个字加市城县镇村州岛（“省”字太常见，要有上面的动词或“的家中”这类住处）；
+// 省级名称（内蒙古、新疆……）不带“省”也认。
+const PROVINCES='内蒙古|新疆|西藏|宁夏|广西|黑龙江|吉林|辽宁|河北|河南|山东|山西|陕西|甘肃|青海|四川|云南|贵州|湖南|湖北|江西|江苏|浙江|安徽|福建|广东|海南|台湾';
+const REGION_SUFFIX='(?:特别行政区|自治区|自治州|省|市|城|州|郡|县|镇|村|岛|旗|盟)';
+const REGION_END='(?=$|[\\s，,。；;、！!｜|]|的)';
+const NOT_DE='(?:(?!的)[\\u4e00-\\u9fa5])';
+const strongRegion=new RegExp(`(?:抵达|到达|来到|回到|位于|身处|地点[：:]\\s*)(${PROVINCES}|${NOT_DE}{1,8}${REGION_SUFFIX})${REGION_END}`);
+const homeRegion=new RegExp(`在(${NOT_DE}{2,6}${REGION_SUFFIX})的(?:家|家中|公寓|住处|宅|府|宫|酒店|学校|公司|店)`);
+const bareRegion=new RegExp(`在(${PROVINCES}|${NOT_DE}{2,4}(?:自治区|市|城|县|镇|村|州|岛|旗|盟))(?=$|[\\s，,。；;、！!｜|])`);
+function fictionalRegion(s) {
+    return s.match(strongRegion)||s.match(homeRegion)||s.match(bareRegion);
+}
 function factOf(s) {
     const cities=[...s.matchAll(cityPattern)].filter(m=>{
         const name=m[0],i=m.index,before=s.slice(0,i),after=s.slice(i+name.length);
         if(/^[a-z]/i.test(name)&&(/[a-z]/i.test(s[i-1]||'')||/[a-z]/i.test(after[0]||'')))return false;
         return /(?:在|抵达|到达|来到|到了|回到|返回|迁往|迁居|搬到|飞到|前往|位于|现居|居住于|地点[：:])\s*(?:了\s*)?$/i.test(before)||/\b(?:in|at|to)\s+(?:the\s+)?$/i.test(before)||(!before.trim()&&(!after.trim()||/^\s*[｜|]/.test(after)));
     }).map(m=>m[0]);
-    const fictional=s.match(/(?:在|抵达|到达|来到|位于|地点[：:]\s*)([\u4e00-\u9fa5]{2,8}(?:省|市|城|州|郡|镇|村|岛))(?=$|[\s，,。；;、的｜|])/);
+    const fictional=fictionalRegion(s);
     const departureMatch=s.match(departurePattern), departure=!!departureMatch&&!blockedDeparture.test(s.slice(0,departureMatch.index+departureMatch[0].length));
     const marked=departureMatch?null:markedLocation(s);
     const rejectedField=!marked&&/(?:地点|位置|所在地)\s*[：:]|^\s*(?:NOW\s*[｜|：:]|\[?场景\s*[｜|：:])/i.test(s);

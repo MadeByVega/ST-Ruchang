@@ -4,21 +4,21 @@ import * as stScript from '/script.js';
 import * as stGroup from '/scripts/group-chats.js';
 import * as stExtensions from '/scripts/extensions.js';
 import * as stOpenAI from '/scripts/openai.js';
-import * as uiModule from './ui.js?v=0.1.41-beta.1';
-import { getCycleInfo, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind, intimacyEvent, intimacyOf, cardBirthday } from './cycle.js?v=0.1.41-beta.1';
-import { addDays, deriveTimeline, deriveTimelineWithMessageDates, fingerprint, messagesHash, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.41-beta.1';
-import { settings as storedSettings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.41-beta.1';
-import { recognize, CUSTOM_PREFIX } from './smart.js?v=0.1.41-beta.1';
-import { createCustomConnections } from './custom-connections.js?v=0.1.41-beta.1';
-import { currentPregnancySnapshot, currentPregnancyIdentity, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, judgeIntimacy, tryManualPregnancy, pregnancyOpportunityOwner, pregnancyLossPlan, lossDismissed, dismissLoss, lossAnnounced, announceLoss, messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './pregnancy.js?v=0.1.41-beta.1';
-import { getDatePromptView } from './date-prompt.js?v=0.1.41-beta.1';
-import { createUpdateReloadGuard } from './update-reload.js?v=0.1.41-beta.1';
-import { expectedLines, checkAssembled } from './request-check.js?v=0.1.41-beta.1';
-import { createUpdateChecker } from './update-check.js?v=0.1.41-beta.1';
-import { listModels, getSavedProfile } from './models.js?v=0.1.41-beta.1';
-import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId } from './weather-context.js?v=0.1.41-beta.1';
-import { readMemoryScene } from './memory-source.js?v=0.1.41-beta.1';
-import { cycleSchemeSnapshot, applyCycleSchemeSnapshot, schemeModeOf, firstStartDayOf, firstStartDate } from './cycle-schemes.js?v=0.1.41-beta.1';
+import * as uiModule from './ui.js?v=0.1.41-beta.2';
+import { getCycleInfo, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind, intimacyEvent, intimacyOf, intimacyBelongs, cardBirthday } from './cycle.js?v=0.1.41-beta.2';
+import { addDays, deriveTimeline, deriveTimelineWithMessageDates, fingerprint, messagesHash, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.41-beta.2';
+import { settings as storedSettings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.41-beta.2';
+import { recognize, CUSTOM_PREFIX } from './smart.js?v=0.1.41-beta.2';
+import { createCustomConnections } from './custom-connections.js?v=0.1.41-beta.2';
+import { currentPregnancySnapshot, currentPregnancyIdentity, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, judgeIntimacy, tryManualPregnancy, pregnancyOpportunityOwner, pregnancyLossPlan, lossDismissed, dismissLoss, lossAnnounced, announceLoss, messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './pregnancy.js?v=0.1.41-beta.2';
+import { getDatePromptView } from './date-prompt.js?v=0.1.41-beta.2';
+import { createUpdateReloadGuard } from './update-reload.js?v=0.1.41-beta.2';
+import { expectedLines, checkAssembled } from './request-check.js?v=0.1.41-beta.2';
+import { createUpdateChecker } from './update-check.js?v=0.1.41-beta.2';
+import { listModels, getSavedProfile } from './models.js?v=0.1.41-beta.2';
+import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId } from './weather-context.js?v=0.1.41-beta.2';
+import { readMemoryScene } from './memory-source.js?v=0.1.41-beta.2';
+import { cycleSchemeSnapshot, applyCycleSchemeSnapshot, schemeModeOf, firstStartDayOf, firstStartDate } from './cycle-schemes.js?v=0.1.41-beta.2';
 
 const context = () => SillyTavern.getContext();
 const customConnections=createCustomConnections(context,()=>stUser.accountsEnabled && !stUser.currentUser ? null : (stUser.getCurrentUserHandle?.() || stUser.currentUser?.handle || 'default-user'));
@@ -159,15 +159,17 @@ function judgeFor(c,s,recipient,input) {
 }
 const NOT_APPENDED=['swipe','regenerate','continue','append','appendFinal','first_message','impersonate','quiet'];
 // 按两份档案各自的“算作发生了关系的说法”认；任一份认出就记一次（亲密是两个人的事，只记一条）
-function storyIntimacyEvent(s,m,dream) {
+// 本地识别核对是谁：当前玩家名和这张卡的角色名；群聊里说不清是哪位角色，不认写名字的第三人称
+const intimacyNames=(c,s)=>({user:s.cycleProfiles?.user?.name||c.name1||'',character:c.groupId!=null?'':(s.cycleProfiles?.character?.name||c.name2||'')});
+function storyIntimacyEvent(s,m,dream,names=null) {
     const kinds=[s.cycleProfiles?.user?.cycle?.pregnancy,s.cycleProfiles?.character?.available ? s.cycleProfiles.character.cycle?.pregnancy : null]
         .filter((p,i)=>i===0 || p).map(p=>intimacyOf(p));
-    for(const k of kinds){const found=intimacyEvent(m.mes,k.words,k.builtin,{dream});if(found)return found;}
+    for(const k of kinds){const found=intimacyEvent(m.mes,k.words,k.builtin,{dream});if(found && (!names || intimacyBelongs(found,names)))return found;}
     return null;
 }
 function recordStoryIntimacy(c,s,n,m,type,dream) {
     if(!intimacyOn(s.settings) || NOT_APPENDED.includes(type) || !m || m.is_system || typeof m.mes!=='string' || !validDate(s.storyDate))return false;
-    const found=storyIntimacyEvent(s,m,dream);
+    const found=storyIntimacyEvent(s,m,dream,intimacyNames(c,s));
     if(!found)return false;
     const {data,chatId,persona}=intimacyScope(c);
     return recordIntimacy(data,chatId,persona,{date:s.storyDate,token:messageToken(m,n),source:'story',protection:found.protection ?? null});
@@ -1425,14 +1427,14 @@ function onNewMessage(index,type,fromUser) {
         // 亲密记录先记（只在真的新发了一条时；翻页、重新生成、继续写不另记），再看要不要判怀孕
         const recorded=recordStoryIntimacy(c,s,n,m,type,dream);
         if(cycleModeOf(s.settings)==='regular') {
-            const changed=considerPregnancy(chatData(c),c.chat,profileChatKey(chatData(c),c),user_avatar,s.cycle,s.settings,s.storyDate,n,type,{dream,unrecorded});
+            const changed=considerPregnancy(chatData(c),c.chat,profileChatKey(chatData(c),c),user_avatar,s.cycle,s.settings,s.storyDate,n,type,{dream,unrecorded,names:intimacyNames(c,s)});
             if(changed||recorded)c.saveMetadataDebounced();
             observedCount=c.chat.length;if(changed||recorded)refresh();else publishState(s);return;
         }
         const profiles=s.cycleProfiles;
         const recipient=intimacyRecipient(c,s,m);
         const access=recipient && profiles[recipient] && profiles[recipient].available && profiles[recipient].cycle.enabled!==false && profiles[recipient].cycle.pregnancy?.enabled===true ? ownerAccess(c,true,recipient) : null;
-        const changed=!!access && considerPregnancy(access.data,c.chat,profileChatKey(access.data,c),access.persona,profiles[recipient].cycle,s.settings,s.storyDate,n,type,{dream,unrecorded});
+        const changed=!!access && considerPregnancy(access.data,c.chat,profileChatKey(access.data,c),access.persona,profiles[recipient].cycle,s.settings,s.storyDate,n,type,{dream,unrecorded,names:intimacyNames(c,s)});
         if (changed||recorded) c.saveMetadataDebounced();
         observedCount=c.chat.length;if(changed||recorded)refresh();else publishState(s);return;
     }

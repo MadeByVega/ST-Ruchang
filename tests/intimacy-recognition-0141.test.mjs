@@ -161,3 +161,26 @@ test('0.1.41 本地：这张卡开了“梦里的也算”，剧情里梦中明�
  api.setCardDream(true);
  say(a,'梦里，我们做了爱。醒来身上还有痕迹。');assert.equal(api.getState().intimacy.days['2026-03-10'].story,1);
 });
+
+
+test('0.1.41-beta.2 本地识别：小说常见的第三人称明写也算；同床、拥抱、猜测、回忆、旁观都不算',()=>{
+ for(const t of ['他们发生了关系。','两人终于做了爱。','林夏与沈知远发生了关系，窗外下着雨。','这一夜，他和她圆了房。','他们共度春宵。'])assert.ok(intimacyEvent(t),t);
+ for(const t of ['他们同床共枕，一夜无话。','两人相拥而眠。','他们睡在了一起。','他们好像发生了关系。','她以为他们发生了关系。','他们似乎做了爱。','她看着他和沈知远发生了关系。','我想我和你发生了关系。','回忆里，他们发生了关系。','“他们做了爱。”'])assert.equal(intimacyEvent(t),null,t);
+ // 归属照旧：只有写明“射入某人体内”这类说法才指定是谁
+ assert.equal(intimacyEvent('林夏与沈知远发生了关系。').protection,null);
+});
+
+
+test('0.1.41-beta.2 明写没有内射算措施：未/没有/没/并未/不内射、没有射在里面；否定片段不再当成内射，也不让整句被当成“没发生”',()=>{
+ for(const t of ['我们发生了关系，未内射。','我们发生了关系，没有内射。','我们做了爱，他没内射。','我们做了爱，并未内射。','我们做了爱，他不内射。','我们做了爱，他没有射在里面。','我们做了爱，并没有射进体内。'])
+  assert.deepEqual(intimacyEvent(t),{protection:true},t);
+ // 明确肯定照旧是没措施
+ for(const t of ['我们做了爱，他内射了。','我们做了爱，射在了里面。','我们发生了关系，没有内射。后来他又射在了里面。'])assert.deepEqual(intimacyEvent(t),{protection:false},t);
+ // 避孕措施的否定、没发生、问句和假设照旧
+ assert.deepEqual(intimacyEvent('我们做了爱，没有采取避孕措施。'),{protection:false});
+ assert.equal(intimacyEvent('我们没有发生关系，也没有内射。'),null);
+ assert.equal(intimacyEvent('我们发生了关系，没有内射吗？'),null);
+ assert.equal(intimacyEvent('如果我们发生了关系，没有内射。'),null);
+ assert.deepEqual(intimacyEvent('我们做了爱，他戴了套。'),{protection:true});
+ assert.deepEqual(intimacyEvent('我们做了爱。'),{protection:null});
+});

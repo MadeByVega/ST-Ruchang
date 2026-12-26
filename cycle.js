@@ -1,10 +1,10 @@
-import { discoveryInstruction } from './discovery.js?v=0.1.41-beta.1';
-import { SPECIAL_PRESETS, CHARACTER_TEMPLATES } from './profile-copy.js?v=0.1.41-beta.1';
-import { getAboSettings, getAboProfile, getAboContext, getAboPhase } from './abo-cycle.js?v=0.1.41-beta.1';
-export { getAboSettings, getAboProfile } from './abo-cycle.js?v=0.1.41-beta.1';
-export { SPECIAL_PRESETS, ABO_PRESETS, CHARACTER_TEMPLATES, CHARACTER_DISCOVERY_TEXTS } from './profile-copy.js?v=0.1.41-beta.1';
-export { DEFAULT_DISCOVERY_TEXTS } from './discovery.js?v=0.1.41-beta.1';
-export { cardBirthday } from './card-birthday.js?v=0.1.41-beta.1';
+import { discoveryInstruction } from './discovery.js?v=0.1.41-beta.2';
+import { SPECIAL_PRESETS, CHARACTER_TEMPLATES } from './profile-copy.js?v=0.1.41-beta.2';
+import { getAboSettings, getAboProfile, getAboContext, getAboPhase } from './abo-cycle.js?v=0.1.41-beta.2';
+export { getAboSettings, getAboProfile } from './abo-cycle.js?v=0.1.41-beta.2';
+export { SPECIAL_PRESETS, ABO_PRESETS, CHARACTER_TEMPLATES, CHARACTER_DISCOVERY_TEXTS } from './profile-copy.js?v=0.1.41-beta.2';
+export { DEFAULT_DISCOVERY_TEXTS } from './discovery.js?v=0.1.41-beta.2';
+export { cardBirthday } from './card-birthday.js?v=0.1.41-beta.2';
 
 // Fictional story simulation. All dates are story dates in UTC day units.
 const DAY = 86400000;
@@ -407,11 +407,21 @@ export function intimacyOf(pregnancy) {
 // 明写的措施：戴套、射在外面、及时拔出……；“没戴套 / 不用戴套”、套破了、明写没避孕或射在里面是没有措施；看起来像的（套装、外套子、拔剑）不算
 const PROTECTED_RE = /(?:戴|带)(?:了|上|好|着)?(?:安全|避孕)?套(?![装])|(?<!外)套子|套套|(?<![没未不])外射|射在(?:了)?(?:外面|外边|外头)|(?:及时|最后|赶紧|赶在|抽身)[^，,。！？!?]{0,4}拔(?:了)?出(?:来)?|没射(?:进|在里)|避孕|安全套|保险套|安全措施|防护措施|未射精|体外|结扎/;
 const UNPROTECTED_RE = /(?:没|未|不|忘了|忘记)(?:有|用|必|需)?(?:戴|带)(?:了|上|好|着)?(?:安全|避孕)?套|套(?:套|子)?(?:破|滑|掉|脱)|(?:没|未)(?:有)?(?:采取|做|用)?(?:任何)?(?:避孕(?:措施)?|安全措施|防护措施)|射(?:在|进)(?:了)?(?:里面|里头|体内|深处)|内射/g;
-const PROTECTION_PHRASES = new RegExp(`${UNPROTECTED_RE.source}|${PROTECTED_RE.source}`, 'g');
+// 明写“没有内射 / 未内射 / 不内射 / 没有射在里面”是措施（按“不内射都算”）；先整段认出并拿掉，剩下的“内射”不再当成没措施
+const NO_INNER_RE = /(?:并没有|并未|没有|没|未|不)(?:有)?(?:内射|射(?:在|进)(?:了)?(?:里面|里头|体内|深处|里))/g;
+const INNER_RE = /射(?:在|进)(?:了)?(?:里面|里头|体内|深处)|内射/;
+const PROTECTION_PHRASES = new RegExp(`${NO_INNER_RE.source}|${UNPROTECTED_RE.source}|${PROTECTED_RE.source}`, 'g');
 function protectionIn(text) {
+    NO_INNER_RE.lastIndex = 0;
+    const noInner = NO_INNER_RE.test(text);
+    NO_INNER_RE.lastIndex = 0;
+    const rest = text.replace(NO_INNER_RE, ' ');
+    // 别处又明写射在里面：以没措施为准
+    if (INNER_RE.test(rest)) return false;
+    if (noInner) return true;
     UNPROTECTED_RE.lastIndex = 0;
-    if (UNPROTECTED_RE.test(text)) return false;
-    return PROTECTED_RE.test(text) ? true : null;
+    if (UNPROTECTED_RE.test(rest)) return false;
+    return PROTECTED_RE.test(rest) ? true : null;
 }
 // 不算眼前剧情的部分：思考过程、注释、代码、引用块、提示词和示例的标签行
 const THINKING_RE = /<(think|thinking|reasoning|reason|thought|thoughts|analysis|draft|scratchpad|思考|思维链|内心草稿)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi;
@@ -421,7 +431,7 @@ const SECTION_RE = /^\s*(?:[【\[（(]\s*([^】\]）)]{1,12})\s*[】\]）)]|(回
 const MEMORY_WORD = /回忆|闪回|往事|过去|从前|前世|番外|假如|如果|IF线|if线|设想|计划|预告/;
 const DREAM_WORD = /梦/;
 // 一句里出现这些，就不是确定已经发生的事（只看这一句，不连累同一条消息里的其他句子）
-const NOT_HAPPENED = /(?:回忆|回想|想起|曾经|以前|那一晚|那晚|假设|假如|如果|倘若|可能|也许|将会|以后|明天|将来|打算|准备|想要|没有|并未|还没|未曾|不曾|并非|否认|不会|不能|不要|不想|没发生|讨论|提到|听说|询问|怀孕|受孕|是否|是不是|谎言|假的)/;
+const NOT_HAPPENED = /(?:回忆|回想|想起|曾经|以前|那一晚|那晚|假设|假如|如果|倘若|可能|也许|似乎|好像|仿佛|大概|或许|以为|怀疑|将会|以后|明天|将来|打算|准备|想要|没有|并未|还没|未曾|不曾|并非|否认|不会|不能|不要|不想|没发生|讨论|提到|听说|询问|怀孕|受孕|是否|是不是|谎言|假的)/;
 const DREAM_IN_SENTENCE = /梦见|做梦|梦中|梦里|梦境|梦到/;
 function storyLines(text, dream) {
     const cleaned = text.replace(/<!--[\s\S]*?-->/g, '\n').replace(THINKING_RE, '\n')
@@ -457,9 +467,17 @@ export function intimacyEvent(text, extraWords = [], builtin = true, options = {
     const narration = story.replace(/“[^”]*”|‘[^’]*’|「[^」]*」|『[^』]*』|"[^"\n]*"|'[^'\n]*'/g, ' ');
     // Require a direct subject and a completed act in the same sentence.
     // Punctuation is never erased or used to join unrelated clauses.
-    const lead = dream ? '(?:(?:刚刚|刚才|此刻|终于|(?:在)?梦(?:里|中|境里))[，,\\s]*)?' : '(?:(?:刚刚|刚才|此刻|终于)[，,\\s]*)?';
-    const event = new RegExp(`^\\s*${lead}(?:我们|我和你|你和我|我与你|你与我)(?:刚刚|刚才|刚|已经|终于|此刻|在梦里|在梦中)?(?:发生了(?:性关系|性行为|关系)|进行了性行为|做了爱|做爱了)(?=[，,]|$)`);
+    const lead = dream ? '(?:(?:刚刚|刚才|此刻|终于|这一夜|那一夜|(?:在)?梦(?:里|中|境里))[，,\\s]*)?' : '(?:(?:刚刚|刚才|此刻|终于|这一夜)[，,\\s]*)?';
+    // 第一人称，或小说常见的第三人称：他们、两人、他和她、林夏与沈知远……；名字里带想、看、说之类的不算主语
+    const name = '[\\u4e00-\\u9fff·A-Za-z]{1,6}';
+    const pronoun = '他们|她们|他俩|她俩|两人|二人|俩人|两个人';
+    const who = `(?:(我们|我和你|你和我|我与你|你与我)|(${pronoun})|(${name})(?:和|与|跟)(${name}))`;
+    const act = '(?:发生了(?:性关系|性行为|关系)|进行了性行为|做了爱|做爱了|圆了房|行了房|共度了春宵|共度春宵|云雨了一番|行了云雨之事)';
+    const event = new RegExp(`^\\s*${lead}(${who})(?:刚刚|刚才|刚|已经|终于|此刻|还是|在梦里|在梦中|在床上|在房里)?${act}(?=[，,]|$)`);
+    const badSubject = /想|觉得|以为|看|听|说|梦见|梦到|希望|担心|怕|猜/;
     const words = intimacyWordsOf(extraWords);
+    // 每次命中是谁：第一人称、玩家另加的说法、纯代词（他们、两人……），或写出名字的两个人
+    const parties = { first: false, custom: false, pronoun: false, pairs: [] };
     let hit = false, inDream = false;
     for (const m of narration.matchAll(/[^。！？!?；;\n]+[。！？!?；;]?/g)) {
         const raw = m[0], sentence = raw.replace(/[。！？!?；;]$/, '');
@@ -470,9 +488,37 @@ export function intimacyEvent(text, extraWords = [], builtin = true, options = {
         if (NOT_HAPPENED.test(plain)) continue;
         const dreamy = DREAM_IN_SENTENCE.test(sentence);
         if (dreamy && !dream) continue;
-        if ((builtin && event.test(sentence)) || words.some(w => sentence.includes(w))) { hit = true; inDream ||= dreamy; }
+        const ev = builtin ? event.exec(sentence) : null;
+        const builtinHit = !!ev && !badSubject.test(ev[1]);
+        const custom = words.some(w => sentence.includes(w));
+        if (!builtinHit && !custom) continue;
+        hit = true; inDream ||= dreamy;
+        if (custom) parties.custom = true;
+        if (builtinHit) {
+            if (ev[2]) parties.first = true;
+            else if (ev[3]) parties.pronoun = true;
+            else parties.pairs.push([ev[4], ev[5]]);
+        }
     }
-    return hit ? { protection: protectionIn(story), ...(inDream ? { dream: true } : {}) } : null;
+    if (!hit) return null;
+    const out = { protection: protectionIn(story), ...(inDream ? { dream: true } : {}) };
+    Object.defineProperty(out, 'who', { value: parties, enumerable: false });
+    return out;
+}
+/**
+ * 这次亲密是不是当前玩家的：第一人称和玩家另加的说法算；写出两个名字时，两人都得是当前玩家或相关角色
+ * （名字以玩家名、角色名结尾，或是“我 / 你”）。只有“他们、两人”这类代词时不知道是谁，不算；
+ * 两个配角之间的、只在别处提到玩家名的，也不算。names 是 { user, character }（群聊没有单一角色时 character 为空）。
+ */
+export function intimacyBelongs(found, names = {}) {
+    if (!found) return false;
+    const who = found.who;
+    if (!who) return true;
+    if (who.first || who.custom) return true;
+    const user = typeof names.user === 'string' ? names.user.trim() : '', character = typeof names.character === 'string' ? names.character.trim() : '';
+    const self = p => p === '我' || p === '你' || (!!user && p.endsWith(user)) || (!!character && p.endsWith(character));
+    const isUser = p => p === '我' || p === '你' || (!!user && p.endsWith(user));
+    return who.pairs.some(([a, b]) => self(a) && self(b) && (isUser(a) || isUser(b) || a === '我' || b === '我') && a !== b);
 }
 // 旧接口：明写了措施的那次不算“可能怀孕的机会”（新的判定按措施后的比例另算，见 pregnancy.js）
 export function isPregnancyOpportunity(text, extraWords = [], builtin = true) {
