@@ -1,7 +1,7 @@
-import {deriveRegions,weatherRegionId} from './weather-regions.js?v=0.1.41-beta.6';
-export {weatherRegionId} from './weather-regions.js?v=0.1.41-beta.6';
-import {parseDate, parseSceneClock, messagesHash, validDate} from './timeline.js?v=0.1.41-beta.6';
-import {simulateWeather} from './weather.js?v=0.1.41-beta.6';
+import {deriveRegions,weatherRegionId} from './weather-regions.js?v=0.1.41-beta.7';
+export {weatherRegionId} from './weather-regions.js?v=0.1.41-beta.7';
+import {parseDate, parseSceneClock, messagesHash, validDate} from './timeline.js?v=0.1.41-beta.7';
+import {simulateWeather} from './weather.js?v=0.1.41-beta.7';
 
 const clean=v=>typeof v==='string' ? v.trim().slice(0,80) : '';
 const absent=/回忆|回想|想起|曾经|曾在|曾去|曾到|以前|从前|早年|当年|往事|梦见|梦中|做梦|计划|打算|准备(?:去|到|在|前往)|想去|(?:没有|并未|不|未曾|尚未|如果|假如)(?:在|到达|来到|抵达|去|前往)|将来|天气预报|预报|预计|预测|明天(?:去|到|会|要|见)|电话|视频通话|短信|出生|原籍|remembered|recalled|flashback|dream(?:ed|ing)?|planned|want to|born in|next (?:day|week)|tomorrow|phone|called|texted/i;
@@ -92,6 +92,43 @@ const homeLike=value=>/^(?:家|家里|家中|住所|住处)$/.test(value)||/(?:^
     ||/^(?:我|你|他|她|它|我们|你们|他们|她们|玩家|角色|小[\u4e00-\u9fa5]{1,4})家(?:里|中)?(?:$|[·>＞-])/.test(value);
 const indoorLike=value=>(homeLike(value)||/卧室|被窝|被子|床|房间|屋|室|厅|厨房|书房|浴室|卫生间|阳台|宿舍|寝|楼上|楼下|窝|里$|内$|中$/.test(value))
     &&!/(?:省|市|城|州|郡|县|镇|村|岛|国|都|京|港|区|旗|盟|星)$/.test(value);
+const PROVINCES='内蒙古|新疆|西藏|宁夏|广西|黑龙江|吉林|辽宁|河北|河南|山东|山西|陕西|甘肃|青海|四川|云南|贵州|湖南|湖北|江西|江苏|浙江|安徽|福建|广东|海南|台湾';
+const REGION_SUFFIX='(?:特别行政区|自治区|自治州|省|市|城|州|郡|县|镇|村|岛|旗|盟|星)';
+const NOT_DE='(?:(?!的)[\\u4e00-\\u9fa5])';
+const attachedRegion=new RegExp(`^(${NOT_DE}{2,8}?(?:${REGION_SUFFIX}|区)|${PROVINCES})(?=.)`);
+const administrativeEnd=new RegExp(`${REGION_SUFFIX}$`);
+const venueEnd=/(?:府邸|宫|殿|府|宅|厅|房|室|院|馆|店|寺|庙|楼|阁|斋|舍|堂|公寓|办公室|公园|车站|街道|港口|码头|广场|露台|山庄|客栈|书院|旅馆|宾馆|别墅|大厦|商场|餐厅|医院|学校|机场|会所|会展中心|\b(?:hotel|apartment|restaurant|office|room|hall))$/i;
+const floorToken=/(?:地下|地上|负|第)?[0-9零〇一二两三四五六七八九十百]+(?:层|楼)|(?:[BL]\d+|\d+F)(?![A-Za-z\d])/i;
+const functionZone=/(?:候场|等候|候车|候机|寄存|接待|签到|检票|安检|休息|服务|用餐|取餐|更衣|办公|排队)区(?:域)?$/;
+function venueDetail(value) {
+    const text=value.normalize('NFKC');
+    if(functionZone.test(text))return true;
+    const floor=text.match(floorToken);
+    return !!floor&&(floor.index+floor[0].length===text.length||venueEnd.test(text.slice(0,floor.index).trim())
+        ||(floor.index===0&&!administrativeEnd.test(text)));
+}
+const venueLike=value=>venueEnd.test(value)||venueDetail(value)||indoorLike(value);
+// Split only automatic location evidence. A venue remains a room-temperature
+// anchor, but only a separate or address-shaped region prefix can label it.
+function splitAutoLocation(value) {
+    const text=clean(value);
+    if(!text)return {region:'',place:''};
+    const hyphenHead=text.split('-',1)[0];
+    const separators=venueLike(hyphenHead)||/(?:城|市|州|郡|镇|村|岛|区|王都)$/.test(hyphenHead)?/[·>＞-]/:/[·>＞]/;
+    const [head,...rest]=text.split(separators);
+    const explicit=head.match(attachedRegion)?.[1];
+    const known=[...head.matchAll(cityPattern)].find(m=>m.index===0&&(!/^[a-z]/i.test(m[0])||!/[a-z]/i.test(head[m[0].length]||'')))?.[0];
+    for(const prefix of [explicit,known]) {
+        if(!prefix||venueLike(prefix))continue;
+        const after=head.slice(prefix.length),tail=after.replace(/^的/,'').trim();
+        const address=tail.match(/^[\u4e00-\u9fa5]{1,8}?(?:区|路|街|苑)/)?.[0];
+        const hasAddress=address&&!venueLike(address);
+        // An unseparated fictional suffix can be part of the venue name itself.
+        if(prefix!==known&&/[星城]$/.test(prefix)&&!/^(?:的|\s)/.test(after)&&!hasAddress)continue;
+        if(tail&&(venueLike(tail)||(/市$/.test(prefix)&&/(?:区|路|街|宅|楼|房|厅|店|苑|室|院|公寓|卧|别墅|大厦|站)/.test(tail))))return {region:prefix,place:[tail,...rest].join('·')};
+    }
+    return venueLike(head)?{region:'',place:text}:{region:head,place:rest.join('·')};
+}
 function markedLocation(s) {
     const labelled=s.match(/(?:地点|位置|所在地)\s*[：:]\s*([^｜|\s，,。；;！!\]】]+)/)||s.match(/(?:^|[\s｜|>】])(?:地点|位置|所在地|所在|当前位置|当前地点)\s*[｜|]\s*([^｜|\s，,。；;！!\]】<]+)/);
     const now=/^\s*(?:NOW\s*[｜|：:]\s*)?\[?\s*(?:场景\s*[｜|：:]\s*)?/i;
@@ -103,7 +140,7 @@ function markedLocation(s) {
     // The first field of such a row must not be a status label, a day count or a time of day; a
     // two-field row also needs a place-shaped name (城/市/宫/店…) or a known city.
     const labelRow=/^(?:日期|时间|时刻|当前时间|今日|备注|日程|行程|安排|姓名|名字|角色|人物|对象|关系|身份|事件|标题|提醒|天气|气温|温度|体温|心情|状态|好感度?|生日|纪念日|经期|月经|周期|孕期|倒计时|计划|约会|任务|待办|进度|剧情进度|上次|下次|最近|第[\d一二三四五六七八九十百]+[天日章幕回话集]|(?:周|星期|礼拜)[一二三四五六日天])/;
-    const placeLike=value=>/(?:市|城|州|郡|镇|村|岛|区|县|省|国|都|京|港|宫|殿|府|馆|楼|阁|院|寺|园|山|湖|海|街|路|站|店|家|室|厅|房|宅|公寓|星)(?:$|[·>＞-])/.test(value)||(value.match(cityPattern)||[]).length>0;
+    const placeLike=value=>venueDetail(value)||/(?:市|城|州|郡|镇|村|岛|区|县|省|国|都|京|港|宫|殿|府|馆|楼|阁|院|寺|园|山|湖|海|街|路|站|店|家|室|厅|房|宅|公寓|星)(?:$|[·>＞-])/.test(value)||(value.match(cityPattern)||[]).length>0;
     const marked=/^\s*NOW\s*[｜|：:]/i.test(s)||/^\s*\[?场景\s*[｜|：:]/.test(s);
     const head=(fields[0]||'').split(/\s+/)[0];
     const generic=!marked&&fields.length>1&&!/%/.test(fields[1])&&sceneMeta.test(fields[1])&&!labelRow.test(head)&&!timePattern.test(head)&&(placeLike(head)||fields.length>2&&fields.slice(1).some(field=>/晴|阴|雨|雪|雾|多云|℃|°|气温|天气/.test(field)));
@@ -113,31 +150,25 @@ function markedLocation(s) {
     const dated=s.match(/^\s*[【\[][^【】\[\]]*?(?:\d{1,2}[:：]\d{2}|\d{1,2}月\d{1,2}日|\d{4}[-/年])[^【】\[\]]*[】\]]\s*(?=[【\[])/);
     const bracket=s.slice(dated?dated[0].length:0).match(/^\s*[【\[]\s*([^【】\[\]\s｜|:：]{2,30})\s*[】\]]\s*(.*)$/);
     const bracketed=bracket&&placeLike(bracket[1])&&!labelRow.test(bracket[1])&&(dated||sceneMeta.test(bracket[2].trim()))?bracket[1]:'';
-    const isLocationToken=value=>/^[\u4e00-\u9fa5A-Za-z0-9'·>＞-]{2,60}$/.test(value)&&
+    const isLocationToken=value=>/^[\u4e00-\u9fa5A-Za-z0-9'·>＞-]{2,60}$/.test(value.normalize('NFKC'))&&
         !/^(?:我|你|他|她|我们|他们|她们)/.test(value)&&
-        !/(?:进入|走进|离开|走出|赶出|请出|站在|坐在|躺在|走到|来到|到达|回到|抵达|等候|奔跑|打算|准备|想去|计划|回忆|电话|天气|温度|时间|现在|此刻|明天|今天|场景|路线|通往|前往|经过|走向|指令)/.test(value)&&
-        !/^(?:\d|[子丑寅卯辰巳午未申酉戌亥]时|晴(?:天|朗)?$|阴(?:天)?$|雨(?:天)?$|雪(?:天)?$|雾(?:天)?$|多云$|气温$|地点$|位置$)/.test(value)&&
+        !/(?:进入|走进|离开|走出|赶出|请出|站在|坐在|躺在|走到|来到|到达|回到|抵达|等候(?!区)|奔跑|打算|准备|想去|计划|回忆|电话|天气|温度|时间|现在|此刻|明天|今天|场景|路线|通往|前往|经过|走向|指令)/.test(value)&&
+        (!/^\d/.test(value.normalize('NFKC'))||venueDetail(value))&&
+        !/^(?:[子丑寅卯辰巳午未申酉戌亥]时|晴(?:天|朗)?$|阴(?:天)?$|雨(?:天)?$|雪(?:天)?$|雾(?:天)?$|多云$|气温$|地点$|位置$)/.test(value)&&
         !/^(?:[小中大暴细毛阵雷冻]{1,2}(?:雨|雪)|雷阵雨|雨夹雪|大雾|浓雾|雾霾|霾)$/.test(value)&&
         !/(?:\d|[一二三四五六七八九十百元]+)年/.test(value);
     const first=marked?fields.map(field=>field.split(/\s+/)[0]).find(isLocationToken)||'':generic&&isLocationToken(head)?head:'';
     const prose=s.match(/(?:在|住在|现居(?:于)?|居住于|位于|身处|来到|抵达)\s*([\u4e00-\u9fa5]{2,12}·[\u4e00-\u9fa5]{1,12})(?=$|[\s，,。；;！!、｜|])/)
         ||s.match(/(?:在|住在|现居(?:于)?|居住于|位于|身处|来到|抵达)\s*([\u4e00-\u9fa5A-Za-z0-9·'-]{2,24}?(?:府邸|宫|殿|府|宅|馆|院|站|园|楼|阁)(?:[·>＞-][\u4e00-\u9fa5A-Za-z0-9·>＞'-]{1,30})?)(?=$|[\s，,。；;！!、｜|])/);
-    const value=labelled?.[1]||bracketed||first||prose?.[1]||'';
+    const detail=s.match(/(?:在|来到|抵达|到达|到了|回到|位于|身处|进入|走进|走入)\s*(?:了)?([\u4e00-\u9fa5A-Za-z0-9'·>＞-]{2,60}?)(?=$|[\s，,。；;！!、｜|]|等候(?!区)|等待|醒来)/)?.[1]||'';
+    const value=labelled?.[1]||bracketed||first||prose?.[1]||(detail.split(/[·>＞]/).some(venueDetail)?detail:'');
     if(!isLocationToken(value))return null;
-    // Preserve hyphens in names unless the preceding part is a known venue
-    // or region form. Dots and angle brackets also occur in scene chains.
-    const venueEnd=/(?:府邸|宫|殿|府|厅|房|室|院|馆|店|寺|庙|楼|阁|斋|舍|堂|公寓|办公室|公园|车站|街道|港口|码头|广场|露台|山庄|客栈|书院)$/;
-    const hyphenHead=value.split('-')[0];
-    const separators=venueEnd.test(hyphenHead)||/(?:城|市|州|郡|镇|村|岛|王都)$/.test(hyphenHead)?/[·>＞-]/:/[·>＞]/;
-    const [region,...rest]=value.split(separators);
-    // A venue is a place, not a city. Keep the full chain for display.
-    if(venueEnd.test(region))return {region:'',place:value};
-    // 家里、卧室、被窝这类室内或住处说法不是地区：留作场所（只用于室温），地区按未知处理
-    if(indoorLike(region))return {region:'',place:value};
-    if(rest.length && /(?:城|市|州|郡|镇|村|岛)$/.test(region)
-        && rest.some(part=>/(?:城|市|州|郡|镇|村|岛)$/.test(part)))return null;
-    if((value.match(cityPattern)||[]).length>1&&rest.length)return null;
-    return region?{region,place:rest.join('·')}:null;
+    const location=splitAutoLocation(value);
+    const rest=location.place.split('·');
+    if(location.region && location.place && (
+        (/(?:城|市|州|郡|镇|村|岛)$/.test(location.region)&&rest.some(part=>/(?:城|市|州|郡|镇|村|岛)$/.test(part)))
+        || (value.match(cityPattern)||[]).length>1))return null;
+    return location;
 }
 function climateHintOf(s) {
     if(/回忆|曾经|从前|以前|家乡|故乡|老家|原籍|旅行计划|计划|打算|将来|未来|如果|假如|可能|也许|据说|听说|并非|不是|没有/.test(s))return null;
@@ -146,9 +177,9 @@ function climateHintOf(s) {
     return ({干燥:'dry',沙漠:'dry',荒漠:'dry',炎热:'hot',湿润:'wet',寒冷:'cold',温和:'temperate'})[value]||null;
 }
 const climateCodes={干燥:'dry',沙漠:'dry',荒漠:'dry',炎热:'hot',湿润:'wet',寒冷:'cold',温和:'temperate'};
-const isClimateRegion=value=>/^[\u4e00-\u9fa5A-Za-z·-]{2,24}$/.test(value)&&
+const isClimateRegion=value=>typeof value==='string'&&/^[\u4e00-\u9fa5A-Za-z·-]{2,24}$/.test(value)&&
     !/^(?:这里|此地|当地|本地|地区|地点|场景|天气|气候|人物|玩家|主角)$/.test(value)&&
-    !/(?:回忆|故乡|家乡|老家|计划|前往|来到|离开|旅行|天气|气候)/.test(value);
+    !/(?:回忆|故乡|家乡|老家|计划|前往|来到|离开|旅行|天气|气候)/.test(value)&&!venueLike(value);
 function regionClimateOf(text) {
     if(/回忆|曾经|从前|以前|家乡|故乡|老家|原籍|计划|打算|将来|未来|如果|假如|可能|也许|据说|听说|并非|不是|没有/.test(text))return null;
     const m=text.match(/^\s*([\u4e00-\u9fa5A-Za-z·-]{2,24}?)(?:(?:常年|终年|全年)(干燥|炎热|湿润|寒冷|温和)|地处(沙漠|荒漠))(?=$|[，,。；;｜|])/);
@@ -236,10 +267,7 @@ function observedSky(s) {
 // 抵达/来到/回到/位于/身处/住在/现居/居住于/地点：后面紧跟的地名（最多 8 个字加地区后缀）；
 // 单个“在”后面只认 2～4 个字加市城县镇村州岛（“省”字太常见，要有上面的动词或“的家中”这类住处）；
 // 省级名称（内蒙古、新疆……）不带“省”也认。
-const PROVINCES='内蒙古|新疆|西藏|宁夏|广西|黑龙江|吉林|辽宁|河北|河南|山东|山西|陕西|甘肃|青海|四川|云南|贵州|湖南|湖北|江西|江苏|浙江|安徽|福建|广东|海南|台湾';
-const REGION_SUFFIX='(?:特别行政区|自治区|自治州|省|市|城|州|郡|县|镇|村|岛|旗|盟|星)';
 const REGION_END='(?=$|[\\s，,。；;、！!｜|]|的)';
-const NOT_DE='(?:(?!的)[\\u4e00-\\u9fa5])';
 const strongRegion=new RegExp(`(?:抵达|到达|来到|回到|位于|身处|住在|现居(?:于)?|居住于|地点[：:])\\s*(?:了)?(${PROVINCES}|${NOT_DE}{1,8}${REGION_SUFFIX})${REGION_END}`);
 const homeRegion=new RegExp(`在(${NOT_DE}{2,6}${REGION_SUFFIX})的(?:家|家中|公寓|住处|宅|府|宫|酒店|学校|公司|店)`);
 const bareRegion=new RegExp(`在(${PROVINCES}|${NOT_DE}{2,4}(?:自治区|市|城|县|镇|村|州|岛|旗|盟|星))(?=$|[\\s，,。；;、！!｜|])`);
@@ -256,10 +284,10 @@ function factOf(s) {
     const departureMatch=s.match(departurePattern), departure=!!departureMatch&&!blockedDeparture.test(s.slice(0,departureMatch.index+departureMatch[0].length));
     const marked=departureMatch?null:markedLocation(s);
     const rejectedField=!marked&&/(?:地点|位置|所在地)\s*[：:]|^\s*(?:NOW\s*[｜|：:]|\[?场景\s*[｜|：:])/i.test(s);
-    const city=rejectedField||departureMatch&&!departure?'':marked?.region||cities.at(-1)||fictional?.[1]||'';
-    const locationText=departureMatch?(departure?s.slice(departureMatch.index+departureMatch[0].length):''):s;
+    const location=rejectedField||departureMatch&&!departure?{region:'',place:''}:marked||splitAutoLocation(cities.at(-1)||fictional?.[1]);
+    const city=location.region,locationText=departureMatch?(departure?s.slice(departureMatch.index+departureMatch[0].length):''):s;
     const destinationMatch=rejectedField?null:locationText.match(placePattern);
-    let place=cleanAutoLocation(marked?.place||destinationMatch?.[1]);
+    let place=cleanAutoLocation(location.place||destinationMatch?.[1]);
     place=place.replace(/^(?:我|你|他|她|我们|他们|她们|目前|现在|当前|位置|地点|角色|玩家|位于|身处|在)+/,'').trim();
     if(city && place.startsWith(city))place=place.slice(city.length).replace(/^的/,'');
     const status=s.split(/[｜|]/).map(x=>x.trim());
@@ -284,9 +312,10 @@ const RESIDENCE_FORBIDDEN=/(?:出生|故乡|家乡|老家|原籍|籍贯|祖籍|�
 const RESIDENCE_FIELD=/(?:目前|现在|当前)?\s*(常住地区|常住城市|常住地|现居地区|现居城市|现居地|居住地|现居(?:于)?|现住(?:在|于)?|常住(?:在|于)?|居住于|住在)\s*(?:[：:是为]|在|于)?\s*(.+)$/i;
 function residenceValue(value) {
     const text=clean(value).replace(/^[\s【\[（("'“”]+|[】\]）)"'“”。；;，,]+$/g,'');
-    if(!text||RESIDENCE_FORBIDDEN.test(text)||indoorLike(text))return '';
-    const known=[...text.matchAll(cityPattern)].find(match=>match.index===0)?.[0];
-    const fictional=new RegExp(`^(${PROVINCES}|${NOT_DE}{1,8}?${REGION_SUFFIX})`).exec(text)?.[1];
+    if(!text||RESIDENCE_FORBIDDEN.test(text))return '';
+    const {region}=splitAutoLocation(text);
+    const known=[...region.matchAll(cityPattern)].find(match=>match.index===0)?.[0];
+    const fictional=new RegExp(`^(${PROVINCES}|${NOT_DE}{1,8}?${REGION_SUFFIX})`).exec(region)?.[1];
     return outdoorRegion(known||fictional||'');
 }
 /** A single-card, local-only fallback; returns only one unambiguous region name. */
@@ -384,7 +413,10 @@ function namedPersonSubject(clause,name) {
 }
 function normalizeSmart(entry, idFor) {
     if(!Array.isArray(entry?.weatherPeople))return [];
-    return entry.weatherPeople.slice(0,12).map(x=>({id:idFor(clean(x?.name)), name:clean(x?.name), region:cleanAutoLocation(x?.region),place:cleanAutoLocation(x?.place),room:cleanAutoLocation(x?.room),weather:clean(x?.weather)||null,temperature:Number.isFinite(x?.temperature)&&x.temperature>=-80&&x.temperature<=60?x.temperature:null})).filter(x=>x.id);
+    return entry.weatherPeople.slice(0,12).map(x=>{
+        const {region,place}=splitAutoLocation(cleanAutoLocation(x?.region));
+        return {id:idFor(clean(x?.name)),name:clean(x?.name),region,place:place||cleanAutoLocation(x?.place),room:cleanAutoLocation(x?.room),weather:clean(x?.weather)||null,temperature:Number.isFinite(x?.temperature)&&x.temperature>=-80&&x.temperature<=60?x.temperature:null};
+    }).filter(x=>x.id);
 }
 function deriveLegacyWeatherEngine({messages=[],storyDate=null,storyTime=null, names={}, card='', smart=[], smartValidated=false, manual={}, days={}, seed='', options={}, memoryScene=null, worldClimateHints:worldHints=[]}) {
     const worldRegions=new Map();
@@ -727,7 +759,7 @@ export function effectiveWeatherOptions(options) {
 // callers that still ask for them, so the new interface does not identify people.
 export function deriveWeatherEngine(args={}) {
     args={...args,options:effectiveWeatherOptions(args.options)};
-    const regional=deriveRegions(args,{currentClauses,factOf,sceneSeason,outdoorRegion,messagesHash});
+    const regional=deriveRegions(args,{currentClauses,factOf,sceneSeason,outdoorRegion,splitAutoLocation,messagesHash});
     let legacy=null;const old=()=>legacy ||= deriveLegacyWeatherEngine(args);
     const combine=(snapshot,current)=>{
         const result={...snapshot};

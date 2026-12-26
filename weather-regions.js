@@ -1,5 +1,5 @@
-import {parseDate,parseSceneClock,validDate,fingerprint} from './timeline.js?v=0.1.41-beta.6';
-import {simulateWeather} from './weather.js?v=0.1.41-beta.6';
+import {parseDate,parseSceneClock,validDate,fingerprint} from './timeline.js?v=0.1.41-beta.7';
+import {simulateWeather} from './weather.js?v=0.1.41-beta.7';
 
 const safeName=value=>typeof value==='string'?value.trim().slice(0,80):'';
 const regionKey=value=>safeName(value).normalize('NFKC').toLocaleLowerCase();
@@ -24,13 +24,8 @@ function sceneClauses(clauses) {
  }
  return {lines:[...other,...info,...now],now,info};
 }
-function sceneRegion(value) {
- const city=value.match(/^([\u4e00-\u9fff]{2,6}?市)(?=.{0,30}(?:区|路|街|宅|楼|房|厅|店|苑|室|院|公寓|卧|酒店|别墅|大厦|站))/u);
- return city?.[1] || value;
-}
 function directRegion(clause) {
  const line=String(clause||'').trim();
- const now=line.match(/(?:^|[\s。…])NOW\s*[｜|：:]\s*([\u4e00-\u9fff]{2,8}?星)(?=[\u4e00-\u9fff·>＞\-\s｜|]|$)/i);if(now)return now[1];
  const named=rolelessCities.find(city=>line.startsWith(city) && /^(?:的)?(?:天气|气温|温度|晴|阴|雨|雪|雾|多云|下雨|下雪|雷雨|暴雨|气候|[：:])/.test(line.slice(city.length)));
  if(named)return named;
  return line.match(/^([\u4e00-\u9fff]{2,10}?(?:星|城|市|州|郡|镇|村|岛))(?=(?:的)?(?:天气|气温|温度|晴|阴|雨|雪|雾|多云|下雨|下雪|雷雨|暴雨|气候|[：:]))/)?.[1]
@@ -113,10 +108,10 @@ export function deriveIndoorTemperature(outdoor,control=null,key='') {
 /** Weather timeline keyed by region, never by speaker or character name. */
 export function deriveRegions(args,tools) {
  const {messages=[],storyDate=null,storyTime=null,messageDates=null,smart=[],smartValidated=false,manual={},regionManual={},regionDays={},regionCurrent=null,initialRegion='',seed='',options={},memoryScene=null,worldClimateHints=[]}=args;
- const {currentClauses,factOf,sceneSeason,outdoorRegion}=tools;
+ const {currentClauses,factOf,sceneSeason,outdoorRegion,splitAutoLocation}=tools;
  const states=new Map(),history=new Map(),world=new Map();let active=[],date=null,time=null,season=null;
  const ensure=name=>{const normalized=safeName(name),id=weatherRegionId(normalized);if(!states.has(id))states.set(id,newRegion(normalized));return states.get(id);};
- const initial=safeName(initialRegion),hasCurrentBinding=Array.isArray(regionCurrent)?regionCurrent.length>0:!!regionCurrent;
+ const initial=outdoorRegion(splitAutoLocation(initialRegion).region),hasCurrentBinding=Array.isArray(regionCurrent)?regionCurrent.length>0:!!regionCurrent;
  const hasManualRegion=Object.keys(regionManual||{}).length>0||Object.values(manual||{}).some(item=>safeName(item?.location?.region));
  const residenceVenue=value=>!value||/^(?:家|家里|家中|住所|住处|房子|公寓|卧室|客厅|厨房|书房|房间|寝殿|寝宫|厢房)$/.test(value)
   ||/(?:^|的)家(?:里|中)?(?:$|[·>＞-])/.test(value)||/家(?:里|中)?[·>＞-](?:卧室|客厅|厨房|书房|房间|寝殿|寝宫|厢房)$/.test(value);
@@ -160,12 +155,7 @@ export function deriveRegions(args,tools) {
   const note=(id,fact)=>{const fields=seen.get(id)||new Set();for(const k of ['region','place','room','weather','temperature','indoorTemperature'])if(fact[k]!==null&&fact[k]!==undefined&&fact[k]!=='')fields.add(k);if(fact.noRain)fields.add('weather');seen.set(id,fields);};
   const focus=[],metadata=[];
   for(const clause of clauses) {
-   const fact=factOf(clause),rawName=directRegion(clause)||fact.region||'';
-   // The generic parser may have classified the entire address as a venue.
-   const address=rawName || (/^(?:NOW|地点|位置|所在地)\s*[｜|：:]/i.test(clause.trim()) ? fact.place : '');
-   const city=sceneRegion(address), split=city!==address;
-   const name=outdoorRegion(split ? city : rawName);
-   if(split)fact.place=[address.slice(city.length),rawName && fact.place].filter(Boolean).join('·');
+   const fact=factOf(clause),name=outdoorRegion(splitAutoLocation(directRegion(clause)).region||fact.region);
    const sky=directWeather(clause,name);
    if(sky){
     fact.weather=sky;
@@ -224,12 +214,14 @@ export function deriveRegions(args,tools) {
        !Object.hasOwn(snapshot,'weatherRegions') && Array.isArray(snapshot.weatherPeople)?snapshot.weatherPeople:[];
    const identified=[];
    for(const item of list) {
-    if(!item || typeof item!=='object')continue;const region=outdoorRegion(item.region||'');
+    if(!item || typeof item!=='object')continue;
+    const location=splitAutoLocation(item.region),region=outdoorRegion(location.region);
     // A single unlabelled reading does not move the current scene out of its city.
     const current=!region && list.length===1 && active.length===1 ? states.get(active[0]) : null;
-    const dest=current || ensure(region);setFact(dest,{...item,region:dest.region},date);if(!identified.includes(dest.id))identified.push(dest.id);
+    const dest=current || ensure(region);setFact(dest,{...item,region:dest.region,place:location.place||item.place},date);if(!identified.includes(dest.id))identified.push(dest.id);
    }
-   if(identified.length)active=identified;
+   // Unlabelled smart scenes are not evidence that known regions have disappeared.
+   if(identified.length && (identified.some(id=>id!=='region:scene') || !active.some(id=>id!=='region:scene')))active=identified;
   }
  }
  // Previously saved person calibration is read only when it names a region.
@@ -260,7 +252,14 @@ export function deriveRegions(args,tools) {
   const selectedTime=currentView&&!past?(storyTime||time):(snapshot?.time||null);
   const bindings=effectiveBindings(regionCurrent,target);
   if(!ids.length) {const savedIds=Object.keys(regionManual),mapped=[...bindings.values()];ids=mapped.length===1?[mapped[0].id]:savedIds.length===1?savedIds:['region:scene'];}
-  ids=ids.map(id=>bindings.get(id)?.id || id);
+  ids=ids.map(id=>{
+   const binding=bindings.get(id);
+   if(binding || id!=='region:scene' || !bindings.size)return binding?.id || id;
+   // A location correction may have been saved against the former venue-as-region ID.
+   const place=map.get(id)?.place;if(!place)return id;
+   const source=weatherRegionId(place.split(/[·>＞]/,1)[0]),prior=bindings.get(source);
+   return prior && prior.id!==source ? prior.id : id;
+  });
   ids=[...new Set(ids)];
   const regions=ids.map((id,index)=>{
    const saved=effectiveManual(regionManual[id]||legacyByRegion.get(id)||{},target),original=map.get(id) || newRegion(saved.location?.region||'');

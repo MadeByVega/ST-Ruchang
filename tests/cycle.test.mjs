@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getCycleInfo, cycleLengthRange, buildInjection, evaluatePregnancy, isPregnancyOpportunity, getPromptView, pregnancyChance, DEFAULT_DESCRIPTIONS, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_PREGNANCY_BABY, DEFAULT_PHASE_PROBABILITIES } from '../cycle.js';
+import { getCycleInfo, projectAutomaticCycleDate, cycleLengthRange, buildInjection, evaluatePregnancy, isPregnancyOpportunity, getPromptView, pregnancyChance, DEFAULT_DESCRIPTIONS, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_PREGNANCY_BABY, DEFAULT_PHASE_PROBABILITIES } from '../cycle.js';
 
 const cycle = () => ({
     seed: 'story-a', enabled: true, mode: 'notice', anchorDate: '2024-01-01',
@@ -27,6 +27,24 @@ test('story dates determine phases, including dates before the anchor', () => {
         assert.equal(getCycleInfo(old,'2024-01-14').phase,'ovulation');
         assert.equal(getCycleInfo(old,'2024-01-14').ovulationDate,'2024-01-14');
     }
+});
+
+test('自动日期首次校准只平移普通隐式锚点，保留不规律序列、阶段和机会概率',()=>{
+    const base={...cycle(),anchorDate:null,seed:'synthetic-calibration',regularity:'irregular',variationDays:3,
+        pregnancy:{enabled:true,mode:'phase',phaseProbabilities:{period:0.1,follicular:0.2,ovulation:0.3,luteal:0.4}}};
+    const calibration={temporaryDate:'2000-03-10',actualDate:'2031-04-20'},projected=projectAutomaticCycleDate(base,calibration);
+    const add=(date,days)=>new Date(Date.parse(`${date}T00:00:00Z`)+days*86400000).toISOString().slice(0,10);
+    for(const days of [0,1,9,35,400]) {
+        const before=getCycleInfo(base,add(calibration.temporaryDate,days)),after=getCycleInfo(projected,add(calibration.actualDate,days));
+        assert.deepEqual([after.day,after.length,after.phase,after.daysUntilNextPeriod,after.reactions],
+            [before.day,before.length,before.phase,before.daysUntilNextPeriod,before.reactions],String(days));
+        assert.deepEqual(pregnancyChance(projected,add(calibration.actualDate,days)),pregnancyChance(base,add(calibration.temporaryDate,days)),String(days));
+    }
+    assert.equal(base.anchorDate,null);assert.equal(JSON.stringify(projected).includes('auto-date-shift'),false);
+    for(const fixed of [
+        {...base,anchorDate:'2000-03-01'}, {...base,firstStartDay:12}, {...base,initialAnchorDate:'2000-03-01'},
+        {...base,kind:'custom'}, {...base,pregnancy:{enabled:true,registration:{date:'2000-03-01',days:60}}},
+    ])assert.equal(projectAutomaticCycleDate(fixed,calibration),fixed,'fixed or factual cycles are not projected');
 });
 
 test('不规律周期范围统一规范化，边界仍保证周期长于经期', () => {

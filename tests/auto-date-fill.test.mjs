@@ -53,6 +53,18 @@ test('无可见文字、手动锁定与有效校准不被自动补足覆盖',()=
     assert.equal(memory.storyDate,'2026-06-15');assert.equal(memory.dateEstimated,false);assert.equal(memory.storyTime,'酉时初刻');
 });
 
+test('普通持续时长不当作架空纪年，真纪年及后续真日期照常',()=>{
+    const baseline=derive([m('今天举行通行仪式。')],'seed-duration');
+    for(const text of ['这座桥已修了二十年，今天通车。','这座桥已修二十年，今天通车。','工程持续二十年后完成。','整整二十年过去，城门终于打开。']) {
+        const result=derive([m(text)],'seed-duration');
+        assert.equal(result.storyDate,baseline.storyDate,text);assert.equal(result.storyEraName,null,text);assert.equal(result.dateYearKnown,false,text);
+    }
+    const era=derive([m('乙元二十年暮春，城门打开。')],'seed-duration');
+    assert.equal(era.storyEraName,'乙元');assert.equal(era.storyEraYear,'0020');assert.equal(era.dateEstimated,true);
+    const later=derive([m('这座桥已修了二十年。'),m('乙元二十一年五月三日。')],'seed-duration');
+    assert.equal(later.storyDate,'0021-05-03');assert.equal(later.storyEraName,'乙元');assert.equal(later.dateEstimated,false);
+});
+
 test('孕期月数、年龄、计划、回忆、注释与 GM 暗线不被当作月份',()=>{
     const baseline=derive([m('你好')],'seed-guard');
     for(const text of ['她怀孕五个月了。','她今年二十八岁。','计划五月去旅行。','回忆起二月的事。','```\n五月\n```\n你好','<!-- 五月 -->\n你好','<GM笔记>五月</GM笔记>\n你好','NEXT｜五月｜Plan\n你好']) {
@@ -88,6 +100,7 @@ test('后来出现的真实日期优先，撤回后回到同一推算结果，�
     assert.equal(base.events.length,0,'estimated date does not create anniversaries');
     const withReal=derive([opening,real,next],'seed-real');
     assert.equal(withReal.storyDate,'2026-02-15');assert.equal(withReal.dateEstimated,false);assert.equal(withReal.storyDateLabel,null);
+    assert.deepEqual(withReal.dateCalibration,{temporaryDate:base.storyDate,actualDate:'2026-02-14',index:1,kind:'body'});
     assert.deepEqual(withReal.messageDates,[base.storyDate,'2026-02-14','2026-02-15']);
     assert.equal(withReal.events.some(e=>e.type==='first_meet'),true);
     const withdrawn=derive([opening,real],'seed-real');
@@ -142,6 +155,7 @@ test('同楼可信完整日期覆盖本地填充并保留正文时辰，不同�
     const memory={index:0,text:'日期：乙元一〇三七年五月二十九日\n时间：申时三刻',source:'柏宝书'};
     const filled=deriveTimelineWithMessageDates([body],null,'manual',null,false,memory,{},opts);
     assert.equal(filled.storyDate,'1037-05-29');assert.equal(filled.dateEstimated,false);assert.equal(filled.storyTime,'申时');
+    assert.deepEqual(filled.dateCalibration,{temporaryDate:baseline.storyDate,actualDate:'1037-05-29',index:0,kind:'memory'});
     assert.equal(filled.storyEraYear,'1037');assert.match(filled.storyDateLabel,/五月二十九日/);
     assert.doesNotMatch(filled.storyDateLabel,/某日|推算|自动补全|模拟/);
     assert.deepEqual(filled.messageDates,['1037-05-29']);assert.equal(filled.messageDateEstimated[0],false);

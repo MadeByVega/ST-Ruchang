@@ -1,10 +1,10 @@
-import { discoveryInstruction } from './discovery.js?v=0.1.41-beta.6';
-import { SPECIAL_PRESETS, CHARACTER_TEMPLATES } from './profile-copy.js?v=0.1.41-beta.6';
-import { getAboSettings, getAboProfile, getAboContext, getAboPhase } from './abo-cycle.js?v=0.1.41-beta.6';
-export { getAboSettings, getAboProfile } from './abo-cycle.js?v=0.1.41-beta.6';
-export { SPECIAL_PRESETS, ABO_PRESETS, CHARACTER_TEMPLATES, CHARACTER_DISCOVERY_TEXTS } from './profile-copy.js?v=0.1.41-beta.6';
-export { DEFAULT_DISCOVERY_TEXTS } from './discovery.js?v=0.1.41-beta.6';
-export { cardBirthday } from './card-birthday.js?v=0.1.41-beta.6';
+import { discoveryInstruction } from './discovery.js?v=0.1.41-beta.7';
+import { SPECIAL_PRESETS, CHARACTER_TEMPLATES } from './profile-copy.js?v=0.1.41-beta.7';
+import { getAboSettings, getAboProfile, getAboContext, getAboPhase } from './abo-cycle.js?v=0.1.41-beta.7';
+export { getAboSettings, getAboProfile } from './abo-cycle.js?v=0.1.41-beta.7';
+export { SPECIAL_PRESETS, ABO_PRESETS, CHARACTER_TEMPLATES, CHARACTER_DISCOVERY_TEXTS } from './profile-copy.js?v=0.1.41-beta.7';
+export { DEFAULT_DISCOVERY_TEXTS } from './discovery.js?v=0.1.41-beta.7';
+export { cardBirthday } from './card-birthday.js?v=0.1.41-beta.7';
 
 // Fictional story simulation. All dates are story dates in UTC day units.
 const DAY = 86400000;
@@ -40,6 +40,7 @@ export const DEFAULT_PHASE_PROBABILITIES = Object.freeze({
 });
 const MODES = new Set(['player', 'notice', 'care', 'custom']);
 const SPECIAL_KINDS = new Set(['custom']);
+const AUTO_DATE_SHIFT = Symbol('ruchang-auto-date-shift');
 
 function parseDate(value) {
     if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
@@ -53,6 +54,20 @@ function formatDate(day) {
     if (!Number.isFinite(date.getTime())) return null;
     const iso = date.toISOString();
     return /^\d{4}-/.test(iso) ? iso.slice(0, 10) : null;
+}
+
+/** Shift only an implicit ordinary-cycle origin when an estimated story clock is first calibrated. */
+export function projectAutomaticCycleDate(cycle, calibration) {
+    if(!cycle || typeof cycle!=='object' || !calibration || cycle.kind==='abo' || SPECIAL_KINDS.has(cycle.kind)
+        || parseDate(cycle.anchorDate)!==null || parseDate(cycle.initialAnchorDate)!==null || parseDate(cycle.initialAnchor?.date)!==null
+        || (Number.isInteger(cycle.firstStartDay) && cycle.firstStartDay>=1 && cycle.firstStartDay<=31) || cycle.postpartumPaused)return cycle;
+    const pregnancy=cycle.pregnancy;
+    if(pregnancy?.story || parseDate(pregnancy?.conceivedDate)!==null || parseDate(pregnancy?.registration?.date)!==null)return cycle;
+    const temporary=parseDate(calibration.temporaryDate),actual=parseDate(calibration.actualDate);
+    if(temporary===null||actual===null||temporary===actual)return cycle;
+    const projected={...cycle};
+    Object.defineProperty(projected,AUTO_DATE_SHIFT,{value:actual-temporary,enumerable:true,configurable:true});
+    return projected;
 }
 
 // A stable draw, independent of render order and host random state.
@@ -298,7 +313,8 @@ export function getCycleInfo(cycle, storyDate, pregnancyVariationKey = '', owner
     // A fixed origin plus a seeded offset makes the initial phase stable even
     // before a player chooses a last-period date. A scheme's first-start day
     // supplies a fixed initial start once; a manual date still wins.
-    const anchor = manualAnchor ?? parseDate(cycle.initialAnchorDate) ?? (parseDate('2000-01-01') + Math.floor(draw(seed, 'initial') * baseLength));
+    const autoShift=Number.isSafeInteger(cycle[AUTO_DATE_SHIFT])?cycle[AUTO_DATE_SHIFT]:0;
+    const anchor = manualAnchor ?? parseDate(cycle.initialAnchorDate) ?? (parseDate('2000-01-01') + Math.floor(draw(seed, 'initial') * baseLength) + autoShift);
     let index, periodStart, length, start;
     if (cycle.regularity === 'irregular') {
         // Each independently shuffled block has a fixed total duration. That
@@ -337,7 +353,7 @@ export function getCycleInfo(cycle, storyDate, pregnancyVariationKey = '', owner
         const name = cleanText(reaction?.name);
         if (!name || name === '新反应' || (Array.isArray(reaction.phases) && !reaction.phases.includes(phase))) return [];
         // Keep the original row index in the draw for existing saved cycles.
-        return draw(seed, 'reaction', periodStart, i, name) < probability(reaction.probability) ? [name] : [];
+        return draw(seed, 'reaction', periodStart - autoShift, i, name) < probability(reaction.probability) ? [name] : [];
     }) : [];
     return {
         date: storyDate, day, length, phase, phaseName, description,

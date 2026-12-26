@@ -2071,12 +2071,12 @@ test('current profile: weather merges people at the same place with the same wea
     t2.ui.destroy();
 });
 
-test('ui.js imports cycle.js and weather-context.js with the 0.1.41-beta.6 cache key', async () => {
+test('ui.js imports cycle.js, smart.js and weather-context.js with the 0.1.41-beta.7 cache key', async () => {
     const { readFile } = await import('node:fs/promises');
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
-    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.41-beta\.6'/);
-    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.41-beta\.6'/);
-    assert.match(src, /from '\.\/smart\.js\?v=0\.1\.41-beta\.6'/);
+    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.41-beta\.7'/);
+    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.41-beta\.7'/);
+    assert.match(src, /from '\.\/smart\.js\?v=0\.1\.41-beta\.7'/);
     assert.doesNotMatch(src, /\?v=0\.1\.(?:[6-9]|1[0123456])'/);
 });
 
@@ -7448,7 +7448,7 @@ test('0.1.27 an opening without a written day reads like the story: no 推算 or
 
 test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newest first, plain words only', async () => {
     const { CHANGELOG } = await import('../ui.js');
-    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.41-beta.6', '0.1.41-beta.5', '0.1.41-beta.4', '0.1.41-beta.3', '0.1.41-beta.2', '0.1.41-beta.1', '0.1.40', '0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
+    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.41-beta.7', '0.1.41-beta.6', '0.1.41-beta.5', '0.1.41-beta.4', '0.1.41-beta.3', '0.1.41-beta.2', '0.1.41-beta.1', '0.1.40', '0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
     const all = CHANGELOG.flatMap(x => x[1]).join('');
     // 不含私人信息或技术细节：路径、邮箱、网址、账号句柄、模型名
     assert.doesNotMatch(all, /[A-Za-z]:[\\/]|\/(?:home|Users)\/|@[\w-]+\.\w|https?:\/\/|\bwww\.|@\w{2,}|模型|Claude|GPT|聊天记录/);
@@ -7470,34 +7470,37 @@ test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newe
     fold.open = true; fold.dispatch('toggle');
     ov = overlays(t.doc)[0];
     const logs = ov.findAll(n => hasCls(n, 'rc-log'));
-    assert.deepEqual(logs.map(n => n.attributes['data-version']), ['0.1.41-beta.6', '0.1.41-beta.5', '0.1.41-beta.4', '0.1.41-beta.3', '0.1.41-beta.2', '0.1.41-beta.1', '0.1.40', '0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
-    assert.match(logs[0].textContent, /酒馆 API 与独立 API 分开展示/);
-    assert.match(logs[0].textContent, /人设生日支持手选月日/);
-    assert.match(logs[0].textContent, /地区名称不显示/);
-    assert.match(logs[1].textContent, /周期只保留规律和不规律/);
-    assert.match(logs[1].textContent, /更新日志旁显示当前版本/);
-    assert.match(logs[2].textContent, /查看判定/);
-    assert.match(logs[2].textContent, /测试连接/);
-    assert.match(logs[3].textContent, /梦境计入亲密记录/);
-    assert.match(logs[3].textContent, /被窝/);
-    assert.match(logs[4].textContent, /补充识别词/);
-    assert.match(logs[4].textContent, /当成省份/);
-    assert.match(logs[5].textContent, /亲密记录/);
-    assert.match(logs[5].textContent, /上帝视角/);
-    assert.match(logs[6].textContent, /对白/);
-    assert.match(logs[7].textContent, /怎么算/);
-    assert.match(logs[8].textContent, /避孕措施/);
-    assert.match(logs[9].textContent, /副 API/);
-    assert.match(logs[10].textContent, /会告诉/);
-    assert.match(logs[11].textContent, /同一轮/);
-    assert.match(logs[12].textContent, /有过亲密/);
-    assert.match(logs[13].textContent, /验孕棒/);
-    assert.match(logs[14].textContent, /我的默认/);
-    assert.match(logs[15].textContent, /雨停/);
-    assert.match(logs[16].textContent, /阴天的写法/);
-    assert.match(logs[17].textContent, /晴雨保持稳定/);
-    assert.match(logs[18].textContent, /室内外温度/);
-    assert.match(logs[19].textContent, /孕几个月（几周几天）/);
+    assert.deepEqual(logs.map(n => n.attributes['data-version']), ['0.1.41-beta.7', '0.1.41-beta.6', '0.1.41-beta.5', '0.1.41-beta.4', '0.1.41-beta.3', '0.1.41-beta.2', '0.1.41-beta.1', '0.1.40', '0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
+    assert.match(logs[0].textContent, /普通时长被误认成年号/);
+    assert.match(logs[0].textContent, /首次确定日期时延续原有周期进度/);
+    assert.match(logs[0].textContent, /楼层和室内场所/);
+    assert.match(logs[1].textContent, /酒馆 API 与独立 API 分开展示/);
+    assert.match(logs[1].textContent, /人设生日支持手选月日/);
+    assert.match(logs[1].textContent, /地区名称不显示/);
+    assert.match(logs[2].textContent, /周期只保留规律和不规律/);
+    assert.match(logs[2].textContent, /更新日志旁显示当前版本/);
+    assert.match(logs[3].textContent, /查看判定/);
+    assert.match(logs[3].textContent, /测试连接/);
+    assert.match(logs[4].textContent, /梦境计入亲密记录/);
+    assert.match(logs[4].textContent, /被窝/);
+    assert.match(logs[5].textContent, /补充识别词/);
+    assert.match(logs[5].textContent, /当成省份/);
+    assert.match(logs[6].textContent, /亲密记录/);
+    assert.match(logs[6].textContent, /上帝视角/);
+    assert.match(logs[7].textContent, /对白/);
+    assert.match(logs[8].textContent, /怎么算/);
+    assert.match(logs[9].textContent, /避孕措施/);
+    assert.match(logs[10].textContent, /副 API/);
+    assert.match(logs[11].textContent, /会告诉/);
+    assert.match(logs[12].textContent, /同一轮/);
+    assert.match(logs[13].textContent, /有过亲密/);
+    assert.match(logs[14].textContent, /验孕棒/);
+    assert.match(logs[15].textContent, /我的默认/);
+    assert.match(logs[16].textContent, /雨停/);
+    assert.match(logs[17].textContent, /阴天的写法/);
+    assert.match(logs[18].textContent, /晴雨保持稳定/);
+    assert.match(logs[19].textContent, /室内外温度/);
+    assert.match(logs[20].textContent, /孕几个月（几周几天）/);
     const css = await (await import('node:fs/promises')).readFile(new URL('../style.css', import.meta.url), 'utf8');
     assert.match(/\.rc-log-list li\s*\{([^}]*)\}/.exec(css)?.[1] || '', /overflow-wrap:\s*anywhere/, 'wraps on narrow screens');
     t.ui.destroy();

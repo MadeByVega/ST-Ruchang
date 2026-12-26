@@ -21,6 +21,28 @@ test('柏宝书仅读取当前聊天有效角色楼，结束时间和玩家位�
   assert.equal(readMemoryScene(ctx([msg('正文')])),null);
  } finally {if(previous===undefined)delete globalThis.STBaiBaiBook;else globalThis.STBaiBaiBook=previous;}
 });
+test('连续有效楼保留最新日期和前一日期，供时间线按楼推进',()=>{
+ const previous=globalThis.STBaiBaiBook,chat=[msg('第一楼'),msg('第二楼')];
+ try {
+  globalThis.STBaiBaiBook={apiVersion:1,getFloor:index=>({apiVersion:1,chat:{id:'chat-a',length:2},floor:index,role:'assistant',omitted:false,memory:{valid:true,timeEnd:index===0?'2036-09-10':'2036-09-11',delta:{location:'合成馆'}}})};
+  const scene=readMemoryScene(ctx(chat));
+  assert.equal(scene.index,1);assert.match(scene.text,/日期：2036-09-11/);
+  assert.deepEqual(scene.dateHistory,{index:0,text:'日期：2036-09-10'});
+ } finally {if(previous===undefined)delete globalThis.STBaiBaiBook;else globalThis.STBaiBaiBook=previous;}
+});
+
+test('末楼仅有时分时沿用最近日期，不退回首次校准日',()=>{
+ const chat=[{date:'2031-01-01'},{date:'2031-01-02'},{time:'09:30'}].map(scene=>msg('正文',{scene}));
+ const memory=readMemoryScene(ctx(chat));
+ const result=deriveTimeline(chat,null,'auto',null,false,memory,{},null,{autoFill:true,seed:'demo'});
+ assert.equal(result.storyDate,'2031-01-02');
+ assert.equal(result.storyTime,'09:30');
+ assert.equal(result.dateCalibration.actualDate,'2031-01-01');
+ const stale=readMemoryScene(ctx([chat[0],...Array.from({length:13},()=>msg('正文')),chat[2]]));
+ assert.equal(stale.dateOrigin,undefined);
+ assert.equal(stale.dateHistory,undefined);
+});
+
 test('只看近期角色楼，不接收旧重抽和不明路线',()=>{
  const previous=globalThis.STBaiBaiBook;
  try {

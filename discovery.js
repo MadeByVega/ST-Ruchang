@@ -1,4 +1,4 @@
-import { CHARACTER_DISCOVERY_TEXTS } from './profile-copy.js?v=0.1.41-beta.6';
+import { CHARACTER_DISCOVERY_TEXTS } from './profile-copy.js?v=0.1.41-beta.7';
 
 // Story-only discovery instructions. The caller also gates on global settings
 // and the current story date before including this in a cycle notification.

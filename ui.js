@@ -1,11 +1,11 @@
 // 潮汐月信 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.41-beta.6';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.41-beta.7';
 // 命名空间读取可选导出（如 DEFAULT_LACTATION_DESCRIPTION）：周期模块未提供时不影响加载
-import * as cycleModule from './cycle.js?v=0.1.41-beta.6';
+import * as cycleModule from './cycle.js?v=0.1.41-beta.7';
 // 命名空间导入：主线的 sceneWeatherPeople 只用于显示分组；缺失时按各人原地区分组。
 // hasSeparateOutdoorScenes(people) 判断这一批人是否确认异地；缺失时只按真实地区保守判断
-import * as weatherContext from './weather-context.js?v=0.1.41-beta.6';
-import { CUSTOM_PREFIX } from './smart.js?v=0.1.41-beta.6';
+import * as weatherContext from './weather-context.js?v=0.1.41-beta.7';
+import { CUSTOM_PREFIX } from './smart.js?v=0.1.41-beta.7';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -191,6 +191,11 @@ const MODULES = [
 ];
 // 更新日志：随插件内置，离线可看；新版本在最前，每版几句用户能懂的话
 export const CHANGELOG = [
+    ['0.1.41-beta.7', [
+        '修正普通时长被误认成年号的问题。',
+        '开局日期自动补全后，首次确定日期时延续原有周期进度。',
+        '楼层和室内场所不再作为天气地区。',
+    ]],
     ['0.1.41-beta.6', [
         '酒馆 API 与独立 API 分开展示，选用连接后即可测试。智能识别只读取本轮对话。',
         '人设生日支持手选月日，清除后恢复自动读取。',

@@ -1,6 +1,6 @@
-import { advanceDateForTimeRange, parseDate } from './timeline.js?v=0.1.41-beta.6';
+import { advanceDateForTimeRange, parseDate } from './timeline.js?v=0.1.41-beta.7';
 // Read only current-chat, current-floor scene facts; no plugin-owned state is modified.
-const LIMIT=12;
+const LIMIT=12, ORIGIN_LIMIT=12;
 const num='[0-9零〇一二两三四五六七八九十百元]';
 const era='[\\u4e00-\\u9fff]{2,8}';
 const dateToken=`(?:\\d{1,4}\\s*[-/.]\\s*\\d{1,2}\\s*[-/.]\\s*\\d{1,2}|(?:\\d{4}|[零〇一二三四五六七八九]{4})年[\\d一二两三四五六七八九十]{1,3}月[\\d一二两三四五六七八九十]{1,3}[日号]?|${era}\\s*${num}{1,8}年(?:\\s*[·・]?\\s*(?:(?:正|腊|冬|[\\d一二两三四五六七八九十]{1,3})月\\s*初?[\\d一二两三四五六七八九十]{1,3}[日号]?|(?:初|仲|暮|孟|季)?[春夏秋冬]))?|${era}\\s*\\d{1,4}\\s*[-/]\\s*\\d{1,2}\\s*[-/]\\s*\\d{1,2})`;
@@ -122,12 +122,11 @@ export function readMemoryScene(context) {
     try {
         const chat=context?.chat, chatId=context?.chatId;
         if(!chatId || !Array.isArray(chat))return null;
-        const api=globalThis.STBaiBaiBook,first=Math.max(0,chat.length-LIMIT),names=[context.name1 || context.userName,context.name2];
-        let latest=null,previousDate=null,place=null,lastVisible=null;
-        for(let index=chat.length-1;index>=first;index--) {
+        const api=globalThis.STBaiBaiBook,first=Math.max(0,chat.length-LIMIT),names=[context.name1 || context.userName,context.name2],sceneCache=new Map();
+        const sceneAt=index=>{
+            if(sceneCache.has(index))return sceneCache.get(index);
             const message=chat[index];
-            if(!message || message.is_user || message.is_system || message.extra?.bbs_omit || typeof message.mes!=='string' || !message.mes.trim())continue;
-            if(lastVisible===null)lastVisible=index;
+            if(!message || message.is_user || message.is_system || message.extra?.bbs_omit || typeof message.mes!=='string' || !message.mes.trim()){sceneCache.set(index,null);return null;}
             let scene=null;
             if(api?.apiVersion===1 && typeof api.getFloor==='function') {
                 try {
@@ -144,11 +143,24 @@ export function readMemoryScene(context) {
                 } catch { /* Other extensions are optional. */ }
             }
             if(!scene) {const found=generic(message,chatId,context.name1 || context.userName || '');if(found)scene={index,text:found.text,source:'通用记忆',...(found.range?{rangeStartDate:found.range.date,rangeExplicitEnd:found.range.explicit}:{})};}
-            if(!scene)continue;
+            sceneCache.set(index,scene);return scene;
+        };
+        let latest=null,previousDate=null,originDate=null,place=null,lastVisible=null;
+        for(let index=chat.length-1;index>=first;index--) {
+            const message=chat[index];
+            if(!message || message.is_user || message.is_system || message.extra?.bbs_omit || typeof message.mes!=='string' || !message.mes.trim())continue;
+            if(lastVisible===null)lastVisible=index;
+            const scene=sceneAt(index);if(!scene)continue;
             if(!latest)latest=scene;
-            else if(!previousDate && !completeDateLine(latest.text)) {const date=completeDateLine(scene.text);if(date)previousDate={index:scene.index,text:date,...(scene.rangeStartDate?{rangeStartDate:scene.rangeStartDate,rangeExplicitEnd:scene.rangeExplicitEnd}:{})};}
+            else if(!previousDate) {const date=completeDateLine(scene.text);if(date)previousDate={index:scene.index,text:date,...(scene.rangeStartDate?{rangeStartDate:scene.rangeStartDate,rangeExplicitEnd:scene.rangeExplicitEnd}:{})};}
             if(!place) {const text=locationLine(scene.text);if(text)place={index:scene.index,text};}
-            if((completeDateLine(latest.text) || previousDate) && place)break;
+            if(previousDate&&place)break;
+        }
+        // Keep one immutable opening reference without widening the rolling facts window.
+        // The same floor and swipe validation is reused, and overlapping reads hit this local cache.
+        for(let index=0;index<Math.min(chat.length,ORIGIN_LIMIT);index++) {
+            const scene=sceneAt(index),date=completeDateLine(scene?.text);
+            if(date){originDate={index:scene.index,text:date,...(scene.rangeStartDate?{rangeStartDate:scene.rangeStartDate,rangeExplicitEnd:scene.rangeExplicitEnd}:{})};break;}
         }
         if(lastVisible===null)return null;
         // A covered snapshot is useful only as a location source; never promote
@@ -167,7 +179,11 @@ export function readMemoryScene(context) {
         }
         if(!latest && !place)return null;
         const result=latest ? {...latest} : {index:lastVisible,text:'',source:'柏宝书'};
+        // The latest scene may only give a clock. Keep the recent date as its basis;
+        // the earlier opening date must not replace it or revive a stale day on its own.
         if(previousDate)result.dateHistory=previousDate;
+        const firstDated=previousDate || (latest && completeDateLine(latest.text) ? latest : null);
+        if(originDate && firstDated && originDate.index<firstDated.index)result.dateOrigin=originDate;
         if(place && (place.index!==latest?.index || place.index!==lastVisible) && !locationConflict(chat,place.index,lastVisible,names))
             result.locationTail={index:lastVisible,text:place.text};
         else if(place && !latest)result.locationTail={index:lastVisible,text:place.text};

@@ -259,8 +259,10 @@ function fictionalYearClue(part){
     const raw=String(part||'').normalize('NFKC');
     const m=raw.match(/((?![零〇一二两三四五六七八九十百元])[\u4e00-\u9fff]{2,8}?)\s*([\d零〇一二三四五六七八九十百元]{1,8})年(?:\s*[·・]?\s*(?:(正|腊|冬|[\d一二两三四五六七八九十]{1,3})月|(初|仲|暮|孟|季)?([春夏秋冬])))?/);
     if(!m)return null;
-    const era=m[1],y=num(m[2]);
-    if(!y||y>9999||DATE_CONTEXT_REJECT.test(era))return null;
+    const era=m[1],y=num(m[2]),prefix=m[0].slice(0,m[0].indexOf(m[2])),after=raw.slice(m.index+m[0].length);
+    const duration=/(?:^|[，,。；;\s])已经\s*$|(?:已经|已)[^，,。；;]{1,8}$|(?:了|持续|延续|历时|经过|长达|足足|整整|耗时|用时|累计|共计)\s*$/.test(prefix)
+        || /^\s*(?:之久|有余|左右|以上|以下|来|以来)(?:$|[，,。；;])/i.test(after);
+    if(!y||y>9999||duration||DATE_CONTEXT_REJECT.test(era))return null;
     const month=m[3]?({正:1,冬:11,腊:12}[m[3]]||num(m[3])):0;
     return {era,y,yearText:`${era}${m[2]}年`,month:month>=1&&month<=12?month:0,season:m[4]||null,seasonWord:m[4]?m[4]+m[5]:null};
 }
@@ -423,7 +425,7 @@ function birthdayPerson(text, message, names) {
     return null;
 }
 export function deriveTimeline(messages, calibration = null, anchorSource = 'manual', manualLock = null, anchorValidated = false, memoryScene = null, names = {}, messageDates = null, options = {}) {
-    let state={date:null,fiction:null,label:null}, year=null, storyTime=null, source='none', anchorEra=null, lastStoryTimeAdvance=-1; const events=[];
+    let state={date:null,fiction:null,label:null}, year=null, storyTime=null, source='none', anchorEra=null, lastStoryTimeAdvance=-1, dateCalibration=null; const events=[];
     const anchored = calibration && Number.isInteger(calibration.index) && calibration.index>=0 && calibration.index<=messages.length && validDate(calibration.date) && (anchorValidated || calibration.prefix === messagesHash(messages.slice(0, calibration.index)));
     const locked=manualLock && Number.isInteger(manualLock.index) && manualLock.index>=0;
     const lockAt=locked ? Math.min(manualLock.index,messages.length) : null;
@@ -436,6 +438,10 @@ export function deriveTimeline(messages, calibration = null, anchorSource = 'man
         anchorEra=newSource==='manual' && newDate && state.fiction && +newDate.slice(0,4)===state.fiction.y && sameSeason(newDate,state.fiction.season) ? state.fiction.era : null;
         if(state.date!==newDate || state.fiction) storyTime=null;
         state={date:newDate,fiction:null,label:null}; source=newDate ? newSource : 'none';
+    };
+    const noteCalibration=(before,after,index,kind)=>{
+        if(dateCalibration||!fill||!before?.estimated||!validDate(before.date)||!validDate(after?.date)||after.estimated||before.date===after.date)return;
+        dateCalibration={temporaryDate:before.date,actualDate:after.date,index,kind};
     };
     for (let i=0;i<messages.length;i++) {
         const afterLock=locked && i>=lockAt;
@@ -457,6 +463,7 @@ export function deriveTimeline(messages, calibration = null, anchorSource = 'man
         let bodyDate=false, bodyPreciseDate=false, bodyClock=false;
         const lockConflict=afterLock && parts.some(part=>{const fact=fictionalDate(part), explicit=parseOrdinaryDate(part,null,true);return !!fact || (!!explicit && explicit!==lockDate) || parseOrdinaryDate(part,lockDate,true)!==lockDate;});
         for(const part of parts) {
+            const beforePart=state;
             let next=advanceScene(state,part); const clock=clockFromPart(part), fiction=fictionalDate(part);
             if(fill&&next.fiction&&next.explicit&&!next.date){
                 const filledState=fillFictionState(state,part,next.fiction,fill.seed);
@@ -471,6 +478,7 @@ export function deriveTimeline(messages, calibration = null, anchorSource = 'man
             if(relative || eraTransition(state,fiction))lastStoryTimeAdvance=i;
             if(clock) bodyClock=true;
             if (!afterLock) {
+                noteCalibration(beforePart,next,i,'body');
                 if((next.date!==state.date || (next.explicit && next.fiction?.era!==state.fiction?.era)) && !next.enrich) storyTime=null;
                 state=next;
                 if(next.explicit||next.estimated) source='auto';
@@ -482,7 +490,9 @@ export function deriveTimeline(messages, calibration = null, anchorSource = 'man
         const preferredClock=priorityClock(m.mes,state);
         if(preferredClock && !lockConflict) {storyTime=preferredClock;bodyClock=true;}
         const dateBeforeMemory=state.date;
-        const currentMemory=memoryScene?.index===i ? memoryScene : memoryScene?.dateHistory?.index===i ? memoryScene.dateHistory : null;
+        const currentMemory=memoryScene?.index===i ? memoryScene
+            : memoryScene?.dateHistory?.index===i ? memoryScene.dateHistory
+            : memoryScene?.dateOrigin?.index===i ? memoryScene.dateOrigin : null;
         if(currentMemory && typeof currentMemory.text==='string' && !m.is_user) {
             const memoryParts=sceneParts(currentMemory.text), memoryClock=memoryParts.map(clockFromPart).find(Boolean);
             let fact={date:null,fiction:null,label:null};
@@ -499,13 +509,14 @@ export function deriveTimeline(messages, calibration = null, anchorSource = 'man
             const enrich=rangeBridge || !!(state.fiction && !bodyPreciseDate && fact.date && +fact.date.slice(0,4)===state.fiction.y && sameSeason(fact.date,state.fiction.season)
                 && (fact.fiction ? fact.fiction.era===state.fiction.era : fact.ordinaryUnqualified===true));
             if(!afterLock && ((!bodyDate && hasMemoryDate) || enrich)) {
-                const before=state.date,priorEra=state.fiction?.era;
+                const beforeState=state,before=state.date,priorEra=state.fiction?.era;
                 if(eraTransition(state,fact.fiction))lastStoryTimeAdvance=i;
                 for(const part of memoryParts) state=advanceScene(state,part);
                 if(rangeBridge && priorEra && !state.fiction && state.date===fact.date) {
                     const y=+state.date.slice(0,4),month=+state.date.slice(5,7),day=+state.date.slice(8,10);
                     state={...state,fiction:{era:priorEra,y,date:state.date,season:null},label:`${priorEra}${y}年${month}月${day}日`};
                 }
+                noteCalibration(beforeState,state,i,'memory');
                 if(before!==state.date && !bodyClock) storyTime=null;
                 source='auto';
             }
@@ -525,7 +536,9 @@ export function deriveTimeline(messages, calibration = null, anchorSource = 'man
     else if (!locked && anchored && calibration.index===messages.length) setAnchor(calibration.date,anchorSource);
     const dateEstimated=!!state.estimated;
     const storyYear=state.fiction ? null : (dateEstimated&&!state.yearKnown ? null : (state.date?.slice(0,4) || year));
-    return {storyDate:state.date, storyYear, storyEraYear:state.fiction ? String(state.fiction.y).padStart(4,'0') : null, storyEraName:state.fiction?.era || anchorEra || null, storyEraSeason:state.fiction?.season || null, lastStoryTimeAdvance, storyTime, storyDateLabel:state.label, dateSource:state.date ? source : 'none', dateEstimated, dateYearKnown:!dateEstimated || !!state.yearKnown || !!state.fiction, events:[...new Map(events.map(e=>[e.id,e])).values()], ...(messageDates?{messageDateEstimated,messageDateEra}:{})};
+    const output={storyDate:state.date, storyYear, storyEraYear:state.fiction ? String(state.fiction.y).padStart(4,'0') : null, storyEraName:state.fiction?.era || anchorEra || null, storyEraSeason:state.fiction?.season || null, lastStoryTimeAdvance, storyTime, storyDateLabel:state.label, dateSource:state.date ? source : 'none', dateEstimated, dateYearKnown:!dateEstimated || !!state.yearKnown || !!state.fiction, events:[...new Map(events.map(e=>[e.id,e])).values()], ...(messageDates?{messageDateEstimated,messageDateEra}:{})};
+    Object.defineProperty(output,'dateCalibration',{value:dateCalibration,enumerable:false});
+    return output;
 }
 
 // Smart suggestions are accepted only when the current chat independently proves both owner and date.
@@ -537,6 +550,7 @@ export function hasBirthdayEvidence(messages,event,names={}) {
 // A single forward pass preserves each visible message's own story day; future facts never backfill it.
 export function deriveTimelineWithMessageDates(messages, calibration = null, anchorSource = 'manual', manualLock = null, anchorValidated = false, memoryScene = null, names = {}, options = {}) {
     const messageDates=Array(messages.length).fill(null);
-    const result=deriveTimeline(messages,calibration,anchorSource,manualLock,anchorValidated,memoryScene,names,messageDates,options);
-    return {...result,messageDates};
+    const result=deriveTimeline(messages,calibration,anchorSource,manualLock,anchorValidated,memoryScene,names,messageDates,options),output={...result,messageDates};
+    Object.defineProperty(output,'dateCalibration',{value:result.dateCalibration,enumerable:false});
+    return output;
 }

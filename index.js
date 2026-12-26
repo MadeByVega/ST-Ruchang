@@ -4,21 +4,21 @@ import * as stScript from '/script.js';
 import * as stGroup from '/scripts/group-chats.js';
 import * as stExtensions from '/scripts/extensions.js';
 import * as stOpenAI from '/scripts/openai.js';
-import * as uiModule from './ui.js?v=0.1.41-beta.6';
-import { getCycleInfo, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind, intimacyEvent, intimacyOf, intimacyBelongs, smartIntimacyBelongs, cardBirthday } from './cycle.js?v=0.1.41-beta.6';
-import { addDays, deriveTimeline, deriveTimelineWithMessageDates, fingerprint, messagesHash, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.41-beta.6';
-import { defaults, settings as storedSettings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.41-beta.6';
-import { recognize, testSmartConnection, CUSTOM_PREFIX } from './smart.js?v=0.1.41-beta.6';
-import { createCustomConnections } from './custom-connections.js?v=0.1.41-beta.6';
-import { currentPregnancySnapshot, currentPregnancyIdentity, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, judgeIntimacy, tryManualPregnancy, pregnancyDetails, pregnancyOpportunityOwner, pregnancyLossPlan, lossDismissed, dismissLoss, lossAnnounced, announceLoss, messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './pregnancy.js?v=0.1.41-beta.6';
-import { getDatePromptView } from './date-prompt.js?v=0.1.41-beta.6';
-import { createUpdateReloadGuard } from './update-reload.js?v=0.1.41-beta.6';
-import { expectedLines, checkAssembled } from './request-check.js?v=0.1.41-beta.6';
-import { createUpdateChecker } from './update-check.js?v=0.1.41-beta.6';
-import { listModels, getSavedProfile } from './models.js?v=0.1.41-beta.6';
-import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId, cardResidenceRegion } from './weather-context.js?v=0.1.41-beta.6';
-import { readMemoryScene } from './memory-source.js?v=0.1.41-beta.6';
-import { cycleSchemeSnapshot, applyCycleSchemeSnapshot, schemeModeOf, firstStartDayOf, firstStartDate } from './cycle-schemes.js?v=0.1.41-beta.6';
+import * as uiModule from './ui.js?v=0.1.41-beta.7';
+import { getCycleInfo, projectAutomaticCycleDate, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind, intimacyEvent, intimacyOf, intimacyBelongs, smartIntimacyBelongs, cardBirthday } from './cycle.js?v=0.1.41-beta.7';
+import { addDays, deriveTimeline, deriveTimelineWithMessageDates, fingerprint, messagesHash, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.41-beta.7';
+import { defaults, settings as storedSettings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.41-beta.7';
+import { recognize, testSmartConnection, CUSTOM_PREFIX } from './smart.js?v=0.1.41-beta.7';
+import { createCustomConnections } from './custom-connections.js?v=0.1.41-beta.7';
+import { currentPregnancySnapshot, currentPregnancyIdentity, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, judgeIntimacy, tryManualPregnancy, pregnancyDetails, pregnancyOpportunityOwner, pregnancyLossPlan, lossDismissed, dismissLoss, lossAnnounced, announceLoss, messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './pregnancy.js?v=0.1.41-beta.7';
+import { getDatePromptView } from './date-prompt.js?v=0.1.41-beta.7';
+import { createUpdateReloadGuard } from './update-reload.js?v=0.1.41-beta.7';
+import { expectedLines, checkAssembled } from './request-check.js?v=0.1.41-beta.7';
+import { createUpdateChecker } from './update-check.js?v=0.1.41-beta.7';
+import { listModels, getSavedProfile } from './models.js?v=0.1.41-beta.7';
+import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId, cardResidenceRegion } from './weather-context.js?v=0.1.41-beta.7';
+import { readMemoryScene } from './memory-source.js?v=0.1.41-beta.7';
+import { cycleSchemeSnapshot, applyCycleSchemeSnapshot, schemeModeOf, firstStartDayOf, firstStartDate } from './cycle-schemes.js?v=0.1.41-beta.7';
 
 const context = () => SillyTavern.getContext();
 const customConnections=createCustomConnections(context,()=>stUser.accountsEnabled && !stUser.currentUser ? null : (stUser.getCurrentUserHandle?.() || stUser.currentUser?.handle || 'default-user'));
@@ -333,7 +333,7 @@ function putLactation(data,c,record,persona=user_avatar) {
 }
 const validWeatherId = id => typeof id==='string' && (id==='user'||id==='character'||(/^person:.{1,80}$/u.test(id)&&!!context().chatId&&stateForRender().weather.people.some(p=>p.id===id)) || (/^region:[a-z0-9]+$/u.test(id) && !!context().chatId && !!(stateForRender() && weatherEngine?.hasRegion(id))));
 export const DEFAULT_BACKGROUND_GUIDANCE='这些状态只作剧情背景，不必逐条说给玩家听；角色只知道故事里能知道的事，贴合当下时借细节自然流露，被问到或剧情需要时再准确回答，更具体的设定优先。';
-let view, cachedKey='', cachedTimeline, weatherKey='', weatherEngine=null, weatherMonths=new Map(), seenChat=null, seenEvents=new Set(), observedChat=null, observedCount=0, recognizing=0, reloadGuard, updateChecker, requestCheck=null, requestCheckChat=null, activeRequest=null;
+let view, cachedKey='', cachedTimeline, cachedCycleDateCalibration=null, weatherKey='', weatherEngine=null, weatherMonths=new Map(), seenChat=null, seenEvents=new Set(), observedChat=null, observedCount=0, recognizing=0, reloadGuard, updateChecker, requestCheck=null, requestCheckChat=null, activeRequest=null;
 // Cycle prompt helpers expect one story.date for every profile. When an estimated
 // date is kept away from an incompatible pregnancy record, give each profile its
 // own effective cycle date without changing the public story date.
@@ -807,7 +807,7 @@ function state(previous=null) {
     const initialWeatherRegion=c.groupId==null&&characterIdentity(c)?cardResidenceRegion(residenceFields,names):'';
     const birthdayNames={user:names.user,character:c.groupId!=null?'':names.character};
     const smart=(data.smart || []).filter(x=>Number.isInteger(x.index)&&x.index>=0&&x.index<=c.chat.length && x.prefix===hashes.get(x.index));
-    const lastDate=smart.filter(x=>x.storyDate).at(-1);
+    const smartDates=smart.filter(x=>validDate(x.storyDate)),lastDate=smartDates.at(-1),firstSmartDate=[...smartDates].sort((a,b)=>a.index-b.index)[0]||null;
     const validCal=cal && Number.isInteger(cal.index) && cal.index>=0 && cal.index<=c.chat.length && cal.prefix===hashes.get(cal.index) && validDate(cal.date) ? cal : null;
     // A pre-0.1.8 calibration becomes a manual lock at its last visible date.
     // Explicit auto mode ignores old calibration while retaining the original data.
@@ -819,9 +819,26 @@ function state(previous=null) {
     const dateMode=data.dateMode==='manual' ? 'manual' : 'auto';
     const lock=dateMode==='manual' ? {date:validDate(data.manualDate)?data.manualDate:null,index:Number.isInteger(data.manualSince)&&data.manualSince>=0?data.manualSince:c.chat.length} : null;
     const fillSeed=storyFillSeed(c),fillOptions=dateMode==='auto' ? {autoFill:true,seed:fillSeed} : {};
-    const key=JSON.stringify([chatKey(c),hash,roles,anchor,anchorSource,lock,memory,birthdayNames,fillOptions]);
-    if (cachedKey!==key) { cachedTimeline=deriveTimelineWithMessageDates(c.chat,anchor,anchorSource,lock,true,memory,birthdayNames,fillOptions); cachedKey=key; }
-    const result=cachedTimeline;
+    const smartCalibrationKey=firstSmartDate?[firstSmartDate.index,firstSmartDate.storyDate,firstSmartDate.prefix]:null;
+    const key=JSON.stringify([chatKey(c),hash,roles,anchor,anchorSource,lock,memory,birthdayNames,fillOptions,smartCalibrationKey]);
+    if (cachedKey!==key) {
+        cachedTimeline=deriveTimelineWithMessageDates(c.chat,anchor,anchorSource,lock,true,memory,birthdayNames,fillOptions);
+        cachedCycleDateCalibration=cachedTimeline.dateCalibration||null;
+        // A smart anchor intentionally disables fill in the factual timeline. Build
+        // its deterministic shadow only on the same cache miss as the real timeline.
+        if(dateMode==='auto'&&useSmart&&!cachedCycleDateCalibration&&firstSmartDate) {
+            const shadow=deriveTimelineWithMessageDates(c.chat,null,'manual',null,false,memory,birthdayNames,fillOptions);
+            if(shadow.dateCalibration&&shadow.dateCalibration.index<firstSmartDate.index)cachedCycleDateCalibration=shadow.dateCalibration;
+            if(!cachedCycleDateCalibration) {
+                const end=Math.min(firstSmartDate.index,shadow.messageDates.length);
+                for(let i=end-1;i>=0;i--)if(shadow.messageDateEstimated?.[i]&&validDate(shadow.messageDates[i])) {
+                    cachedCycleDateCalibration={temporaryDate:shadow.messageDates[i],actualDate:firstSmartDate.storyDate,index:firstSmartDate.index,kind:'smart'};break;
+                }
+            }
+        }
+        cachedKey=key;
+    }
+    const result=cachedTimeline,cycleDateCalibration=cachedCycleDateCalibration;
     const pregnancyDates=result.messageDates;
     const estimatedStoryDates=new Map();
     if(result.dateEstimated)for(let i=0;i<result.messageDates.length;i++){
@@ -917,6 +934,7 @@ function state(previous=null) {
             }
         }
         cycle=projectEstimatedPregnancy(cycle,result,story,pregnancySnapshot.reference||null);
+        if(dateMode==='auto')cycle=projectAutomaticCycleDate(cycle,cycleDateCalibration);
         const pregnancyVariationKey=fingerprint(JSON.stringify(id==='user' ? [profileChatKey(profileData,c),persona] : [profileChatKey(profileData,c),characterIdentity(c),'character']));
         const pregnancyIdentity=pregnancySnapshot.identity || story?.identity || null;
         const pregnancyAnchors=[cycle.pregnancy.registration?.date,cycle.pregnancy.story?.date,cycle.pregnancy.conceivedDate].filter(validDate);
