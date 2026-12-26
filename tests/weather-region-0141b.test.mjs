@@ -31,6 +31,12 @@ test('0.1.41-beta.2 架空和真实地区照常识别；同一天的天气在两
 });
 
 
+test('架空地区含“家”不误杀，住在、现居和居住于都能确认当前地区', () => {
+  for (const text of ['我们住在万家星。', '目前现居万家星。', '她居住于万家星。', '地点：万家星'])
+    assert.deepEqual(regionsOf(text), ['万家星'], text);
+  assert.deepEqual(regionsOf('我们住在示例市的家中。'), ['示例市'], 'residence wording still separates the home');
+});
+
 test('0.1.41-beta.3 家中、卧室、被窝不是地区：结构化地点和状态栏里写成这样，地区按未知，室温照常', () => {
   for (const t of ['地点：卧室被窝', '位置｜卧室被窝', 'NOW｜4月14日 23:00｜家中｜小雨', '【4月14日 23:00】【小甲家·卧室】', '【小甲的家】4月14日 细雨', '地点：家中卧室·被窝'])
     assert.deepEqual(regionsOf(t), [''], t);

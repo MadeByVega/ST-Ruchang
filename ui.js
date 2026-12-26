@@ -1,10 +1,11 @@
 // 潮汐月信 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.41-beta.5';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.41-beta.6';
 // 命名空间读取可选导出（如 DEFAULT_LACTATION_DESCRIPTION）：周期模块未提供时不影响加载
-import * as cycleModule from './cycle.js?v=0.1.41-beta.5';
+import * as cycleModule from './cycle.js?v=0.1.41-beta.6';
 // 命名空间导入：主线的 sceneWeatherPeople 只用于显示分组；缺失时按各人原地区分组。
 // hasSeparateOutdoorScenes(people) 判断这一批人是否确认异地；缺失时只按真实地区保守判断
-import * as weatherContext from './weather-context.js?v=0.1.41-beta.5';
+import * as weatherContext from './weather-context.js?v=0.1.41-beta.6';
+import { CUSTOM_PREFIX } from './smart.js?v=0.1.41-beta.6';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -190,6 +191,11 @@ const MODULES = [
 ];
 // 更新日志：随插件内置，离线可看；新版本在最前，每版几句用户能懂的话
 export const CHANGELOG = [
+    ['0.1.41-beta.6', [
+        '酒馆 API 与独立 API 分开展示，选用连接后即可测试。智能识别只读取本轮对话。',
+        '人设生日支持手选月日，清除后恢复自动读取。',
+        '开局未指定地区时，可从角色卡读取明确的常住地；之后以实际地点为准。修正部分地区名称不显示的问题。',
+    ]],
     ['0.1.41-beta.5', [
         '周期只保留规律和不规律。不规律可设置波动天数，月历按每一轮的实际长度显示。',
         '生日开关并排显示，支持更多生日写法。特殊场景与识别词移到日历的亲密记录里。',
@@ -756,8 +762,12 @@ export function outdoorGroups(people, all = people) {
     return groups;
 }
 const groupSpot = g => g.loc.filter(Boolean).join(' · ');
-// 细栏只放可信的地区：家中、卧室、被窝这类室内或住处说法（旧存档、旧识别结果里可能还有）不当地区显示
-const indoorSpot = v => /家|卧室|被窝|被子|床|房间|屋|室|厅|宿舍|寝|窝/.test(v) && !/(?:省|市|城|州|郡|县|镇|村|岛|国|都|京|港|区|旗|盟)$/.test(v);
+// 细栏只过滤明确的室内、住所和床铺场景（旧存档、旧识别结果里可能还有）；地名仅仅含“家”等字不能据此隐藏
+const indoorSpot = v => {
+    const t = str(v).trim();
+    return /(?:卧室|被窝|被子|床上|床铺|床边|房间|客厅|餐厅|书房|宿舍|寝室|屋内|室内|会议室|休息室|起居室|浴室)/.test(t)
+        || /^(?:家|家中|家里|住所|住处|屋|房内|床|窝|厅)$/.test(t);
+};
 const barSpot = v => { const t = str(v); return t && !indoorSpot(t) ? t : ''; };
 /**
  * 细栏天候：只放玩家自己所在的场景（含确认与玩家同一场景的人补上的读数），不带名字、不计其他场景个数；
@@ -1211,7 +1221,7 @@ export function mountUI(api) {
         ui.msg = '';
         ui.editing = null; ui.confirmDel = null;
         ui.conn = null; ui.confirmConn = null; ui.modelDrafts = {}; // 关闭面板即丢弃未保存的密钥与模型草稿
-        ui.anchor = null; ui.storyPick = null; ui.storyAsk = false; ui.pregResult = null; ui.pregReg = null; ui.pregEnd = false; ui.discOpen = false; ui.scheme = null; ui.specialAsk = null; ui.aboSupDays = undefined; // 收起小月历；验孕棒结果与孕周草稿不跨次保留
+        ui.anchor = null; ui.storyPick = null; ui.storyAsk = false; ui.pregResult = null; ui.pregReg = null; ui.pregEnd = false; ui.discOpen = false; ui.scheme = null; ui.specialAsk = null; ui.personaBday = null; ui.aboSupDays = undefined; // 收起小月历；验孕棒结果与孕周草稿不跨次保留
         ui.wEdit = null; ui.wDay = null; ui.wHist = null; ui.focusWeather = false; ui.back = null;
         refresh();
         // 内嵌面板收起后把焦点交还给抽屉按钮，不滚动页面
@@ -1541,6 +1551,8 @@ export function mountUI(api) {
     // 剧情今天正好是纪念日或里程碑的事件
     function todayEvents(story) {
         return (state?.events || []).flatMap(ev => {
+            // 角色卡和人设派生生日只给玩家看；与真实注入保持一致，即使同日还有可发送纪念日也不混入预览。
+            if (ev?.source === 'card' || ev?.source === 'persona') return [];
             const title = str(ev?.title) || TYPE_LABELS[ev?.type] || '';
             if (!title || toDays(ev.date) == null || toDays(ev.date) > toDays(story)) return [];
             if (ev.date === story) return [title];
@@ -2439,6 +2451,30 @@ export function mountUI(api) {
         if (s.calendarEnabled !== false) {
             // 纪念日卡：上面是两个生日来源开关（成组），分隔线下面是记录列表，最后是“告诉角色纪念日”
             const reads = state?.birthdayReads && typeof state.birthdayReads === 'object' ? state.birthdayReads : {};
+            const override = state?.personaBirthdayOverride && typeof state.personaBirthdayOverride === 'object' ? state.personaBirthdayOverride : {};
+            const scope = typeof override.scope === 'string' && override.scope ? override.scope : null;
+            if (ui.personaBday && ui.personaBday.scope !== scope) ui.personaBday = null;
+            const autoPersona = events.find(e => e?.source === 'persona' && e?.type === 'birthday' && toDays(e.date) != null);
+            const overrideDate = Number.isInteger(override.month) && Number.isInteger(override.day) ? { month: override.month, day: override.day } : null;
+            const autoDate = autoPersona ? { month: +autoPersona.date.slice(5, 7), day: +autoPersona.date.slice(8, 10) } : null;
+            const birthdayText = d => `${d.month}月${d.day}日`;
+            const editPersonaBirthday = () => {
+                if (!scope || typeof api.setPersonaBirthdayOverride !== 'function') return;
+                const month = overrideDate?.month || autoDate?.month || 1, day = overrideDate?.day || autoDate?.day || 1;
+                ui.personaBday = { scope, month, day, initialMonth: month, initialDay: day };
+                refresh();
+            };
+            const readState = typeof reads.persona === 'string' ? reads.persona : '';
+            const personaStatus = s.personaBirthday === false ? '已关闭'
+                : readState === 'kept' ? '已有记录 · 改'
+                    : readState === 'deleted' ? '已删除 · 改'
+                        : overrideDate && readState === 'found' ? `手选${birthdayText(overrideDate)} · 改`
+                            : autoDate && readState === 'found' ? `已读到${birthdayText(autoDate)} · 改`
+                                : scope ? '未读到 · 手选' : '未读到';
+            const personaSource = el('div', { class: 'rc-bday-source' },
+                toggle('读取我的人设生日', s.personaBirthday !== false, v => { ui.personaBday = null; setS({ personaBirthday: v }); }),
+                el('button', { type: 'button', class: 'rc-bday-status', disabled: !scope || s.personaBirthday === false, text: personaStatus,
+                    'aria-label': personaStatus, onclick: editPersonaBirthday }));
             const list = el('div', { class: 'rc-card rc-ann' },
                 el('div', { class: 'rc-row rc-center rc-between' }, el('b', { text: '纪念日' }),
                     btn('＋', () => { ui.editing = { date: ui.selected || story || '', type: 'anniversary', title: '' }; refresh(); }, 'rc-icon', '添加纪念日')),
@@ -2446,8 +2482,18 @@ export function mountUI(api) {
                 el('div', { class: 'rc-card-bday', role: 'group', 'aria-label': '生日来源' },
                     el('div', { class: 'rc-bday-pair' },
                         toggle('读取角色卡生日', s.cardBirthday !== false, v => setS({ cardBirthday: v }), BDAY_READ[s.cardBirthday === false ? 'off' : reads.card] || null),
-                        toggle('读取我的人设生日', s.personaBirthday !== false, v => setS({ personaBirthday: v }), BDAY_READ[s.personaBirthday === false ? 'off' : reads.persona] || null)),
+                        personaSource),
                     el('small', { class: 'rc-hint', text: '只读写明的本人生日，每年标在月历上，不发给角色；读不到或写得含糊就不加。' })));
+            if (ui.personaBday && ui.personaBday.scope === scope) {
+                const maxDay = new Date(Date.UTC(2000, ui.personaBday.month, 0)).getUTCDate();
+                ui.personaBday.day = Math.min(ui.personaBday.day, maxDay);
+                list.appendChild(el('div', { class: 'rc-persona-bday-edit' },
+                    field('月', select(String(ui.personaBday.month), Array.from({ length: 12 }, (_, i) => [String(i + 1), `${i + 1}月`]), v => { const d = ui.personaBday; if (!d || d.scope !== scope) return; d.month = +v; d.day = Math.min(d.day, new Date(Date.UTC(2000, +v, 0)).getUTCDate()); refresh(); })),
+                    field('日', select(String(ui.personaBday.day), Array.from({ length: maxDay }, (_, i) => [String(i + 1), `${i + 1}日`]), v => { const d = ui.personaBday; if (d?.scope === scope) d.day = +v; })),
+                    btn('保存', () => { const draft = ui.personaBday; act(async () => { if (!draft || draft !== ui.personaBday || draft.scope !== scope || !scope) return; await api.setPersonaBirthdayOverride({ month: draft.month, day: draft.day }, scope); if (ui.personaBday === draft && draft.scope === scope) ui.personaBday = null; }); }, 'rc-primary'),
+                    btn('取消', () => { ui.personaBday = null; refresh(); }, 'rc-ghost'),
+                    overrideDate ? btn('清除，恢复自动', () => { const draft = ui.personaBday; act(async () => { if (!draft || draft !== ui.personaBday || draft.scope !== scope || !scope) return; await api.setPersonaBirthdayOverride(null, scope); if (ui.personaBday === draft && draft.scope === scope) ui.personaBday = null; }); }, 'rc-link') : null));
+            }
             if (ui.editing && !ui.editing.id) list.appendChild(eventEditor(ui.editing));
             if (!events.length && !ui.editing) list.appendChild(el('small', { class: 'rc-hint', text: '还没有记录，剧情里的纪念日会自动加入。' }));
             const listed = new Set();
@@ -3064,7 +3110,7 @@ export function mountUI(api) {
         const save = list => setPreg({ intimacyList: null, intimacyWords: list.filter(w => !defaults.includes(w)) });
         return el('div', { class: 'rc-preg-words' },
             labeled(el('textarea', { class: 'rc-input rc-desc-input rc-words-input', rows: String(Math.min(6, Math.max(2, shown.length))), maxlength: '600', placeholder: '每行一个', value: shown.join('\n'),
-                onchange: e => save(parse(e.target.value)) }), '亲密行为补充识别词'),
+                onchange: e => save(parse(e.target.value)) }), '亲密行为补充识别词（开启智能识别后无需添加）'),
             el('small', { class: 'rc-hint', text: '剧情里常用的亲密说法本地认不出时再填，每行一个。和内置识别一起用；留空也能正常识别。' }),
             legacy ? el('small', { class: 'rc-hint rc-warn', text: '旧版清单仍在使用，且不含内置识别；保存一次即改为内置 + 补充。' }) : null,
             legacy || shown.length ? el('div', { class: 'rc-row rc-end' }, btn('清空', () => setPreg({ intimacyList: null, intimacyWords: [] }), 'rc-link')) : null);
@@ -3072,7 +3118,7 @@ export function mountUI(api) {
     function intimacyWordsAdvanced() {
         const c = C(), preg = c.pregnancy && typeof c.pregnancy === 'object' ? c.pregnancy : {};
         const setPreg = patch => setC({ pregnancy: { ...preg, ...patch } });
-        return [el('div', { class: 'rc-sub', text: '亲密行为补充识别词' }), intimacyWordsBox(preg, setPreg)];
+        return [el('div', { class: 'rc-sub', text: '亲密行为补充识别词（开启智能识别后无需添加）' }), intimacyWordsBox(preg, setPreg)];
     }
     // 孕期意外：默认关；打开后每一胎在孕早期判一次，抽中就定好日子，剧情到那天才发生
     function lossBlock(preg, setPreg) {
@@ -3832,69 +3878,59 @@ export function mountUI(api) {
         const conns = typeof api.getConnections === 'function' ? list(() => api.getConnections(), '读取连接') : [];
         const customs = manage ? list(() => api.listCustomConnections(), '读取独立 API') : [];
         const customById = new Map(customs.map(x => [x.id, x]));
-        const opts = [['', '酒馆当前模型']];
-        const seen = new Set(['']);
-        const add = (id, name) => { if (!seen.has(id)) { seen.add(id); opts.push([id, name]); } };
-        for (const c of conns) add(c.id, customById.has(c.id) ? `${customById.get(c.id).name || c.name || c.id}（独立 API）` : String(c.name || c.id));
-        for (const c of customs) add(c.id, `${c.name || c.id}（独立 API）`);
+        const tavernOpts = [['', '酒馆当前模型']];
+        const tavernSeen = new Set(['']);
+        for (const c of conns) if (!customById.has(c.id) && !tavernSeen.has(c.id)) { tavernSeen.add(c.id); tavernOpts.push([c.id, String(c.name || c.id)]); }
+        const customOpts = customs.map(c => [c.id, String(c.name || c.id)]);
         const sel = String(s.smartProfileId || '');
-        const missing = !seen.has(sel);
-        if (missing) opts.push([sel, '原连接已不存在']);
         const cur = customById.get(sel);
+        const inCustom = customOpts.some(([id]) => id === sel), inTavern = tavernOpts.some(([id]) => id === sel);
+        const source = cur || inCustom || sel.startsWith(CUSTOM_PREFIX) ? 'custom' : 'tavern';
+        const seen = new Set([...tavernOpts, ...customOpts].map(([id]) => id));
+        const missing = !seen.has(sel);
         let blocked = '';
         if (missing) blocked = '原选连接已不存在，请重新选择。不会自动改用酒馆主连接。';
         else if (cur && !cur.hasKey) blocked = `独立 API「${cur.name}」还没有密钥，请先编辑填写。`;
         const chosen = smartModelOf(s, sel);
         const target = sel === '' ? `酒馆当前模型${chosen ? `（模型 ${chosen}）` : ''}`
             : cur ? `独立 API「${cur.name}」（模型 ${chosen || cur.model}，地址 ${hostOf(cur.url)}）`
-                : `已保存的连接「${new Map(opts).get(sel)}」${chosen ? `（模型 ${chosen}）` : ''}`;
-        return { opts, sel, blocked, target, customs, manage, listErr, cur, chosen };
+                : `已保存的连接「${new Map([...tavernOpts, ...customOpts]).get(sel)}」${chosen ? `（模型 ${chosen}）` : ''}`;
+        return { tavernOpts, customOpts, sel, source, blocked, target, customs, manage, listErr, cur, chosen, missing };
     }
-    // 读取范围：一轮＝一条玩家输入加角色回复。未选过轮数的设置保持最近 4 条、每条最多 2000 字符，总计最多约 6000 字符
     // 智能识别失败的安全分类：只显示类别，不显示请求报错原文
     const SMART_ERR = { auth: '鉴权失败（密钥或权限）', notfound: '地址或模型不存在', rate: '请求过多或额度不足', server: '服务端出错', http: '请求被拒绝',
         network: '连不上（网络或跨域）', format: '返回内容读不懂', setup: '连接或模型设置有问题', busy: '识别正在进行', empty: '没有可识别的内容', other: '原因未知' };
-    const ROUND_PRESETS = [1, 2, 3, 5];
-    function smartRoundsField(s) {
-        const r = Number.isInteger(s.smartRounds) ? s.smartRounds : null;
-        const custom = ui.roundsCustom === true || (r !== null && !ROUND_PRESETS.includes(r));
-        const value = custom ? 'custom' : r === null ? '' : String(r);
-        const opts = [...(r === null ? [['', '最近 4 条消息（每条最多 2000 字符）']] : []), ...ROUND_PRESETS.map(n => [String(n), `最近 ${n} 轮${n === 2 ? '（默认）' : ''}`]), ['custom', '自定义']];
-        const pick = select(value, opts, v => {
-            if (v === 'custom') { ui.roundsCustom = true; refresh(); return; }
-            ui.roundsCustom = false;
-            if (v) setS({ smartRounds: Number(v) });
-        });
-        pick.setAttribute('aria-label', '读取范围');
-        return el('div', { class: 'rc-smart-rounds' },
-            field('读取范围', pick),
-            custom ? field('轮数', el('input', { class: 'rc-input rc-num', type: 'number', min: '1', max: '20', step: '1', inputmode: 'numeric', value: r === null ? '' : String(r),
-                onchange: e => { const n = Math.round(Number(e.target.value)); if (Number.isInteger(n) && n >= 1 && n <= 20) setS({ smartRounds: n }); } }), 'rc-smart-rounds-n') : null,
-            el('small', { class: 'rc-hint', text: r === null
-                ? '发送最近 4 条消息用于识别日期、天气和亲密记录；每条最多 2000 字符，总计最多约 6000 字符。'
-                : '轮数越多，每次发送越多，费用越高。' }));
-    }
     // 测试连接：发一段固定的合成短文，不带聊天；点着时再点无效，旧结果晚到不覆盖新结果
     let testSeq = 0;
-    function smartTestBlock() {
+    function invalidateSmartTest(redraw = false) {
+        testSeq++;
+        const had = !!ui.smartTest;
+        ui.smartTest = null;
+        if (redraw && had) refresh();
+    }
+    function smartTestBlock(enabled = true, disabledText = '') {
         if (typeof api.testSmartConnection !== 'function') return null;
-        const t = ui.smartTest;
+        const t = enabled ? ui.smartTest : null;
         const busy = t?.status === 'testing';
         const text = !t ? '' : busy ? '测试中…' : t.status === 'ok' ? '已连接' : t.status === 'format' ? '已连接，但返回格式不对'
-            : t.status === 'failed' ? `连接失败：${SMART_ERR[t.reason] || SMART_ERR.other}` : t.status === 'stale' ? '设置已变化，结果作废' : '';
+            : t.status === 'failed' && t.reason === 'busy' ? '连接正忙，请稍后再试'
+                : t.status === 'failed' ? `连接失败：${SMART_ERR[t.reason] || SMART_ERR.other}` : t.status === 'stale' ? '设置已变化，结果作废' : '';
         const b = btn('测试连接', () => {
-            if (ui.smartTest?.status === 'testing') return;
+            if (!enabled || ui.smartTest?.status === 'testing') return;
             const seq = ++testSeq;
             ui.smartTest = { status: 'testing' }; refresh();
             Promise.resolve().then(() => api.testSmartConnection()).then(r => r, () => ({ status: 'failed', reason: 'other' })).then(r => {
                 if (ui.destroyed || seq !== testSeq) return;
-                if (r?.status === 'busy') return;
-                ui.smartTest = { status: r?.status || 'failed', reason: typeof r?.reason === 'string' ? r.reason : 'other' }; refresh();
+                ui.smartTest = r?.status === 'busy' ? { status: 'failed', reason: 'busy' }
+                    : { status: r?.status || 'failed', reason: typeof r?.reason === 'string' ? r.reason : 'other' };
+                refresh();
             });
         }, 'rc-ghost rc-smart-test');
-        if (busy) { b.disabled = true; b.setAttribute('aria-busy', 'true'); }
+        if (busy || !enabled) { b.disabled = true; if (busy) b.setAttribute('aria-busy', 'true'); }
+        else b.disabled = false; // 假 DOM 与浏览器都明确恢复可点击状态
         return el('div', { class: 'rc-smart-testrow' },
             el('div', { class: 'rc-row' }, b, text ? el('span', { class: 'rc-hint rc-smart-testres' + (t.status === 'failed' || t.status === 'format' ? ' rc-warn' : ''), role: 'status', text }) : null),
+            !enabled && disabledText ? el('small', { class: 'rc-hint rc-warn', text: disabledText }) : null,
             el('small', { class: 'rc-hint', text: '会多发一次很短的请求，可能产生费用。' }));
     }
     // 每个连接各自记住的识别模型；空值表示沿用连接自己的模型
@@ -3903,6 +3939,7 @@ export function mountUI(api) {
         return typeof v === 'string' ? v.trim() : '';
     }
     function saveSmartModel(id, model) {
+        invalidateSmartTest();
         return act(() => api.updateSettings({ smartModels: nextModels(id, model) }), '', { queue: true });
     }
     // 获取模型列表：结果按连接 id 存放，只显示当前所选连接的结果；旧请求晚到不会覆盖新请求
@@ -3969,8 +4006,14 @@ export function mountUI(api) {
         const canList = typeof api.listModels === 'function';
         const input = el('input', { class: 'rc-input rc-grow rc-model-input', type: 'text', maxlength: '200', autocomplete: 'off', spellcheck: 'false', 'aria-label': '识别模型',
             placeholder: `留空沿用${fallback}`, value: draft,
-            oninput: e => { ui.modelDrafts[id] = e.target.value; },
-            onchange: e => { const v = e.target.value; act(async () => { await api.updateSettings({ smartModels: nextModels(id, v) }); delete ui.modelDrafts[id]; }, '', { queue: true }); } });
+            oninput: e => {
+                ui.modelDrafts[id] = e.target.value;
+                invalidateSmartTest();
+                q(overlay, 'rc-smart-testres')?.remove?.();
+                const test = q(overlay, 'rc-smart-test');
+                if (test) { test.disabled = true; test.setAttribute('title', '请先完成识别模型修改再测试'); }
+            },
+            onchange: e => { const v = e.target.value; invalidateSmartTest(); act(async () => { await api.updateSettings({ smartModels: nextModels(id, v) }); delete ui.modelDrafts[id]; }, '', { queue: true }); } });
         const ok = info?.status === 'ok';
         let status = null;
         if (info?.status === 'loading') status = el('small', { class: 'rc-hint', role: 'status', text: '正在获取模型列表…' });
@@ -3997,7 +4040,8 @@ export function mountUI(api) {
         return next;
     }
     function connEditor(d, old) {
-        const input = (label, key, attrs) => field(label, el('input', { class: 'rc-input', type: 'text', autocomplete: 'off', spellcheck: 'false', value: d[key] || '', oninput: e => { d[key] = e.target.value; }, ...attrs }));
+        const touchCurrent = () => { if (d.id && S().smartProfileId === d.id) invalidateSmartTest(true); };
+        const input = (label, key, attrs) => field(label, el('input', { class: 'rc-input', type: 'text', autocomplete: 'off', spellcheck: 'false', value: d[key] || '', oninput: e => { d[key] = e.target.value; touchCurrent(); }, ...attrs }));
         return el('div', { class: 'rc-card rc-edit' },
             input('名称', 'name', { maxlength: '40', placeholder: '自己起个名字' }),
             input('地址', 'url', { inputmode: 'url', placeholder: 'OpenAI 兼容接口地址' }),
@@ -4007,9 +4051,9 @@ export function mountUI(api) {
                 el('div', { class: 'rc-row rc-center' },
                     el('input', { class: 'rc-input rc-grow', type: d.show ? 'text' : 'password', autocomplete: 'new-password', spellcheck: 'false', 'aria-label': '密钥', value: d.key || '',
                         placeholder: old?.hasKey ? '留空沿用已存密钥；换地址须重填' : '填写密钥',
-                        oninput: e => { d.key = e.target.value; } }),
+                        oninput: e => { d.key = e.target.value; touchCurrent(); } }),
                     btn(d.show ? '隐藏' : '显示', () => { d.show = !d.show; refresh(); }, 'rc-ghost', d.show ? '隐藏密钥' : '显示密钥'))),
-            toggle('记住密钥', d.rememberKey !== false, v => { d.rememberKey = v; refresh(); },
+            toggle('记住密钥', d.rememberKey !== false, v => { d.rememberKey = v; touchCurrent(); refresh(); },
                 d.rememberKey !== false ? '密钥存在本浏览器，同一网站的其他脚本可以读取。' : '密钥只留在本页，刷新后需重填。'),
             el('div', { class: 'rc-row rc-end' },
                 btn('取消', () => { ui.conn = null; refresh(); }, 'rc-ghost'),
@@ -4020,8 +4064,13 @@ export function mountUI(api) {
                     if (d.id) payload.id = d.id;
                     const key = String(d.key || '').trim();
                     if (key) payload.key = key; // 空密钥不传：同地址由主程序沿用，换地址由主程序拒绝
+                    touchCurrent();
                     act(async () => { await api.saveCustomConnection(payload); ui.conn = null; }, '已保存');
                 }, 'rc-primary')));
+    }
+    function chooseSmartConnection(id) {
+        invalidateSmartTest();
+        return setS({ smartProfileId: id });
     }
     function customManager(smart) {
         const items = smart.customs.map(c => {
@@ -4032,14 +4081,13 @@ export function mountUI(api) {
                     el('div', { class: 'rc-item-title' }, el('span', { text: c.name || c.id }),
                         smart.sel === c.id ? el('span', { class: 'rc-tag', text: '使用中' }) : null),
                     el('small', { class: 'rc-hint', text: [c.model, hostOf(c.url), keyText].filter(Boolean).join(' · ') })),
-                smart.sel !== c.id ? btn('选用', () => setS({ smartProfileId: c.id }), 'rc-ghost') : null,
-                btn('改', () => { ui.conn = { id: c.id, name: c.name || '', url: c.url || '', model: c.model || '', key: '', rememberKey: c.rememberKey !== false, show: false }; ui.confirmConn = null; refresh(); }, 'rc-ghost', '编辑'),
+                smart.sel !== c.id ? btn('选用', () => chooseSmartConnection(c.id), 'rc-ghost') : null,
+                btn('改', () => { if (smart.sel === c.id) invalidateSmartTest(); ui.conn = { id: c.id, name: c.name || '', url: c.url || '', model: c.model || '', key: '', rememberKey: c.rememberKey !== false, show: false }; ui.confirmConn = null; refresh(); }, 'rc-ghost', '编辑'),
                 ui.confirmConn === c.id
-                    ? btn('确认删', () => act(async () => { await api.deleteCustomConnection(c.id); ui.confirmConn = null; }, '已删除'), 'rc-danger')
-                    : btn('删', () => { ui.confirmConn = c.id; refresh(); }, 'rc-ghost', '删除'));
+                    ? btn('确认删', () => { if (smart.sel === c.id) invalidateSmartTest(); act(async () => { await api.deleteCustomConnection(c.id); ui.confirmConn = null; }, '已删除'); }, 'rc-danger')
+                    : btn('删', () => { if (smart.sel === c.id) invalidateSmartTest(); ui.confirmConn = c.id; refresh(); }, 'rc-ghost', '删除'));
         });
-        return fold('独立 API（OpenAI 兼容）',
-            el('small', { class: 'rc-hint', text: '直接从浏览器请求，不经过酒馆主连接。' }),
+        return el('div', { class: 'rc-custom-manager' },
             items,
             ui.conn && !ui.conn.id ? connEditor(ui.conn, null) : null,
             !ui.conn ? btn('＋ 添加', () => { ui.conn = { name: '', url: '', model: '', key: '', rememberKey: true, show: false }; refresh(); }, 'rc-ghost') : null);
@@ -4304,18 +4352,46 @@ export function mountUI(api) {
             el('small', { class: 'rc-hint rc-memory-note', text: '装了记录场景的记忆插件时打开，用来补充日期、地点和天气。只读本地数据。' }),
             memOn ? el('small', { class: 'rc-hint rc-memory-src', role: 'status', text: memSrc ? `已读取：${memSrc}` : '暂未读到，照常用本地识别' }) : null));
         const smartOn = s.smartEnabled === true && s.smartAutoEnabled === true;
-        // 智能识别不折叠：一个开关和用途、外发、费用说明一直看得见；打开后才出现连接和模型
+        ui.smartSource ??= smart.source;
+        const browseSource = ui.smartSource === 'custom' ? 'custom' : 'tavern';
+        const sourceActive = browseSource === smart.source;
+        const sourceOpts = [...(browseSource === 'custom' ? smart.customOpts : smart.tavernOpts)];
+        if (sourceActive && smart.missing && !sourceOpts.some(([id]) => id === smart.sel)) sourceOpts.push([smart.sel, '原连接已不存在']);
+        const sourceHint = browseSource === 'custom' ? '在插件内单独配置' : '使用酒馆已有连接';
+        const modelDraftDirty = sourceActive && Object.hasOwn(ui.modelDrafts || {}, smart.sel)
+            && String(ui.modelDrafts[smart.sel] ?? '').trim() !== smartModelOf(s, smart.sel);
+        const editingCurrent = sourceActive && ui.conn?.id === smart.sel;
+        const disabledReason = !sourceActive ? '这组尚未选用，请先明确选择一个连接。'
+            : editingCurrent ? '请先保存或取消当前连接修改，再测试。'
+                : modelDraftDirty ? '请先完成识别模型修改，再测试。'
+                    : smart.blocked || (browseSource === 'custom' && !sourceOpts.length ? '还没有可用的独立 API，请先添加并保存。' : '');
+        const sourceSelect = select(sourceActive ? smart.sel : '__none__', sourceActive ? sourceOpts : [['__none__', '请选择并选用'], ...sourceOpts], v => {
+            if (v === '__none__') return;
+            ui.smartSource = browseSource;
+            chooseSmartConnection(v);
+        });
+        const inactiveModel = field('识别模型', el('input', { class: 'rc-input', type: 'text', disabled: true, value: '', placeholder: '选用连接后可设置模型' }));
+        const sourceTabs = segPick(browseSource, { tavern: '酒馆 API', custom: '独立 API' }, v => {
+            invalidateSmartTest();
+            ui.smartSource = v;
+            refresh();
+        }, '连接方式', 'rc-smart-source-tabs');
+        // 智能识别不折叠：连接方式平级浏览；只有显式选用的真实连接能够改模型或测试
         out.push(el('div', { class: 'rc-card rc-smart' },
             toggle('允许智能识别（副 API）', smartOn, v => setS({ smartEnabled: v, smartAutoEnabled: v })),
-            el('small', { class: 'rc-hint', text: '可选。每次角色回复后，把最近几段剧情发给所选模型，识别日期、天气和亲密记录；会多一次请求，可能产生费用。不改酒馆主模型。' }),
+            el('small', { class: 'rc-hint', text: '可选。每次角色回复后，会把本轮对话发给所选模型，用于识别日期、天气和亲密记录。每次请求可能产生费用。不改酒馆主模型。' }),
             smart.listErr ? el('small', { class: 'rc-hint rc-warn', role: 'alert', text: smart.listErr }) : null,
             smartOn ? [
-                smartRoundsField(s),
-                field('使用连接', select(smart.sel, smart.opts, v => setS({ smartProfileId: v }))),
-                smart.blocked ? el('small', { class: 'rc-hint rc-warn', role: 'alert', text: smart.blocked }) : null,
-                smart.blocked ? null : modelBlock(smart, s),
-                smart.blocked ? null : smartTestBlock(),
-                smart.manage ? customManager(smart) : el('small', { class: 'rc-hint', text: '当前酒馆版本的潮汐月信主程序未提供独立 API 管理。' }),
+                el('div', { class: 'rc-smart-source' },
+                    sourceTabs,
+                    el('small', { class: 'rc-hint rc-smart-source-hint', text: sourceHint }),
+                    field('使用连接', sourceSelect),
+                    disabledReason ? el('small', { class: 'rc-hint rc-warn', role: 'status', text: disabledReason }) : null,
+                    sourceActive && !smart.blocked ? modelBlock(smart, s) : inactiveModel,
+                    smartTestBlock(sourceActive && !disabledReason, disabledReason),
+                    browseSource === 'custom'
+                        ? (smart.manage ? customManager(smart) : el('small', { class: 'rc-hint', text: '当前酒馆版本未提供独立 API 管理。' }))
+                        : null),
             ] : null));
         // 特殊场景与识别词：梦境计入亲密记录（当前角色卡）和亲密行为补充识别词，摘要写明里面有什么
         // 特殊场景与识别词已移到日历的“亲密记录”组里
@@ -4520,12 +4596,12 @@ export function mountUI(api) {
             details) : null;
         const bdays = el('div', { class: 'rc-ob-sub', hidden: !draft.feat.calendarEnabled },
             feat('cardBirthday', '读取角色卡生日'), feat('personaBirthday', '读取我的人设生日'));
-        // 识别方式：默认本地；智能识别要用你自己的连接和额度，这里不替你打开，只给入口
+        // 识别方式：默认本地；智能识别这里只说明发送范围、接收方与可能计费，不替用户打开
         const s = S();
         const smartLine = s.smartEnabled === true
-            ? el('small', { class: 'rc-hint rc-ob-smart', text: '智能识别：已开启，沿用你选好的连接；每次会把最近几段剧情发给那个模型。' })
+            ? el('small', { class: 'rc-hint rc-ob-smart', text: '智能识别：已开启。每次角色回复后，会把本轮对话发给所选模型，可能产生费用。' })
             : el('div', { class: 'rc-ob-smart' },
-                el('small', { class: 'rc-hint', text: '默认本地识别，不额外调用模型、不花钱。剧情日期或天气常认错时，推荐在设置里选好连接后打开智能识别：它会把最近几段剧情发给你选的模型（用你自己的额度）。' }),
+                el('small', { class: 'rc-hint', text: '智能识别默认关闭。开启后，每次角色回复会把本轮对话发给所选模型，可能产生费用。' }),
                 btn('去设置智能识别', () => openPanel('settings', where === 'inline' ? 'inline' : 'popup'), 'rc-link'));
         return el('div', { class: 'rc-sheet rc-onboard', 'aria-label': '潮汐月信 引导' },
             el('div', { class: 'rc-big', text: '潮汐月信' }),
@@ -4747,6 +4823,7 @@ export function mountUI(api) {
         for (const n of dirtyFields) { if (connected(n)) return true; dirtyFields.delete(n); }
         return eventDirty(ui.editing) || connDirty(ui.conn) || draftsDirty() || onboardDirty() || modelDraftsDirty() || weatherDirty()
             || !!ui.anchor?.touched || !!ui.storyPick?.touched || !!ui.pregReg?.touched // 已输入但未保存的年月日与孕周
+            || (!!ui.personaBday && (ui.personaBday.month !== ui.personaBday.initialMonth || ui.personaBday.day !== ui.personaBday.initialDay))
             || !!String(ui.scheme?.name ?? '').trim() // 未保存的方案名称
             || (!!ui.bindPick && !!ui.bindTouched && !!String(ui.bindName ?? '').trim()) // 新方案名称草稿
             || (ui.aboSupDays !== undefined && String(ui.aboSupDays).trim() !== '') // 未用的抑制剂天数
@@ -4812,6 +4889,9 @@ export function mountUI(api) {
     };
     function readState(v) {
         state = v && typeof v === 'object' ? v : state;
+        const personaScope = typeof state?.personaBirthdayOverride?.scope === 'string' ? state.personaBirthdayOverride.scope : null;
+        if (ui.personaScope !== undefined && personaScope !== ui.personaScope) ui.personaBday = null;
+        ui.personaScope = personaScope;
         const scope = v && typeof v === 'object' ? wxScope(v) : ui.wxScope;
         if (ui.wxScope !== undefined && scope !== ui.wxScope) { ui.wEdit = null; ui.wDay = null; ui.wHist = null; ui.pregResult = null; ui.pregReg = null; ui.pregEnd = false; ui.hideArm = false;
             // 换聊天（含同名不同聊天、面板关闭时）：旧卡的月份、选中日、日期与纪念日草稿都不带过来
@@ -4877,7 +4957,13 @@ export function mountUI(api) {
     function hostRefresh(s) {
         if (ui.destroyed) return;
         if (!pending) { ui.pushSeq++; clearPushWait(); refresh(s); return; }
-        const take = v => { readState(v); if (v && typeof v === 'object') ui.pushSeq++; };
+        const take = v => {
+            const personaDraft = ui.personaBday;
+            readState(v);
+            if (v && typeof v === 'object') ui.pushSeq++;
+            // 保存仍在等待时切换人设，也要立即从屏幕移除旧人设草稿，不能等异步操作结束。
+            if (personaDraft && !ui.personaBday) draw();
+        };
         if (fullState(s)) take(s);
         else {
             let v;

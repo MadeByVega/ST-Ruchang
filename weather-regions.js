@@ -1,5 +1,5 @@
-import {parseDate,parseSceneClock,validDate,fingerprint} from './timeline.js?v=0.1.41-beta.5';
-import {simulateWeather} from './weather.js?v=0.1.41-beta.5';
+import {parseDate,parseSceneClock,validDate,fingerprint} from './timeline.js?v=0.1.41-beta.6';
+import {simulateWeather} from './weather.js?v=0.1.41-beta.6';
 
 const safeName=value=>typeof value==='string'?value.trim().slice(0,80):'';
 const regionKey=value=>safeName(value).normalize('NFKC').toLocaleLowerCase();
@@ -112,11 +112,24 @@ export function deriveIndoorTemperature(outdoor,control=null,key='') {
 }
 /** Weather timeline keyed by region, never by speaker or character name. */
 export function deriveRegions(args,tools) {
- const {messages=[],storyDate=null,storyTime=null,messageDates=null,smart=[],smartValidated=false,manual={},regionManual={},regionDays={},regionCurrent=null,seed='',options={},memoryScene=null,worldClimateHints=[]}=args;
+ const {messages=[],storyDate=null,storyTime=null,messageDates=null,smart=[],smartValidated=false,manual={},regionManual={},regionDays={},regionCurrent=null,initialRegion='',seed='',options={},memoryScene=null,worldClimateHints=[]}=args;
  const {currentClauses,factOf,sceneSeason,outdoorRegion}=tools;
  const states=new Map(),history=new Map(),world=new Map();let active=[],date=null,time=null,season=null;
  const ensure=name=>{const normalized=safeName(name),id=weatherRegionId(normalized);if(!states.has(id))states.set(id,newRegion(normalized));return states.get(id);};
- const save=()=>{if(date){if(!history.has(date)&&history.size>=3660)history.delete(history.keys().next().value);history.set(date,{ids:[...active],states:new Map(active.filter(id=>states.has(id)).map(id=>[id,cloneState(states.get(id))])),time,season});}};
+ const initial=safeName(initialRegion),hasCurrentBinding=Array.isArray(regionCurrent)?regionCurrent.length>0:!!regionCurrent;
+ const hasManualRegion=Object.keys(regionManual||{}).length>0||Object.values(manual||{}).some(item=>safeName(item?.location?.region));
+ const residenceVenue=value=>!value||/^(?:家|家里|家中|住所|住处|房子|公寓|卧室|客厅|厨房|书房|房间|寝殿|寝宫|厢房)$/.test(value)
+  ||/(?:^|的)家(?:里|中)?(?:$|[·>＞-])/.test(value)||/家(?:里|中)?[·>＞-](?:卧室|客厅|厨房|书房|房间|寝殿|寝宫|厢房)$/.test(value);
+ const applyInitialResidence=()=>{
+  if(!initial||options.enabled===false||options.weatherEnabled===false||options.weatherAuto===false||hasCurrentBinding||hasManualRegion)return;
+  const provisional=active.length===1&&active[0]==='region:scene'?states.get('region:scene'):null;
+  if(active.length&&!provisional)return;
+  if(provisional&&(!residenceVenue(provisional.place)||!residenceVenue(provisional.room)))return;
+  const destination=ensure(initial);
+  if(provisional){const id=destination.id;Object.assign(destination,cloneState(provisional),{id,region:initial});}
+  active=[destination.id];
+ };
+ const save=()=>{if(date){applyInitialResidence();if(!history.has(date)&&history.size>=3660)history.delete(history.keys().next().value);history.set(date,{ids:[...active],states:new Map(active.filter(id=>states.has(id)).map(id=>[id,cloneState(states.get(id))])),time,season});}};
  for(const hint of Array.isArray(worldClimateHints)?worldClimateHints:[])if(hint?.region && hint?.type)world.set(regionKey(hint.region),hint.type);
  const validSmart=options.weatherAuto===false?[]:(Array.isArray(smart)?smart:[]).filter(x=>Number.isInteger(x.index)&&x.index>=0&&x.index<=messages.length&&(smartValidated||x.prefix===tools.messagesHash(messages.slice(0,x.index))));
  const smartByIndex=new Map();for(const item of validSmart){const list=smartByIndex.get(item.index)||[];list.push(item);smartByIndex.set(item.index,list);}
@@ -202,7 +215,7 @@ export function deriveRegions(args,tools) {
      for(const line of lines)if(/^(?:天气|气温|室外温度|室内温度)\s*[：:]/.test(line)) {
       const fact=factOf(line);for(const k of ['weather','temperature','indoorTemperature'])if(!seenFields.has(k) && fact[k]!==null && fact[k]!==undefined && fact[k]!=='')additions[k]=fact[k];
      }
-     setFact(dest,additions,date);if(!active.length && hasFact(dest))active=[dest.id];
+     setFact(dest,additions,date);if(region&&!bodyIds.length)active=[dest.id];else if(!active.length&&hasFact(dest))active=[dest.id];
     }
    }
   }
@@ -231,7 +244,7 @@ export function deriveRegions(args,tools) {
  const legacyIds=[...legacyByRegion].filter(([,value])=>value).map(([id])=>id);
  // A stored correction is not evidence that its city is still in the scene.
  if(!active.length && legacyByRegion.size===1 && legacyIds.length===1 && !regionCurrent && !Object.keys(regionManual).length)active=legacyIds;
- save();
+ applyInitialResidence();save();
  const historyDays=[...history.keys()].sort();
  function historical(target) {
   if(!validDate(target))return null;

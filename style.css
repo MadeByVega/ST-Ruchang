@@ -284,6 +284,11 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 /* 周期页顶部的模式单选：常规｜进阶｜ABO 等宽一行 */
 .rc-cycle-mode { gap: 4px; }
 .rc-root .rc-mode-opt .rc-seg .rc-btn { flex: 1 1 0; min-width: 0; }
+.rc-smart-source { display: flex; flex-direction: column; gap: 6px; }
+.rc-smart-source-tabs { width: 100%; }
+.rc-root .rc-smart-source-tabs .rc-btn { flex: 1 1 0; min-width: 0; }
+.rc-smart-source-hint { margin-top: -2px; }
+.rc-custom-manager { display: flex; flex-direction: column; gap: 6px; }
 /* 各项“告诉角色X”：开关在上，开着时下面选怎么说；日期、天候、纪念日同一写法 */
 .rc-tell-block { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid var(--rc-line); }
 .rc-story .rc-date-tell { padding-top: 6px; }
@@ -658,6 +663,11 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 .rc-bday-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 10px; align-items: start; }
 .rc-bday-pair .rc-switch { min-width: 0; }
 .rc-bday-pair .rc-switch-text, .rc-bday-pair .rc-hint { overflow-wrap: anywhere; }
+.rc-bday-source { min-width: 0; }
+.rc-bday-status { display: block; width: 100%; margin-top: 2px; padding: 2px 0; border: 0; background: none; color: var(--rc-muted); font-size: 0.82em; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.rc-bday-status:disabled { cursor: default; opacity: 0.75; }
+.rc-persona-bday-edit { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; padding: 8px 0; }
+.rc-persona-bday-edit .rc-field { flex: 1 1 90px; min-width: 0; }
 @media (max-width: 300px) { .rc-bday-pair { grid-template-columns: minmax(0, 1fr); } }
 
 

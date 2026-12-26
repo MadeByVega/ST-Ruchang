@@ -243,10 +243,10 @@ test('specialOf: custom only, normalized copy with summed length', () => {
     assert.equal(saved.length, 2);
 });
 
-test('ui.js and style.css: no new static import; ABO data comes through the cycle module', async () => {
+test('ui.js imports cycle/weather plus the canonical smart connection prefix', async () => {
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
     const imports = [...src.matchAll(/^import[^;]*from\s+'([^']+)'/gm)].map(m => m[1]);
-    assert.deepEqual([...new Set(imports)].sort(), ['./cycle.js?v=0.1.41-beta.5', './weather-context.js?v=0.1.41-beta.5']);
+    assert.deepEqual([...new Set(imports)].sort(), ['./cycle.js?v=0.1.41-beta.6', './smart.js?v=0.1.41-beta.6', './weather-context.js?v=0.1.41-beta.6']);
     assert.doesNotMatch(src, /profile-copy/);
 });
 

@@ -1,4 +1,4 @@
-import { validDate, fingerprint, hasBirthdayEvidence } from './timeline.js?v=0.1.41-beta.5';
+import { validDate, fingerprint, hasBirthdayEvidence } from './timeline.js?v=0.1.41-beta.6';
 export const CUSTOM_PREFIX = 'ruchang-custom:';
 const OVERRIDE_CHAT_SOURCES=new Set(['openai','openrouter','custom','mistralai','groq','deepseek','xai','chutes','electronhub','nanogpt','aimlapi','moonshot','claude','makersuite']);
 const OVERRIDE_TEXT_TYPES=new Set(['generic','vllm','ollama','openrouter','featherless','togetherai','infermaticai','aphrodite','huggingface','dreamgen','mancer']);
@@ -121,47 +121,50 @@ export function parseSmartResult(raw) {
     return { ...(Array.isArray(data.weatherRegions)?{weatherRegions:regionResults(data.weatherRegions)}:{}), ...(Object.hasOwn(data,'intimacy')?{intimacy:intimacyResult(data.intimacy)}:{}), storyDate:validDate(data.storyDate)?data.storyDate:null, events:Array.isArray(data.events)?data.events.filter(e=>validDate(e.date)&&typeof e.title==='string'&&e.title.trim()).slice(0,10).map(e=>({id:`smart-${fingerprint(`${e.type}|${e.title}|${e.date}`)}`,title:e.title.slice(0,60),date:e.date,type:['first_meet','first_date','relationship','birthday','anniversary','other'].includes(e.type)?e.type:'other',source:'auto'})):[], weatherPeople:Array.isArray(data.weatherPeople)?data.weatherPeople.filter(p=>p&&typeof p.name==='string').slice(0,12).map(p=>({name:p.name.slice(0,80),region:typeof p.region==='string'?p.region.slice(0,80):'',place:typeof p.place==='string'?p.place.slice(0,80):'',room:typeof p.room==='string'?p.room.slice(0,80):'',weather:typeof p.weather==='string'?p.weather.slice(0,80):null,temperature:typeof p.temperature==='number'&&Number.isFinite(p.temperature)&&p.temperature>=-90&&p.temperature<=60?p.temperature:null})):[] };
 }
 let pending=false;
-// 读取范围：按“轮”取（一轮＝一条玩家输入加它后面的角色回复；开场白和玩家还没说话前的消息算一轮）。
+// 固定只读当前一轮：一条玩家输入及其后的角色回复；开场白和连续角色回复按同一实际轮处理。
 // 先剔除思考、草稿、注释、审查和计划类的块，保留正文和日期、地点、天气；不整条去标签。
-// 不再每条截到 2000 字；整段太长时优先保留最近完整的轮，省略的轮数写进请求开头，也在状态里说明。
-// 以前就开着、没选过轮数的（smartRounds 未设）沿用旧方式：最近 4 条、每条最多 2000 字，不悄悄扩大发送量。
+// 旧设置里没有 smartRounds，表示从未授权扩大外发上限，继续最多发送约 6000 字；已有选择只保留较高上限，不再决定轮数。
 export const SMART_BUDGET = 16000;
-const DROP_BLOCKS = /<(think|thinking|reasoning|reason|thought|thoughts|analysis|draft|scratchpad|review|critique|plan|planning|思考|思维链|草稿|审查|自检|计划)\b[^>]*>[\s\S]*?<\/\1\s*>/gi;
+const DROP_BLOCKS = /<(think|thinking|reasoning|reason|thought|thoughts|analysis|draft|scratchpad|review|critique|plan|planning|思考|思维链|草稿|审查|自检|计划)(?:\s[^>]*)?>[\s\S]*?<\/\1\s*>/gi;
 export function cleanForSmart(text) {
     return String(text || '').replace(/<!--[\s\S]*?-->/g, '\n').replace(DROP_BLOCKS, '\n')
         .replace(/<(GM笔记|GM暗线|GM调度|NEXT|CAL)(?:\s[^>]*)?>[\s\S]*?<\/\1\s*>/gi, '\n')
         .replace(/\n{3,}/g, '\n\n').trim();
 }
 export function smartExcerpt(messages, settings = {}, reserve = 0) {
-    const list = (Array.isArray(messages) ? messages : []).filter(m => m && !m.is_system && typeof m.mes === 'string');
-    const rounds = Number.isInteger(settings.smartRounds) && settings.smartRounds >= 1 ? Math.min(20, settings.smartRounds) : null;
-    if (!rounds) {
-        const recent = list.slice(-4).map(m => ({ ...m, mes: m.mes.slice(0, 2000) }));
-        const budget = 6000 - reserve;
-        return { recent, excerpt: recent.map(m => m.mes).join('\n---\n').slice(-budget), budget, legacy: true, omitted: 0, rounds: null };
+    const list = Array.isArray(messages) ? messages : [];
+    // Find the boundary without cleaning or copying older history. An empty or
+    // draft-only player message still owns the new round and never falls back.
+    let start = 0;
+    for (let i = list.length - 1; i >= 0; i--) {
+        const message = list[i];
+        if (!message || message.is_system || typeof message.mes !== 'string') continue;
+        if (message.is_user) { start = i; break; }
     }
-    const cleaned = list.map(m => ({ ...m, mes: cleanForSmart(m.mes) })).filter(m => m.mes);
-    const groups = [];
-    for (const m of cleaned) {
-        if (m.is_user || !groups.length) groups.push([m]);
-        else groups.at(-1).push(m);
+    const current = [];
+    for (let i = start; i < list.length; i++) {
+        const message = list[i];
+        if (!message || message.is_system || typeof message.mes !== 'string') continue;
+        const mes = cleanForSmart(message.mes);
+        if (mes) current.push({ ...message, mes });
     }
-    const wanted = groups.slice(-rounds), budget = Math.max(2000, SMART_BUDGET - reserve);
-    const kept = []; let used = 0, truncated = false, keptRounds = 0;
-    for (let i = wanted.length - 1; i >= 0; i--) {
-        const g = wanted[i], size = g.reduce((n, m) => n + m.mes.length + 5, 0);
-        if (used + size <= budget) { kept.unshift(...g); used += size; keptRounds++; continue; }
-        if (!kept.length) {
-            // 最近这一轮本身就太长：只保留它最后面的部分
-            let left = budget;
-            for (let j = g.length - 1; j >= 0 && left > 0; j--) { const t = g[j].mes.slice(-left); kept.unshift({ ...g[j], mes: t }); left -= t.length + 5; }
-            truncated = true; keptRounds = 1;
+    const authorized = Number.isInteger(settings.smartRounds) && settings.smartRounds >= 1 && settings.smartRounds <= 20;
+    const budget = Math.max(0, (authorized ? SMART_BUDGET : 6000) - reserve);
+    const size = current.reduce((total, message) => total + message.mes.length + 5, 0), recent = [];
+    const note = '（当前一轮太长，只保留了后面部分）\n';
+    let truncated = false;
+    if (size <= budget) recent.push(...current);
+    else {
+        // 当前这一轮本身太长：从最新回复向前截取，绝不带回更早轮次；说明文字也计入原上限。
+        let left = Math.max(0, budget - note.length);
+        for (let i = current.length - 1; i >= 0 && left > 0; i--) {
+            const text = current[i].mes.slice(-left);
+            if (text) recent.unshift({ ...current[i], mes: text });
+            left -= text.length + 5;
         }
-        break;
+        truncated = true;
     }
-    const omitted = wanted.length - keptRounds;
-    const note = omitted || truncated ? `（${[omitted ? `前面还有 ${omitted} 轮因篇幅省略` : '', truncated ? '最近一轮太长，只保留了后面部分' : ''].filter(Boolean).join('；')}）\n` : '';
-    return { recent: kept, excerpt: note + kept.map(m => m.mes).join('\n---\n'), budget, legacy: false, omitted, truncated, rounds };
+    return { recent, excerpt: (truncated ? note : '') + recent.map(m => m.mes).join('\n---\n'), budget, legacy: !authorized, omitted: 0, truncated, rounds: 1 };
 }
 // 按所选连接和实际生效的模型发一次请求（识别和测试连接共用）
 async function sendSmartPrompt(context, settings, prompt, customConnection, openai, saved) {
@@ -224,12 +227,13 @@ export async function recognize(context, settings, messages, customConnection = 
     const scopedNames=Array.isArray(weatherScope?.names)?weatherScope.names.filter(x=>typeof x==='string'&&x.trim()).slice(0,12):[];
     const weatherOn=settings.weatherEnabled!==false&&settings.weatherAuto!==false;
     const weatherInstruction=weatherOn?' 同时只按明确的当前地区提取天候，一地一条；不同地区分别列出，不写人物姓名。只写城市或地区，不能用建筑或房间名代替；没有地区名但天候明确时留空地区。忽略回忆、梦、计划、电话对面、预报和示例；不确定的字段留空。weatherRegions 为 [{"region":"地区","weather":"天气或null","temperature":"室外摄氏数值或null","indoorTemperature":"室内摄氏数值或null"}]。':'';
-    const prompt='只从以下剧情提取明确的当前剧情日期和已经发生的初见、初次约会、交往、生日等事件。忽略回忆和猜测。不足则填 null 或空数组。只返回 JSON：{"storyDate":"YYYY-MM-DD或null","events":[{"title":"名称","date":"YYYY-MM-DD","type":"first_meet|first_date|relationship|birthday|anniversary|other"}]}。'+weatherInstruction+intimacyInstruction+'剧情：\n'+excerpt;
+    const prompt='只从以下当前一轮剧情提取明确的当前剧情日期；玩家输入和同轮较早回复只作背景，events 只写最后一条角色回复中新发生且明确写出的初见、初次约会、交往、生日等事件。忽略回忆和猜测。不足则填 null 或空数组。只返回 JSON：{"storyDate":"YYYY-MM-DD或null","events":[{"title":"名称","date":"YYYY-MM-DD","type":"first_meet|first_date|relationship|birthday|anniversary|other"}]}。'+weatherInstruction+intimacyInstruction+'剧情：\n'+excerpt;
     pending=true;
     try {
         const result=await sendSmartPrompt(context,settings,prompt,customConnection,openai,saved);
         const parsed=parseSmartResult(result);
-        // Only accept new birthdays independently supported by the same excerpt sent for recognition.
+        // The model may summarize event titles. Keep its semantic result contract;
+        // only birthdays retain the existing independent owner/date evidence check for this round.
         let remaining=budget;const evidence=[];
         for(let i=recent.length-1;i>=0&&remaining>0;i--) {const m=recent[i],text=m.mes.slice(-remaining);if(text)evidence.unshift({...m,mes:text});remaining-=text.length;if(i>0)remaining=Math.max(0,remaining-5);}
         parsed.events=parsed.events.filter(event=>event.type!=='birthday' || hasBirthdayEvidence(evidence,event,weatherScope?.identity || {}));
@@ -239,8 +243,9 @@ export async function recognize(context, settings, messages, customConnection = 
         // 没问就不收；问了没给或给得不对，单独标出来，界面能分清“没认出”和“识别没给结果”
         if(!intimacyOn)delete parsed.intimacy;
         else if(!parsed.intimacy)parsed.intimacy={missing:true};
-        // 读取范围的情况只给状态用，不可枚举：不写进存档
-        Object.defineProperty(parsed,'omitted',{value:(win.omitted||0)+(win.truncated?1:0),enumerable:false});
+        // 截断与旧上限只给状态用，不可枚举：不写进存档，也不再伪装成“省略了几轮”。
+        Object.defineProperty(parsed,'omitted',{value:win.omitted||0,enumerable:false});
+        Object.defineProperty(parsed,'truncated',{value:win.truncated===true,enumerable:false});
         Object.defineProperty(parsed,'legacyWindow',{value:win.legacy===true,enumerable:false});
         return parsed;
     } finally { pending=false; }

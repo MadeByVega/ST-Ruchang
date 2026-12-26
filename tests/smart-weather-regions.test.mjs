@@ -8,7 +8,7 @@ const result=async (text,regions,extra={})=>{
     const context={generateRaw:async req=>{prompt=req.prompt;return JSON.stringify({
         storyDate:'2026-01-10',events:[{title:'初见',date:'2026-01-09',type:'first_meet'}],weatherRegions:regions,
     });}};
-    const data=await recognize(context,{...settings,...extra},[{mes:text}],null,null,null,
+    const data=await recognize(context,{...settings,...extra},[{mes:`${text} 初次见面。`,is_user:false}],null,null,null,
         {names:['林乔','小满'],identity:{user:'小满',character:'林乔'}});
     return {data,prompt};
 };

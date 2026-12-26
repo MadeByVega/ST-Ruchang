@@ -1,4 +1,4 @@
-import { fingerprint, validDate } from './timeline.js?v=0.1.41-beta.5';
+import { fingerprint, validDate } from './timeline.js?v=0.1.41-beta.6';
 
 // 亲密记录：只记“哪一天、来自哪条消息（发送者+时间+正文的散列）、有没有明确的避孕措施”，不存正文。
 // 剧情记录跟着原消息走：消息被改写、翻页换掉或撤回后就看不到；玩家补记的记录一直有效，删掉才消失。
