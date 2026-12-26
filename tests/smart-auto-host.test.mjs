@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {messagesHash} from '../timeline.js';
 
 test('自动智能识别：每轮有效角色回复一次，串行排队，边界与失败安全',async()=>{
- const handlers={},shared={},notices=[];let active,requestHandler=null,started=0,activeRequests=0,maxActive=0;
+ const handlers={},listeners={},shared={},notices=[];let active,requestHandler=null,started=0,activeRequests=0,maxActive=0;
  const defaultRequest=async({prompt})=>{started++;activeRequests++;maxActive=Math.max(maxActive,activeRequests);try{return JSON.stringify({storyDate:'2026-05-22',events:[]});}finally{activeRequests--;}};
  const mk=(id,chat,extra={})=>{
   const ctx={chatId:id,characterId:0,groupId:null,characters:[{name:'阿舟',avatar:'card.png'}],name1:'小满',name2:'阿舟',chat,chatMetadata:{},extensionSettings:shared,
@@ -17,6 +17,7 @@ test('自动智能识别：每轮有效角色回复一次，串行排队，边�
  };
  globalThis.SillyTavern={getContext:()=>active};
  globalThis.document={readyState:'complete',addEventListener(){},removeEventListener(){},querySelector(){return null;},querySelectorAll(){return [];}};
+ globalThis.window={addEventListener:(name,fn)=>listeners[name]=fn,removeEventListener(){}};
  globalThis.localStorage={getItem(){return null;},setItem(){},removeItem(){}};globalThis.location={reload(){}};
  globalThis.toastr={info:(...x)=>notices.push(['info',...x]),warning:(...x)=>notices.push(['warning',...x]),error:(...x)=>notices.push(['error',...x])};
  const a=mk('smart-a',[{mes:'旧回复',is_user:false}]);active=a;
@@ -28,7 +29,7 @@ test('自动智能识别：每轮有效角色回复一次，串行排队，边�
   .replace("'/script.js'", "'data:text/javascript,export%20function%20isGenerating()%7Breturn%20false%7D'")
   .replace("'/scripts/group-chats.js'", "'data:text/javascript,export%20const%20is_group_generating%3Dfalse'")
   .replace(/'\.\/ui\.js\?v=[^']+'/, "'data:text/javascript,export%20function%20mountUI(api)%7BglobalThis.__smartAutoApi%3Dapi%3Breturn%20%7Brefresh()%7B%7D%7D%7D'");
- for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.41-beta.7'`,`'${new URL('../'+name+'?v=0.1.41-beta.7',import.meta.url).href}'`);
+ for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.41-beta.8'`,`'${new URL('../'+name+'?v=0.1.41-beta.8',import.meta.url).href}'`);
  await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
  const api=globalThis.__smartAutoApi;
  const flush=async()=>{for(let i=0;i<15;i++)await Promise.resolve();await new Promise(r=>setTimeout(r,0));for(let i=0;i<15;i++)await Promise.resolve();};
@@ -40,7 +41,7 @@ test('自动智能识别：每轮有效角色回复一次，串行排队，边�
  // 1. Non-streaming order: received before ended. Duplicate events stay one request.
  await reset('normal-a');
  handlers.generating('normal',{},false);
- active.chat.push({mes:'今天 2026-05-21 的新回复',is_user:false});
+ active.chat.push({mes:'今天是 2026-05-22 的新回复',is_user:false});
  handlers.received(1,'normal');handlers.received(1,'normal');handlers.rendered(1);handlers.ended(active.chat.length);handlers.ended(active.chat.length);
  await flush();
  assert.equal(started,1);assert.equal(activeRequests,0);assert.equal(smartSaved().length,1);
@@ -152,6 +153,22 @@ test('自动智能识别：每轮有效角色回复一次，串行排队，边�
  handlers.generating('normal',{},false);active.chat.push({mes:'停用插件回复',is_user:false});handlers.received(1,'normal');handlers.ended(2);await flush();assert.equal(started,0);
  autoOn();
 
+ // 6.5 The first normal run may receive only a bounded local opening-time constraint, never greeting prose or extra messages.
+ await reset('opening-time');active.chat=[{mes:'2030年春，合成开场。',is_user:false},{mes:'继续。',is_user:true}];handlers.chat();
+ const openingPrompts=[];requestHandler=async({prompt})=>{started++;openingPrompts.push(prompt);return JSON.stringify({storyDate:'2030-03-14',dateEvidence:{kind:'month_day',value:'3月14日'},events:[]});};
+ handlers.generating('normal',{},false);active.chat.push({mes:'3月14日，钟声响起。',is_user:false});handlers.received(2,'normal');handlers.rendered(2);handlers.ended(3);await flush();
+ assert.equal(started,1);assert.equal(api.getState().storyDate,'2030-03-14');assert.equal(api.getState().dateEstimated,false);
+ assert.doesNotMatch(openingPrompts[0],/2030年春，合成开场/);assert.match(openingPrompts[0],/开场时间约束/);assert.match(openingPrompts[0],/"kind":"year"/);assert.match(openingPrompts[0],/3月14日/);
+ await reset('opening-none');active.chat=[{mes:'合成开场没有时间。',is_user:false},{mes:'继续。',is_user:true}];handlers.chat();
+ requestHandler=async({prompt})=>{started++;openingPrompts.push(prompt);return JSON.stringify({storyDate:'2031-09-01',events:[]});};
+ handlers.generating('normal',{},false);active.chat.push({mes:'众人走进礼堂。',is_user:false});handlers.received(2,'normal');handlers.rendered(2);handlers.ended(3);await flush();
+ assert.equal(started,1);assert.notEqual(api.getState().storyDate,'2031-09-01');assert.equal(api.getState().dateEstimated,true);assert.doesNotMatch(openingPrompts.at(-1),/开场时间约束|合成开场没有时间/);
+ await reset('opening-current');active.chat=[{mes:'2031年春，当前轮开场。',is_user:false}];handlers.chat();
+ requestHandler=async({prompt})=>{started++;openingPrompts.push(prompt);return JSON.stringify({storyDate:null,events:[]});};
+ handlers.generating('normal',{},false);active.chat.push({mes:'连续开场回复。',is_user:false});handlers.received(1,'normal');handlers.rendered(1);handlers.ended(2);await flush();
+ assert.equal(started,1);assert.equal((openingPrompts.at(-1).match(/2031年春，当前轮开场/g)||[]).length,1);assert.doesNotMatch(openingPrompts.at(-1),/开场时间约束/);
+ autoOn();
+
  // 6. Failure gives a short generic visible notice without prompt or credentials.
  await reset('fail-a');
  requestHandler=async()=>{started++;throw new Error('SECRET-TOKEN 不应外泄的请求正文');};
@@ -173,15 +190,15 @@ test('自动智能识别：每轮有效角色回复一次，串行排队，边�
   return new Promise(resolve=>pending.push(()=>{activeRequests--;resolve(JSON.stringify({storyDate:`2026-05-${20+requestIndex}`,events:[]}));}));
  };
  handlers.generating('normal',{},false);
- active.chat.push({mes:'回复一',is_user:false});
+ active.chat.push({mes:'2026-05-20 回复一',is_user:false});
  handlers.received(1,'normal');handlers.rendered(1);await flush();
  assert.equal(started,1);assert.equal(maxActive,1);assert.equal(pending.length,1);
  handlers.generating('normal',{},false);
- active.chat.push({mes:'回复二',is_user:false});
+ active.chat.push({mes:'2026-05-21 回复二',is_user:false});
  handlers.received(2,'normal');handlers.rendered(2);await flush();
  assert.equal(started,1,'second request waits for the first');assert.equal(maxActive,1);
  handlers.generating('normal',{},false);
- active.chat.push({mes:'回复三',is_user:false});
+ active.chat.push({mes:'2026-05-22 回复三',is_user:false});
  handlers.received(3,'normal');handlers.rendered(3);handlers.received(3,'normal');await flush();
  assert.equal(started,1,'third request also waits');assert.equal(maxActive,1);assert.equal(pending.length,1);
  pending.shift()();await flush();
@@ -209,6 +226,18 @@ test('自动智能识别：每轮有效角色回复一次，串行排队，边�
  api.updateSettings({smartEnabled:false,smartAutoEnabled:false});autoOn();
  held.shift()();await flush();
  assert.equal(started,1);assert.equal(held.length,0);assert.equal(smartSaved().length,0);
+ // A manual date change while a request is in flight invalidates its captured date evidence context.
+ await reset('queued-date-lock');
+ requestHandler=({prompt})=>{started++;return new Promise(resolve=>held.push(()=>resolve(JSON.stringify({storyDate:'2026-05-23',events:[]}))));};
+ handlers.generating('normal',{},false);active.chat.push({mes:'2026-05-23 处理中',is_user:false});handlers.received(1,'normal');handlers.rendered(1);await flush();
+ assert.equal(started,1);api.setStoryDate('2030-01-02');held.shift()();await flush();assert.equal(smartSaved().length,0);
+ // A no-op late memory notification does not invalidate the request or its unrelated fields.
+ await reset('queued-memory-refresh');api.updateSettings({readMemoryPlugins:true,weatherEnabled:true,weatherAuto:true});
+ requestHandler=()=>{started++;return new Promise(resolve=>held.push(()=>resolve(JSON.stringify({storyDate:'2026-05-23',dateEvidence:{kind:'exact',value:'2026-05-23'},events:[{title:'途中确认',date:'2026-05-23',type:'other'}],weatherRegions:[{region:'楼兰',weather:'雪'}],intimacy:{happened:true,protection:'unknown',dream:false}}))));};
+ handlers.generating('normal',{},false);active.chat.push({mes:'2026-05-23。楼兰下雪。途中确认，并明确发生了性关系。',is_user:false});handlers.received(1,'normal');handlers.rendered(1);await flush();assert.equal(started,1);
+ listeners['st-baibai-book:changed']?.({detail:{chatId:active.chatId,revision:71}});held.shift()();await flush();
+ assert.equal(started,1);assert.equal(smartSaved().length,1);assert.equal(smartSaved()[0].storyDate,'2026-05-23');assert.equal(smartSaved()[0].events[0].title,'途中确认');assert.equal(smartSaved()[0].weatherRegions[0].weather,'雪');assert.equal(smartSaved()[0].intimacy.happened,true);
+ api.updateSettings({readMemoryPlugins:false,weatherAuto:false});
  // An edit to a queued round's prefix skips that stale round without blocking the earlier valid one.
  await reset('queued-edit');
  requestHandler=({prompt})=>new Promise(resolve=>held.push(()=>resolve(JSON.stringify({storyDate:'2026-05-25',events:[]}))));

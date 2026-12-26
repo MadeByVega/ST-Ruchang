@@ -1,11 +1,11 @@
 // 潮汐月信 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.41-beta.7';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.41-beta.8';
 // 命名空间读取可选导出（如 DEFAULT_LACTATION_DESCRIPTION）：周期模块未提供时不影响加载
-import * as cycleModule from './cycle.js?v=0.1.41-beta.7';
+import * as cycleModule from './cycle.js?v=0.1.41-beta.8';
 // 命名空间导入：主线的 sceneWeatherPeople 只用于显示分组；缺失时按各人原地区分组。
 // hasSeparateOutdoorScenes(people) 判断这一批人是否确认异地；缺失时只按真实地区保守判断
-import * as weatherContext from './weather-context.js?v=0.1.41-beta.7';
-import { CUSTOM_PREFIX } from './smart.js?v=0.1.41-beta.7';
+import * as weatherContext from './weather-context.js?v=0.1.41-beta.8';
+import { CUSTOM_PREFIX } from './smart.js?v=0.1.41-beta.8';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -191,6 +191,11 @@ const MODULES = [
 ];
 // 更新日志：随插件内置，离线可看；新版本在最前，每版几句用户能懂的话
 export const CHANGELOG = [
+    ['0.1.41-beta.8', [
+        '开场缺日期时直接显示月日。修正开场摘要迟到时的日期与周期衔接。',
+        '智能识别增加时间线索校验，最近识别可分项查看。',
+        '新手引导重新排版，可直接选择是否读取记忆插件。',
+    ]],
     ['0.1.41-beta.7', [
         '修正普通时长被误认成年号的问题。',
         '开局日期自动补全后，首次确定日期时延续原有周期进度。',
@@ -4219,26 +4224,52 @@ export function mountUI(api) {
             })),
             el('small', { class: 'rc-hint rc-inject-note', text: check ? '“上次组装”只表示酒馆组装请求时包含了这段，不代表角色已读。' : '上次组装：尚未核对。' }));
     }
-    // 高级设置：故障排查集中在这里，按需展开才读取（日期模板已回到日历的日期区）
+    // 故障排查只保留发送内容核对；最近一次智能识别放在测试连接下，避免重复两块状态。
     function advancedBody(rows) {
         return [
             el('div', { class: 'rc-sub rc-adv-head', role: 'heading', 'aria-level': '4', text: '发送内容核对' }),
             diagnostics(rows),
-            el('div', { class: 'rc-sub rc-adv-head', role: 'heading', 'aria-level': '4', text: '智能识别状态' }),
-            smartStatusBlock(),
         ];
     }
-    // 智能识别状态：只显示这个聊天最近一次真实识别；测试连接的结果不在这里，也不会覆盖它
+    // 只显示当前聊天最近一次真实识别；测试连接结果与这里完全分开。
     const INTIMACY_STATUS = { 'not-asked': '未询问（记录亲密已关）', missing: '没给出', invalid: '读不懂', none: '没有', dream: '梦里，未计入', 'no-date': '无日期，未记', 'not-own': '不是当前两人，未记', exists: '已有记录', recorded: '已记录' };
+    const SMART_ROW_LABELS = { date: '日期', region: '地区', weather: '天气', outdoor: '室外温度', indoor: '室内温度', events: '纪念日', protection: '措施' };
+    const SMART_ROW_STATUS = { updated: '已更新', same: '无变化', absent: '未给出', ignored: '未采用', locked: '手动锁定', disabled: '未启用', received: '已识别' };
     function smartStatusBlock() {
-        const s = S();
-        if (s.smartEnabled !== true) return el('small', { class: 'rc-hint rc-smart-status', role: 'status', text: '智能识别未开启' });
-        const st = state?.smartStatus;
-        const text = !st ? '本聊天暂无识别'
-            : st.kind === 'ok' ? `成功 · 亲密：${INTIMACY_STATUS[st.intimacy] || '未知'}${st.omitted ? ` · 省略 ${st.omitted} 轮` : ''}`
-                : st.kind === 'stale' ? '聊天或设置已变化，结果未保存'
-                    : `失败：${SMART_ERR[st.reason] || SMART_ERR.other}`;
-        return el('small', { class: 'rc-hint rc-smart-status' + (st?.kind === 'failed' ? ' rc-warn' : ''), role: 'status', text });
+        const st = state?.smartStatus, open = ui.folds.has('smart-recent');
+        const summary = !st ? '最近识别 · 当前聊天尚无识别'
+            : st.kind === 'ok' ? '最近识别 · 当前聊天成功'
+                : st.kind === 'stale' ? '最近识别 · 当前聊天结果已作废' : '最近识别 · 当前聊天失败';
+        const d = el('details', { class: 'rc-fold rc-smart-recent' }, el('summary', { text: summary }));
+        d.open = open;
+        d.addEventListener('toggle', () => {
+            if (d.open === open) return; // 重建带 open 的 details 可能触发原生 toggle，不把它当成用户操作
+            if (d.open) ui.folds.add('smart-recent'); else ui.folds.delete('smart-recent');
+            refresh();
+        });
+        if (!open) return d;
+        const body = el('div', { class: 'rc-fold-body rc-smart-recent-body' });
+        if (!st) body.appendChild(el('small', { class: 'rc-hint', text: '当前聊天还没有智能识别结果。' }));
+        else if (st.kind === 'failed') body.appendChild(el('small', { class: 'rc-hint rc-warn', role: 'status', text: `失败：${SMART_ERR[st.reason] || SMART_ERR.other}` }));
+        else if (st.kind === 'stale') body.appendChild(el('small', { class: 'rc-hint', role: 'status', text: '聊天或设置已变化，结果未保存。' }));
+        else {
+            for (const row of Array.isArray(st.rows) ? st.rows : []) {
+                const label = SMART_ROW_LABELS[row?.key], status = SMART_ROW_STATUS[row?.status];
+                if (!label || !status) continue;
+                const value = typeof row.value === 'string' ? row.value.trim() : '';
+                body.appendChild(el('div', { class: 'rc-smart-result-row', 'data-key': row.key },
+                    el('span', { class: 'rc-smart-result-k', text: label }),
+                    el('span', { class: 'rc-smart-result-s', text: status }),
+                    value ? el('span', { class: 'rc-smart-result-v', text: value }) : null));
+            }
+            if (typeof st.intimacy === 'string') body.appendChild(el('div', { class: 'rc-smart-result-row', 'data-key': 'intimacy' },
+                el('span', { class: 'rc-smart-result-k', text: '亲密' }),
+                el('span', { class: 'rc-smart-result-s', text: INTIMACY_STATUS[st.intimacy] || '未知' })));
+            if (st.truncated === true) body.appendChild(el('small', { class: 'rc-hint rc-warn', text: '本轮内容过长，已截取后段识别。' }));
+            if (!body.children.length) body.appendChild(el('small', { class: 'rc-hint', text: '当前聊天识别成功，未返回分项。' }));
+        }
+        d.appendChild(body);
+        return d;
     }
     // 我的方案：宿主 state.cycleSchemes=[{id,name}]；列表只读名字，套用/更新/删除都先就地确认
     function schemesOf() { return Array.isArray(state?.cycleSchemes) ? state.cycleSchemes.filter(x => x && (typeof x.id === 'string' || typeof x.id === 'number')) : []; }
@@ -4384,7 +4415,7 @@ export function mountUI(api) {
         // 智能识别不折叠：连接方式平级浏览；只有显式选用的真实连接能够改模型或测试
         out.push(el('div', { class: 'rc-card rc-smart' },
             toggle('允许智能识别（副 API）', smartOn, v => setS({ smartEnabled: v, smartAutoEnabled: v })),
-            el('small', { class: 'rc-hint', text: '可选。每次角色回复后，会把本轮对话发给所选模型，用于识别日期、天气和亲密记录。每次请求可能产生费用。不改酒馆主模型。' }),
+            el('small', { class: 'rc-hint', text: '每次回复后发送本轮对话给所选模型，首次可参考开场时间线索。可能计费。' }),
             smart.listErr ? el('small', { class: 'rc-hint rc-warn', role: 'alert', text: smart.listErr }) : null,
             smartOn ? [
                 el('div', { class: 'rc-smart-source' },
@@ -4397,10 +4428,11 @@ export function mountUI(api) {
                     browseSource === 'custom'
                         ? (smart.manage ? customManager(smart) : el('small', { class: 'rc-hint', text: '当前酒馆版本未提供独立 API 管理。' }))
                         : null),
-            ] : null));
+            ] : null,
+            smartStatusBlock()));
         // 特殊场景与识别词：梦境计入亲密记录（当前角色卡）和亲密行为补充识别词，摘要写明里面有什么
         // 特殊场景与识别词已移到日历的“亲密记录”组里
-        out.push(lazyFold('advanced', '故障排查（发送内容核对、智能识别状态）', () => advancedBody(rows), 'rc-advanced'));
+        out.push(lazyFold('advanced', '故障排查（发送内容核对）', () => advancedBody(rows), 'rc-advanced'));
         out.push(lazyFold('changelog', '更新日志', () => CHANGELOG.map(([ver, notes]) => el('div', { class: 'rc-log', 'data-version': ver },
             el('b', { class: 'rc-log-ver', text: ver }),
             el('ul', { class: 'rc-log-list' }, notes.map(t => el('li', { text: t }))))), 'rc-changelog',
@@ -4554,7 +4586,7 @@ export function mountUI(api) {
         // 功能开关草稿：取当前实际设置（重看引导时不会恢复出厂），只把改动过的写回
         const cur = S();
         draft.feat ??= { weatherEnabled: cur.weatherEnabled !== false, calendarEnabled: cur.calendarEnabled !== false, cardBirthday: cur.cardBirthday !== false,
-            personaBirthday: cur.personaBirthday !== false, intimacyRecord: cur.intimacyRecord !== false };
+            personaBirthday: cur.personaBirthday !== false, intimacyRecord: cur.intimacyRecord !== false, readMemoryPlugins: cur.readMemoryPlugins === true };
         draft.featInit ??= { ...draft.feat };
         const featPatch = () => Object.fromEntries(Object.entries(draft.feat).filter(([k, v]) => v !== draft.featInit[k]));
         const reviewing = ui.obReview === true;
@@ -4587,7 +4619,7 @@ export function mountUI(api) {
         const feat = (key, label, hint) => toggle(label, draft.feat[key], v => { draft.feat[key] = v; if (key === 'calendarEnabled' && bdays) bdays.hidden = !v; }, hint);
         // 周期细节默认收起，按需展开；“允许怀孕”放在外面一眼可见
         const details = full ? el('details', { class: 'rc-fold rc-ob-details', open: ui.folds.has('ob-cycle') },
-            el('summary', { text: '周期细节（模式、天数、起点、规律）' }),
+            el('summary', { text: '周期细节 ›' }),
             el('div', { class: 'rc-fold-body' },
                 el('div', { class: 'rc-opt' }, el('span', { class: 'rc-field-label', text: '周期模式' }), segPick(draft.mode === 'legacy' ? 'advanced' : draft.mode, modes, k => { draft.mode = k; }, '周期模式')),
                 el('div', { class: 'rc-row' }, num('length', '周期(天)', 14, 90, 28), num('periodLength', '经期(天)', 1, 14, 5)),
@@ -4596,33 +4628,33 @@ export function mountUI(api) {
                 reg.node)) : null;
         if (details) details.addEventListener('toggle', () => { if (details.open) ui.folds.add('ob-cycle'); else ui.folds.delete('ob-cycle'); });
         const body = full ? el('div', { class: 'rc-ob-cycle', hidden: !draft.cycle },
-            el('small', { class: 'rc-hint', text: '这是“我的默认周期”，换角色卡也沿用；个别卡可以在周期页单独设。怀孕概率只给你看，不告诉角色。' }),
             toggle('允许怀孕', draft.pregnancyEnabled, v => { draft.pregnancyEnabled = v; }),
             details) : null;
-        const bdays = el('div', { class: 'rc-ob-sub', hidden: !draft.feat.calendarEnabled },
+        const bdays = el('div', { class: 'rc-ob-sub rc-ob-bdays', hidden: !draft.feat.calendarEnabled },
             feat('cardBirthday', '读取角色卡生日'), feat('personaBirthday', '读取我的人设生日'));
         // 识别方式：默认本地；智能识别这里只说明发送范围、接收方与可能计费，不替用户打开
-        const s = S();
-        const smartLine = s.smartEnabled === true
-            ? el('small', { class: 'rc-hint rc-ob-smart', text: '智能识别：已开启。每次角色回复后，会把本轮对话发给所选模型，可能产生费用。' })
-            : el('div', { class: 'rc-ob-smart' },
-                el('small', { class: 'rc-hint', text: '智能识别默认关闭。开启后，每次角色回复会把本轮对话发给所选模型，可能产生费用。' }),
-                btn('去设置智能识别', () => openPanel('settings', where === 'inline' ? 'inline' : 'popup'), 'rc-link'));
+        const s = S(), smartEnabled = s.smartEnabled === true && s.smartAutoEnabled === true;
+        const smartLine = el('div', { class: 'rc-ob-smart' },
+            el('small', { class: 'rc-hint', text: smartEnabled
+                ? '智能识别：已开启。本轮对话会发给所选模型，可能计费。'
+                : '智能识别：已关闭。开启后将本轮对话发给所选模型，可能计费。' }),
+            smartEnabled ? null : btn('去配置', () => openPanel('settings', where === 'inline' ? 'inline' : 'popup'), 'rc-link'));
         return el('div', { class: 'rc-sheet rc-onboard', 'aria-label': '潮汐月信 引导' },
             el('div', { class: 'rc-big', text: '潮汐月信' }),
-            el('p', { class: 'rc-desc', text: '记住剧情里的日子：今天几号、天气、纪念日、周期。默认在本地识别，不额外调用模型；记录随酒馆的聊天存档保存。打开就能用，不想要的关掉就行。' }),
+            el('p', { class: 'rc-desc', text: '按剧情记日期、天气、纪念日和周期。默认本地识别，不额外调用模型；以后都能在各页改。' }),
             el('div', { class: 'rc-ob-feats' },
                 feat('weatherEnabled', '天气与温度'),
                 feat('calendarEnabled', '纪念日与生日'),
                 bdays,
                 toggle('启用周期', draft.cycle, v => { draft.cycle = v; if (body) body.hidden = !v; }),
                 body,
-                feat('intimacyRecord', '亲密记录', '只记哪天、有没有明写措施，不另存正文；跟着酒馆的聊天存档保存（酒馆放在服务器上时也在那里）。')),
+                feat('intimacyRecord', '亲密记录', '只记日期和是否明写措施，随聊天存档保存。'),
+                feat('readMemoryPlugins', '读取记忆插件', '装了记录场景的记忆插件再开，只读本地。')),
+            el('small', { class: 'rc-hint rc-ob-tell', text: '是否告诉角色，在日历和周期页各区的“告诉角色”里设。' }),
             smartLine,
             el('div', { class: 'rc-row rc-end rc-ob-actions' },
-                btn('跳过，使用默认值', skip, 'rc-link'),
-                btn('保存并开始', start, 'rc-primary')),
-            el('small', { class: 'rc-hint rc-ob-later', text: '以后都能在各页改。' }));
+                btn('跳过', skip, 'rc-link'),
+                btn('保存并开始', start, 'rc-primary')));
     }
     function renderOnboarding() {
         const show = onboardWanted();

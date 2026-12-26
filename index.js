@@ -4,21 +4,21 @@ import * as stScript from '/script.js';
 import * as stGroup from '/scripts/group-chats.js';
 import * as stExtensions from '/scripts/extensions.js';
 import * as stOpenAI from '/scripts/openai.js';
-import * as uiModule from './ui.js?v=0.1.41-beta.7';
-import { getCycleInfo, projectAutomaticCycleDate, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind, intimacyEvent, intimacyOf, intimacyBelongs, smartIntimacyBelongs, cardBirthday } from './cycle.js?v=0.1.41-beta.7';
-import { addDays, deriveTimeline, deriveTimelineWithMessageDates, fingerprint, messagesHash, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.41-beta.7';
-import { defaults, settings as storedSettings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.41-beta.7';
-import { recognize, testSmartConnection, CUSTOM_PREFIX } from './smart.js?v=0.1.41-beta.7';
-import { createCustomConnections } from './custom-connections.js?v=0.1.41-beta.7';
-import { currentPregnancySnapshot, currentPregnancyIdentity, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, judgeIntimacy, tryManualPregnancy, pregnancyDetails, pregnancyOpportunityOwner, pregnancyLossPlan, lossDismissed, dismissLoss, lossAnnounced, announceLoss, messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './pregnancy.js?v=0.1.41-beta.7';
-import { getDatePromptView } from './date-prompt.js?v=0.1.41-beta.7';
-import { createUpdateReloadGuard } from './update-reload.js?v=0.1.41-beta.7';
-import { expectedLines, checkAssembled } from './request-check.js?v=0.1.41-beta.7';
-import { createUpdateChecker } from './update-check.js?v=0.1.41-beta.7';
-import { listModels, getSavedProfile } from './models.js?v=0.1.41-beta.7';
-import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId, cardResidenceRegion } from './weather-context.js?v=0.1.41-beta.7';
-import { readMemoryScene } from './memory-source.js?v=0.1.41-beta.7';
-import { cycleSchemeSnapshot, applyCycleSchemeSnapshot, schemeModeOf, firstStartDayOf, firstStartDate } from './cycle-schemes.js?v=0.1.41-beta.7';
+import * as uiModule from './ui.js?v=0.1.41-beta.8';
+import { getCycleInfo, projectAutomaticCycleDate, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind, intimacyEvent, intimacyOf, intimacyBelongs, smartIntimacyBelongs, cardBirthday } from './cycle.js?v=0.1.41-beta.8';
+import { addDays, deriveTimeline, deriveTimelineWithMessageDates, openingTimeConstraint, fingerprint, messagesHash, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.41-beta.8';
+import { defaults, settings as storedSettings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.41-beta.8';
+import { recognize, testSmartConnection, buildSmartStatusRows, CUSTOM_PREFIX } from './smart.js?v=0.1.41-beta.8';
+import { createCustomConnections } from './custom-connections.js?v=0.1.41-beta.8';
+import { currentPregnancySnapshot, currentPregnancyIdentity, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, judgeIntimacy, tryManualPregnancy, pregnancyDetails, pregnancyOpportunityOwner, pregnancyLossPlan, lossDismissed, dismissLoss, lossAnnounced, announceLoss, messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './pregnancy.js?v=0.1.41-beta.8';
+import { getDatePromptView } from './date-prompt.js?v=0.1.41-beta.8';
+import { createUpdateReloadGuard } from './update-reload.js?v=0.1.41-beta.8';
+import { expectedLines, checkAssembled } from './request-check.js?v=0.1.41-beta.8';
+import { createUpdateChecker } from './update-check.js?v=0.1.41-beta.8';
+import { listModels, getSavedProfile } from './models.js?v=0.1.41-beta.8';
+import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId, cardResidenceRegion } from './weather-context.js?v=0.1.41-beta.8';
+import { readMemoryScene } from './memory-source.js?v=0.1.41-beta.8';
+import { cycleSchemeSnapshot, applyCycleSchemeSnapshot, schemeModeOf, firstStartDayOf, firstStartDate } from './cycle-schemes.js?v=0.1.41-beta.8';
 
 const context = () => SillyTavern.getContext();
 const customConnections=createCustomConnections(context,()=>stUser.accountsEnabled && !stUser.currentUser ? null : (stUser.getCurrentUserHandle?.() || stUser.currentUser?.handle || 'default-user'));
@@ -507,10 +507,24 @@ function autoCandidate(c,round,index,source,incomingType,previousCount) {
     if(Number.isInteger(previousCount)&&n<previousCount)return null;
     return {index:n,token,type:incomingType};
 }
+function smartDateContext() {
+    const snapshot=state();
+    return {date:validDate(snapshot.storyDate)?snapshot.storyDate:null,reliable:validDate(snapshot.storyDate)&&snapshot.dateEstimated!==true,locked:snapshot.dateMode==='manual',memoryRevision};
+}
+function smartDateControlSignature(c) {
+    const data=chatData(c);
+    return JSON.stringify([data.dateMode??null,data.manualDate??null,data.manualSince??null]);
+}
+function firstAutoOpeningTime(c,messages,type) {
+    if(type!=='normal'||(Array.isArray(chatData(c).smart)&&chatData(c).smart.length))return null;
+    let lastUser=-1;for(let i=messages.length-1;i>=0;i--)if(messages[i]?.is_user){lastUser=i;break;}
+    if(lastUser<=0)return null;
+    return openingTimeConstraint(messages[0]);
+}
 function enqueueAutoJob(c,candidate) {
     const messages=c.chat.slice(0,candidate.index+1);
     const job={chat:chatKey(c),persona:user_avatar,contextKey:autoContextKey(c),index:candidate.index,length:messages.length,token:candidate.token,
-        prefixHash:messagesHash(messages),prefixRoles:hashRolesOf(messages),type:candidate.type,
+        prefixHash:messagesHash(messages),prefixRoles:hashRolesOf(messages),type:candidate.type,dateContext:smartDateContext(),openingTime:firstAutoOpeningTime(c,messages,candidate.type),dateControlSig:smartDateControlSignature(c),
         settingsSig:smartSettingsSignature(settings(c)),controlEpoch:smartControlEpoch,session:autoSession,created:++autoJobSeq};
     autoQueue.push(job);
     kickAutoQueue();
@@ -518,7 +532,7 @@ function enqueueAutoJob(c,candidate) {
 function autoJobReady(job,c=context()) {
     if(!c?.chatId||!autoSettingsEnabled(c)||smartControlEpoch!==job.controlEpoch||autoSession!==job.session)return false;
     if(chatKey(c)!==job.chat||user_avatar!==job.persona||autoContextKey(c)!==job.contextKey)return false;
-    if(smartSettingsSignature(settings(c))!==job.settingsSig)return false;
+    if(smartSettingsSignature(settings(c))!==job.settingsSig||smartDateControlSignature(c)!==job.dateControlSig)return false;
     if(!Array.isArray(c.chat)||c.chat.length<job.length)return false;
     const messages=c.chat.slice(0,job.length);
     if(messagesHash(messages)!==job.prefixHash||hashRolesOf(messages)!==job.prefixRoles)return false;
@@ -608,13 +622,20 @@ async function runSmartRecognition(auto, job=null) {
     }
     const connection=smartConnectionSnapshot(opts,custom,saved);
     const character=c.characters?.[c.characterId],names={user:c.name1||c.userName||'玩家',character:c.name2||character?.name||'角色'};
+    const dateContext=job?.dateContext||smartDateContext();
     recognizing++;
     try {
         let request;
         smartSyncDepth++;
-        try { request=recognize(c,opts,messages,custom,stOpenAI,saved,{identity:{user:names.user,character:c.groupId!=null?'':names.character}}); }
+        try { request=recognize(c,opts,messages,custom,stOpenAI,saved,{identity:{user:names.user,character:c.groupId!=null?'':names.character},dateContext,openingTime:job?.openingTime||null}); }
         finally { smartSyncDepth--; }
         const result=await request;
+        // A memory refresh alone must not discard the request. Only reject its date when
+        // the effective local date basis actually changed; events/weather/intimacy survive.
+        if(dateContext.memoryRevision!==memoryRevision) {
+            const currentDateContext=smartDateContext();
+            if(currentDateContext.date!==dateContext.date||currentDateContext.reliable!==dateContext.reliable||currentDateContext.locked!==dateContext.locked)result.storyDate=null;
+        }
         const now=context();
         if(auto&&job){
             if(!autoJobReady(job,now))throw staleSmartError('聊天或设置已变化，识别结果未保存');
@@ -632,10 +653,15 @@ async function runSmartRecognition(auto, job=null) {
         } catch { throw staleSmartError('智能识别连接已变化，识别结果未保存'); }
         if(smartConnectionSnapshot(nowOpts,nowCustom,nowSaved)!==connection)throw staleSmartError('智能识别连接已变化，识别结果未保存');
         if(auto&&job&&!autoJobReady(job,now))throw staleSmartError('聊天或设置已变化，识别结果未保存');
+        const before=state();
         const d=chatData(now);d.smart??=[];d.smart=d.smart.filter(x=>x.prefix!==hash);d.smart.push({...result,index,prefix:hash});
         const intimacy=applySmartIntimacy(now,result,index);
-        setSmartStatus(id,{kind:'ok',intimacy,...(result.omitted?{omitted:result.omitted}:{}),...(result.truncated?{truncated:true}:{}),...(result.legacyWindow?{legacy:true}:{})});
-        now.saveMetadataDebounced();refresh();return result;
+        now.saveMetadataDebounced();
+        const after=state();
+        const rows=buildSmartStatusRows({result,before,after,settings:nowOpts,intimacy});
+        setSmartStatus(id,{kind:'ok',intimacy,rows,...(result.omitted?{omitted:result.omitted}:{}),...(result.truncated?{truncated:true}:{}),...(result.legacyWindow?{legacy:true}:{})});
+        after.smartStatus=smartStatus.get(id);
+        publishState(after);return result;
     } catch (error) {
         setSmartStatus(id,error?.code==='RUCHANG_SMART_STALE'?{kind:'stale'}:{kind:'failed',reason:smartErrorKind(error)});
         throw error;
@@ -823,12 +849,13 @@ function state(previous=null) {
     const key=JSON.stringify([chatKey(c),hash,roles,anchor,anchorSource,lock,memory,birthdayNames,fillOptions,smartCalibrationKey]);
     if (cachedKey!==key) {
         cachedTimeline=deriveTimelineWithMessageDates(c.chat,anchor,anchorSource,lock,true,memory,birthdayNames,fillOptions);
-        cachedCycleDateCalibration=cachedTimeline.dateCalibration||null;
+        cachedCycleDateCalibration=cachedTimeline.cycleDateCalibration||cachedTimeline.dateCalibration||null;
         // A smart anchor intentionally disables fill in the factual timeline. Build
         // its deterministic shadow only on the same cache miss as the real timeline.
         if(dateMode==='auto'&&useSmart&&!cachedCycleDateCalibration&&firstSmartDate) {
             const shadow=deriveTimelineWithMessageDates(c.chat,null,'manual',null,false,memory,birthdayNames,fillOptions);
-            if(shadow.dateCalibration&&shadow.dateCalibration.index<firstSmartDate.index)cachedCycleDateCalibration=shadow.dateCalibration;
+            const shadowCalibration=shadow.cycleDateCalibration||shadow.dateCalibration;
+            if(shadowCalibration&&shadowCalibration.index<firstSmartDate.index)cachedCycleDateCalibration=shadowCalibration;
             if(!cachedCycleDateCalibration) {
                 const end=Math.min(firstSmartDate.index,shadow.messageDates.length);
                 for(let i=end-1;i>=0;i--)if(shadow.messageDateEstimated?.[i]&&validDate(shadow.messageDates[i])) {

@@ -1,4 +1,5 @@
-import { validDate, fingerprint, hasBirthdayEvidence } from './timeline.js?v=0.1.41-beta.7';
+import { validDate, fingerprint, smartDateEvidence, hasBirthdayEvidence } from './timeline.js?v=0.1.41-beta.8';
+export { buildSmartStatusRows } from './smart-status.js?v=0.1.41-beta.8';
 export const CUSTOM_PREFIX = 'ruchang-custom:';
 const OVERRIDE_CHAT_SOURCES=new Set(['openai','openrouter','custom','mistralai','groq','deepseek','xai','chutes','electronhub','nanogpt','aimlapi','moonshot','claude','makersuite']);
 const OVERRIDE_TEXT_TYPES=new Set(['generic','vllm','ollama','openrouter','featherless','togetherai','infermaticai','aphrodite','huggingface','dreamgen','mancer']);
@@ -113,14 +114,21 @@ function intimacyResult(value) {
     const protection=value.protection==='yes'||value.protection===true?true:value.protection==='no'||value.protection===false?false:null;
     return {happened:value.happened,protection,dream:value.dream===true};
 }
+const DATE_EVIDENCE_KINDS=new Set(['exact','month_day','season','relative','none']);
+function reportedDateEvidence(value) {
+    if(!value || typeof value!=='object' || Array.isArray(value) || !DATE_EVIDENCE_KINDS.has(value.kind))return {kind:'none',value:null};
+    return {kind:value.kind,value:typeof value.value==='string'?value.value.trim().replace(/\s+/g,' ').slice(0,32):null};
+}
 export function parseSmartResult(raw) {
     const text=typeof raw === 'string' ? raw : raw?.content;
     const json=String(text || '').match(/\{[\s\S]*\}/)?.[0];
     if (!json) throw new Error('识别结果格式不正确');
-    const data=JSON.parse(json);
-    return { ...(Array.isArray(data.weatherRegions)?{weatherRegions:regionResults(data.weatherRegions)}:{}), ...(Object.hasOwn(data,'intimacy')?{intimacy:intimacyResult(data.intimacy)}:{}), storyDate:validDate(data.storyDate)?data.storyDate:null, events:Array.isArray(data.events)?data.events.filter(e=>validDate(e.date)&&typeof e.title==='string'&&e.title.trim()).slice(0,10).map(e=>({id:`smart-${fingerprint(`${e.type}|${e.title}|${e.date}`)}`,title:e.title.slice(0,60),date:e.date,type:['first_meet','first_date','relationship','birthday','anniversary','other'].includes(e.type)?e.type:'other',source:'auto'})):[], weatherPeople:Array.isArray(data.weatherPeople)?data.weatherPeople.filter(p=>p&&typeof p.name==='string').slice(0,12).map(p=>({name:p.name.slice(0,80),region:typeof p.region==='string'?p.region.slice(0,80):'',place:typeof p.place==='string'?p.place.slice(0,80):'',room:typeof p.room==='string'?p.room.slice(0,80):'',weather:typeof p.weather==='string'?p.weather.slice(0,80):null,temperature:typeof p.temperature==='number'&&Number.isFinite(p.temperature)&&p.temperature>=-90&&p.temperature<=60?p.temperature:null})):[] };
+    const data=JSON.parse(json),parsed={ ...(Array.isArray(data.weatherRegions)?{weatherRegions:regionResults(data.weatherRegions)}:{}), ...(Object.hasOwn(data,'intimacy')?{intimacy:intimacyResult(data.intimacy)}:{}), storyDate:validDate(data.storyDate)?data.storyDate:null, events:Array.isArray(data.events)?data.events.filter(e=>validDate(e.date)&&typeof e.title==='string'&&e.title.trim()).slice(0,10).map(e=>({id:`smart-${fingerprint(`${e.type}|${e.title}|${e.date}`)}`,title:e.title.slice(0,60),date:e.date,type:['first_meet','first_date','relationship','birthday','anniversary','other'].includes(e.type)?e.type:'other',source:'auto'})):[], weatherPeople:Array.isArray(data.weatherPeople)?data.weatherPeople.filter(p=>p&&typeof p.name==='string').slice(0,12).map(p=>({name:p.name.slice(0,80),region:typeof p.region==='string'?p.region.slice(0,80):'',place:typeof p.place==='string'?p.place.slice(0,80):'',room:typeof p.room==='string'?p.room.slice(0,80):'',weather:typeof p.weather==='string'?p.weather.slice(0,80):null,temperature:typeof p.temperature==='number'&&Number.isFinite(p.temperature)&&p.temperature>=-90&&p.temperature<=60?p.temperature:null})):[] };
+    Object.defineProperty(parsed,'dateEvidence',{value:reportedDateEvidence(data.dateEvidence),enumerable:false});
+    return parsed;
 }
 let pending=false;
+const LEGACY_DATE_PROMPT_LENGTH='只从以下当前一轮剧情提取明确的当前剧情日期；玩家输入和同轮较早回复只作背景，events 只写最后一条角色回复中新发生且明确写出的初见、初次约会、交往、生日等事件。忽略回忆和猜测。不足则填 null 或空数组。只返回 JSON：{"storyDate":"YYYY-MM-DD或null","events":[{"title":"名称","date":"YYYY-MM-DD","type":"first_meet|first_date|relationship|birthday|anniversary|other"}]}。'.length;
 // 固定只读当前一轮：一条玩家输入及其后的角色回复；开场白和连续角色回复按同一实际轮处理。
 // 先剔除思考、草稿、注释、审查和计划类的块，保留正文和日期、地点、天气；不整条去标签。
 // 旧设置里没有 smartRounds，表示从未授权扩大外发上限，继续最多发送约 6000 字；已有选择只保留较高上限，不再决定轮数。
@@ -165,6 +173,34 @@ export function smartExcerpt(messages, settings = {}, reserve = 0) {
         truncated = true;
     }
     return { recent, excerpt: (truncated ? note : '') + recent.map(m => m.mes).join('\n---\n'), budget, legacy: !authorized, omitted: 0, truncated, rounds: 1 };
+}
+function openingYear(value){return value&&Number.isInteger(value.year)&&value.year>=1&&value.year<=9999?value.year:null;}
+function openingExactDate(value) {
+    if(value?.kind!=='exact')return null;
+    if(validDate(value.date))return value.date;
+    const year=openingYear(value),month=value.month,day=value.day,date=year&&Number.isInteger(month)&&Number.isInteger(day)
+        ? `${String(year).padStart(4,'0')}-${String(month).padStart(2,'0')}-${String(day).padStart(2,'0')}` : null;
+    return validDate(date)?date:null;
+}
+function seasonAllows(season,month){return !season||({春:[3,4,5],夏:[6,7,8],秋:[9,10,11],冬:[12,1,2]})[season]?.includes(month);}
+function validatedStoryDate(candidate,messages,context={},opening=null) {
+    if(!validDate(candidate)||context?.locked===true)return null;
+    const local=smartDateEvidence(messages);let expected=local.date;
+    if(context?.reliable===true&&validDate(context.date)) {
+        if(local.kind==='relative')expected=context.date;
+        else if(local.kind==='month_day'&&/^\d{2}-\d{2}$/.test(local.value||'')&&context.date.slice(5)===local.value)expected=context.date;
+        else if(local.kind==='exact'&&expected!==context.date)expected=null;
+    }
+    if(!expected&&opening) {
+        const exact=openingExactDate(opening);
+        if(local.kind==='none'&&exact)expected=context?.reliable===true&&validDate(context.date)?context.date:exact;
+        else if(local.kind==='month_day'&&/^\d{2}-\d{2}$/.test(local.value||'')) {
+            const year=openingYear(opening),month=+local.value.slice(0,2),day=+local.value.slice(3,5);
+            const combined=year&&seasonAllows(opening.season,month)?`${String(year).padStart(4,'0')}-${local.value}`:null;
+            if(validDate(combined))expected=combined;
+        }
+    }
+    return expected===candidate?candidate:null;
 }
 // 按所选连接和实际生效的模型发一次请求（识别和测试连接共用）
 async function sendSmartPrompt(context, settings, prompt, customConnection, openai, saved) {
@@ -221,17 +257,26 @@ export async function recognize(context, settings, messages, customConnection = 
     // 只判断最后一段（最新那条消息）；前面的轮只作上下文，不重复记、不重复判
     const intimacyOn=settings.intimacyRecord!==false;
     const intimacyInstruction=intimacyOn?' 另判断最后一段是否明写双方已发生性关系，"intimacy":{"happened":true或false,"protection":"yes|no|unknown","dream":true或false}；回忆、假设、对白、示例和只写体液的不算。':'';
-    const win=smartExcerpt(messages,settings,intimacyInstruction.length);
+    const dateInstruction='只从以下当前一轮剧情提取时间事实：明确完整年月日可填 storyDate；只写月日、季节或“次日/几天后”等推进时，在 dateEvidence 写类别和值，无法由本轮证据可靠得到完整日期就令 storyDate 为 null。生日、回忆、计划、梦境、示例和年龄学段不是今天；不得猜年份或把相对推进重复计算。玩家输入和同轮较早回复只作背景，events 只写最后一条角色回复中新发生且明确写出的初见、初次约会、交往、生日等事件。无证据返回空。只返回 JSON：{"storyDate":"YYYY-MM-DD或null","dateEvidence":{"kind":"exact|month_day|season|relative|none","value":"不超过32字的短值或null"},"events":[{"title":"名称","date":"YYYY-MM-DD","type":"first_meet|first_date|relationship|birthday|anniversary|other"}]}。';
+    const addedInstruction=Math.max(0,dateInstruction.length-LEGACY_DATE_PROMPT_LENGTH),baseReserve=intimacyInstruction.length+addedInstruction;
+    let win=smartExcerpt(messages,settings,baseReserve),currentEvidence=smartDateEvidence(win.recent);
+    const opening=weatherScope?.openingTime,openingYearValue=openingYear(opening),contextYear=validDate(weatherScope?.dateContext?.date)?+weatherScope.dateContext.date.slice(0,4):null;
+    const compatibleOpening=!openingYearValue||!contextYear||weatherScope?.dateContext?.reliable!==true||openingYearValue===contextYear;
+    const useOpening=!!opening&&compatibleOpening&&currentEvidence.kind!=='exact'
+        && (weatherScope?.dateContext?.reliable!==true||currentEvidence.kind==='relative'||currentEvidence.kind==='month_day');
+    const openingInstruction=useOpening?` 开场时间约束（只用于校准，不是新事件）：${JSON.stringify(opening)}。`:'';
+    if(openingInstruction){win=smartExcerpt(messages,settings,baseReserve+openingInstruction.length);currentEvidence=smartDateEvidence(win.recent);}
     const {recent,excerpt,budget}=win;
     if (!excerpt) throw new Error('没有可识别的聊天内容');
     const scopedNames=Array.isArray(weatherScope?.names)?weatherScope.names.filter(x=>typeof x==='string'&&x.trim()).slice(0,12):[];
     const weatherOn=settings.weatherEnabled!==false&&settings.weatherAuto!==false;
     const weatherInstruction=weatherOn?' 同时只按明确的当前地区提取天候，一地一条；不同地区分别列出，不写人物姓名。只写城市或地区，不能用建筑或房间名代替；没有地区名但天候明确时留空地区。忽略回忆、梦、计划、电话对面、预报和示例；不确定的字段留空。weatherRegions 为 [{"region":"地区","weather":"天气或null","temperature":"室外摄氏数值或null","indoorTemperature":"室内摄氏数值或null"}]。':'';
-    const prompt='只从以下当前一轮剧情提取明确的当前剧情日期；玩家输入和同轮较早回复只作背景，events 只写最后一条角色回复中新发生且明确写出的初见、初次约会、交往、生日等事件。忽略回忆和猜测。不足则填 null 或空数组。只返回 JSON：{"storyDate":"YYYY-MM-DD或null","events":[{"title":"名称","date":"YYYY-MM-DD","type":"first_meet|first_date|relationship|birthday|anniversary|other"}]}。'+weatherInstruction+intimacyInstruction+'剧情：\n'+excerpt;
+    const prompt=dateInstruction+openingInstruction+weatherInstruction+intimacyInstruction+'剧情：\n'+excerpt;
     pending=true;
     try {
         const result=await sendSmartPrompt(context,settings,prompt,customConnection,openai,saved);
         const parsed=parseSmartResult(result);
+        parsed.storyDate=validatedStoryDate(parsed.storyDate,recent,weatherScope?.dateContext||{},useOpening?opening:null);
         // The model may summarize event titles. Keep its semantic result contract;
         // only birthdays retain the existing independent owner/date evidence check for this round.
         let remaining=budget;const evidence=[];

@@ -34,12 +34,16 @@ function gmWorldFacts(body,eraHint=null) {
     } catch { return ''; }
 }
 const ignored = /回忆|回想|想起|曾经|当年|那一年|往事|明年|明天|后天|未来|计划|打算|将来|预计|昨天|昨日|前天|上个月|上月|上周|上星期|去年|前年|下个月|下月|下周|下星期|remembered|recalled|flashback|years? ago|next year|last (?:month|week|year)|future|plan(?:ned)?/i;
+const NON_CURRENT_CONTEXT_FIELD=/(^|[\n|｜])\s*(?:计划|安排|预定|预计|回忆|往事|过去|未来|plan|memory|flashback)\s*[|｜:：]\s*[^|｜\n。！？!?；;]*/gim;
+function stripHiddenSceneBlocks(text) {
+    return String(text||'').replace(/<(?:think|thinking|analysis|draft|scratchpad|reasoning|GM笔记|GM暗线|GM调度|NEXT|CAL|character_card|character_description|world_info|lorebook|system|developer|examples?)(?:\s[^>]*)?>[\s\S]*?<\/(?:think|thinking|analysis|draft|scratchpad|reasoning|GM笔记|GM暗线|GM调度|NEXT|CAL|character_card|character_description|world_info|lorebook|system|developer|examples?)\s*>/gi,'\n');
+}
 // Dates that belong to something else (a birthday, a due date, the last or next time, a status
 // field such as 经期｜4月10日) are not today's story date. 今天 / 今日 values stay for birthday events.
 const NON_CURRENT_DATE_FIELD = /((?:^|[\n|｜，,；;\s])(?:[\u4e00-\u9fffA-Za-z·]{0,8}?的)?(?:生日|纪念日|周年纪念|忌日|预产期|截止(?:日期|时间)?|到期(?:日|时间)?|期限|出生(?:日期)?|上次[\u4e00-\u9fff]{0,6}|下次[\u4e00-\u9fff]{0,6}|经期|月经|生理期|约会|计划|预计|倒计时|deadline|birthday|anniversary)\s*(?:[:：|｜，,]|是|在|为|于|定在|改在|设在|定于|改到)|(?:出生于|生于|出生在))(?!\s*(?:正好|恰好|就是)?\s*(?:今天|今日))[^|｜\n，,。；;]*/gi;
 // Ignore examples and explicitly non-current planning sections before reading scene facts.
 function sceneText(text) {
-    const raw=String(text || '');
+    const raw=stripHiddenSceneBlocks(text);
     let eraHint=null;
     if(/<GM变量(?:\s[^>]*)?>/i.test(raw)) {
         const visible=raw.replace(/<!--[\s\S]*?-->|```[\s\S]*?```|~~~[\s\S]*?~~~/g,'\n')
@@ -60,6 +64,7 @@ function sceneText(text) {
         .replace(/<bbs_(?:start|end)\b[^>]*>/gi,'\n日期：').replace(/<\/bbs_(?:start|end)\s*>/gi,'\n')
         .replace(/<(?:NEXT|CAL)(?:\s[^>]*)?>[\s\S]*?<\/(?:NEXT|CAL)>/gi,'\n')
         .split('\n').filter(line=>!/^\s*(?:NEXT|CAL|GM笔记|GM暗线|GM调度|暗线)\s*[|｜:：]/i.test(line)).join('\n')
+        .replace(NON_CURRENT_CONTEXT_FIELD,'$1')
         .replace(NON_CURRENT_DATE_FIELD,'$1');
 }
 function partsOfClean(text) { return text.split(/[。！？!?\n；;，,|｜]|\.(?=\s|$)/).filter(part=>!ignored.test(part)); }
@@ -298,8 +303,8 @@ function clueParts(items){
 }
 const CN_DIGITS=['〇','一','二','三','四','五','六','七','八','九'];
 function cnNumber(n){if(n<=10)return n===10?'十':CN_DIGITS[n];if(n<20)return `十${CN_DIGITS[n-10]}`;return `${CN_DIGITS[Math.floor(n/10)]}十${n%10?CN_DIGITS[n%10]:''}`;}
-// The filled date reads like the story's own calendar: no technical marker, no
-// internal reference year, and an invented day stays “某日”.
+// The filled date reads like the story's own calendar: no technical marker or
+// internal reference year; the stable generated day is shown as a concrete day.
 function estimatedLabel(state,date){
     const y=+date.slice(0,4),m=+date.slice(5,7),d=+date.slice(8,10);
     const season=state.fiction?.season||state.season;
@@ -307,7 +312,7 @@ function estimatedLabel(state,date){
     const year=state.fiction ? (state.fiction.yearText && state.fiction.yearOf===y ? state.fiction.yearText : `${state.fiction.era}${y}年`)
         : state.yearKnown ? `${y}年` : '';
     const cn=!!year && !/\d/.test(year);
-    const md=`${cn?cnNumber(m):m}月${state.dayKnown?`${cn?cnNumber(d):d}日`:'某日'}`;
+    const md=`${cn?cnNumber(m):m}月${cn?cnNumber(d):d}日`;
     return `${year}${keep?`${keep}·`:''}${md}`;
 }
 const yearTextOf=label=>String(label||'').match(/^[^年]*年/)?.[0] || null;
@@ -424,6 +429,68 @@ function birthdayPerson(text, message, names) {
     }
     return null;
 }
+const OPENING_PROGRESS=/(?:次日|翌日|第二天|the next day|the following day|[\d一二两三四五六七八九十半]+\s*(?:天|日|周|星期|个月|月)(?:后|过去了|过去)|\b\d+\s+(?:days?|weeks?|months?)\s+(?:later|passed)\b)/i;
+const OPENING_STRONG_SCENE_CHANGE=/(?:转场|场景切换|切换场景|异地|身处别处|千里之外|搬到|迁往)/i;
+const OPENING_LOCAL_DESTINATION=/(?:窗|门|桌|床|沙发|座位|原位|身边|旁边|角落|房间|卧室|客厅|厨房|走廊|楼上|楼下|庭院|花园|大厅|门口|台阶|阳台|露台|浴室|书房|餐厅|殿内|宫内)/i;
+function openingProgressIn(text) {return sceneParts(text).some(part=>OPENING_PROGRESS.test(part));}
+function statusLocation(value) {
+    for(let part of String(value||'').split(/[|｜]/)) {
+        part=part.replace(/<[^>]*>/g,' ').replace(/\b\d{4}[-/.]\d{1,2}[-/.]\d{1,2}\b|(?:\d{4}年)?\d{1,2}月\d{1,2}[日号]?/g,' ')
+            .replace(/(?:[01]?\d|2[0-3]):[0-5]\d|[子丑寅卯辰巳午未申酉戌亥]时(?:[初一二三四]刻|半)?/g,' ')
+            .replace(/(?:零下\s*)?[+-]?\d{1,2}(?:\.\d+)?\s*(?:℃|°\s*c|摄氏度)/gi,' ')
+            .replace(/(?:天气|气温|温度|时间|时刻|日期)\s*[:：]?|晴朗?|阴天?|多云|雷阵雨|阵雨|下雨|下雪|雨|雪|雾/g,' ').trim().replace(/^[·,，:：\s]+|[·,，:：\s]+$/g,'');
+        if(part&&/[\p{L}\u4e00-\u9fff]/u.test(part)&&!/^(?:NOW|当前|现在|今日|今天|春|夏|秋|冬)$/i.test(part))return part.toLowerCase().replace(/\s+/g,'');
+    }
+    return null;
+}
+function structuredLocations(text) {
+    const clean=sceneText(text),found=[];
+    for(const match of clean.matchAll(/(?:^|\n|>)\s*(?:日期\s*[:：]\s*)?(?:NOW|场景|地点|位置)\s*[|｜:：]\s*([^\n]*)/gim)) {const place=statusLocation(match[1]);if(place)found.push(place);}
+    return found;
+}
+function sameStructuredPlace(a,b) {
+    if(!a||!b)return false;if(a===b||a.includes(b)||b.includes(a))return true;
+    const left=a.split(/[·\/＞>—–-]/).filter(Boolean),right=b.split(/[·\/＞>—–-]/).filter(Boolean);
+    return left.length>1&&right.length>1&&left[0]===right[0];
+}
+function openingSceneChanged(opening,text) {
+    for(const part of sceneParts(text)) {
+        if(OPENING_STRONG_SCENE_CHANGE.test(part))return true;
+        if(/^(?:另一边|另一处)\s*$/i.test(part.trim()))return true;
+        const move=part.match(/(?:离开|从).{0,32}?(?:前往|去往|抵达|到达|来到|返回|回到)\s*([^，,。！？!?；;]{1,24})/i)
+            || part.match(/(?:前往|去往|迁往|搬到|抵达(?!时间|时刻|阶段)|到达(?!时间|时刻|阶段))\s*([^，,。！？!?；;]{1,24})/i);
+        if(move&&!OPENING_LOCAL_DESTINATION.test(move[1]))return true;
+    }
+    const before=structuredLocations(opening),after=structuredLocations(text);
+    return !!before.length&&!!after.length&&!sameStructuredPlace(before.at(-1),after.at(-1));
+}
+function explicitDateIn(text) {
+    let date=null;
+    for(const part of sceneParts(text)){const fiction=fictionalDate(part),ordinary=!fiction?parseOrdinaryDate(part,null,true):null;if(fiction?.date||ordinary)date=fiction?.date||ordinary;}
+    return date;
+}
+function openingMemoryCycleCalibration(messages,memoryScene,dateCalibration) {
+    if(!dateCalibration||dateCalibration.kind!=='memory'||dateCalibration.index!==0||!validDate(dateCalibration.temporaryDate)||!validDate(dateCalibration.actualDate))return dateCalibration;
+    const opening=messages?.[0];
+    if(!opening||opening.is_user||opening.is_system||typeof opening.mes!=='string'||sceneParts(opening.mes).some(part=>hasExplicitDatePart(part)||monthClue(part)?.day))return dateCalibration;
+    const openingMemory=memoryScene?.index===0?memoryScene:memoryScene?.dateHistory?.index===0?memoryScene.dateHistory:memoryScene?.dateOrigin?.index===0?memoryScene.dateOrigin:null;
+    if(!openingMemory)return dateCalibration;
+    let user=-1;for(let i=1;i<(messages?.length||0);i++)if(messages[i]?.is_user&&!messages[i]?.is_system){user=i;break;}
+    if(user<0)return dateCalibration;
+    const span=[];
+    for(let i=user;i<messages.length;i++) {
+        const message=messages[i];if(!message||message.is_system||message.extra?.bbs_omit||typeof message.mes!=='string')continue;
+        if(i>user&&message.is_user)break;
+        span.push(message.mes);
+        if(message.is_user) {if(explicitDateIn(message.mes))return dateCalibration;continue;}
+        const actualDate=explicitDateIn(message.mes);if(!actualDate)continue;
+        const joined=span.join('\n'),crossed=sceneParts(joined).some(part=>rangeEndDate(part,dateCalibration.actualDate)!==dateCalibration.actualDate);
+        if(openingProgressIn(joined)||openingSceneChanged(opening.mes,joined)||crossed)return dateCalibration;
+        if(actualDate===dateCalibration.actualDate)return dateCalibration;
+        return {temporaryDate:dateCalibration.temporaryDate,actualDate,index:i,kind:'opening-memory-correction'};
+    }
+    return dateCalibration;
+}
 export function deriveTimeline(messages, calibration = null, anchorSource = 'manual', manualLock = null, anchorValidated = false, memoryScene = null, names = {}, messageDates = null, options = {}) {
     let state={date:null,fiction:null,label:null}, year=null, storyTime=null, source='none', anchorEra=null, lastStoryTimeAdvance=-1, dateCalibration=null; const events=[];
     const anchored = calibration && Number.isInteger(calibration.index) && calibration.index>=0 && calibration.index<=messages.length && validDate(calibration.date) && (anchorValidated || calibration.prefix === messagesHash(messages.slice(0, calibration.index)));
@@ -538,7 +605,58 @@ export function deriveTimeline(messages, calibration = null, anchorSource = 'man
     const storyYear=state.fiction ? null : (dateEstimated&&!state.yearKnown ? null : (state.date?.slice(0,4) || year));
     const output={storyDate:state.date, storyYear, storyEraYear:state.fiction ? String(state.fiction.y).padStart(4,'0') : null, storyEraName:state.fiction?.era || anchorEra || null, storyEraSeason:state.fiction?.season || null, lastStoryTimeAdvance, storyTime, storyDateLabel:state.label, dateSource:state.date ? source : 'none', dateEstimated, dateYearKnown:!dateEstimated || !!state.yearKnown || !!state.fiction, events:[...new Map(events.map(e=>[e.id,e])).values()], ...(messageDates?{messageDateEstimated,messageDateEra}:{})};
     Object.defineProperty(output,'dateCalibration',{value:dateCalibration,enumerable:false});
+    Object.defineProperty(output,'cycleDateCalibration',{value:openingMemoryCycleCalibration(messages,memoryScene,dateCalibration),enumerable:false});
     return output;
+}
+
+const SMART_DATE_BLOCKED=/(?:生日|纪念日|周年|出生|预产期|截止|到期|期限|回忆|回想|想起|曾经|当年|往事|计划|打算|将来|未来|预计|预期|梦里|梦中|梦境|梦见|梦到|做梦|示例|例如|假设|假如|如果)/i;
+const SMART_RELATIVE_DATE=/(?:今天|今日|当日|当天|次日|翌日|第二天|the next day|the following day|[\d一二两三四五六七八九十半]+\s*(?:天|日|周|星期|个月|月)(?:后|过去了|过去)|\b\d+\s+(?:days?|weeks?|months?)\s+(?:later|passed)\b)/i;
+/** Compact local evidence from the already-authorized round; never returns source prose. */
+export function smartDateEvidence(messages) {
+    const accepted=[];let kind='none',value=null;
+    for(const message of Array.isArray(messages)?messages:[]) {
+        if(!message || message.is_system || typeof message.mes!=='string')continue;
+        for(const sentence of sceneText(message.mes).split(/[。！？!?\n；;]+/)) {
+            if(!sentence.trim()||SMART_DATE_BLOCKED.test(sentence))continue;
+            for(const part of sceneParts(sentence)) {
+                const fiction=fictionalDate(part),ordinary=!fiction?parseOrdinaryDate(part,null,true):null;
+                if(fiction?.date||ordinary){kind='exact';value=fiction?.date||ordinary;accepted.push(part);continue;}
+                if(SMART_RELATIVE_DATE.test(part)){kind='relative';value=(part.match(SMART_RELATIVE_DATE)?.[0]||'relative').trim().slice(0,32);accepted.push(part);continue;}
+                const month=monthClue(part);
+                if(month){kind='month_day';value=`${String(month.month).padStart(2,'0')}${month.day?`-${String(month.day).padStart(2,'0')}`:''}`;accepted.push(part);continue;}
+                const season=seasonWordFrom(part);
+                if(season){kind='season';value=season.word.slice(0,8);accepted.push(part);}
+            }
+        }
+    }
+    const date=accepted.length?deriveTimeline([{mes:accepted.join('。'),is_user:false}]).storyDate:null;
+    return {kind,value,date:validDate(date)?date:null};
+}
+
+/** Selected greeting reduced to bounded time fields only; never returns prose or inferred fill coordinates. */
+export function openingTimeConstraint(message) {
+    if(!message || message.is_user || message.is_system || typeof message.mes!=='string')return null;
+    const items=[],parts=[];
+    for(const sentence of sceneText(message.mes).split(/[。！？!?\n；;]+/)) {
+        if(!sentence.trim()||SMART_DATE_BLOCKED.test(sentence))continue;
+        for(const part of partsOfClean(sentence)){items.push({part,context:sentence});parts.push(part);}
+    }
+    for(const part of parts) {
+        const fiction=fictionalDate(part);
+        if(fiction?.date)return {kind:'exact',calendar:'fictional',era:fiction.era.slice(0,8),year:fiction.y,month:+fiction.date.slice(5,7),day:+fiction.date.slice(8,10)};
+        const ordinary=!fiction?parseOrdinaryDate(part,null,true):null;
+        if(ordinary)return {kind:'exact',calendar:'ordinary',date:ordinary};
+    }
+    const clues=clueParts(items);
+    if(clues.era&&clues.eraYear)return {kind:'era',era:clues.era.slice(0,8),year:clues.eraYear,
+        ...(clues.month?{month:clues.month}:{}),...(clues.day?{day:clues.day}:{}),...(clues.season?{season:clues.season}: {})};
+    if(clues.gregorianYear)return {kind:'year',year:clues.gregorianYear,
+        ...(clues.month?{month:clues.month}:{}),...(clues.day?{day:clues.day}:{}),...(clues.season?{season:clues.season}: {})};
+    const evidence=smartDateEvidence([message]);
+    if(evidence.kind==='month_day') {const [month,day]=String(evidence.value||'').split('-').map(Number);return {kind:'month_day',month,...(day?{day}:{})};}
+    if(evidence.kind==='season')return {kind:'season',season:evidence.value};
+    if(evidence.kind==='relative')return {kind:'relative',value:evidence.value};
+    return null;
 }
 
 // Smart suggestions are accepted only when the current chat independently proves both owner and date.
@@ -552,5 +670,6 @@ export function deriveTimelineWithMessageDates(messages, calibration = null, anc
     const messageDates=Array(messages.length).fill(null);
     const result=deriveTimeline(messages,calibration,anchorSource,manualLock,anchorValidated,memoryScene,names,messageDates,options),output={...result,messageDates};
     Object.defineProperty(output,'dateCalibration',{value:result.dateCalibration,enumerable:false});
+    Object.defineProperty(output,'cycleDateCalibration',{value:result.cycleDateCalibration,enumerable:false});
     return output;
 }

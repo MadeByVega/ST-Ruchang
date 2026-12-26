@@ -289,6 +289,14 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 .rc-root .rc-smart-source-tabs .rc-btn { flex: 1 1 0; min-width: 0; }
 .rc-smart-source-hint { margin-top: -2px; }
 .rc-custom-manager { display: flex; flex-direction: column; gap: 6px; }
+.rc-smart-recent { margin-top: 2px; background: none; }
+.rc-root .rc-smart-recent > summary { padding: 5px 0; font-weight: 500; }
+.rc-smart-recent-body { display: flex; flex-direction: column; gap: 4px; padding: 2px 0 0; }
+.rc-smart-result-row { display: grid; grid-template-columns: minmax(72px, auto) auto minmax(0, 1fr); gap: 6px 10px; align-items: baseline; font-size: 0.9em; }
+.rc-smart-result-k { color: var(--rc-fg); }
+.rc-smart-result-s { color: var(--rc-muted); white-space: nowrap; }
+.rc-smart-result-v { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 380px) { .rc-smart-result-row { grid-template-columns: minmax(64px, auto) 1fr; } .rc-smart-result-v { grid-column: 1 / -1; padding-left: 4px; } }
 /* 各项“告诉角色X”：开关在上，开着时下面选怎么说；日期、天候、纪念日同一写法 */
 .rc-tell-block { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid var(--rc-line); }
 .rc-story .rc-date-tell { padding-top: 6px; }
@@ -995,14 +1003,29 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 .rc-root .rc-hint.rc-preg-when, .rc-root .rc-hint.rc-preg-god { display: block; white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
 .rc-root .rc-hint.rc-preg-god { opacity: 0.75; }
 .rc-root .rc-hint.rc-ity-warn { display: block; white-space: normal; }
-/* 0.1.41 新手引导：一屏一列，窄屏也不横向溢出；周期细节收在折叠里 */
-.rc-root .rc-ob-feats { display: flex; flex-direction: column; gap: 6px; min-width: 0; margin: 6px 0; }
-.rc-root .rc-ob-sub { display: flex; flex-direction: column; gap: 4px; padding-left: 1.2em; }
+/* 新手引导：沿用主题的一列布局，主开关左齐；子项统一缩进一个开关宽。 */
+.rc-root .rc-onboard { width: min(100%, 560px); max-width: 560px; margin-inline: auto; padding: 16px 14px calc(16px + env(safe-area-inset-bottom)); gap: 8px; overflow-x: hidden; overflow-y: auto; }
+.rc-ob-slot .rc-sheet.rc-onboard, .rc-popup > .rc-sheet.rc-onboard { max-height: min(86vh, 86dvh); overflow-y: auto; overscroll-behavior: contain; }
+.rc-root .rc-ob-feats { display: flex; flex-direction: column; gap: 8px; min-width: 0; margin: 4px 0; }
+.rc-root .rc-onboard .rc-switch { width: fit-content; max-width: 100%; min-width: 0; padding: 2px 0; }
+.rc-root .rc-onboard .rc-switch-text { min-width: 0; overflow-wrap: anywhere; }
+.rc-root .rc-ob-sub, .rc-root .rc-ob-cycle { min-width: 0; margin: 0; padding: 0 0 0 44px; }
 .rc-root .rc-ob-sub[hidden], .rc-root .rc-ob-cycle[hidden] { display: none; }
-.rc-root .rc-ob-cycle { display: flex; flex-direction: column; gap: 6px; padding-left: 1.2em; min-width: 0; }
-.rc-root .rc-onboard .rc-hint { white-space: normal; overflow-wrap: anywhere; }
-.rc-root .rc-ob-smart { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; margin: 4px 0; }
-.rc-root .rc-ob-actions { flex-wrap: wrap; gap: 6px; }
+.rc-root .rc-ob-bdays { display: grid; grid-template-columns: repeat(2, minmax(0, max-content)); gap: 4px 16px; align-items: start; }
+.rc-root .rc-ob-cycle { display: flex; flex-direction: column; gap: 8px; border: 0; }
+.rc-root .rc-ob-details { margin: 0; border: 0; background: none; }
+.rc-root .rc-ob-details > summary { width: fit-content; max-width: 100%; padding: 2px 0; color: var(--rc-accent); font-weight: 400; overflow-wrap: anywhere; }
+.rc-root .rc-ob-details > summary::before { content: none; }
+.rc-root .rc-ob-details > .rc-fold-body { padding: 6px 0 0; }
+.rc-root .rc-onboard .rc-hint { white-space: normal; overflow-wrap: anywhere; line-height: 1.4; }
+.rc-root .rc-ob-tell { display: block; margin-top: 2px; }
+.rc-root .rc-ob-smart { display: flex; flex-flow: row wrap; align-items: baseline; gap: 4px 8px; margin: 2px 0; }
+.rc-root .rc-ob-smart .rc-link { padding-left: 0; padding-right: 0; }
+.rc-root .rc-ob-actions { flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+@media (max-width: 380px) {
+    .rc-root .rc-ob-bdays { grid-template-columns: minmax(0, 1fr); }
+    .rc-root .rc-ob-actions > .rc-btn { flex: 1 1 auto; }
+}
 
 /* 0.1.41-beta.2 一行收起的设置：只留右边一个箭头；值不带底色（以前“会告诉”后面那条灰条）；
    各卡里收起的标题（如“阶段与反应”）和其他标题同级同色 */

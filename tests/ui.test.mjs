@@ -260,7 +260,7 @@ test('onboarding needs no story date; older host only marks done; skip writes no
     assert.equal(overlays(doc).length, 0);
 
     const t2 = setupReal(null, withSetup);
-    byText(obCard(t2.doc), '跳过，使用默认值').dispatch('click');
+    byText(obCard(t2.doc), '跳过').dispatch('click');
     await tick();
     assert.deepEqual(t2.api.calls, [['updateSettings', { onboardingDone: true }]]);
     assert.equal(obCard(t2.doc), null);
@@ -748,8 +748,8 @@ test('settings: module toggles, preview, smart recognition one switch writes bot
     const sel = ov.findAll(n => n.tagName === 'SELECT').at(-1);
     assert.deepEqual(sel.children.map(o => o.value), ['', 'p1']);
     for (const gone of ['识别一次', '确认发送']) assert.equal(byText(ov, gone), undefined, gone);
-    assert.doesNotMatch(ov.textContent, /计费|收费|最近 4 条|读取范围|仅在你确认后/);
-    assert.match(ov.textContent, /可选。每次角色回复后，会把本轮对话发给所选模型，用于识别日期、天气和亲密记录。每次请求可能产生费用。/);
+    assert.doesNotMatch(ov.textContent, /收费|最近 4 条|读取范围|仅在你确认后/);
+    assert.match(ov.textContent, /每次回复后发送本轮对话给所选模型，首次可参考开场时间线索。可能计费。/);
     assert.ok(!api.calls.some(c => c[0] === 'recognizeOnce'), 'the page never calls the model itself');
     const sm2 = ov.findAll(n => n.tagName === 'LABEL' && n.textContent === '允许智能识别（副 API）')[0].findAll(n => n.tagName === 'INPUT')[0];
     sm2.checked = false; sm2.dispatch('change');
@@ -1669,7 +1669,7 @@ const promptBox = (doc, key = '') => overlays(doc)[0].findAll(n => hasCls(n, 'rc
 const tplArea = d => d.findAll(n => n.tagName === 'TEXTAREA');
 const typeTpl = (d, text) => pick(tplArea(d)[0], text, 'input');
 // 设置页“高级设置”按需展开（日期模板与故障排查都在里面）
-const ADV_TITLE = '故障排查（发送内容核对、智能识别状态）';
+const ADV_TITLE = '故障排查（发送内容核对）';
 function openAdvanced(doc) {
     const s = overlays(doc)[0].findAll(n => n.tagName === 'SUMMARY' && n.textContent === ADV_TITLE)[0];
     assert.ok(s, 'advanced fold exists');
@@ -2071,12 +2071,12 @@ test('current profile: weather merges people at the same place with the same wea
     t2.ui.destroy();
 });
 
-test('ui.js imports cycle.js, smart.js and weather-context.js with the 0.1.41-beta.7 cache key', async () => {
+test('ui.js imports cycle.js, smart.js and weather-context.js with the 0.1.41-beta.8 cache key', async () => {
     const { readFile } = await import('node:fs/promises');
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
-    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.41-beta\.7'/);
-    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.41-beta\.7'/);
-    assert.match(src, /from '\.\/smart\.js\?v=0\.1\.41-beta\.7'/);
+    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.41-beta\.8'/);
+    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.41-beta\.8'/);
+    assert.match(src, /from '\.\/smart\.js\?v=0\.1\.41-beta\.8'/);
     assert.doesNotMatch(src, /\?v=0\.1\.(?:[6-9]|1[0123456])'/);
 });
 
@@ -2269,15 +2269,14 @@ test('smart recognition: one plain line beside the switch explains one-turn send
     const { doc, ui } = setup(s => { s.settings.onboardingDone = true; });
     ui.open('settings');
     const t = overlays(doc)[0].textContent;
-    assert.match(t, /允许智能识别（副 API）可选。每次角色回复后，会把本轮对话发给所选模型/);
-    assert.match(t, /每次请求可能产生费用/);
+    assert.match(t, /允许智能识别（副 API）每次回复后发送本轮对话给所选模型，首次可参考开场时间线索。可能计费。/);
     assert.doesNotMatch(t, /读取范围|最近 4 条|手动点|识别一次”|6000/);
     ui.destroy();
 });
 test('smart recognition legacy weatherAuto flag is irrelevant to the page', () => {
     const disabled = setup(s => { s.settings.onboardingDone = true; s.settings.weatherAuto = false; });
     disabled.ui.open('settings');
-    assert.match(overlays(disabled.doc)[0].textContent, /每次角色回复后，会把本轮对话发给所选模型，用于识别日期、天气和亲密记录。每次请求可能产生费用。/);
+    assert.match(overlays(disabled.doc)[0].textContent, /每次回复后发送本轮对话给所选模型，首次可参考开场时间线索。可能计费。/);
     disabled.ui.destroy();
 });
 
@@ -2731,7 +2730,7 @@ test('hasUnsavedWork: prompt template draft, custom connection draft, onboarding
     typeIn(obInput(ob, '周期(天)'), 28);
     assert.equal(env.ui.hasUnsavedWork(), false, 'typed back to the original value');
     const obSwitch = label => ob.findAll(n => n.tagName === 'LABEL' && n.textContent.startsWith(label))[0].findAll(n => n.tagName === 'INPUT')[0];
-    for (const label of ['天气与温度', '纪念日与生日', '读取角色卡生日', '读取我的人设生日', '亲密记录']) {
+    for (const label of ['天气与温度', '纪念日与生日', '读取角色卡生日', '读取我的人设生日', '亲密记录', '读取记忆插件']) {
         const input = obSwitch(label), initial = input.checked;
         input.checked = !initial; input.dispatch('change');
         assert.equal(env.ui.hasUnsavedWork(), true, `${label} feature draft`);
@@ -2751,7 +2750,7 @@ test('hasUnsavedWork: prompt template draft, custom connection draft, onboarding
     const intimacy = skipOb.findAll(n => n.tagName === 'LABEL' && n.textContent.startsWith('亲密记录'))[0].findAll(n => n.tagName === 'INPUT')[0];
     intimacy.checked = !intimacy.checked; intimacy.dispatch('change');
     assert.equal(env.ui.hasUnsavedWork(), true, 'feature draft before skip');
-    byText(skipOb, '跳过，使用默认值').dispatch('click');
+    byText(skipOb, '跳过').dispatch('click');
     await tick(); await tick();
     assert.equal(env.ui.hasUnsavedWork(), false, 'onboarding skip discards the feature draft');
     env.ui.destroy();
@@ -4105,7 +4104,7 @@ test('weather settings live at the bottom of the calendar weather card: 地区�
     ui.open('settings');
     ov = overlays(doc)[0];
     // 智能识别只一句说明；独立接口仍说明密钥保存位置
-    assert.match(ov.textContent, /每次角色回复后，会把本轮对话发给所选模型，用于识别日期、天气和亲密记录。每次请求可能产生费用。/);
+    assert.match(ov.textContent, /每次回复后发送本轮对话给所选模型，首次可参考开场时间线索。可能计费。/);
     assert.doesNotMatch(ov.textContent, /可能收费/);
     browseSmartSource(ov, '独立 API');
     ov = overlays(doc)[0];
@@ -7430,25 +7429,25 @@ test('0.1.33 settings has no shortcut buttons and no back link', () => {
 
 // ---------- 0.1.27：开场未写明日子不露出戏标签；更新日志随插件内置 ----------
 test('0.1.27 an opening without a written day reads like the story: no 推算 or internal year in the bar, calendar and weather head', () => {
-    const t = setup(s => { s.settings.onboardingDone = true; s.storyDate = '2000-05-12'; s.dateEstimated = true; s.dateYearKnown = false; s.storyDateLabel = '暮春·5月某日'; s.dateMode = 'auto'; s.dateSource = 'auto'; });
+    const t = setup(s => { s.settings.onboardingDone = true; s.storyDate = '2000-05-12'; s.dateEstimated = true; s.dateYearKnown = false; s.storyDateLabel = '暮春·5月12日'; s.dateMode = 'auto'; s.dateSource = 'auto'; });
     const barText = t.form.children[0].textContent;
-    assert.match(barText, /暮春·5月某日/);
-    assert.doesNotMatch(barText, /推算|自动补全|模拟|2000|5月12日/);
+    assert.match(barText, /暮春·5月12日/);
+    assert.doesNotMatch(barText, /推算|自动补全|模拟|2000|周[一二三四五六日]/, 'estimated date shows no virtual year or weekday');
     t.ui.open('calendar');
     const ov = overlays(t.doc)[0];
     assert.doesNotMatch(ov.textContent, /推算|自动补全|模拟|2000/);
-    assert.match(ov.textContent, /暮春·5月某日/);
+    assert.match(ov.textContent, /暮春·5月12日/);
     assert.ok(ov.findAll(n => n.tagName === 'B' && n.textContent === '5月').length, 'month header without a marker');
     t.ui.destroy();
-    const era = setup(s => { s.settings.onboardingDone = true; s.storyDate = '1037-05-08'; s.dateEstimated = true; s.dateYearKnown = true; s.storyDateLabel = '乙元一〇三七年暮春·五月某日'; });
-    assert.match(era.form.children[0].textContent, /暮春·五月某日/);
+    const era = setup(s => { s.settings.onboardingDone = true; s.storyDate = '1037-05-08'; s.dateEstimated = true; s.dateYearKnown = true; s.storyDateLabel = '乙元一〇三七年暮春·五月8日'; });
+    assert.match(era.form.children[0].textContent, /暮春·五月8日/);
     assert.doesNotMatch(era.form.children[0].textContent, /推算|乙元/, 'bar stays compact: no era year');
     era.ui.destroy();
 });
 
 test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newest first, plain words only', async () => {
     const { CHANGELOG } = await import('../ui.js');
-    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.41-beta.7', '0.1.41-beta.6', '0.1.41-beta.5', '0.1.41-beta.4', '0.1.41-beta.3', '0.1.41-beta.2', '0.1.41-beta.1', '0.1.40', '0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
+    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.41-beta.8', '0.1.41-beta.7', '0.1.41-beta.6', '0.1.41-beta.5', '0.1.41-beta.4', '0.1.41-beta.3', '0.1.41-beta.2', '0.1.41-beta.1', '0.1.40', '0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
     const all = CHANGELOG.flatMap(x => x[1]).join('');
     // 不含私人信息或技术细节：路径、邮箱、网址、账号句柄、模型名
     assert.doesNotMatch(all, /[A-Za-z]:[\\/]|\/(?:home|Users)\/|@[\w-]+\.\w|https?:\/\/|\bwww\.|@\w{2,}|模型|Claude|GPT|聊天记录/);
@@ -7470,37 +7469,40 @@ test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newe
     fold.open = true; fold.dispatch('toggle');
     ov = overlays(t.doc)[0];
     const logs = ov.findAll(n => hasCls(n, 'rc-log'));
-    assert.deepEqual(logs.map(n => n.attributes['data-version']), ['0.1.41-beta.7', '0.1.41-beta.6', '0.1.41-beta.5', '0.1.41-beta.4', '0.1.41-beta.3', '0.1.41-beta.2', '0.1.41-beta.1', '0.1.40', '0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
-    assert.match(logs[0].textContent, /普通时长被误认成年号/);
-    assert.match(logs[0].textContent, /首次确定日期时延续原有周期进度/);
-    assert.match(logs[0].textContent, /楼层和室内场所/);
-    assert.match(logs[1].textContent, /酒馆 API 与独立 API 分开展示/);
-    assert.match(logs[1].textContent, /人设生日支持手选月日/);
-    assert.match(logs[1].textContent, /地区名称不显示/);
-    assert.match(logs[2].textContent, /周期只保留规律和不规律/);
-    assert.match(logs[2].textContent, /更新日志旁显示当前版本/);
-    assert.match(logs[3].textContent, /查看判定/);
-    assert.match(logs[3].textContent, /测试连接/);
-    assert.match(logs[4].textContent, /梦境计入亲密记录/);
-    assert.match(logs[4].textContent, /被窝/);
-    assert.match(logs[5].textContent, /补充识别词/);
-    assert.match(logs[5].textContent, /当成省份/);
-    assert.match(logs[6].textContent, /亲密记录/);
-    assert.match(logs[6].textContent, /上帝视角/);
-    assert.match(logs[7].textContent, /对白/);
-    assert.match(logs[8].textContent, /怎么算/);
-    assert.match(logs[9].textContent, /避孕措施/);
-    assert.match(logs[10].textContent, /副 API/);
-    assert.match(logs[11].textContent, /会告诉/);
-    assert.match(logs[12].textContent, /同一轮/);
-    assert.match(logs[13].textContent, /有过亲密/);
-    assert.match(logs[14].textContent, /验孕棒/);
-    assert.match(logs[15].textContent, /我的默认/);
-    assert.match(logs[16].textContent, /雨停/);
-    assert.match(logs[17].textContent, /阴天的写法/);
-    assert.match(logs[18].textContent, /晴雨保持稳定/);
-    assert.match(logs[19].textContent, /室内外温度/);
-    assert.match(logs[20].textContent, /孕几个月（几周几天）/);
+    assert.deepEqual(logs.map(n => n.attributes['data-version']), ['0.1.41-beta.8', '0.1.41-beta.7', '0.1.41-beta.6', '0.1.41-beta.5', '0.1.41-beta.4', '0.1.41-beta.3', '0.1.41-beta.2', '0.1.41-beta.1', '0.1.40', '0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
+    assert.match(logs[0].textContent, /开场缺日期时直接显示月日/);
+    assert.match(logs[0].textContent, /最近识别可分项查看/);
+    assert.match(logs[0].textContent, /新手引导重新排版/);
+    assert.match(logs[1].textContent, /普通时长被误认成年号/);
+    assert.match(logs[1].textContent, /首次确定日期时延续原有周期进度/);
+    assert.match(logs[1].textContent, /楼层和室内场所/);
+    assert.match(logs[2].textContent, /酒馆 API 与独立 API 分开展示/);
+    assert.match(logs[2].textContent, /人设生日支持手选月日/);
+    assert.match(logs[2].textContent, /地区名称不显示/);
+    assert.match(logs[3].textContent, /周期只保留规律和不规律/);
+    assert.match(logs[3].textContent, /更新日志旁显示当前版本/);
+    assert.match(logs[4].textContent, /查看判定/);
+    assert.match(logs[4].textContent, /测试连接/);
+    assert.match(logs[5].textContent, /梦境计入亲密记录/);
+    assert.match(logs[5].textContent, /被窝/);
+    assert.match(logs[6].textContent, /补充识别词/);
+    assert.match(logs[6].textContent, /当成省份/);
+    assert.match(logs[7].textContent, /亲密记录/);
+    assert.match(logs[7].textContent, /上帝视角/);
+    assert.match(logs[8].textContent, /对白/);
+    assert.match(logs[9].textContent, /怎么算/);
+    assert.match(logs[10].textContent, /避孕措施/);
+    assert.match(logs[11].textContent, /副 API/);
+    assert.match(logs[12].textContent, /会告诉/);
+    assert.match(logs[13].textContent, /同一轮/);
+    assert.match(logs[14].textContent, /有过亲密/);
+    assert.match(logs[15].textContent, /验孕棒/);
+    assert.match(logs[16].textContent, /我的默认/);
+    assert.match(logs[17].textContent, /雨停/);
+    assert.match(logs[18].textContent, /阴天的写法/);
+    assert.match(logs[19].textContent, /晴雨保持稳定/);
+    assert.match(logs[20].textContent, /室内外温度/);
+    assert.match(logs[21].textContent, /孕几个月（几周几天）/);
     const css = await (await import('node:fs/promises')).readFile(new URL('../style.css', import.meta.url), 'utf8');
     assert.match(/\.rc-log-list li\s*\{([^}]*)\}/.exec(css)?.[1] || '', /overflow-wrap:\s*anywhere/, 'wraps on narrow screens');
     t.ui.destroy();
@@ -7862,68 +7864,94 @@ test('persona birthday status opens an inline month/day override without togglin
 test('0.1.41 onboarding: one screen of feature switches with current values; cycle details folded; nothing written until 保存并开始; only changes saved', async () => {
     const { doc, api } = setupReal(s => { s.storyDate = null; s.settings.weatherEnabled = true; }, withSetup);
     const ob = obCard(doc);
-    for (const t of ['天气与温度', '纪念日与生日', '读取角色卡生日', '读取我的人设生日', '启用周期', '允许怀孕', '亲密记录'])
+    for (const t of ['天气与温度', '纪念日与生日', '读取角色卡生日', '读取我的人设生日', '启用周期', '允许怀孕', '亲密记录', '读取记忆插件'])
         assert.ok(ob.findAll(n => n.tagName === 'LABEL' && n.textContent.startsWith(t))[0], t);
-    for (const t of ['天气与温度', '纪念日与生日', '读取角色卡生日', '读取我的人设生日', '亲密记录']) assert.equal(obInput(ob, t), undefined, 'switch, not a number box');
+    for (const t of ['天气与温度', '纪念日与生日', '读取角色卡生日', '读取我的人设生日', '亲密记录', '读取记忆插件']) assert.equal(obInput(ob, t), undefined, 'switch, not a number box');
     const sw = t => ob.findAll(n => n.tagName === 'LABEL' && n.textContent.startsWith(t))[0].findAll(n => n.tagName === 'INPUT')[0];
     assert.equal(sw('读取角色卡生日').checked, true); assert.equal(sw('亲密记录').checked, true);
-    assert.match(ob.textContent, /只记哪天、有没有明写措施，不另存正文；跟着酒馆的聊天存档保存/);
+    assert.equal(sw('读取记忆插件').checked, false, 'memory reading defaults off');
+    assert.match(ob.textContent, /按剧情记日期、天气、纪念日和周期。默认本地识别，不额外调用模型；以后都能在各页改。/);
+    assert.match(ob.textContent, /只记日期和是否明写措施，随聊天存档保存。/);
+    assert.match(ob.textContent, /装了记录场景的记忆插件再开，只读本地。/);
+    assert.match(ob.textContent, /是否告诉角色，在日历和周期页各区的“告诉角色”里设。/);
     assert.doesNotMatch(ob.textContent, /只在本机|都在本机/, 'never claims the records stay on this device');
-    assert.match(ob.textContent, /智能识别默认关闭。开启后，每次角色回复会把本轮对话发给所选模型，可能产生费用。/, 'smart recognition states scope, recipient and possible billing');
+    assert.match(ob.textContent, /智能识别：已关闭。开启后将本轮对话发给所选模型，可能计费。/, 'smart recognition states scope, recipient and possible billing');
     assert.doesNotMatch(ob.textContent, /调用次数不变|不一定会省钱|推荐|自己的额度|不花钱/);
     const det = ob.findAll(n => n.tagName === 'DETAILS' && hasCls(n, 'rc-ob-details'))[0];
     assert.ok(det && !det.open, 'cycle details folded by default');
+    assert.equal(det.children[0].textContent, '周期细节 ›');
     assert.ok(det.findAll(n => n.attributes['aria-label'] === '周期(天)').length, 'numbers live inside the fold');
     // 智能识别不在这里替你打开，只给入口
     assert.equal(ob.findAll(n => n.tagName === 'LABEL' && /智能识别/.test(n.textContent)).length, 0, 'no switch that would start paid calls');
-    assert.ok(byText(ob, '去设置智能识别'));
+    assert.ok(byText(ob, '去配置'));
+    assert.equal(byText(ob, '跳过，使用默认值'), undefined);
+    assert.equal(ob.findAll(n => hasCls(n, 'rc-ob-later')).length, 0, 'no orphan footer line');
     // 纪念日关掉时生日两项收起
     const sub = ob.querySelector('rc-ob-sub');
     const cal = sw('纪念日与生日'); cal.checked = false; cal.dispatch('change');
     assert.equal(sub.hidden, true);
     const ity = sw('亲密记录'); ity.checked = false; ity.dispatch('change');
+    const memory = sw('读取记忆插件'); memory.checked = true; memory.dispatch('change');
     assert.equal(api.calls.length, 0, 'toggling only fills the draft');
     byText(ob, '保存并开始').dispatch('click');
     await tick(); await tick();
     assert.equal(api.calls[0][0], 'setupDefaultCycle');
-    assert.deepEqual(api.calls[1], ['updateSettings', { calendarEnabled: false, intimacyRecord: false }], 'only the changed switches');
+    assert.deepEqual(api.calls[1], ['updateSettings', { calendarEnabled: false, intimacyRecord: false, readMemoryPlugins: true }], 'only the changed switches');
     assert.equal(api.calls.length, 2);
 });
 test('0.1.41 onboarding: smart recognition already on just says so; a re-view that skips writes nothing else and shows no entry hint', async () => {
     const toasts = [];
     globalThis.toastr = { info: t => toasts.push(t) };
     try {
-        const { doc, api } = setupReal(s => { s.settings.smartEnabled = true; s.settings.barEnabled = true; }, withSetup);
+        const { doc, api } = setupReal(s => { s.settings.smartEnabled = true; s.settings.smartAutoEnabled = true; s.settings.barEnabled = true; }, withSetup);
         let ob = obCard(doc);
-        assert.match(ob.textContent, /智能识别：已开启。每次角色回复后，会把本轮对话发给所选模型，可能产生费用。/);
+        assert.match(ob.textContent, /智能识别：已开启。本轮对话会发给所选模型，可能计费。/);
         assert.doesNotMatch(ob.textContent, /调用次数不变|不一定会省钱|推荐|自己的额度|不花钱/);
-        assert.equal(byText(ob, '去设置智能识别'), undefined);
+        assert.equal(byText(ob, '去配置'), undefined);
+        const partial = setupReal(s => { s.settings.smartEnabled = true; s.settings.smartAutoEnabled = false; }, withSetup);
+        assert.match(obCard(partial.doc).textContent, /智能识别：已关闭。开启后将本轮对话发给所选模型，可能计费。/, 'both smart switches are required for the enabled state');
+        assert.ok(byText(obCard(partial.doc), '去配置'));
+        partial.ui.destroy();
         byText(ob, '保存并开始').dispatch('click');
         await tick(); await tick();
         assert.equal(toasts.length, 1, 'one light hint after the first finish');
         assert.match(toasts[0], /细栏.*魔法棒.*扩展设置/);
         const t2 = setupReal(s => { s.settings.barEnabled = false; }, withSetup);
-        byText(obCard(t2.doc), '跳过，使用默认值').dispatch('click');
+        byText(obCard(t2.doc), '跳过').dispatch('click');
         await tick(); await tick();
         assert.deepEqual(t2.api.calls, [['updateSettings', { onboardingDone: true }]], 'skip keeps every setting');
         assert.doesNotMatch(toasts.at(-1), /细栏/, 'the hint names only visible entries');
         // 重看引导：从设置页点开，跳过不覆盖，也不再提示
-        const t3 = setupReal(s => { s.settings.onboardingDone = true; }, withSetup);
+        const t3 = setupReal(s => { s.settings.onboardingDone = true; s.settings.readMemoryPlugins = true; }, withSetup);
         t3.ui.open('settings');
         byText(overlays(t3.doc)[0], '重新看引导').dispatch('click');
         await tick(); await tick();
         const n = toasts.length;
-        byText(obCard(t3.doc), '跳过，使用默认值').dispatch('click');
+        const review = obCard(t3.doc);
+        const reviewMemory = review.findAll(x => x.tagName === 'LABEL' && x.textContent.startsWith('读取记忆插件'))[0].findAll(x => x.tagName === 'INPUT')[0];
+        assert.equal(reviewMemory.checked, true, 're-view follows the saved memory setting');
+        reviewMemory.checked = false; reviewMemory.dispatch('change');
+        byText(review, '跳过').dispatch('click');
         await tick(); await tick();
         assert.deepEqual(t3.api.calls.slice(-1), [['updateSettings', { onboardingDone: true }]]);
+        assert.equal(t3.api.raw.settings.readMemoryPlugins, true, 'skip does not apply re-view drafts');
         assert.equal(toasts.length, n, 'no hint on a re-view');
     } finally { delete globalThis.toastr; }
 });
 test('0.1.41 onboarding style: one narrow column, wraps and never forces horizontal scrolling', async () => {
     const css = await (await import('node:fs/promises')).readFile(new URL('../style.css', import.meta.url), 'utf8');
     const rule = sel => new RegExp(sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*\\{([^}]*)\\}').exec(css)?.[1] || '';
+    assert.equal(rule('.rc-root.rc-onboard'), '', 'the guide is a descendant sheet, not the rc-root itself');
+    assert.match(rule('.rc-root .rc-onboard'), /max-width:\s*560px/);
+    assert.match(rule('.rc-root .rc-onboard'), /padding:[^;]*safe-area-inset-bottom/);
+    assert.match(rule('.rc-root .rc-onboard'), /overflow-y:\s*auto/);
+    assert.match(rule('.rc-ob-slot .rc-sheet.rc-onboard, .rc-popup > .rc-sheet.rc-onboard'), /max-height:\s*min\(86vh, 86dvh\)/, 'inline and popup guides scroll');
     assert.match(rule('.rc-root .rc-ob-feats'), /flex-direction:\s*column/);
+    assert.match(rule('.rc-root .rc-ob-feats'), /gap:\s*8px/);
     assert.match(rule('.rc-root .rc-ob-feats'), /min-width:\s*0/);
+    assert.match(rule('.rc-root .rc-ob-sub, .rc-root .rc-ob-cycle'), /padding:\s*0 0 0 44px/, 'children share one-switch indent');
+    assert.match(rule('.rc-root .rc-ob-bdays'), /grid-template-columns:\s*repeat\(2/);
+    assert.match(rule('.rc-root .rc-ob-details'), /background:\s*none/);
     assert.match(rule('.rc-root .rc-onboard .rc-hint'), /white-space:\s*normal/);
     assert.match(rule('.rc-root .rc-ob-actions'), /flex-wrap:\s*wrap/);
 });
@@ -8104,8 +8132,8 @@ test('0.1.41-beta.3 settings: smart recognition is an open card; the diagnostics
     let ov = overlays(doc)[0];
     const smart = ov.findAll(n => hasCls(n, 'rc-smart'))[0];
     assert.ok(smart && !smart.closest('rc-fold'), 'not folded');
-    assert.match(smart.textContent, /发给所选模型.*可能产生费用/);
-    assert.ok(advancedFold(doc), 'diagnostics fold titled 故障排查（发送内容核对、智能识别状态）');
+    assert.match(smart.textContent, /发送本轮对话给所选模型.*可能计费/);
+    assert.ok(advancedFold(doc), 'diagnostics fold keeps only 发送内容核对');
     byText(ov, '恢复默认设置').dispatch('click');
     ov = overlays(doc)[0];
     assert.equal(api.calls.filter(c => c[0] === 'resetSettings').length, 0, 'the first tap only asks');
@@ -8204,7 +8232,7 @@ test('查看判定 expands in place next to 验孕棒; shows date, source, phase
     assert.match(ov().findAll(n => hasCls(n, 'rc-preg-judge'))[0].textContent, /记录亲密.*已关闭/);
 });
 
-test('故障排查 has latest 智能识别状态; smart recognition explains one turn with no range controls; 测试连接 ignores repeat clicks', async () => {
+test('最近识别 is separate from connection testing and 故障排查 keeps only sending checks', async () => {
     const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; s.settings.smartEnabled = true; s.settings.smartAutoEnabled = true; s.smartStatus = { kind: 'failed', reason: 'auth', error: 'HTTP 401 回显 sk-raw' }; });
     const d = deferred(); let tests = 0;
     api.testSmartConnection = () => { tests++; api.calls.push(['testSmartConnection']); return d.p; };
@@ -8213,10 +8241,17 @@ test('故障排查 has latest 智能识别状态; smart recognition explains one
     assert.equal(ov().findAll(n => n.attributes['aria-label'] === '读取范围').length, 0, 'no range selector');
     assert.equal(labelInput(ov(), '轮数'), undefined, 'no custom round draft');
     assert.doesNotMatch(ov().textContent, /最近 4 条|2000 字符|6000 字符|自定义轮数/);
-    assert.match(ov().textContent, /每次角色回复后，会把本轮对话发给所选模型/);
-    assert.match(ov().textContent, /每次请求可能产生费用/);
+    assert.match(ov().textContent, /每次回复后发送本轮对话给所选模型，首次可参考开场时间线索。可能计费。/);
     assert.ok(!api.calls.some(c => c[0] === 'updateSettings'), 'opening never rewrites');
     assert.match(ov().textContent, /会多发一次很短的请求，可能产生费用/);
+    const recent = () => ov().findAll(n => hasCls(n, 'rc-smart-recent'))[0];
+    assert.match(recent().children[0].textContent, /最近识别 · 当前聊天失败/);
+    recent().open = true; recent().dispatch('toggle');
+    assert.match(recent().textContent, /失败：鉴权失败（密钥或权限）/);
+    assert.doesNotMatch(recent().textContent, /HTTP 401|sk-raw/, 'recognition status never shows raw errors');
+    api.raw.smartStatus = null; ui.refresh();
+    assert.match(recent().children[0].textContent, /当前聊天尚无识别/);
+    api.raw.smartStatus = { kind: 'failed', reason: 'auth', error: 'HTTP 401 回显 sk-raw' }; ui.refresh();
     byText(ov(), '测试连接').dispatch('click');
     await tick();
     byText(ov(), '测试连接').dispatch('click');
@@ -8231,13 +8266,26 @@ test('故障排查 has latest 智能识别状态; smart recognition explains one
     await tick(); await tick();
     assert.match(ov().textContent, /连接失败：连不上（网络或跨域）/);
     assert.doesNotMatch(ov().textContent, /x\.example|sk-raw/, 'raw error text never shown');
+    assert.match(recent().textContent, /当前聊天失败/, 'connection test result does not replace recognition status');
     const adv = openAdvanced(doc);
     const heads = adv.findAll(n => hasCls(n, 'rc-adv-head')).map(n => n.textContent);
-    assert.deepEqual(heads, ['发送内容核对', '智能识别状态']);
-    const status = adv.findAll(n => hasCls(n, 'rc-smart-status'))[0];
-    assert.equal(status.textContent, '失败：鉴权失败（密钥或权限）', 'the real status as a safe category, not the test result or raw text');
-    api.raw.smartStatus = { kind: 'ok', intimacy: 'recorded', omitted: 1 }; ui.refresh();
-    assert.equal(overlays(doc)[0].findAll(n => hasCls(n, 'rc-smart-status'))[0].textContent, '成功 · 亲密：已记录 · 省略 1 轮');
+    assert.deepEqual(heads, ['发送内容核对']);
+    assert.equal(adv.findAll(n => hasCls(n, 'rc-smart-status')).length, 0, 'recognition status is not duplicated in diagnostics');
+    api.raw.smartStatus = { kind: 'ok', intimacy: 'recorded', truncated: true, rows: [
+        { key: 'date', value: '5月12日', status: 'updated' },
+        { key: 'region', value: '', status: 'absent' },
+        { key: 'weather', value: '多云', status: 'same' },
+        { key: 'outdoor', value: '18°', status: 'received' },
+        { key: 'indoor', value: '', status: 'locked' },
+        { key: 'events', value: '', status: 'disabled' },
+        { key: 'protection', value: '已说明', status: 'updated' },
+    ] }; ui.refresh();
+    const result = recent();
+    assert.match(result.children[0].textContent, /最近识别 · 当前聊天成功/);
+    for (const text of ['日期已更新5月12日', '地区未给出', '天气无变化多云', '室外温度已识别18°', '室内温度手动锁定', '纪念日未启用', '措施已更新已说明', '亲密已记录', '本轮内容过长，已截取后段识别。']) assert.match(result.textContent.replace(/\s/g, ''), new RegExp(text));
+    assert.doesNotMatch(result.textContent, /省略.*轮/);
+    result.dispatch('toggle');
+    assert.ok(overlays(doc)[0].contains(result), 'native toggle emitted for a rebuilt open details does not redraw');
 });
 
 test('0.1.41-beta.4 纪念日卡: the two birthday switches sit together on top, the records below a separator, then 告诉角色纪念日; short read status; derived birthdays noted as not sent; each birthday listed once', async () => {

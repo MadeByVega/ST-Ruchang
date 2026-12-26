@@ -66,14 +66,14 @@ test('只查本插件，重复版本不再提醒，失败静默且旧请求不�
 test('manifest 和模块使用同一版本 URL，旧安装目录保持不变',async()=>{
  const manifest=JSON.parse(await readFile(new URL('../manifest.json',import.meta.url),'utf8'));
  const source=await readFile(new URL('../index.js',import.meta.url),'utf8');
- assert.equal(manifest.version,'0.1.41-beta.7'); assert.equal(manifest.hooks.update,'onExtensionUpdate');
+ assert.equal(manifest.version,'0.1.41-beta.8'); assert.equal(manifest.hooks.update,'onExtensionUpdate');
  for(const [asset,expected] of [[manifest.js,'index.js'],[manifest.css,'style.css']]) {
   const base=new URL('https://example.test/scripts/extensions/third-party/ST-Ruchang/');
   const url=new URL(asset,base);
-  assert.equal(url.pathname,base.pathname+expected); assert.equal(url.search,'?v=0.1.41-beta.7');
+  assert.equal(url.pathname,base.pathname+expected); assert.equal(url.search,'?v=0.1.41-beta.8');
   assert.ok((await readFile(new URL('../'+expected,import.meta.url))).length>0);
  }
- for(const name of ['ui','cycle','timeline','storage','smart','custom-connections','pregnancy','date-prompt','update-reload','request-check','update-check','models','memory-source','cycle-schemes']) assert.ok(source.includes(`'./${name}.js?v=0.1.41-beta.7'`));
+ for(const name of ['ui','cycle','timeline','storage','smart','custom-connections','pregnancy','date-prompt','update-reload','request-check','update-check','models','memory-source','cycle-schemes']) assert.ok(source.includes(`'./${name}.js?v=0.1.41-beta.8'`));
 });
 
 test('剧情日模板始终保留事实，未启用或仅自己看不注入',async()=>{
@@ -137,7 +137,7 @@ test('酒馆适配：隔离聊天、剧情校准、智能接续及关闭清理',
   .replace("'/script.js'",`'data:text/javascript,export%20function%20isGenerating()%7Breturn%20false%7D'`)
   .replace("'/scripts/group-chats.js'",`'data:text/javascript,export%20const%20is_group_generating%3Dfalse'`)
   .replace(/'\.\/ui\.js\?v=[^']+'/,`'data:text/javascript,export%20function%20mountUI(api)%7BglobalThis.__ruchangApi%3Dapi%3Breturn%20%7Brefresh()%7B%7D%7D%7D'`);
- for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.41-beta.7'`,`'${new URL('../'+name+'?v=0.1.41-beta.7',import.meta.url).href}'`);
+ for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.41-beta.8'`,`'${new URL('../'+name+'?v=0.1.41-beta.8',import.meta.url).href}'`);
  await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
  const api=globalThis.__ruchangApi;
  assert.equal(api.getState().storyDate,'2026-01-01'); assert.equal(api.getState().dateSource,'auto');assert.equal(api.getState().dateMode,'auto');
@@ -192,9 +192,9 @@ test('酒馆适配：隔离聊天、剧情校准、智能接续及关闭清理',
  await assert.rejects(api.recognizeOnce()); api.updateSettings({smartEnabled:true}); await api.recognizeOnce();
  assert.equal(api.getState().storyDate,'2026-01-05'); assert.equal(api.getState().dateSource,'manual');
  a.chat.push({mes:'次日'}); handlers.received(); assert.equal(api.getState().storyDate,'2026-01-05');
- api.setDateMode('auto');assert.equal(api.getState().dateMode,'auto');assert.equal(api.getState().dateSource,'smart');assert.equal(api.getState().storyDate,'2026-01-11');
+ api.setDateMode('auto');assert.equal(api.getState().dateMode,'auto');assert.equal(api.getState().dateSource,'auto');assert.equal(api.getState().storyDate,'2030-02-04','smart date returned during a manual lock is not allowed to take over');
  assert.ok(api.getState().events.some(e=>e.title==='特别的一天'));
- api.updateSettings({smartEnabled:false}); assert.equal(api.getState().storyDate,'2026-01-11');
+ api.updateSettings({smartEnabled:false}); assert.equal(api.getState().storyDate,'2030-02-04');
  api.updateSettings({calendarEnabled:false}); const n=notices.length;
  a.chat.push({mes:'2026-01-12 初次见面',send_date:'event-1'}); handlers.received(); assert.equal(notices.length,n);
  const event=api.getState().events.find(e=>e.type==='first_meet');

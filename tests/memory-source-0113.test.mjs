@@ -21,6 +21,57 @@ test('柏宝书仅读取当前聊天有效角色楼，结束时间和玩家位�
   assert.equal(readMemoryScene(ctx([msg('正文')])),null);
  } finally {if(previous===undefined)delete globalThis.STBaiBaiBook;else globalThis.STBaiBaiBook=previous;}
 });
+test('柏宝书无页码时只用当前叶绑定补认多候选开场日期，不读叶子内容',()=>{
+ const previous=globalThis.STBaiBaiBook,exampleCtx=chat=>({chatId:'chat-example',chat,name1:'示例玩家',name2:'示例角色'});
+ try {
+  let floorSwipe,memory=Object.freeze({valid:true,id:'example-leaf-b',timeEnd:'2042-04-06'});
+  globalThis.STBaiBaiBook={apiVersion:1,getFloor:index=>({apiVersion:1,chat:{id:'chat-example',length:1},floor:index,role:'assistant',omitted:false,
+   ...(floorSwipe===undefined?{}:{swipe_id:floorSwipe}),memory})};
+  const leaf=Object.freeze({id:'example-leaf-b',swipe:1,delta:Object.freeze({date:'2099-12-31',summary:'示例叶摘要'}),text:'示例叶正文'});
+  const message={mes:'示例当前页',swipes:['示例旧页','示例当前页'],swipe_id:1,extra:{bbs_leaf:leaf}};
+  assert.deepEqual(readMemoryScene(exampleCtx([message])),{index:0,source:'柏宝书',text:'日期：2042-04-06'});
+  assert.equal(leaf.delta.date,'2099-12-31','leaf delta is binding evidence only');
+
+  memory={valid:true,id:'example-leaf-a',timeEnd:'2042-04-05'};
+  const first={mes:'示例第一页',swipes:['示例第一页','示例第二页'],swipe_id:0,
+   extra:{bbs_leaf:{id:'example-leaf-a',swipe:0,delta:{}}}};
+  assert.equal(readMemoryScene(exampleCtx([first])).text,'日期：2042-04-05','explicit selected index zero is valid, never inferred');
+
+  floorSwipe=1;memory={valid:true,id:'example-api-binding',timeEnd:'2042-04-07'};
+  const explicit={mes:'示例第二页',swipes:['示例第一页','示例第二页'],swipe_id:1,
+   extra:{bbs_leaf:{id:'different-leaf',swipe:0,delta:{}}}};
+  assert.equal(readMemoryScene(exampleCtx([explicit])).text,'日期：2042-04-07','explicit API swipe remains authoritative');
+ } finally {if(previous===undefined)delete globalThis.STBaiBaiBook;else globalThis.STBaiBaiBook=previous;}
+});
+
+test('柏宝书无页码的多候选楼缺少严格叶绑定或正文未同步时仍拒绝',()=>{
+ const previous=globalThis.STBaiBaiBook,exampleCtx=chat=>({chatId:'chat-example',chat,name1:'示例玩家',name2:'示例角色'});
+ const base=()=>({mes:'示例第二页',swipes:['示例第一页','示例第二页'],swipe_id:1,
+  extra:{bbs_leaf:{id:'example-leaf-b',swipe:1,delta:{}}}});
+ const validMemory=()=>({valid:true,id:'example-leaf-b',timeEnd:'2042-04-06'});
+ try {
+  const cases=[
+   ['无叶绑定',{...base(),extra:{}},validMemory(),{}],
+   ['记忆 ID 缺失',base(),{valid:true,timeEnd:'2042-04-06'},{}],
+   ['叶 ID 为空',{...base(),extra:{bbs_leaf:{id:' ',swipe:1,delta:{}}}},validMemory(),{}],
+   ['ID 不符',{...base(),extra:{bbs_leaf:{id:'different-leaf',swipe:1,delta:{}}}},validMemory(),{}],
+   ['叶 delta 缺失',{...base(),extra:{bbs_leaf:{id:'example-leaf-b',swipe:1}}},validMemory(),{}],
+   ['叶页码不是整型',{...base(),extra:{bbs_leaf:{id:'example-leaf-b',swipe:'1',delta:{}}}},validMemory(),{}],
+   ['叶页码不符',{...base(),extra:{bbs_leaf:{id:'example-leaf-b',swipe:0,delta:{}}}},validMemory(),{}],
+   ['未显式选择页',{mes:'示例第一页',swipes:['示例第一页','示例第二页'],extra:{bbs_leaf:{id:'example-leaf-b',swipe:0,delta:{}}}},validMemory(),{}],
+   ['选择页越界',{...base(),mes:'示例越界页',swipe_id:2,extra:{bbs_leaf:{id:'example-leaf-b',swipe:2,delta:{}}}},validMemory(),{}],
+   ['页切换正文未同步',{...base(),mes:'示例第一页'},validMemory(),{}],
+   ['接口明确页码冲突',base(),validMemory(),{swipe_id:0}],
+   ['接口页码字段互相冲突',base(),{...validMemory(),swipe_id:0},{swipe_id:1}],
+   ['记忆无效',base(),{...validMemory(),valid:false},{}],
+  ];
+  for(const [label,message,memory,floor] of cases) {
+   globalThis.STBaiBaiBook={apiVersion:1,getFloor:index=>({apiVersion:1,chat:{id:'chat-example',length:1},floor:index,role:'assistant',omitted:false,...floor,memory})};
+   assert.equal(readMemoryScene(exampleCtx([message])),null,label);
+  }
+ } finally {if(previous===undefined)delete globalThis.STBaiBaiBook;else globalThis.STBaiBaiBook=previous;}
+});
+
 test('连续有效楼保留最新日期和前一日期，供时间线按楼推进',()=>{
  const previous=globalThis.STBaiBaiBook,chat=[msg('第一楼'),msg('第二楼')];
  try {

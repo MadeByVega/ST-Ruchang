@@ -1,4 +1,4 @@
-import { advanceDateForTimeRange, parseDate } from './timeline.js?v=0.1.41-beta.7';
+import { advanceDateForTimeRange, parseDate } from './timeline.js?v=0.1.41-beta.8';
 // Read only current-chat, current-floor scene facts; no plugin-owned state is modified.
 const LIMIT=12, ORIGIN_LIMIT=12;
 const num='[0-9零〇一二两三四五六七八九十百元]';
@@ -79,6 +79,20 @@ function overnightStart(x) {
     const advanced=range[3] ? parseDate(`日期：${range[3]}`) : advanceDateForTimeRange(date,range[2],range[4]);
     return date && advanced && advanced>date ? {date:range[1],explicit:!!range[3]} : null;
 }
+function nonEmptyLeafId(id) {
+    return typeof id==='string' ? !!id.trim() : Number.isSafeInteger(id);
+}
+// getFloor currently omits a swipe index. For a multi-candidate message, accept
+// that result only when the host's selected body and the plugin's immutable leaf
+// metadata independently bind the same non-empty memory id to that exact index.
+// Leaf delta contents are deliberately not read here.
+function currentLeafBindsMemory(message,memory) {
+    const swipes=message?.swipes,selected=message?.swipe_id,leaf=record(record(message?.extra)?.bbs_leaf);
+    return Array.isArray(swipes)&&swipes.length>1&&Number.isInteger(selected)&&selected>=0&&selected<swipes.length
+        &&typeof swipes[selected]==='string'&&message.mes===swipes[selected]
+        &&!!record(leaf?.delta)&&Number.isInteger(leaf?.swipe)&&leaf.swipe===selected
+        &&nonEmptyLeafId(memory?.id)&&nonEmptyLeafId(leaf?.id)&&memory.id===leaf.id;
+}
 function generic(m,chatId,playerName) {
     const extra=record(m.extra); if(!extra)return '';
     const memory=record(extra.memory);
@@ -130,10 +144,14 @@ export function readMemoryScene(context) {
             let scene=null;
             if(api?.apiVersion===1 && typeof api.getFloor==='function') {
                 try {
-                    const floor=api.getFloor(index), memory=record(floor?.memory);
-                    const selected=message.swipe_id,boundSwipe=floor?.swipe_id ?? floor?.swipeId ?? memory?.swipe_id ?? memory?.swipeId;
-                    const swipeValid=(!Array.isArray(message.swipes) || message.swipes.length<=1 || (Number.isInteger(selected) && selected===boundSwipe))
-                        && (boundSwipe===undefined || boundSwipe===selected);
+                    const floor=api.getFloor(index), memory=record(floor?.memory),selected=message.swipe_id;
+                    const explicitSwipes=[floor?.swipe_id,floor?.swipeId,memory?.swipe_id,memory?.swipeId]
+                        .filter(value=>value!==undefined&&value!==null);
+                    // An explicit API binding remains authoritative. A matching leaf
+                    // must never override a missing, malformed or conflicting one.
+                    const swipeValid=explicitSwipes.length
+                        ? explicitSwipes.every(value=>value===selected)
+                        : (!Array.isArray(message.swipes)||message.swipes.length<=1||currentLeafBindsMemory(message,memory));
                     if(floor?.apiVersion===1 && String(floor.chat?.id)===String(chatId) && floor.chat?.length===chat.length && floor.floor===index && ['assistant','character','ai'].includes(floor.role) && !floor.omitted && memory?.valid===true && swipeValid) {
                         const delta=record(memory.delta) || {};
                         const current={...memory,time:delta.time ?? memory.time,location:delta.location ?? memory.location,locationPath:delta.locationPath ?? memory.locationPath};

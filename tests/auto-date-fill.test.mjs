@@ -12,27 +12,29 @@ const weatherOptions={enabled:true,weatherEnabled:true,weatherAuto:true,weatherR
 
 test('开场线索补足月日：具体月份优先，季节映射与稳定种子，不泄漏内部年',()=>{
     const spring=derive([m('乙元一〇三七年暮春 申时')],'seed-spring');
-    assert.match(spring.storyDate,/^1037-05-\d{2}$/);
+    assert.equal(spring.storyDate,'1037-05-11');
     assert.equal(spring.dateEstimated,true);assert.equal(spring.dateYearKnown,true);
     assert.equal(spring.storyEraName,'乙元');assert.equal(spring.storyEraYear,'1037');assert.equal(spring.storyEraSeason,'春');
     assert.equal(spring.storyYear,null);assert.equal(spring.storyTime,'申时');
-    assert.equal(spring.storyDateLabel,'乙元一〇三七年暮春·五月某日');assert.doesNotMatch(spring.storyDateLabel,/2000|推算|自动补全|模拟/);
+    assert.equal(spring.storyDateLabel,'乙元一〇三七年暮春·五月十一日');assert.doesNotMatch(spring.storyDateLabel,/2000|推算|自动补全|模拟/);
     assert.equal(spring.dateSource,'auto');
-    for(const [season,pattern] of [['初春',/^2000-03-\d{2}$/],['仲春',/^2000-04-\d{2}$/],['暮春',/^2000-05-\d{2}$/],
-        ['夏',/^2000-07-\d{2}$/],['秋',/^2000-10-\d{2}$/],['冬',/^2000-01-\d{2}$/],['初夏',/^2000-06-\d{2}$/],['暮冬',/^2000-02-\d{2}$/]]) {
+    for(const [season,date,label] of [
+        ['初春','2000-03-10','初春·3月10日'],['仲春','2000-04-05','仲春·4月5日'],['暮春','2000-05-04','暮春·5月4日'],
+        ['夏','2000-07-28','夏·7月28日'],['秋','2000-10-28','秋·10月28日'],['冬','2000-01-18','冬·1月18日'],
+        ['初夏','2000-06-16','初夏·6月16日'],['暮冬','2000-02-14','暮冬·2月14日'],
+    ]) {
         const result=derive([m(season)],'seed-season');
-        assert.match(result.storyDate,pattern,season);assert.equal(result.dateYearKnown,false,season);
-        assert.equal(result.storyYear,null,season);assert.doesNotMatch(result.storyDateLabel,/2000/,season);assert.doesNotMatch(result.storyDateLabel,/推算/,season);
-        assert.equal(result.storyDateLabel,`${season}·${+result.storyDate.slice(5,7)}月某日`,season);
+        assert.equal(result.storyDate,date,season);assert.equal(result.dateYearKnown,false,season);
+        assert.equal(result.storyYear,null,season);assert.doesNotMatch(result.storyDateLabel,/2000|推算/,season);assert.equal(result.storyDateLabel,label,season);
     }
     const monthWins=derive([m('夏天 五月 晴')],'seed-month');
-    assert.match(monthWins.storyDate,/^2000-05-\d{2}$/);
+    assert.equal(monthWins.storyDate,'2000-05-19');assert.equal(monthWins.storyDateLabel,'5月19日');
     const explicit=derive([m('五月三日')],'seed-day');
     assert.equal(explicit.storyDate,'2000-05-03');assert.equal(explicit.storyDateLabel,'5月3日','a written day is kept, no marker');
     const monthOnly=derive([m('五月')],'seed-month');
-    assert.match(monthOnly.storyDate,/^2000-05-\d{2}$/);assert.equal(monthOnly.storyDateLabel,'5月某日','an invented day is not shown');
+    assert.equal(monthOnly.storyDate,'2000-05-19');assert.equal(monthOnly.storyDateLabel,'5月19日','the stable generated day is shown');
     const seeded=derive([m('申时')],'seed-time');
-    assert.match(seeded.storyDate,/^\d{4}-\d{2}-\d{2}$/);assert.equal(seeded.storyTime,'申时');
+    assert.equal(seeded.storyDate,'2000-10-27');assert.equal(seeded.storyDateLabel,'10月27日');assert.equal(seeded.storyTime,'申时');
     assert.equal(seeded.storyDate,derive([m('申时')],'seed-time').storyDate);
     assert.equal(seeded.storyDate,derive([m('完全不同的普通开场')],'seed-time').storyDate,'no clue uses only the stable seed');
 });
@@ -85,12 +87,12 @@ test('随剧情推进次日、三日后与半个月后，后续无日期不重�
     assert.equal(result.messageDates[4],addDays(start,19));
     assert.equal(result.storyDate,addDays(start,19));
     assert.equal(result.dateEstimated,true);assert.equal(result.storyEraName,'天星历');
-    assert.equal(result.storyTime,'酉时');assert.doesNotMatch(result.storyDateLabel,/推算/);assert.equal(result.storyDateLabel,result.storyDate.startsWith('0417')?`天星历四百一十七年${['','一','二','三','四','五','六','七','八','九','十','十一','十二'][+result.storyDate.slice(5,7)]}月某日`:`天星历${+result.storyDate.slice(0,4)}年${+result.storyDate.slice(5,7)}月某日`);
+    assert.equal(result.storyTime,'酉时');assert.equal(result.storyDate,'0418-01-12');assert.equal(result.storyDateLabel,'天星历418年1月12日');
     const winter=derive([m('天星历四百一十七年腊月'),m('三十日后')],'seed-progress');
-    assert.match(winter.storyDate,/^0418-01-/);assert.equal(winter.storyEraYear,'0418');assert.equal(winter.storyEraName,'天星历');
-    assert.equal(winter.storyDateLabel,'天星历418年1月某日','after the year turns the era year is counted, not the opening text');
+    assert.equal(winter.storyDate,'0418-01-23');assert.equal(winter.storyEraYear,'0418');assert.equal(winter.storyEraName,'天星历');
+    assert.equal(winter.storyDateLabel,'天星历418年1月23日','after the year turns the era year is counted, not the opening text');
     const later=derive([m('暮春'),m('天星历四百一十八年夏 酉时')],'seed-era');
-    assert.match(later.storyDate,/^0418-07-\d{2}$/);assert.equal(later.storyEraName,'天星历');assert.equal(later.storyTime,'酉时');
+    assert.equal(later.storyDate,'0418-07-02');assert.equal(later.storyDateLabel,'天星历四百一十八年夏·七月二日');assert.equal(later.storyEraName,'天星历');assert.equal(later.storyTime,'酉时');
 });
 
 test('后来出现的真实日期优先，撤回后回到同一推算结果，不凭空生成纪念日',()=>{
@@ -139,8 +141,8 @@ test('默认月日提示不带出戏标记，保留时辰，不输出内部参�
     const timeline=derive([m('申时')],'seed-prompt');
     const state={storyDate:timeline.storyDate,storyDateLabel:timeline.storyDateLabel,dateEstimated:true,storyTime:timeline.storyTime,settings:{dateMode:'notice'}};
     const actual=getDatePromptView(state,'notice').actual;
-    assert.doesNotMatch(actual,/推算|自动补全|模拟/);assert.match(actual,new RegExp(`${+timeline.storyDate.slice(5,7)}月某日 申时`));assert.doesNotMatch(actual,/2000/);
-    assert.match(getDatePromptView({storyDate:'2000-05-12',dateEstimated:true,dateYearKnown:false,settings:{dateMode:'notice'}},'notice').actual,/：5月某日。$/);
+    assert.equal(timeline.storyDate,'2000-07-19');assert.equal(actual,'当前剧情日期：7月19日 申时。');assert.doesNotMatch(actual,/推算|自动补全|模拟|2000/);
+    assert.equal(getDatePromptView({storyDate:'2000-05-12',dateEstimated:true,dateYearKnown:false,settings:{dateMode:'notice'}},'notice').actual,'当前剧情日期：5月12日。');
     assert.doesNotMatch(getDatePromptView({storyDate:'2000-05-12',dateEstimated:true,dateYearKnown:false,settings:{dateMode:'notice'}},'notice').actual,/2000/);
     assert.equal(defaultStoryYear({storyDate:'2000-05-12',dateEstimated:true,dateYearKnown:false,storyYear:null,storyEraYear:null}),'');
     assert.equal(defaultStoryYear({storyDate:'0417-05-12',dateEstimated:true,dateYearKnown:true,storyEraYear:'0417'}),'417');
@@ -161,7 +163,7 @@ test('同楼可信完整日期覆盖本地填充并保留正文时辰，不同�
     assert.deepEqual(filled.messageDates,['1037-05-29']);assert.equal(filled.messageDateEstimated[0],false);
     // A different era is not trusted to overwrite the filled date.
     const otherEra=deriveTimelineWithMessageDates([body],null,'manual',null,false,{...memory,text:'日期：苍天历一〇三七年五月二十九日\n时间：申时三刻'},{},opts);
-    assert.equal(otherEra.storyDate,baseline.storyDate);assert.equal(otherEra.dateEstimated,true);assert.equal(otherEra.storyEraYear,'1037');assert.match(otherEra.storyDateLabel,/乙元.*某日/);
+    assert.equal(otherEra.storyDate,'1037-05-16');assert.equal(otherEra.storyDate,baseline.storyDate);assert.equal(otherEra.dateEstimated,true);assert.equal(otherEra.storyEraYear,'1037');assert.equal(otherEra.storyDateLabel,'乙元一〇三七年暮春·五月十六日');
     // Manual lock is never overwritten.
     const locked=deriveTimelineWithMessageDates([body],null,'manual',{index:0,date:'2026-05-01'},false,memory,{},opts);
     assert.equal(locked.storyDate,'2026-05-01');assert.equal(locked.dateEstimated,false);assert.equal(locked.storyDateLabel,null);
@@ -175,13 +177,13 @@ test('同楼可信完整日期覆盖本地填充并保留正文时辰，不同�
 
 test('公历年配季节、架空年配月保留已知年月；出生与回忆年份不当剧情年',()=>{
     const gregorian=derive([m('2026年暮春 申时')],'seed-year-season');
-    assert.match(gregorian.storyDate,/^2026-05-\d{2}$/);assert.equal(gregorian.dateEstimated,true);assert.equal(gregorian.dateYearKnown,true);
+    assert.equal(gregorian.storyDate,'2026-05-21');assert.equal(gregorian.dateEstimated,true);assert.equal(gregorian.dateYearKnown,true);
     assert.equal(gregorian.storyYear,'2026');assert.equal(gregorian.storyTime,'申时');
-    assert.match(gregorian.storyDateLabel,/2026年.*暮春.*5月/);assert.doesNotMatch(gregorian.storyDateLabel,/2000|推算|自动补全|模拟/);
+    assert.equal(gregorian.storyDateLabel,'2026年暮春·5月21日');assert.doesNotMatch(gregorian.storyDateLabel,/2000|推算|自动补全|模拟/);
     const fictional=derive([m('乙元一〇三七年五月 申时')],'seed-era-month');
-    assert.match(fictional.storyDate,/^1037-05-\d{2}$/);assert.equal(fictional.dateEstimated,true);assert.equal(fictional.dateYearKnown,true);
+    assert.equal(fictional.storyDate,'1037-05-22');assert.equal(fictional.dateEstimated,true);assert.equal(fictional.dateYearKnown,true);
     assert.equal(fictional.storyEraYear,'1037');assert.equal(fictional.storyEraName,'乙元');assert.equal(fictional.storyYear,null);assert.equal(fictional.storyTime,'申时');
-    assert.match(fictional.storyDateLabel,/乙元一〇三七年.*五月/);assert.doesNotMatch(fictional.storyDateLabel,/2000|推算|自动补全|模拟/);
+    assert.equal(fictional.storyDateLabel,'乙元一〇三七年五月二十二日');assert.doesNotMatch(fictional.storyDateLabel,/2000|推算|自动补全|模拟/);
     for(const text of ['她出生于1998年。','她1998年出生。','她回忆起1998年。','她1998年结婚。','两人认识于1996年。','1998年，她出生在一座小城。','1998年，她回忆起往事。','1998年，她那时才五岁。']){
         const result=derive([m(text)],'seed-birth-year');
         assert.equal(result.dateYearKnown,false,text);assert.equal(result.storyYear,null,text);

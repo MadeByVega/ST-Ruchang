@@ -126,6 +126,29 @@ test('识别请求只带当前轮并要求只收当前回复新增事件；隐�
  'model summaries and other historical dates stay valid; only a birthday date contradicted by this round is rejected');
 });
 
+test('智能日期只接受本轮时间证据，旧响应兼容且拒绝日期不影响其他字段',async()=>{
+ const run=async(text,reply,dateContext={})=>recognize({generateRaw:async({prompt})=>{assert.match(prompt,/dateEvidence/);return JSON.stringify(reply);}},{enabled:true,smartEnabled:true},[{mes:text,is_user:false}],null,null,null,{dateContext});
+ let result=await run('2032-04-05。钟声响起。',{storyDate:'2032-04-05',events:[]});
+ assert.equal(result.storyDate,'2032-04-05','old response without evidence remains compatible when locally proven');
+ result=await run('高三开学，众人来到礼堂。',{storyDate:'2032-09-01',dateEvidence:{kind:'exact',value:'2032-09-01'},events:[{title:'特别的一天',date:'2032-09-01',type:'other'}],intimacy:{happened:false,protection:'unknown'}});
+ assert.equal(result.storyDate,null);assert.equal(result.events[0].title,'特别的一天');assert.equal(result.intimacy.happened,false);assert.equal(Object.keys(result).includes('dateEvidence'),false);
+ result=await run('地点：合成城。天气晴。',{storyDate:'2032-09-01',events:[],weatherRegions:[{region:'合成城',weather:'晴'}]});
+ assert.equal(result.storyDate,null);assert.deepEqual(result.weatherRegions,[{region:'合成城',place:'',room:'',weather:'晴',temperature:null}]);
+ for(const text of ['生日：2032-04-05。','回忆起2032-04-05。','计划在2032-04-05出发。','梦里来到2032-04-05。','示例：2032-04-05。']) {
+  result=await run(text,{storyDate:'2032-04-05',events:[]});assert.equal(result.storyDate,null,text);
+ }
+ result=await run('3月14日，窗外有风。',{storyDate:'2026-03-14',dateEvidence:{kind:'month_day',value:'3月14日'},events:[]},{date:'2026-03-14',reliable:true,locked:false});
+ assert.equal(result.storyDate,'2026-03-14');
+ result=await run('3月14日，窗外有风。',{storyDate:'2030-03-14',events:[]},{date:'2026-03-14',reliable:true,locked:false});assert.equal(result.storyDate,null,'month/day cannot invent another year');
+ result=await run('次日，众人继续前行。',{storyDate:'2026-03-15',events:[]},{date:'2026-03-15',reliable:true,locked:false});assert.equal(result.storyDate,'2026-03-15');
+ result=await run('次日，众人继续前行。',{storyDate:'2026-03-16',events:[]},{date:'2026-03-15',reliable:true,locked:false});assert.equal(result.storyDate,null,'locally advanced day is not counted twice');
+ result=await run('暮春，花开正盛。',{storyDate:'2026-05-01',events:[]},{date:'2026-05-01',reliable:true,locked:false});assert.equal(result.storyDate,null,'season alone is not an exact date');
+ result=await run('2032-04-05。',{storyDate:'2032-04-05',events:[]},{date:'2026-01-01',reliable:true,locked:true});assert.equal(result.storyDate,null,'manual lock rejects smart date only');
+ let sent='';await recognize({generateRaw:async({prompt})=>{sent=prompt;return '{"storyDate":null,"events":[]}';}},{enabled:true,smartEnabled:true},
+  [{mes:'继续',is_user:true},{mes:'长'.repeat(10000),is_user:false}],null,null,null,{dateContext:{date:'2030-04-01',reliable:false,locked:false},openingTime:{kind:'year',year:2030,season:'春'}});
+ assert.ok(sent.length<6500,`opening constraint stays inside the old cap: ${sent.length}`);
+});
+
 test('测试连接：同一条请求路径、固定短文；连上、格式不对、失败分开；不重试，进行中再点无效',async()=>{
  const seen=[];let reply='{"storyDate":null,"events":[]}';let gate=null;
  const ctx={generateRaw:async({prompt})=>{seen.push(prompt);if(gate)await gate;if(reply instanceof Error)throw reply;return reply;}};
@@ -204,6 +227,9 @@ test('真实宿主：智能识别状态只记最近一次真实识别，失败�
  await api.recognizeOnce();
  let st=api.getState().smartStatus;
  assert.equal(st.kind,'ok');assert.equal(st.intimacy,'missing');
+ assert.deepEqual(st.rows.map(r=>r.key),['date','region','weather','outdoor','indoor','events']);
+ assert.equal(st.rows[0].status,'absent');
+ assert.ok(a.chatMetadata.ruchang.smart.every(r=>!Object.hasOwn(r,'rows')),'the recognition summary is in memory only');
  const before=JSON.stringify(a.chatMetadata);
  reply='不是 JSON';
  assert.deepEqual(await api.testSmartConnection(),{status:'format'});
