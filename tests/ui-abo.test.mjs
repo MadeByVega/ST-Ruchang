@@ -1037,10 +1037,10 @@ test('segmented pick: a host push with the computed state is reused without getS
         ui.refresh(api.getState());
     };
     const g0 = h.n.get;
-    byText(byAria(ovOf(doc), '规律'), '偶有波动').dispatch('click');
+    byText(byAria(ovOf(doc), '规律'), '不规律').dispatch('click');
     await settle();
-    assert.equal(api.raw.user.cycle.regularity, 'occasional');
-    assert.equal(picked(ovOf(doc), '规律'), '偶有波动');
+    assert.equal(api.raw.user.cycle.regularity, 'irregular');
+    assert.equal(picked(ovOf(doc), '规律'), '不规律');
     assert.equal(h.n.get - g0, 1, 'only the host computed the state');
     const g2 = h.n.get;
     const pref = byAria(ovOf(doc), '浴血奋战');

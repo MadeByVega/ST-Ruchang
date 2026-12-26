@@ -1,10 +1,10 @@
-import { discoveryInstruction } from './discovery.js?v=0.1.41-beta.4';
-import { SPECIAL_PRESETS, CHARACTER_TEMPLATES } from './profile-copy.js?v=0.1.41-beta.4';
-import { getAboSettings, getAboProfile, getAboContext, getAboPhase } from './abo-cycle.js?v=0.1.41-beta.4';
-export { getAboSettings, getAboProfile } from './abo-cycle.js?v=0.1.41-beta.4';
-export { SPECIAL_PRESETS, ABO_PRESETS, CHARACTER_TEMPLATES, CHARACTER_DISCOVERY_TEXTS } from './profile-copy.js?v=0.1.41-beta.4';
-export { DEFAULT_DISCOVERY_TEXTS } from './discovery.js?v=0.1.41-beta.4';
-export { cardBirthday } from './card-birthday.js?v=0.1.41-beta.4';
+import { discoveryInstruction } from './discovery.js?v=0.1.41-beta.5';
+import { SPECIAL_PRESETS, CHARACTER_TEMPLATES } from './profile-copy.js?v=0.1.41-beta.5';
+import { getAboSettings, getAboProfile, getAboContext, getAboPhase } from './abo-cycle.js?v=0.1.41-beta.5';
+export { getAboSettings, getAboProfile } from './abo-cycle.js?v=0.1.41-beta.5';
+export { SPECIAL_PRESETS, ABO_PRESETS, CHARACTER_TEMPLATES, CHARACTER_DISCOVERY_TEXTS } from './profile-copy.js?v=0.1.41-beta.5';
+export { DEFAULT_DISCOVERY_TEXTS } from './discovery.js?v=0.1.41-beta.5';
+export { cardBirthday } from './card-birthday.js?v=0.1.41-beta.5';
 
 // Fictional story simulation. All dates are story dates in UTC day units.
 const DAY = 86400000;
@@ -77,6 +77,59 @@ function probability(value) {
 function integer(value, fallback, min, max) {
     return typeof value === 'number' && Number.isFinite(value)
         ? Math.max(min, Math.min(max, Math.round(value))) : fallback;
+}
+
+/** Normalized interval range used by both the regular-cycle engine and its UI. */
+export function cycleLengthRange(cycle) {
+    const base = integer(cycle?.length, 28, 14, 90);
+    // A saved period equal to the base length keeps the existing host rule:
+    // the period is capped one day short rather than forcing a longer cycle.
+    const period = integer(cycle?.periodLength, 5, 1, Math.max(1, base - 1));
+    const days = integer(cycle?.variationDays, 3, 1, 10);
+    return { min: Math.max(14, period + 1, base - days), max: Math.min(90, base + days), days };
+}
+
+// Integer weights form an exact 5/10/20/30/20/10/5 bag at ±3.
+// Wider settings interpolate the same centre-heavy shape; clipped boundaries
+// simply omit impossible values while keeping the base the likeliest value.
+function cycleVariationWeight(distance, days) {
+    if (distance === 0) return 30;
+    const ratio = distance / days;
+    return Math.max(5, Math.round(ratio <= 2 / 3 ? 30 - 30 * ratio : 20 - 15 * ratio));
+}
+
+function irregularCyclePlan(cycle, seed, base, anchor) {
+    const range = cycleLengthRange(cycle), bag = [];
+    for (let offset = range.min - base; offset <= range.max - base; offset++) {
+        const count = cycleVariationWeight(Math.abs(offset), range.days);
+        for (let i = 0; i < count; i++) bag.push(base + offset);
+    }
+    const blockDays = bag.reduce((sum, length) => sum + length, 0), blocks = new Map();
+    const blockLengths = block => {
+        if (blocks.has(block)) return blocks.get(block);
+        const lengths = bag.slice();
+        for (let i = lengths.length - 1; i > 0; i--) {
+            const j = Math.floor(draw(seed, 'cycle-length-block', base, range.min, range.max, range.days, block, i) * (i + 1));
+            [lengths[i], lengths[j]] = [lengths[j], lengths[i]];
+        }
+        blocks.set(block, lengths);
+        return lengths;
+    };
+    const start = index => {
+        const block = Math.floor(index / bag.length), slot = index - block * bag.length;
+        const lengths = blockLengths(block);
+        let day = anchor + block * blockDays;
+        for (let i = 0; i < slot; i++) day += lengths[i];
+        return day;
+    };
+    const locate = day => {
+        const block = Math.floor((day - anchor) / blockDays), lengths = blockLengths(block);
+        const blockStart = anchor + block * blockDays, elapsed = day - blockStart;
+        let used = 0, slot = 0;
+        while (slot < lengths.length - 1 && elapsed >= used + lengths[slot]) used += lengths[slot++];
+        return { index: block * bag.length + slot, periodStart: blockStart + used, length: lengths[slot] };
+    };
+    return { start, locate };
 }
 
 function cleanText(value, fallback = '') {
@@ -246,21 +299,21 @@ export function getCycleInfo(cycle, storyDate, pregnancyVariationKey = '', owner
     // before a player chooses a last-period date. A scheme's first-start day
     // supplies a fixed initial start once; a manual date still wins.
     const anchor = manualAnchor ?? parseDate(cycle.initialAnchorDate) ?? (parseDate('2000-01-01') + Math.floor(draw(seed, 'initial') * baseLength));
-    const regularity = cycle.regularity;
-    const jitter = index => {
-        if (regularity !== 'occasional' && regularity !== 'irregular') return 0;
-        const roll = draw(seed, 'jitter', index);
-        if (regularity === 'occasional') return roll < 0.75 ? 0 : (roll < 0.875 ? -2 : 2);
-        return Math.floor(roll * 7) - 3;
-    };
-    // Jitter boundaries rather than summing random durations. This allows
-    // efficient lookups in either direction with bounded, stable variation.
-    const start = index => anchor + index * baseLength + (index === 0 ? 0 : jitter(index));
-    let index = Math.floor((today - anchor) / baseLength);
-    while (start(index) > today) index--;
-    while (start(index + 1) <= today) index++;
-    const periodStart = start(index);
-    const length = start(index + 1) - periodStart;
+    let index, periodStart, length, start;
+    if (cycle.regularity === 'irregular') {
+        // Each independently shuffled block has a fixed total duration. That
+        // gives direct far-date lookup in either direction without replaying
+        // every cycle from the anchor, while avoiding a short repeating pattern.
+        const plan = irregularCyclePlan(cycle, seed, baseLength, anchor), located = plan.locate(today);
+        ({ index, periodStart, length } = located);
+        start = plan.start;
+    } else {
+        // Legacy/unknown regularity values, including occasional, are regular.
+        index = Math.floor((today - anchor) / baseLength);
+        periodStart = anchor + index * baseLength;
+        length = baseLength;
+        start = i => anchor + i * baseLength;
+    }
     const periodLength = integer(cycle.periodLength, 5, 1, length - 1);
     const day = today - periodStart + 1;
     const ovulationDay = Math.max(periodLength + 1, length - 14);

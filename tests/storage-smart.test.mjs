@@ -12,9 +12,10 @@ test('聊天周期独立，选择共享后按 Persona 保存',()=>{
  assert.equal(cycleData(b,'alice').anchorDate,'2026-01-01'); assert.equal(cycleData(b,'bob').anchorDate,null);
  assert.equal(chatData(a).cycle.anchorDate,'2026-01-01'); assert.equal(settings(a).onboardingDone,false);
 });
-test('记忆插件默认关闭，经期提醒旧档默认三天并保留已设置数值',()=>{
+test('记忆插件默认关闭，周期旧档补默认字段但不迁移旧规律值',()=>{
  const c=makeContext();assert.equal(settings(c).readMemoryPlugins,false);
- c.chatMetadata.ruchang={cycle:{seed:'kept'}};assert.equal(cycleData(c,'p').periodNoticeDays,3);
+ c.chatMetadata.ruchang={cycle:{seed:'kept',regularity:'occasional'}};const saved=cycleData(c,'p');
+ assert.equal(saved.periodNoticeDays,3);assert.equal(saved.variationDays,3);assert.equal(saved.regularity,'occasional');
  c.chatMetadata.ruchang.cycle.periodNoticeDays=0;assert.equal(cycleData(c,'p').periodNoticeDays,0);
  globalData(c).settings.readMemoryPlugins=true;assert.equal(settings(c).readMemoryPlugins,true);
 });

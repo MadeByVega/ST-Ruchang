@@ -1,5 +1,5 @@
-import { globalData } from './storage.js?v=0.1.41-beta.4';
-import { CUSTOM_PREFIX, customEndpoint } from './smart.js?v=0.1.41-beta.4';
+import { globalData } from './storage.js?v=0.1.41-beta.5';
+import { CUSTOM_PREFIX, customEndpoint } from './smart.js?v=0.1.41-beta.5';
 
 // Only connection metadata enters SillyTavern settings. Keys stay in this
 // browser's localStorage, or in this page's memory when rememberKey is off.

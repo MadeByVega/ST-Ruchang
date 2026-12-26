@@ -1,10 +1,10 @@
 // 潮汐月信 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.41-beta.4';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.41-beta.5';
 // 命名空间读取可选导出（如 DEFAULT_LACTATION_DESCRIPTION）：周期模块未提供时不影响加载
-import * as cycleModule from './cycle.js?v=0.1.41-beta.4';
+import * as cycleModule from './cycle.js?v=0.1.41-beta.5';
 // 命名空间导入：主线的 sceneWeatherPeople 只用于显示分组；缺失时按各人原地区分组。
 // hasSeparateOutdoorScenes(people) 判断这一批人是否确认异地；缺失时只按真实地区保守判断
-import * as weatherContext from './weather-context.js?v=0.1.41-beta.4';
+import * as weatherContext from './weather-context.js?v=0.1.41-beta.5';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -21,7 +21,7 @@ const MODE_LABELS = {
     care: '主动关心',
     custom: '自定义',
 };
-const REGULARITY_LABELS = { regular: '规律', occasional: '偶有波动', irregular: '不规律' };
+const REGULARITY_LABELS = { regular: '规律', irregular: '不规律' };
 // 剧情日只有“告诉/不告诉”（settings.dateMode：notice / off）；旧的 player 同样不发送，视为不告诉
 const dateModeOf = s => (s?.dateMode === 'off' || s?.dateMode === 'player' ? 'off' : 'notice');
 const CHECK_LABELS = { present: '已包含', missing: '未包含', off: '当时不发送', unknown: '未知' };
@@ -190,6 +190,11 @@ const MODULES = [
 ];
 // 更新日志：随插件内置，离线可看；新版本在最前，每版几句用户能懂的话
 export const CHANGELOG = [
+    ['0.1.41-beta.5', [
+        '周期只保留规律和不规律。不规律可设置波动天数，月历按每一轮的实际长度显示。',
+        '生日开关并排显示，支持更多生日写法。特殊场景与识别词移到日历的亲密记录里。',
+        '智能识别标明副 API 和读取范围，设置页的更新日志旁显示当前版本。',
+    ]],
     ['0.1.41-beta.4', [
         '验孕棒旁边多了“查看判定”：列出近 12 周每天的亲密记录、来源、当时的周期阶段、措施和实际概率，不显示结果，看了也不会重新判定。',
         '智能识别可以选读取最近几轮剧情，新打开默认 2 轮；以前就开着的照旧，自己选了才改。发送前去掉思考和草稿类内容；多了“测试连接”，只发一段固定的短文。',
@@ -450,17 +455,33 @@ function shiftMonth(ym, n) {
     return `${pad4(yy)}-${String(mm + 1).padStart(2, '0')}`;
 }
 
-function cycleMarks(info, cycle) {
+function cycleMarks(info, cycle, owner = 'user') {
     const marks = new Map();
-    if (!info || info.pregnancy || storyPreg(cycle) || toDays(info.periodStart) == null) return marks;
-    const len = Math.max(1, Number(info.length || cycle?.length) || 28);
-    const plen = Math.max(1, Number(cycle?.periodLength) || 5);
-    const ps = toDays(info.periodStart);
-    const ov = toDays(info.ovulationDate);
+    if (!info || info.pregnancy || info.postpartum || storyPreg(cycle) || toDays(info.periodStart) == null) return marks;
+    const add = (slot, pred) => {
+        const ps = toDays(slot?.periodStart), ov = toDays(slot?.ovulationDate);
+        const plen = Math.min(Math.max(1, Number(cycle?.periodLength) || 5), Math.max(1, Number(slot?.length) || 1) - 1);
+        if (ps == null || !Number.isFinite(plen) || plen < 1 || slot?.pregnancy || slot?.postpartum) return;
+        for (let i = 0; i < plen; i++) marks.set(ps + i, pred ? 'pred' : 'period');
+        // 排卵日固定标出（不再看旧的 ovulationEnabled 开关）；孕期、产后、无经期起点时不标
+        if (ov != null && ov >= ps && ov < ps + Number(slot.length)) marks.set(ov, 'ovu');
+    };
+    if (cycle?.regularity === 'irregular') {
+        // 不规律周期每轮长度不同：沿真实相邻轮的起止查询，不能拿本轮长度等距外推。
+        // ABO 附带的常规月经仍按同一档案计算，但不能走 ABO 特殊周期本身。
+        const menstrual = cycle?.kind === 'abo' ? { ...cycle, kind: 'regular', pregnancy: null } : cycle;
+        const at = date => cycleModule.getCycleInfo(menstrual, date, owner, owner);
+        const current = at(info.periodStart);
+        const previous = current?.periodStart ? at(fromDays(toDays(current.periodStart) - 1)) : null;
+        const next = current?.nextPeriodDate ? at(current.nextPeriodDate) : null;
+        const after = next?.nextPeriodDate ? at(next.nextPeriodDate) : null;
+        [previous, current, next, after].forEach((slot, i) => add(slot, i >= 2));
+        return marks;
+    }
+    const len = Math.max(1, Number(info.length || cycle?.length) || 28), ps = toDays(info.periodStart), ov = toDays(info.ovulationDate);
     for (let k = -1; k <= 2; k++) {
         const pred = k > 0;
-        for (let i = 0; i < plen; i++) marks.set(ps + k * len + i, pred ? 'pred' : 'period');
-        // 排卵日固定标出（不再看旧的 ovulationEnabled 开关）；孕期、产后、无经期起点时上面已返回
+        for (let i = 0; i < Math.max(1, Number(cycle?.periodLength) || 5); i++) marks.set(ps + k * len + i, pred ? 'pred' : 'period');
         if (ov != null) marks.set(ov + k * len, 'ovu');
     }
     return marks;
@@ -1312,9 +1333,12 @@ export function mountUI(api) {
                 extra));
     }
     // 带懒加载的折叠：只在展开时构建内容（诊断等较重的内容用它）
-    function lazyFold(key, title, build, cls = '') {
+    function lazyFold(key, title, build, cls = '', summaryExtra = null) {
         const open = ui.folds.has(key);
-        const d = el('details', { class: 'rc-fold' + (cls ? ' ' + cls : ''), open }, el('summary', { text: title }));
+        const summary = summaryExtra
+            ? el('summary', { class: 'rc-fold-summary' }, el('span', { class: 'rc-fold-title', text: title }), summaryExtra)
+            : el('summary', { text: title });
+        const d = el('details', { class: 'rc-fold' + (cls ? ' ' + cls : ''), open }, summary);
         d.addEventListener('toggle', () => {
             if (d.open === open) return;
             if (d.open) ui.folds.add(key); else ui.folds.delete(key);
@@ -2259,7 +2283,8 @@ export function mountUI(api) {
         return rowFold('ity', '亲密记录', on ? '开' : '关', on,
             toggle('记录亲密', on, v => setS({ intimacyRecord: v }), '只记哪天、有没有明写措施，不另存正文，跟着酒馆的聊天存档保存；关掉后不再记新的，已有的先藏起来。'),
             on ? el('small', { class: 'rc-hint', text: '认错了或没认出：在月历上点那天，可以补记或删掉。' }) : null,
-            on && str(ity.smartNote) ? el('small', { class: 'rc-hint rc-ity-smart', role: 'status', text: str(ity.smartNote) }) : null);
+            on && str(ity.smartNote) ? el('small', { class: 'rc-hint rc-ity-smart', role: 'status', text: str(ity.smartNote) }) : null,
+            specialScenes());
     }
     function renderCalendar() {
         const s = S();
@@ -2300,9 +2325,9 @@ export function mountUI(api) {
             const shown = s.cycleEnabled !== false ? calendarProfile() : { info: null, cycle: {}, name: '' };
             const sInfo = shown.info;
             const isAbo = aboInfo(sInfo);
-            const marks = !sInfo ? new Map() : isAbo ? aboMarks(sInfo, shown.cycle, story) : sInfo.phase === 'special' ? specialMarks(sInfo, shown.cycle, story) : cycleMarks(sInfo, shown.cycle);
+            const marks = !sInfo ? new Map() : isAbo ? aboMarks(sInfo, shown.cycle, story) : sInfo.phase === 'special' ? specialMarks(sInfo, shown.cycle, story) : cycleMarks(sInfo, shown.cycle, shown.owner);
             // ABO 同时开着月经：经期另用一份标记，同一天两种标记叠加显示，不互相覆盖
-            const mMarks = isAbo && mensesOf(sInfo) ? cycleMarks(mensesOf(sInfo), shown.cycle) : new Map();
+            const mMarks = isAbo && mensesOf(sInfo) ? cycleMarks(mensesOf(sInfo), shown.cycle, shown.owner) : new Map();
             // 孕期不标经期与排卵，只在月历上标出预产期；孕龄不精确时不标
             const cp = sInfo ? pregOf(sInfo, shown.cycle) : null;
             const due = cp && pregExact(cp) && toDays(cp.dueDate) != null ? cp.dueDate : null;
@@ -2419,10 +2444,10 @@ export function mountUI(api) {
                     btn('＋', () => { ui.editing = { date: ui.selected || story || '', type: 'anniversary', title: '' }; refresh(); }, 'rc-icon', '添加纪念日')),
                 // 读取生日：角色卡和我的人设各一个开关，默认开；只给玩家看，不发给角色
                 el('div', { class: 'rc-card-bday', role: 'group', 'aria-label': '生日来源' },
-                    toggle('读取角色卡生日', s.cardBirthday !== false, v => setS({ cardBirthday: v }), BDAY_READ[s.cardBirthday === false ? 'off' : reads.card] || null),
-                    toggle('读取我的人设生日', s.personaBirthday !== false, v => setS({ personaBirthday: v }), BDAY_READ[s.personaBirthday === false ? 'off' : reads.persona] || null),
-                    el('small', { class: 'rc-hint', text: '只读写明的本人生日，每年标在月历上，不发给角色；读不到或写得含糊就不加。' })),
-                el('div', { class: 'rc-ann-sep', role: 'separator' }));
+                    el('div', { class: 'rc-bday-pair' },
+                        toggle('读取角色卡生日', s.cardBirthday !== false, v => setS({ cardBirthday: v }), BDAY_READ[s.cardBirthday === false ? 'off' : reads.card] || null),
+                        toggle('读取我的人设生日', s.personaBirthday !== false, v => setS({ personaBirthday: v }), BDAY_READ[s.personaBirthday === false ? 'off' : reads.persona] || null)),
+                    el('small', { class: 'rc-hint', text: '只读写明的本人生日，每年标在月历上，不发给角色；读不到或写得含糊就不加。' })));
             if (ui.editing && !ui.editing.id) list.appendChild(eventEditor(ui.editing));
             if (!events.length && !ui.editing) list.appendChild(el('small', { class: 'rc-hint', text: '还没有记录，剧情里的纪念日会自动加入。' }));
             const listed = new Set();
@@ -2534,7 +2559,46 @@ export function mountUI(api) {
                 story ? btn('今天', () => save(story), 'rc-ghost', '使用今天的日期') : null,
                 btn('取消', close, 'rc-ghost')));
     }
-    // 一行“标题 + 分段选择”，用于周期页的短选项
+    function regularityControl(c, save, draftOnly = false) {
+        const local = { ...c };
+        const patch = p => { Object.assign(local, p); save(p); };
+        const hint = el('small', { class: 'rc-hint' });
+        const input = el('input', { class: 'rc-input rc-num', type: 'number', min: '1', max: '10', step: '1', inputmode: 'numeric',
+            'aria-label': '波动天数', value: cycleModule.cycleLengthRange(local).days,
+            oninput: () => { if (draftOnly && input.value !== '') patch({ variationDays: readDays() }); refreshRange(); }, onchange: () => commit(readDays()) });
+        // 周期页只在 change 时保存；虽然 input 还要实时刷新预览，仍须纳入未提交输入保护。引导则继续由草稿差异判断。
+        if (!draftOnly) commitOnChange.add(input);
+        const readDays = () => input.value === '' ? cycleModule.cycleLengthRange(local).days : clampNum(input.value, 1, 10, 3);
+        const minus = btn('−', () => commit(readDays() - 1), '', '减少波动天数');
+        const plus = btn('+', () => commit(readDays() + 1), '', '增加波动天数');
+        function commit(value) {
+            const days = clampNum(value, 1, 10, 3);
+            input.value = String(days);
+            if (days !== cycleModule.cycleLengthRange(local).days) patch({ variationDays: days });
+            refreshRange();
+        }
+        function refreshRange(values = {}) {
+            Object.assign(local, values);
+            const length = local.length ?? 28;
+            const { min, max, days } = cycleModule.cycleLengthRange({ ...local, variationDays: readDays() });
+            minus.disabled = days <= 1;
+            plus.disabled = days >= 10;
+            const limit = min > 14 && min > length - days ? '受经期限制，最短' + min + '天。' : '';
+            hint.textContent = '每次可能提前或推迟几天，越接近' + length + '天越常见；周期范围' + min + '～' + max + '天。'
+                + (min === 14 || max === 90 ? '限14～90天。' : '') + limit;
+        }
+        const row = el('div', { class: 'rc-variation' }, el('span', { text: '波动 ±' }), minus, input, plus, el('span', { text: '天' }));
+        const node = optRow('规律', c.regularity === 'irregular' ? 'irregular' : 'regular', REGULARITY_LABELS, v => {
+            patch({ regularity: v });
+            showDays();
+        });
+        function showDays() {
+            if (local.regularity === 'irregular') { node.appendChild(row); node.appendChild(hint); refreshRange(); }
+            else if (row.parentNode) { row.remove(); hint.remove(); }
+        }
+        showDays();
+        return { node, refreshRange };
+    }
     function optRow(label, value, options, onPick, cls = '') {
         return el('div', { class: 'rc-opt' + (cls ? ' ' + cls : '') },
             el('span', { class: 'rc-field-label', text: label }),
@@ -2545,7 +2609,7 @@ export function mountUI(api) {
     function periodPrefBlock(c) {
         const on = c.periodPreference === 'allow';
         const player = (c.mode || 'notice') === 'player';
-        const sw = toggle('浴血奋战', on, v => setC({ periodPreference: v ? 'allow' : 'unspecified' }), null, '浴血奋战');
+        const sw = toggle('浴血奋战（经期允许插入式性生活）', on, v => setC({ periodPreference: v ? 'allow' : 'unspecified' }), null, '浴血奋战');
         return el('div', { class: 'rc-period-pref' },
             sw,
             player && on ? el('small', { class: 'rc-hint', text: '周期选了“不告诉”，这项不发送。' }) : null);
@@ -2807,13 +2871,17 @@ export function mountUI(api) {
         if (lact) out.push(lact);
         // 常用项：日期、长度、规律、浴血奋战，一屏可见；排卵日固定在月历上标出，不再单设开关
         // 产后暂停：只留恢复所需的“上次经期开始”；长度、规律等设置隐藏不清除，恢复后原样都在
+        const reg = postpartum ? null : regularityControl(c, setC);
+        const lengthInput = postpartum ? null : el('input', { class: 'rc-input', type: 'number', min: '14', max: '90', inputmode: 'numeric', value: c.length ?? 28,
+            oninput: e => reg.refreshRange({ length: clampNum(e.target.value, 14, 90, 28) }), onchange: e => setC({ length: clampNum(e.target.value, 14, 90, 28) }) });
+        const periodInput = postpartum ? null : el('input', { class: 'rc-input', type: 'number', min: '1', max: '14', inputmode: 'numeric', value: c.periodLength ?? 5,
+            oninput: e => reg.refreshRange({ periodLength: clampNum(e.target.value, 1, 14, 5) }), onchange: e => setC({ periodLength: clampNum(e.target.value, 1, 14, 5) }) });
+        if (!postpartum) { commitOnChange.add(lengthInput); commitOnChange.add(periodInput); }
         out.push(postpartum ? el('div', { class: 'rc-card rc-basics' }, anchorPicker(c)) : el('div', { class: 'rc-card rc-basics' },
             kindRow(c),
             anchorPicker(c),
-            el('div', { class: 'rc-row' },
-                field('周期(天)', el('input', { class: 'rc-input', type: 'number', min: '14', max: '90', inputmode: 'numeric', value: c.length ?? 28, onchange: e => setC({ length: clampNum(e.target.value, 14, 90, 28) }) })),
-                field('经期(天)', el('input', { class: 'rc-input', type: 'number', min: '1', max: '14', inputmode: 'numeric', value: c.periodLength ?? 5, onchange: e => setC({ periodLength: clampNum(e.target.value, 1, 14, 5) }) }))),
-            optRow('规律', Object.hasOwn(REGULARITY_LABELS, c.regularity) ? c.regularity : 'regular', REGULARITY_LABELS, v => setC({ regularity: v })),
+            el('div', { class: 'rc-row' }, field('周期(天)', lengthInput), field('经期(天)', periodInput)),
+            reg.node,
             firstStartField(c),
             periodPrefBlock(c)));
 
@@ -3782,7 +3850,7 @@ export function mountUI(api) {
                 : `已保存的连接「${new Map(opts).get(sel)}」${chosen ? `（模型 ${chosen}）` : ''}`;
         return { opts, sel, blocked, target, customs, manage, listErr, cur, chosen };
     }
-    // 读取范围：一轮＝一条玩家输入加角色回复。旧版就开着的（没选过）沿用原来的最近 4 条，选了才改
+    // 读取范围：一轮＝一条玩家输入加角色回复。未选过轮数的设置保持最近 4 条、每条最多 2000 字符，总计最多约 6000 字符
     // 智能识别失败的安全分类：只显示类别，不显示请求报错原文
     const SMART_ERR = { auth: '鉴权失败（密钥或权限）', notfound: '地址或模型不存在', rate: '请求过多或额度不足', server: '服务端出错', http: '请求被拒绝',
         network: '连不上（网络或跨域）', format: '返回内容读不懂', setup: '连接或模型设置有问题', busy: '识别正在进行', empty: '没有可识别的内容', other: '原因未知' };
@@ -3791,7 +3859,7 @@ export function mountUI(api) {
         const r = Number.isInteger(s.smartRounds) ? s.smartRounds : null;
         const custom = ui.roundsCustom === true || (r !== null && !ROUND_PRESETS.includes(r));
         const value = custom ? 'custom' : r === null ? '' : String(r);
-        const opts = [...(r === null ? [['', '沿用旧版范围']] : []), ...ROUND_PRESETS.map(n => [String(n), `最近 ${n} 轮${n === 2 ? '（默认）' : ''}`]), ['custom', '自定义']];
+        const opts = [...(r === null ? [['', '最近 4 条消息（每条最多 2000 字符）']] : []), ...ROUND_PRESETS.map(n => [String(n), `最近 ${n} 轮${n === 2 ? '（默认）' : ''}`]), ['custom', '自定义']];
         const pick = select(value, opts, v => {
             if (v === 'custom') { ui.roundsCustom = true; refresh(); return; }
             ui.roundsCustom = false;
@@ -3802,7 +3870,9 @@ export function mountUI(api) {
             field('读取范围', pick),
             custom ? field('轮数', el('input', { class: 'rc-input rc-num', type: 'number', min: '1', max: '20', step: '1', inputmode: 'numeric', value: r === null ? '' : String(r),
                 onchange: e => { const n = Math.round(Number(e.target.value)); if (Number.isInteger(n) && n >= 1 && n <= 20) setS({ smartRounds: n }); } }), 'rc-smart-rounds-n') : null,
-            el('small', { class: 'rc-hint', text: '轮数越多，每次发送越多，费用越高。' }));
+            el('small', { class: 'rc-hint', text: r === null
+                ? '发送最近 4 条消息用于识别日期、天气和亲密记录；每条最多 2000 字符，总计最多约 6000 字符。'
+                : '轮数越多，每次发送越多，费用越高。' }));
     }
     // 测试连接：发一段固定的合成短文，不带聊天；点着时再点无效，旧结果晚到不覆盖新结果
     let testSeq = 0;
@@ -4236,7 +4306,7 @@ export function mountUI(api) {
         const smartOn = s.smartEnabled === true && s.smartAutoEnabled === true;
         // 智能识别不折叠：一个开关和用途、外发、费用说明一直看得见；打开后才出现连接和模型
         out.push(el('div', { class: 'rc-card rc-smart' },
-            toggle('允许智能识别', smartOn, v => setS({ smartEnabled: v, smartAutoEnabled: v })),
+            toggle('允许智能识别（副 API）', smartOn, v => setS({ smartEnabled: v, smartAutoEnabled: v })),
             el('small', { class: 'rc-hint', text: '可选。每次角色回复后，把最近几段剧情发给所选模型，识别日期、天气和亲密记录；会多一次请求，可能产生费用。不改酒馆主模型。' }),
             smart.listErr ? el('small', { class: 'rc-hint rc-warn', role: 'alert', text: smart.listErr }) : null,
             smartOn ? [
@@ -4248,33 +4318,30 @@ export function mountUI(api) {
                 smart.manage ? customManager(smart) : el('small', { class: 'rc-hint', text: '当前酒馆版本的潮汐月信主程序未提供独立 API 管理。' }),
             ] : null));
         // 特殊场景与识别词：梦境计入亲密记录（当前角色卡）和亲密行为补充识别词，摘要写明里面有什么
-        const special = specialScenes();
-        if (special) out.push(special);
+        // 特殊场景与识别词已移到日历的“亲密记录”组里
         out.push(lazyFold('advanced', '故障排查（发送内容核对、智能识别状态）', () => advancedBody(rows), 'rc-advanced'));
         out.push(lazyFold('changelog', '更新日志', () => CHANGELOG.map(([ver, notes]) => el('div', { class: 'rc-log', 'data-version': ver },
             el('b', { class: 'rc-log-ver', text: ver }),
-            el('ul', { class: 'rc-log-list' }, notes.map(t => el('li', { text: t }))))), 'rc-changelog'));
+            el('ul', { class: 'rc-log-list' }, notes.map(t => el('li', { text: t }))))), 'rc-changelog',
+            el('small', { class: 'rc-current-version', text: `v${CHANGELOG[0][0]}` })));
         out.push(el('div', { class: 'rc-row rc-end' },
             btn('重新看引导', () => { ui.onboardHidden = false; ui.obReview = true; ui.ob = null; ui.open = false; setS({ onboardingDone: false }); }, 'rc-link')));
         const reset = resetBlock();
         if (reset) out.push(reset);
         return out;
     }
-    // 特殊场景与识别词：不常改，但摘要写明内容，让人知道点开是什么
+    // 特殊场景与识别词：放进日历的“亲密记录”组里，不再单独折叠；梦境开关按当前角色卡，识别词跟着正在编辑的档案
     function specialScenes() {
         const ity = state?.intimacy && typeof state.intimacy === 'object' ? state.intimacy : null;
         const words = state?.cycle && typeof api.updateCycle === 'function';
         const dreamOk = !!ity && typeof api.setCardDream === 'function';
         if (!words && !dreamOk) return null;
-        const c = C(), preg = c.pregnancy && typeof c.pregnancy === 'object' ? c.pregnancy : {};
-        const kind = intimacyOfPreg(preg);
-        const wordsValue = !kind.builtin ? '旧版清单' : kind.words.length ? `${kind.words.length} 个词` : '未填';
-        const value = [dreamOk ? `梦境${ity.dream === true ? '开' : '关'}` : '', words ? `识别词${wordsValue === '未填' ? '未填' : '已填'}` : ''].filter(Boolean).join(' · ');
-        return el('div', { class: 'rc-card rc-special' }, rowFold('special', '特殊场景与识别词（梦境、亲密说法）', value, false,
+        return el('div', { class: 'rc-special', 'data-tell': 'special' },
+            el('div', { class: 'rc-sub rc-special-head', role: 'heading', 'aria-level': '4', text: '特殊场景与识别词' }),
             dreamOk ? (ity.cardAvailable
                 ? toggle('梦境计入亲密记录', ity.dream === true, v => act(() => api.setCardDream(v)), '仅对当前角色卡生效。梦里明写发生关系也记一次亲密；允许怀孕时同样按当天概率判定。')
                 : el('small', { class: 'rc-hint rc-special-nocard', text: '梦境计入亲密记录按角色卡设置；群聊或没有角色卡时不能设。' })) : null,
-            words ? intimacyWordsAdvanced() : null));
+            words ? intimacyWordsAdvanced() : null);
     }
     // 恢复默认设置：只重置插件的通用开关，点一下先确认，再点才执行
     function resetBlock() {
@@ -4386,17 +4453,17 @@ export function mountUI(api) {
     }
     // 新手引导：一屏设好“我的默认周期”，换角色卡也沿用；不填剧情日期也能开始。
     // 草稿取自已有默认方案或当前玩家周期，重看引导时不会把旧设置恢复出厂；跳过只记下看过引导，不改任何设置
-    const OB_FIELDS = ['cycle', 'mode', 'firstStartDay', 'length', 'periodLength', 'regularity', 'pregnancyEnabled'];
+    const OB_FIELDS = ['cycle', 'mode', 'firstStartDay', 'length', 'periodLength', 'regularity', 'variationDays', 'pregnancyEnabled'];
     const obValues = d => JSON.stringify(OB_FIELDS.map(k => d[k] ?? null));
     function onboardStart() {
         const saved = state?.cycleDefault && typeof state.cycleDefault === 'object' ? state.cycleDefault : null;
         const p = pOf('user')?.cycle || (isChar() ? {} : C());
         const int = (v, lo, hi, dflt) => (Number.isInteger(v) && v >= lo && v <= hi ? v : dflt);
         const src = saved || { mode: aboOnly() ? 'abo' : legacyMixOf(state) ? 'legacy' : adv() ? 'advanced' : 'regular', firstStartDay: p.firstStartDay, length: p.length, periodLength: p.periodLength,
-            regularity: p.regularity, pregnancyEnabled: p.pregnancy?.enabled === true };
+            regularity: p.regularity, variationDays: p.variationDays, pregnancyEnabled: p.pregnancy?.enabled === true };
         const d = { cycle: S().cycleEnabled !== false, mode: ['regular', 'advanced', 'abo', 'legacy'].includes(src.mode) && (src.mode !== 'abo' || aboReady()) ? src.mode : 'regular',
             firstStartDay: int(src.firstStartDay, 1, 31, null), length: int(src.length, 14, 90, 28), periodLength: int(src.periodLength, 1, 14, 5),
-            regularity: Object.hasOwn(REGULARITY_LABELS, src.regularity) ? src.regularity : 'regular', pregnancyEnabled: src.pregnancyEnabled === true };
+            regularity: src.regularity === 'irregular' ? 'irregular' : 'regular', variationDays: cycleModule.cycleLengthRange(src).days, pregnancyEnabled: src.pregnancyEnabled === true };
         d.initial = obValues(d);
         return d;
     }
@@ -4419,7 +4486,7 @@ export function mountUI(api) {
         const start = () => act(async () => {
             ui.onboardHidden = true;
             const extra = featPatch();
-            if (!full) { await api.updateSettings({ onboardingDone: true, cycleEnabled: draft.cycle, ...extra }); }
+            if (!full || (state?.cycleDefault && obValues(draft) === draft.initial)) { await api.updateSettings({ onboardingDone: true, cycleEnabled: draft.cycle, ...extra }); }
             else {
                 const { cycle, initial, feat, featInit, ...rest } = draft;
                 await api.setupDefaultCycle({ ...rest, cycleEnabled: cycle, periodLength: Math.min(rest.periodLength, rest.length - 1) });
@@ -4430,9 +4497,10 @@ export function mountUI(api) {
         }, full && draft.cycle ? '默认周期存好了，换卡也会沿用。' : '');
         // 直接用默认开始：只记下看过引导，什么设置都不改
         const skip = () => act(async () => { ui.onboardHidden = true; await api.updateSettings({ onboardingDone: true }); ui.obReview = false; hintEntry(); });
+        const reg = full ? regularityControl(draft, p => Object.assign(draft, p), true) : null;
         const num = (key, label, lo, hi, dflt, placeholder = '') => field(label, el('input', { class: 'rc-input', type: 'number', min: String(lo), max: String(hi), step: '1', inputmode: 'numeric',
             placeholder, 'aria-label': label, value: draft[key] ?? '',
-            oninput: e => { const raw = String(e.target.value ?? '').trim(); draft[key] = raw === '' ? dflt : clampNum(raw, lo, hi, dflt); },
+            oninput: e => { const raw = String(e.target.value ?? '').trim(); draft[key] = raw === '' ? dflt : clampNum(raw, lo, hi, dflt); reg.refreshRange({ [key]: draft[key] }); },
             onchange: e => { e.target.value = draft[key] ?? ''; } }));
         const modes = Object.fromEntries(Object.entries(CYCLE_MODE_LABELS).filter(([k]) => k !== 'abo' || aboReady()));
         const feat = (key, label, hint) => toggle(label, draft.feat[key], v => { draft.feat[key] = v; if (key === 'calendarEnabled' && bdays) bdays.hidden = !v; }, hint);
@@ -4444,7 +4512,7 @@ export function mountUI(api) {
                 el('div', { class: 'rc-row' }, num('length', '周期(天)', 14, 90, 28), num('periodLength', '经期(天)', 1, 14, 5)),
                 el('div', { class: 'rc-first-start' }, num('firstStartDay', '首次起点（每月几号）', 1, 31, null, '自动'),
                     el('small', { class: 'rc-hint', text: '留空就自动安排；填 22，新开局从剧情今天往前最近的 22 号算起。' })),
-                el('div', { class: 'rc-opt' }, el('span', { class: 'rc-field-label', text: '规律' }), segPick(draft.regularity, REGULARITY_LABELS, k => { draft.regularity = k; }, '规律')))) : null;
+                reg.node)) : null;
         if (details) details.addEventListener('toggle', () => { if (details.open) ui.folds.add('ob-cycle'); else ui.folds.delete('ob-cycle'); });
         const body = full ? el('div', { class: 'rc-ob-cycle', hidden: !draft.cycle },
             el('small', { class: 'rc-hint', text: '这是“我的默认周期”，换角色卡也沿用；个别卡可以在周期页单独设。怀孕概率只给你看，不告诉角色。' }),
@@ -4667,7 +4735,11 @@ export function mountUI(api) {
     function onboardDirty() {
         const d = ui.ob;
         if (!d || S().onboardingDone) return false;
-        return typeof d.initial === 'string' ? obValues(d) !== d.initial : d.cycle !== (S().cycleEnabled !== false);
+        const cycleDirty = typeof d.initial === 'string' ? obValues(d) !== d.initial : d.cycle !== (S().cycleEnabled !== false);
+        const featDirty = d.feat && d.featInit
+            ? Object.keys(d.feat).some(k => d.feat[k] !== d.featInit[k])
+            : false;
+        return cycleDirty || featDirty;
     }
     function hasUnsavedWork() {
         if (ui.destroyed) return false;

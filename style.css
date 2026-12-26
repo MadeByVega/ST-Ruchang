@@ -316,6 +316,9 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 /* 标题 + 分段选择的一行短选项 */
 .rc-opt { display: flex; flex-direction: column; gap: 3px; }
 .rc-basics { gap: 10px; }
+.rc-variation { display: flex; align-items: center; gap: 6px; margin-top: 3px; }
+.rc-root .rc-variation .rc-btn { min-width: 38px; min-height: 38px; }
+.rc-root .rc-variation input.rc-input.rc-num { width: 4em; flex-basis: 4em; }
 
 /* 折叠 */
 .rc-fold {
@@ -650,8 +653,12 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 .rc-preg-judge-list { display: flex; flex-direction: column; gap: 2px; font-size: 0.9em; overflow-wrap: anywhere; }
 .rc-adv-head { margin-top: 8px; }
 .rc-smart-testres { overflow-wrap: anywhere; }
-.rc-card-bday { display: flex; flex-direction: column; gap: 6px; padding: 4px 0; }
-.rc-ann-sep { height: 0; border-top: 1px solid var(--rc-line, rgba(127, 127, 127, 0.25)); margin: 2px 0 6px; }
+.rc-card-bday { display: flex; flex-direction: column; gap: 4px; padding: 4px 0 8px; }
+/* 两个生日来源开关左右等宽，各自的状态在下面；分隔线由下面第一条记录自带，不再另画 */
+.rc-bday-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 10px; align-items: start; }
+.rc-bday-pair .rc-switch { min-width: 0; }
+.rc-bday-pair .rc-switch-text, .rc-bday-pair .rc-hint { overflow-wrap: anywhere; }
+@media (max-width: 300px) { .rc-bday-pair { grid-template-columns: minmax(0, 1fr); } }
 
 
 .rc-preg-rule-k { color: var(--rc-accent); white-space: nowrap; }
@@ -909,7 +916,11 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
     .rc-root .rc-kind .rc-seg .rc-btn { padding: 2px 5px; font-size: 0.92em; }
     .rc-stage { padding-left: 6px; }
 }
-/* 更新日志：版本号一行，下面几条简短说明；窄屏自然换行 */
+/* 更新日志：收起时右侧也能看到当前版本；内容里的各版本仍逐行展示 */
+.rc-root .rc-changelog > summary.rc-fold-summary { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.rc-changelog > summary.rc-fold-summary::before { flex: 0 0 auto; }
+.rc-changelog .rc-fold-title { flex: 1 1 auto; min-width: 0; }
+.rc-current-version { flex: 0 0 auto; margin-left: auto; color: var(--rc-muted); font-size: 0.78em; font-weight: 400; white-space: nowrap; }
 .rc-log { display: flex; flex-direction: column; gap: 2px; padding: 4px 0; }
 .rc-log + .rc-log { border-top: 1px solid var(--rc-line); }
 .rc-log-ver { color: var(--rc-accent); }

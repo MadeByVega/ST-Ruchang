@@ -12,6 +12,7 @@ const strings=(value,keys)=>Object.fromEntries(keys.flatMap(key=>typeof record(v
 const numeric=(value,keys)=>Object.fromEntries(keys.flatMap(key=>typeof record(value)[key]==='number' && Number.isFinite(record(value)[key])?[[key,record(value)[key]]]:[]));
 const text=value=>typeof value==='string'?value:'';
 const num=(value,fallback)=>typeof value==='number'&&Number.isFinite(value)?value:fallback;
+const variationDaysOf=value=>Math.max(1,Math.min(10,Math.round(num(value,3))));
 // First-start day of month (1-31); anything else means automatic.
 export const firstStartDayOf=value=>Number.isInteger(value)&&value>=1&&value<=31?value:null;
 const monthDays=(y,m)=>m===2 ? (y%4===0 && (y%100!==0 || y%400===0) ? 29 : 28) : [4,6,9,11].includes(m) ? 30 : 31;
@@ -70,7 +71,7 @@ export function cycleSchemeSnapshot(cycle,startMonth=4,mode=undefined) {
         ...(savedMode?{mode:savedMode}:{}),
         kind:c.kind==='abo'?'abo':SPECIAL.includes(c.kind)?c.kind:'regular',specialProfiles:specialPreferences(c.specialProfiles),
         ...(c.kind==='abo'?{abo:aboPreferences(c.abo)}:{}),
-        length:num(c.length,28),periodLength:num(c.periodLength,5),regularity:text(c.regularity)||'regular',
+        length:num(c.length,28),periodLength:num(c.periodLength,5),regularity:c.regularity==='irregular'?'irregular':'regular',variationDays:variationDaysOf(c.variationDays),
         firstStartDay:firstStartDayOf(c.firstStartDay),
         periodPreference:c.periodPreference==='allow'?'allow':'unspecified',periodNoticeDays:num(c.periodNoticeDays,3),
         phaseNames:strings(c.phaseNames,PHASES),phaseDescriptions:strings(c.phaseDescriptions,PHASES),

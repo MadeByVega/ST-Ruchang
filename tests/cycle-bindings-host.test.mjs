@@ -29,11 +29,11 @@ async function host() {
 test('默认方案一次设置，普通卡自动跟随，起点按最近的 22 号固定不漂移',async()=>{
  const {api,mk,go,shared}=await host();
  assert.equal(api.getState().cycleDefault,null);
- api.setupDefaultCycle({cycleEnabled:true,mode:'regular',firstStartDay:22,length:32,periodLength:10,regularity:'regular',pregnancyEnabled:true});
+ api.setupDefaultCycle({cycleEnabled:true,mode:'regular',firstStartDay:22,length:32,periodLength:10,regularity:'regular',variationDays:7,pregnancyEnabled:true});
  assert.equal(shared.ruchang.settings.onboardingDone,true);
- assert.deepEqual(api.getState().cycleDefault,{mode:'regular',firstStartDay:22,length:32,periodLength:10,regularity:'regular',pregnancyEnabled:true});
+ assert.deepEqual(api.getState().cycleDefault,{mode:'regular',firstStartDay:22,length:32,periodLength:10,regularity:'regular',variationDays:7,pregnancyEnabled:true});
  const a=mk('a','a.png','2026-07-13');let s=go(a);
- assert.equal(s.cycleBinding.source,'default');assert.equal(s.cycle.length,32);assert.equal(s.cycle.periodLength,10);assert.equal(s.cycle.pregnancy.enabled,true);
+ assert.equal(s.cycleBinding.source,'default');assert.equal(s.cycle.length,32);assert.equal(s.cycle.periodLength,10);assert.equal(s.cycle.variationDays,7);assert.equal(s.cycle.pregnancy.enabled,true);
  assert.equal(s.cycle.initialAnchorDate,'2026-06-22');assert.equal(s.cycleInfo.nextPeriodDate,'2026-07-24');assert.equal(s.cycle.anchorDate,null);
  a.chat.push({mes:'2026-07-22。',is_user:false});s=go(a);
  assert.equal(s.cycle.initialAnchorDate,'2026-06-22');assert.equal(s.cycleInfo.nextPeriodDate,'2026-07-24');
@@ -48,6 +48,25 @@ test('默认方案一次设置，普通卡自动跟随，起点按最近的 22 �
  const blank=mk('blank','b.png','剧情开始');s=go(blank);
  assert.equal(s.dateEstimated,true);assert.equal(blank.chatMetadata.ruchang.cycle.initialAnchor,undefined);
  blank.chat.push({mes:'2026-07-13。',is_user:false});s=go(blank);assert.equal(s.cycle.initialAnchorDate,'2026-06-22');assert.equal(blank.chatMetadata.ruchang.cycle.initialAnchor.date,'2026-06-22');
+});
+
+test('默认方案和显式编辑贯通 variationDays，宿主拒绝越界值',async()=>{
+ const {api,mk,go,shared}=await host();
+ api.setupDefaultCycle({cycleEnabled:true,mode:'regular',length:28,periodLength:5,regularity:'irregular',variationDays:6,pregnancyEnabled:false});
+ const a=mk('variation','variation.png','2030-04-10');let s=go(a);
+ assert.equal(s.cycle.regularity,'irregular');assert.equal(s.cycle.variationDays,6);assert.equal(s.cycleDefault.variationDays,6);
+ api.updateCycle({variationDays:9});s=api.getState();assert.equal(s.cycle.variationDays,9);
+ assert.equal(shared.ruchang.cycleSchemes.find(x=>x.id===s.cycleBinding.defaultId).snapshot.variationDays,9);
+ assert.throws(()=>api.updateCycle({variationDays:0}),/1 到 10/);
+ assert.throws(()=>api.updateCycle({variationDays:11}),/1 到 10/);
+});
+
+test('旧 occasional 在宿主状态中按规律显示但不回写存档',async()=>{
+ const {api,mk,go}=await host(), old=mk('legacy','legacy.png','2030-04-10');
+ old.chatMetadata.ruchang={cycle:{seed:'synthetic-legacy',regularity:'occasional',variationDays:7}};
+ const s=go(old);
+ assert.equal(s.cycle.regularity,'regular');assert.equal(s.cycle.variationDays,7);
+ assert.equal(old.chatMetadata.ruchang.cycle.regularity,'occasional');
 });
 
 test('特殊卡专属方案优先，切卡自动切换模式，改默认只影响跟随者，删除后回到默认',async()=>{

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getCycleInfo, buildInjection, evaluatePregnancy, isPregnancyOpportunity, getPromptView, pregnancyChance, DEFAULT_DESCRIPTIONS, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_PREGNANCY_BABY, DEFAULT_PHASE_PROBABILITIES } from '../cycle.js';
+import { getCycleInfo, cycleLengthRange, buildInjection, evaluatePregnancy, isPregnancyOpportunity, getPromptView, pregnancyChance, DEFAULT_DESCRIPTIONS, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_PREGNANCY_BABY, DEFAULT_PHASE_PROBABILITIES } from '../cycle.js';
 
 const cycle = () => ({
     seed: 'story-a', enabled: true, mode: 'notice', anchorDate: '2024-01-01',
@@ -26,6 +26,71 @@ test('story dates determine phases, including dates before the anchor', () => {
         const old={...c,ovulationEnabled};
         assert.equal(getCycleInfo(old,'2024-01-14').phase,'ovulation');
         assert.equal(getCycleInfo(old,'2024-01-14').ovulationDate,'2024-01-14');
+    }
+});
+
+test('不规律周期范围统一规范化，边界仍保证周期长于经期', () => {
+    assert.deepEqual(cycleLengthRange({}), { min: 25, max: 31, days: 3 });
+    assert.deepEqual(cycleLengthRange({ length: 14, periodLength: 14, variationDays: 10 }), { min: 14, max: 24, days: 10 });
+    assert.deepEqual(cycleLengthRange({ length: 90, periodLength: 5, variationDays: 99 }), { min: 80, max: 90, days: 10 });
+    assert.deepEqual(cycleLengthRange({ length: 28, periodLength: 5, variationDays: 0 }), { min: 27, max: 29, days: 1 });
+    assert.deepEqual(cycleLengthRange({ length: 28, periodLength: 5, variationDays: 2.6 }), { min: 25, max: 31, days: 3 });
+});
+
+test('不规律周期按稳定分块生成，±3 权重准确且远日期可正反查', () => {
+    const c = { ...cycle(), seed: 'synthetic-cycle-seed', regularity: 'irregular', variationDays: 3 };
+    const blocks = [];
+    let date = c.anchorDate;
+    for (let block = 0; block < 2; block++) {
+        const lengths = [];
+        for (let i = 0; i < 100; i++) {
+            const info = getCycleInfo(c, date);
+            assert.equal(info.day, 1);
+            assert.equal(info.periodStart, date);
+            assert.ok(info.length >= 25 && info.length <= 31);
+            lengths.push(info.length);
+            date = info.nextPeriodDate;
+        }
+        blocks.push(lengths);
+    }
+    const counts = new Map();
+    for (const length of blocks[0]) counts.set(length, (counts.get(length) || 0) + 1);
+    assert.deepEqual(Object.fromEntries([...counts].sort((a, b) => a[0] - b[0])), {
+        25: 5, 26: 10, 27: 20, 28: 30, 29: 20, 30: 10, 31: 5,
+    });
+    assert.notDeepEqual(blocks[1], blocks[0], '相邻分块不机械重复同一排列');
+    assert.ok(blocks[0].some((length, i) => i >= 2 && length !== blocks[0][i % 2]), '不是两轮交替');
+    for (const storyDate of ['0100-01-01', '2024-08-19', '9000-12-31']) {
+        const first = getCycleInfo(c, storyDate), again = getCycleInfo(c, storyDate);
+        assert.deepEqual(again, first, storyDate);
+        assert.ok(first.day >= 1 && first.day <= first.length, storyDate);
+        assert.ok(first.length >= 25 && first.length <= 31, storyDate);
+        assert.equal(getCycleInfo(c, first.periodStart).day, 1, storyDate);
+        const next = getCycleInfo(c, first.nextPeriodDate);
+        assert.equal(next.day, 1, storyDate);
+        assert.equal(next.periodStart, first.nextPeriodDate, storyDate);
+    }
+    const fictionalAnchor = { ...c, anchorDate: null, initialAnchorDate: '0218-10-22' };
+    assert.equal(getCycleInfo(fictionalAnchor, '0218-10-22').day, 1);
+    assert.equal(getCycleInfo(fictionalAnchor, '0001-01-01').date, '0001-01-01');
+});
+
+test('只有 irregular 使用波动；旧 occasional 只读为规律且不改原值', () => {
+    for (const regularity of ['regular', 'occasional', 'unknown']) {
+        const c = { ...cycle(), regularity, variationDays: 10 };
+        for (const storyDate of ['0100-01-01', '2024-01-01', '9000-12-31']) assert.equal(getCycleInfo(c, storyDate).length, 28);
+        assert.equal(c.regularity, regularity);
+    }
+    for (const c of [
+        { ...cycle(), seed: 'synthetic-low', length: 14, periodLength: 14, regularity: 'irregular', variationDays: 10 },
+        { ...cycle(), seed: 'synthetic-high', length: 90, periodLength: 5, regularity: 'irregular', variationDays: 10 },
+    ]) {
+        const { min, max } = cycleLengthRange(c);
+        for (const storyDate of ['0100-01-01', '2024-01-01', '9000-12-31']) {
+            const info = getCycleInfo(c, storyDate);
+            assert.ok(info.length >= min && info.length <= max, storyDate);
+            assert.ok(info.length > Math.min(c.periodLength, c.length - 1), storyDate);
+        }
     }
 });
 

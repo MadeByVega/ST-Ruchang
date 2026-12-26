@@ -1,5 +1,5 @@
-export { parseAboCard } from './abo-card.js?v=0.1.41-beta.4';
-export { detectAboStory, detectProfileScent, extractAboTableSchema } from './abo-story.js?v=0.1.41-beta.4';
+export { parseAboCard } from './abo-card.js?v=0.1.41-beta.5';
+export { detectAboStory, detectProfileScent, extractAboTableSchema } from './abo-story.js?v=0.1.41-beta.5';
 export const defaults = { enabled:true,advancedMode:false,timeEnabled:true,dateMode:'notice',dateTemplate:'当前剧情日期：{内容}。',calendarEnabled:true,cycleEnabled:true,barEnabled:true,storyCardEnabled:false,remindersEnabled:true,injectEnabled:true,smartEnabled:false,smartAutoEnabled:false,smartProfileId:'',smartModels:{},readMemoryPlugins:false,personaSharing:false,onboardingDone:false,weatherEnabled:true,weatherAuto:true,weatherRegion:true,weatherPlace:false,weatherCondition:true,weatherTempEnabled:true,weatherTemperature:true,weatherIndoor:true,weatherInject:true,weatherMode:'notice',weatherTemplate:'',intimacyRecord:true,cardBirthday:true,personaBirthday:true,anniversaries:{enabled:true,mode:'notice',customInstruction:''} };
 export function globalData(context) {
     const root=context.extensionSettings;
@@ -27,7 +27,7 @@ export function cycleData(context, persona) {
     }
     const cycle=shared ? global.personas[persona] : (local.cycle ??= {});
     let changed=false;
-    for (const [key,value] of Object.entries({enabled:true,mode:'notice',customInstruction:'',anchorDate:null,length:28,periodLength:5,regularity:'regular',phaseNames:{},phaseDescriptions:{},reactions:[],periodNoticeDays:3,pregnancy:{enabled:false,mode:'phase',probability:0.2,conceivedDate:null}})) if (!(key in cycle)) {cycle[key]=value;changed=true;}
+    for (const [key,value] of Object.entries({enabled:true,mode:'notice',customInstruction:'',anchorDate:null,length:28,periodLength:5,regularity:'regular',variationDays:3,phaseNames:{},phaseDescriptions:{},reactions:[],periodNoticeDays:3,pregnancy:{enabled:false,mode:'phase',probability:0.2,conceivedDate:null}})) if (!(key in cycle)) {cycle[key]=value;changed=true;}
     if(cycle.pregnancy && typeof cycle.pregnancy==='object' && !Object.hasOwn(cycle.pregnancy,'mode')) {cycle.pregnancy.mode=cycle.pregnancy.enabled || cycle.pregnancy.conceivedDate ? 'fixed' : 'phase';changed=true;}
     if (!cycle.seed) { cycle.seed=globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`;changed=true; }
     if(changed) shared ? context.saveSettingsDebounced() : context.saveMetadataDebounced();
@@ -50,7 +50,7 @@ export function characterProfileData(context, identity, create=false) {
 export function characterCycleData(context, identity, create=false) {
     const record=characterProfileData(context,identity,create);
     const cycle=create ? (record.cycle ??= {}) : structuredClone(record?.cycle || {});
-    const defaults={enabled:false,mode:'notice',customInstruction:'',anchorDate:null,length:28,periodLength:5,regularity:'regular',phaseNames:{},phaseDescriptions:{},reactions:[],periodNoticeDays:3,pregnancy:{enabled:false,mode:'phase',probability:0.2,conceivedDate:null}};
+    const defaults={enabled:false,mode:'notice',customInstruction:'',anchorDate:null,length:28,periodLength:5,regularity:'regular',variationDays:3,phaseNames:{},phaseDescriptions:{},reactions:[],periodNoticeDays:3,pregnancy:{enabled:false,mode:'phase',probability:0.2,conceivedDate:null}};
     for(const [key,value] of Object.entries(defaults)) if(!(key in cycle))cycle[key]=value;
     if(cycle.pregnancy && typeof cycle.pregnancy==='object' && !Object.hasOwn(cycle.pregnancy,'mode'))cycle.pregnancy.mode=cycle.pregnancy.enabled || cycle.pregnancy.conceivedDate ? 'fixed' : 'phase';
     if(!cycle.seed)cycle.seed=`character:${identity}`;
