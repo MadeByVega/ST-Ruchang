@@ -1,11 +1,11 @@
 // 潮汐月信 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.41-beta.8';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.41-beta.9';
 // 命名空间读取可选导出（如 DEFAULT_LACTATION_DESCRIPTION）：周期模块未提供时不影响加载
-import * as cycleModule from './cycle.js?v=0.1.41-beta.8';
+import * as cycleModule from './cycle.js?v=0.1.41-beta.9';
 // 命名空间导入：主线的 sceneWeatherPeople 只用于显示分组；缺失时按各人原地区分组。
 // hasSeparateOutdoorScenes(people) 判断这一批人是否确认异地；缺失时只按真实地区保守判断
-import * as weatherContext from './weather-context.js?v=0.1.41-beta.8';
-import { CUSTOM_PREFIX } from './smart.js?v=0.1.41-beta.8';
+import * as weatherContext from './weather-context.js?v=0.1.41-beta.9';
+import { CUSTOM_PREFIX } from './smart.js?v=0.1.41-beta.9';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -191,6 +191,12 @@ const MODULES = [
 ];
 // 更新日志：随插件内置，离线可看；新版本在最前，每版几句用户能懂的话
 export const CHANGELOG = [
+    ['0.1.41-beta.9', [
+        '从魔法棒、细栏「⋯」或「打开潮汐月信」进入时，先看到日历。',
+        '日历里的亲密记录可以回溯以往剧情，选好再补记。梦境按这张卡的设置计入。',
+        '改进节日和开场日期识别，修正旧信日期让剧情倒退的问题。天候分开标明室内、室外温度。',
+        '智能识别超时后保留本地结果，失败原因可在「最近识别」查看。',
+    ]],
     ['0.1.41-beta.8', [
         '开场缺日期时直接显示月日。修正开场摘要迟到时的日期与周期衔接。',
         '智能识别增加时间线索校验，最近识别可分项查看。',
@@ -582,25 +588,22 @@ export function tempText(v) {
     const t = roundTemp(v);
     return t == null ? '' : `${t}°`;
 }
-/** 天气 + 室外温度，如“小雨 12°”。 */
+/** 天气 + 室外温度，如“小雨 室外 12°”。 */
 export function skyText(p) {
-    return [str(p?.weather), tempText(p?.temperature)].filter(Boolean).join(' ');
+    const outdoor = tempText(p?.temperature);
+    return [str(p?.weather), outdoor ? `室外 ${outdoor}` : ''].filter(Boolean).join(' ');
 }
 /** 日内温度范围“低温~高温”，如“3~12°”；缺一端或取整后低温不低于高温时为空串。 */
 export function rangeText(p) {
     const lo = roundTemp(p?.temperatureMin), hi = roundTemp(p?.temperatureMax);
     return lo == null || hi == null || !(lo < hi) ? '' : `${lo}~${hi}°`;
 }
-/** 日历与预览的温度：都有时“室内 22°　室外 14°”；只有室外写“14°”，只有室内写“室内 22°”，缺的不补造。 */
+/** 日历、预览与细栏统一写“室内 22°　室外 14°”；缺哪项就省略，标签和值不拆行。 */
 export function tempPair(indoor, outdoor) {
     const i = tempText(indoor), o = tempText(outdoor);
-    return i && o ? `室内 ${i}　室外 ${o}` : i ? `室内 ${i}` : o;
+    return [i ? `室内 ${i}` : '', o ? `室外 ${o}` : ''].filter(Boolean).join('　');
 }
-/** 细栏的紧凑双值：“内22° 外14°”；只有一项时同 tempPair。 */
-export function tempCompact(indoor, outdoor) {
-    const i = tempText(indoor), o = tempText(outdoor);
-    return i && o ? `内${i} 外${o}` : tempPair(indoor, outdoor);
-}
+export function tempCompact(indoor, outdoor) { return tempPair(indoor, outdoor); }
 /** 温度总开关（weatherTempEnabled）关闭时室外、室内都不显示；分开关的勾选保留，再开总开关即恢复。 */
 export const tempMasterOn = (s = {}) => s?.weatherTempEnabled !== false;
 export const outdoorTempOn = (s = {}) => tempMasterOn(s) && s?.weatherTemperature !== false;
@@ -794,7 +797,7 @@ export function barWeather(weather, settings = {}) {
         return text ? [{ id: r.id, text }] : [];
     }
     const g = outdoorGroups(factPeople(weather), weather?.people).find(x => x.list.some(p => p.id === 'user'));
-    const text = g ? [barSpot(g.loc[1]) || barSpot(g.loc[0]), str(g.sky.weather), tempText(g.sky.temperature)].filter(Boolean).join(' · ') : '';
+    const text = g ? [barSpot(g.loc[1]) || barSpot(g.loc[0]), str(g.sky.weather), tempPair(null, g.sky.temperature)].filter(Boolean).join(' · ') : '';
     return text ? [{ id: g.list.map(p => p.id).join(','), text }] : [];
 }
 
@@ -1018,6 +1021,7 @@ export function mountUI(api) {
         const newTab = sheet.getAttribute?.('data-tab') || null;
         ui.scroll ??= {};
         if (oldTab) ui.scroll[oldTab] = prevScroll;
+        if (ui.calendarStart && newTab === 'calendar') ui.scroll.calendar = 0;
         // 切页时只保留页签上的焦点，不把焦点套到另一页的同序号控件上；换了编辑档案时只保留档案选择上的焦点
         const ownerSame = (old?.getAttribute?.('data-owner') ?? null) === (sheet.getAttribute?.('data-owner') ?? null);
         const scopeSame = (old?.getAttribute?.('data-scope') ?? null) === (sheet.getAttribute?.('data-scope') ?? null);
@@ -1215,13 +1219,14 @@ export function mountUI(api) {
     const CUSTOM_EMPTY = '自定义模板未填写，本项暂不发送。';
 
     function openPanel(tab, where = 'popup') {
-        // 关上之后从通用入口（魔法棒、细栏 ⋯、扩展设置的“打开潮汐月信”）再打开：回到日历；
-        // 指定了页（细栏的周期、设置按钮等）照指定；已经开着时不跳页
-        if (!tab && !ui.open) tab = 'calendar';
+        // 酒馆收起抽屉不一定会关闭内嵌面板。通用入口每次都从月历顶部打开，刷新与切页仍保留位置。
+        if (!tab) tab = 'calendar';
+        ui.calendarStart = tab === 'calendar' && !ui.focusWeather;
+        if (ui.calendarStart && ui.scroll) ui.scroll.calendar = 0;
         ui.open = true;
         ui.where = where === 'inline' ? 'inline' : 'popup';
         if (ui.where === 'inline') ui.scrollTo = true;
-        if (tab && tab !== ui.tab) closeStoryPick(); // 换页不带走剧情今天的输入与它的报错
+        if (tab && tab !== ui.tab) { closeStoryPick(); if (tab !== 'calendar') cancelIntimacyHistory(); } // 换页不带走日期或回溯草稿
         if (tab) { ui.tab = tab; ui.back = null; }
         refresh();
     }
@@ -1231,6 +1236,7 @@ export function mountUI(api) {
         ui.msg = '';
         ui.editing = null; ui.confirmDel = null;
         ui.conn = null; ui.confirmConn = null; ui.modelDrafts = {}; // 关闭面板即丢弃未保存的密钥与模型草稿
+        cancelIntimacyHistory();
         ui.anchor = null; ui.storyPick = null; ui.storyAsk = false; ui.pregResult = null; ui.pregReg = null; ui.pregEnd = false; ui.discOpen = false; ui.scheme = null; ui.specialAsk = null; ui.personaBday = null; ui.aboSupDays = undefined; // 收起小月历；验孕棒结果与孕周草稿不跨次保留
         ui.wEdit = null; ui.wDay = null; ui.wHist = null; ui.focusWeather = false; ui.back = null;
         refresh();
@@ -1377,7 +1383,7 @@ export function mountUI(api) {
         const same = all.every(x => x === all[0]);
         return { common: same ? all[0] : '', each: same ? g.list.map(() => '') : all };
     }
-    const indoorText = p => (indoorOn() && tempOf(p.indoorTemperature) != null ? `室内${tempText(p.indoorTemperature)}` : '');
+    const indoorText = p => (indoorOn() && tempOf(p.indoorTemperature) != null ? `室内 ${tempText(p.indoorTemperature)}` : '');
     // 实际发给角色的地区行：以宿主 weatherPromptRegions 为准，再限于可显示的地区行；旧模块没有该函数时沿用全部地区
     function promptRegions(w, s) {
         const all = regionRows(w);
@@ -1864,7 +1870,8 @@ export function mountUI(api) {
         const commit = d => act(async () => { if (d !== story || storyMode() !== 'manual') await api.setStoryDate(d); ui.storyPick = null; ui.view = d.slice(0, 7); ui.viewManual = false; }, '已设为今天');
         const dateText = dateLabel() || [fullDate(story), wkOf(story)].filter(Boolean).join(' ');
         const label = el('span', { class: 'rc-field-label', text: dateText || '未设定' });
-        const estimatedNote = mode === 'auto' && state?.dateEstimated === true ? '开场没写明日子，可在“手动”里改。' : '';
+        const estimatedNote = mode === 'auto' && state?.dateEstimated === true && state?.storyDatePrecision !== 'exact'
+            ? '日期还未完全确定，当前月日仅作参考；可在“手动”里改。' : '';
         const row = sp
             ? el('div', { class: 'rc-row rc-center rc-story-row rc-editing' },
                 ymdInputs(sp, null, '今天'),
@@ -2045,8 +2052,8 @@ export function mountUI(api) {
     }
     // 室外：天气 · 现在室外温度 · 今日低高温；室温不放在这里
     function skyLine(sky) {
-        const t = tempText(sky.temperature), r = rangeText(sky);
-        return [str(sky.weather), t ? `室外${t}` : '', r ? `今日${r}` : ''].filter(Boolean).join(' · ');
+        const t = tempText(sky.temperature);
+        return [str(sky.weather), t ? `室外 ${t}` : ''].filter(Boolean).join(' · ');
     }
     // 一个人一整行：名字在左，个人差异（场所/房间/室温，或异地时的地点与天气）在中间，最右是看得见的“校正”
     function personRow(p, info, editable) {
@@ -2067,14 +2074,14 @@ export function mountUI(api) {
         const fix = editable ? btn('校正当前', () => openWeatherEdit(r), 'rc-ghost rc-wx-fix' + (editing ? ' rc-on' : ''), `校正${label}`) : null;
         if (fix) fix.setAttribute('aria-expanded', String(!!editing));
         const rs = regionSky(r, s), temps = skyTempText(rs), range = rangeText(rs);
-        const sky = [temps, range ? `今日${range}` : ''].filter(Boolean).join(' · ');
         const skyTitle = [str(rs.weather), tempPair(rs.indoorTemperature, rs.temperature)].filter(Boolean).join(' · ');
         const locks = ['weather', 'temperature', 'indoorTemperature'].filter(k => r.locks?.[k] && (k !== 'indoorTemperature' || indoorOn()) && (k !== 'temperature' || outdoorTempOn(s))).map(k => lockIcon(k));
         return el('div', { class: 'rc-wx-person rc-wx-region' + (editing ? ' rc-cur' : ''), 'data-region': r.id },
             el('div', { class: 'rc-wx-prow' },
                 el('span', { class: 'rc-wx-name', 'data-region': r.id, title: label, text: label }, r.locks?.location && regionRealName(r, s) ? lockIcon('location') : null),
                 el('span', { class: 'rc-wx-info' },
-                    sky ? el('span', { class: 'rc-wx-sky', title: skyTitle || null }, sky, locks) : null),
+                    temps ? el('span', { class: 'rc-wx-sky', title: skyTitle || null }, temps, locks) : null,
+                    range ? el('span', { class: 'rc-wx-today', text: `今日${range}` }) : null),
                 fix),
             editing ? weatherEditor(r, label) : null);
     }
@@ -2105,8 +2112,8 @@ export function mountUI(api) {
         const locLock = solo?.locks?.location && spot ? lockIcon('location') : null;
         return [
             spot ? el('span', { class: 'rc-wx-spot rc-item-title' }, el('b', { text: spot }), locLock) : null,
-            shared && r ? el('span', { class: 'rc-wx-today', text: `今日${r}` }) : null,
             sky ? el('span', { class: 'rc-wx-sky' }, sky, skyLocks(g)) : null,
+            r ? el('span', { class: 'rc-wx-today', text: `今日${r}` }) : null,
             common ? el('span', { class: 'rc-wx-common', text: common }) : null,
         ].filter(Boolean);
     }
@@ -2297,14 +2304,100 @@ export function mountUI(api) {
         if (story && toDays(date) > toDays(story)) return null;
         return btn('补记亲密', () => act(async () => { await api.addIntimacy(date); ui.ityDel = null; }, '已补记'), 'rc-ghost', '补记这天的一次亲密');
     }
+    const intimacyHistoryScope = () => JSON.stringify([wxScope(state), state?.cycleSchemeScope ?? null]);
+    function cancelIntimacyHistory(clear = true) {
+        const h = ui.ityHistory;
+        if (h?.id && h.status !== 'done' && typeof api.cancelIntimacyHistory === 'function') {
+            try { api.cancelIntimacyHistory(h.id); } catch { /* 取消失败不展示原始错误 */ }
+        }
+        if (clear) ui.ityHistory = null;
+    }
+    const HISTORY_ERR = { stale: '计划已失效，请重新开始', canceled: '已停止', setup: '暂时无法开始', 'invalid-selection': '所选记录已失效', unknown: '原因暂不明确' };
+    function historyError(err) {
+        const reason = typeof err?.reason === 'string' ? err.reason : typeof err?.code === 'string' ? err.code : 'unknown';
+        return HISTORY_ERR[reason] || SMART_ERR[reason] || HISTORY_ERR.unknown;
+    }
+    function planHistory(mode) {
+        if (typeof api.planIntimacyHistory !== 'function') return;
+        try {
+            const p = api.planIntimacyHistory(mode);
+            if (!p?.id) throw { reason: 'setup' };
+            ui.ityHistory = { open: true, mode, id: p.id, plan: p, status: 'idle', scope: intimacyHistoryScope(), selected: new Set(), judge: false };
+        } catch (err) {
+            ui.ityHistory = { open: true, mode, status: 'failed', error: historyError(err), scope: intimacyHistoryScope(), selected: new Set(), judge: false };
+        }
+        refresh();
+    }
+    function intimacyHistoryBlock() {
+        if (typeof api.planIntimacyHistory !== 'function') return null;
+        const h = ui.ityHistory;
+        if (!h?.open) return btn('回溯识别', () => planHistory('local'), 'rc-link rc-ity-history-open');
+        const smartAvailable = S().smartEnabled === true && S().smartAutoEnabled === true && typeof api.scanIntimacyHistory === 'function';
+        const chooseMode = mode => { if (mode === 'smart' && !smartAvailable) return; cancelIntimacyHistory(); planHistory(mode); };
+        const modes = segPick(h.mode || 'local', { local: '本地', smart: '智能' }, chooseMode, '回溯识别方式', 'rc-ity-history-modes');
+        const smartBtn = [...modes.children].find(x => x.textContent === '智能');
+        if (smartBtn && !smartAvailable) smartBtn.disabled = true;
+        const start = () => {
+            if (h.status === 'scanning' || !h.id || typeof api.scanIntimacyHistory !== 'function') return;
+            h.status = 'scanning'; h.done = 0; h.total = 0; h.shownDone = 0; h.error = ''; refresh();
+            const id = h.id, scope = h.scope;
+            Promise.resolve().then(() => api.scanIntimacyHistory(id, p => {
+                if (ui.ityHistory?.id !== id || intimacyHistoryScope() !== scope) return;
+                const done = Number(p?.done) || 0, total = Number(p?.total) || 0;
+                ui.ityHistory.done = done; ui.ityHistory.total = total;
+                if (done === total || done - (ui.ityHistory.shownDone || 0) >= 5) { ui.ityHistory.shownDone = done; refresh(); }
+            })).then(result => {
+                if (ui.ityHistory?.id !== id || intimacyHistoryScope() !== scope) return;
+                if (result?.id !== id) { Object.assign(ui.ityHistory, { status: 'failed', error: HISTORY_ERR.stale, items: [], selected: new Set() }); refresh(); return; }
+                const items = Array.isArray(result.items) ? result.items.filter(x => Number.isInteger(x?.index) && toDays(x.date) != null) : [];
+                Object.assign(ui.ityHistory, { status: 'ready', items, skipped: Number(result.skipped) || 0, canJudge: result.canJudge === true, selected: new Set(items.map(x => x.index)), judge: false });
+                refresh();
+            }, err => {
+                if (ui.ityHistory?.id !== id || intimacyHistoryScope() !== scope) return;
+                Object.assign(ui.ityHistory, { status: 'failed', error: historyError(err), items: [], selected: new Set() }); refresh();
+            });
+        };
+        const stop = () => { cancelIntimacyHistory(); refresh(); };
+        const commit = () => {
+            if (h.status !== 'ready' || !h.selected?.size || typeof api.commitIntimacyHistory !== 'function') return;
+            const id = h.id, scope = h.scope, indices = [...h.selected];
+            h.status = 'committing'; refresh();
+            Promise.resolve().then(() => api.commitIntimacyHistory(id, { indices, judge: h.canJudge === true && h.judge === true })).then(r => {
+                if (ui.ityHistory?.id !== id || intimacyHistoryScope() !== scope) return;
+                Object.assign(ui.ityHistory, { status: 'done', days: Number(r?.days) || 0, judged: Number(r?.judged) || 0 }); refresh();
+            }, err => {
+                if (ui.ityHistory?.id !== id || intimacyHistoryScope() !== scope) return;
+                Object.assign(ui.ityHistory, { status: 'failed', error: historyError(err) }); refresh();
+            });
+        };
+        const candidates = h.status === 'ready' ? el('div', { class: 'rc-ity-history-list' }, (h.items || []).map(item => {
+            const checked = h.selected.has(item.index);
+            return el('label', { class: 'rc-ity-history-item' }, el('input', { type: 'checkbox', checked, onchange: e => { if (e.target.checked) h.selected.add(item.index); else h.selected.delete(item.index); refresh(); } }),
+                el('span', { text: `第 ${item.index} 楼 · ${shortDate(item.date)}${item.estimated ? '（估算）' : ''}` }));
+        })) : null;
+        return el('div', { class: 'rc-ity-history' },
+            el('div', { class: 'rc-row rc-center rc-between' }, el('b', { text: '回溯识别' }), btn('取消', () => { cancelIntimacyHistory(); refresh(); }, 'rc-link')),
+            modes,
+            h.mode === 'smart' ? el('small', { class: 'rc-hint', text: `会把历史楼层发给所选模型，共约 ${Number(h.plan?.requests) || 0} 次请求，可能计费。` }) : null,
+            (Number(h.skipped) || Number(h.plan?.skipped)) ? el('small', { class: 'rc-hint', text: `跳过 ${Number(h.skipped) || Number(h.plan?.skipped)} 个楼层。扫描当前聊天记录。` }) : el('small', { class: 'rc-hint', text: '扫描当前聊天记录。' }),
+            h.status === 'idle' ? btn('开始识别', start, 'rc-primary') : null,
+            h.status === 'scanning' ? el('div', { class: 'rc-row rc-center rc-between' }, el('span', { role: 'status', text: `识别中 ${h.done || 0}/${h.total || '?'}` }), btn('停止', stop, 'rc-ghost')) : null,
+            h.status === 'failed' ? el('small', { class: 'rc-hint rc-warn', role: 'alert', text: `识别失败，本次未补记 · ${h.error || HISTORY_ERR.unknown}` }) : null,
+            h.status === 'ready' && !(h.items || []).length ? el('small', { class: 'rc-hint', text: '未找到漏记的亲密。' }) : candidates,
+            h.status === 'ready' && (h.items || []).length && h.canJudge ? toggle('同时补判怀孕', h.judge === true, v => { h.judge = v; }, '仅对近 12 周内能判定的记录，按当前设置和当天阶段判定，可能改变本聊天的孕期。') : null,
+            h.status === 'ready' && (h.items || []).length ? el('div', { class: 'rc-row rc-end' }, btn('补记所选', commit, 'rc-primary', '', !h.selected?.size)) : null,
+            h.status === 'committing' ? el('small', { class: 'rc-hint', role: 'status', text: '正在补记…' }) : null,
+            h.status === 'done' ? el('small', { class: 'rc-hint', role: 'status', text: `已补记 ${h.days || 0} 天${h.judged ? ` · 已判定 ${h.judged} 条` : ''}` }) : null);
+    }
     // 亲密记录：日历上只留一个开关。开着时已有记录就画心形和图例，关着时都藏起来（不删数据）。
     // 梦境等特殊场景放在设置页“特殊场景与识别词”里
     function intimacyFold(ity) {
         if (!ity) return null;
         const on = ity.enabled === true;
         return rowFold('ity', '亲密记录', on ? '开' : '关', on,
-            toggle('记录亲密', on, v => setS({ intimacyRecord: v }), '只记哪天、有没有明写措施，不另存正文，跟着酒馆的聊天存档保存；关掉后不再记新的，已有的先藏起来。'),
+            toggle('记录亲密', on, v => { if (!v) cancelIntimacyHistory(); setS({ intimacyRecord: v }); }, '只记哪天、有没有明写措施，不另存正文，跟着酒馆的聊天存档保存；关掉后不再记新的，已有的先藏起来。'),
             on ? el('small', { class: 'rc-hint', text: '认错了或没认出：在月历上点那天，可以补记或删掉。' }) : null,
+            on ? intimacyHistoryBlock() : null,
             on && str(ity.smartNote) ? el('small', { class: 'rc-hint rc-ity-smart', role: 'status', text: str(ity.smartNote) }) : null,
             specialScenes());
     }
@@ -3908,8 +4001,8 @@ export function mountUI(api) {
         return { tavernOpts, customOpts, sel, source, blocked, target, customs, manage, listErr, cur, chosen, missing };
     }
     // 智能识别失败的安全分类：只显示类别，不显示请求报错原文
-    const SMART_ERR = { auth: '鉴权失败（密钥或权限）', notfound: '地址或模型不存在', rate: '请求过多或额度不足', server: '服务端出错', http: '请求被拒绝',
-        network: '连不上（网络或跨域）', format: '返回内容读不懂', setup: '连接或模型设置有问题', busy: '识别正在进行', empty: '没有可识别的内容', other: '原因未知' };
+    const SMART_ERR = { auth: '鉴权失败（密钥或权限）', notfound: '地址或模型不存在', rate: '请求过多或额度不足', server: '上游服务异常', http: '请求被拒绝',
+        network: '连不上（网络或跨域）', timeout: '等待超时', format: '返回格式不符', emptyReply: '返回内容为空', truncated: '输出被截断', setup: '连接或模型设置有问题', busy: '识别正在进行', empty: '没有可识别的内容', other: '原因暂不明确' };
     // 测试连接：发一段固定的合成短文，不带聊天；点着时再点无效，旧结果晚到不覆盖新结果
     let testSeq = 0;
     function invalidateSmartTest(redraw = false) {
@@ -4368,7 +4461,7 @@ export function mountUI(api) {
             s.injectEnabled === false ? el('div', { class: 'rc-row rc-center rc-between rc-inject-off' },
                 el('small', { class: 'rc-hint', text: '现在暂停发给角色。' }),
                 btn('恢复发送', () => setS({ injectEnabled: true }), 'rc-ghost')) : null,
-            ctlHead('功能'),
+            ctlHead('功能（具体显示由日历和周期页设置）'),
             el('div', { class: 'rc-toggles rc-modules' }, MODULES.map(([k]) => mod(k))),
             s.timeEnabled === false ? el('small', { class: 'rc-hint rc-row-note', text: '聊天日期已关：日历照常；聊天不显示，不发给角色。' }) : null,
             // 显示：细栏与剧情状态栏成对，互不影响，也不影响发送
@@ -4414,7 +4507,7 @@ export function mountUI(api) {
         }, '连接方式', 'rc-smart-source-tabs');
         // 智能识别不折叠：连接方式平级浏览；只有显式选用的真实连接能够改模型或测试
         out.push(el('div', { class: 'rc-card rc-smart' },
-            toggle('允许智能识别（副 API）', smartOn, v => setS({ smartEnabled: v, smartAutoEnabled: v })),
+            toggle('允许智能识别（副 API，推荐 DeepSeek Flash）', smartOn, v => setS({ smartEnabled: v, smartAutoEnabled: v })),
             el('small', { class: 'rc-hint', text: '每次回复后发送本轮对话给所选模型，首次可参考开场时间线索。可能计费。' }),
             smart.listErr ? el('small', { class: 'rc-hint rc-warn', role: 'alert', text: smart.listErr }) : null,
             smartOn ? [
@@ -4493,7 +4586,7 @@ export function mountUI(api) {
             el('div', { class: 'rc-head' },
                 el('b', { class: 'rc-title', text: '潮汐月信' }),
                 el('div', { class: 'rc-tabs', role: 'tablist' },
-                    Object.entries(tabs).map(([k, t]) => el('button', { type: 'button', role: 'tab', 'aria-selected': String(ui.tab === k), class: 'rc-tab' + (ui.tab === k ? ' rc-on' : ''), text: t, onclick: () => { ui.tab = k; ui.back = null; ui.msg = ''; ui.editing = null; ui.anchor = null; ui.storyPick = null; ui.storyAsk = false; ui.pregResult = null; ui.pregReg = null; ui.pregEnd = false; ui.specialAsk = null; ui.resetAsk = null; refresh(); } }))),
+                    Object.entries(tabs).map(([k, t]) => el('button', { type: 'button', role: 'tab', 'aria-selected': String(ui.tab === k), class: 'rc-tab' + (ui.tab === k ? ' rc-on' : ''), text: t, onclick: () => { if (k !== 'calendar') cancelIntimacyHistory(); ui.tab = k; ui.back = null; ui.msg = ''; ui.editing = null; ui.anchor = null; ui.storyPick = null; ui.storyAsk = false; ui.pregResult = null; ui.pregReg = null; ui.pregEnd = false; ui.specialAsk = null; ui.resetAsk = null; refresh(); } }))),
                 btn('×', closePanel, 'rc-icon rc-close', '关闭')),
             notes.length ? el('div', { class: 'rc-msg rc-error', role: 'alert', text: notes.join('；') + '（详情见控制台 [潮汐月信]）' }) : null,
             ui.msg ? el('div', { class: 'rc-msg', role: 'status', text: ui.msg }) : null,
@@ -4522,6 +4615,8 @@ export function mountUI(api) {
     }
     function renderPanel() {
         renderPanelInner();
+        // 新弹层直接挂载首屏，不一定经过 placeSheet。置顶只在打开当次生效。
+        ui.calendarStart = false;
         // 细栏天候点开后，把天候折叠滚到面板可见处（只滚面板内部）
         if (ui.focusWeather && ui.open) {
             ui.focusWeather = false;
@@ -4926,6 +5021,7 @@ export function mountUI(api) {
     };
     function readState(v) {
         state = v && typeof v === 'object' ? v : state;
+        if (ui.ityHistory && ui.ityHistory.scope !== intimacyHistoryScope()) cancelIntimacyHistory();
         const personaScope = typeof state?.personaBirthdayOverride?.scope === 'string' ? state.personaBirthdayOverride.scope : null;
         if (ui.personaScope !== undefined && personaScope !== ui.personaScope) ui.personaBday = null;
         ui.personaScope = personaScope;

@@ -1,10 +1,10 @@
-import { discoveryInstruction } from './discovery.js?v=0.1.41-beta.8';
-import { SPECIAL_PRESETS, CHARACTER_TEMPLATES } from './profile-copy.js?v=0.1.41-beta.8';
-import { getAboSettings, getAboProfile, getAboContext, getAboPhase } from './abo-cycle.js?v=0.1.41-beta.8';
-export { getAboSettings, getAboProfile } from './abo-cycle.js?v=0.1.41-beta.8';
-export { SPECIAL_PRESETS, ABO_PRESETS, CHARACTER_TEMPLATES, CHARACTER_DISCOVERY_TEXTS } from './profile-copy.js?v=0.1.41-beta.8';
-export { DEFAULT_DISCOVERY_TEXTS } from './discovery.js?v=0.1.41-beta.8';
-export { cardBirthday } from './card-birthday.js?v=0.1.41-beta.8';
+import { discoveryInstruction } from './discovery.js?v=0.1.41-beta.9';
+import { SPECIAL_PRESETS, CHARACTER_TEMPLATES } from './profile-copy.js?v=0.1.41-beta.9';
+import { getAboSettings, getAboProfile, getAboContext, getAboPhase } from './abo-cycle.js?v=0.1.41-beta.9';
+export { getAboSettings, getAboProfile } from './abo-cycle.js?v=0.1.41-beta.9';
+export { SPECIAL_PRESETS, ABO_PRESETS, CHARACTER_TEMPLATES, CHARACTER_DISCOVERY_TEXTS } from './profile-copy.js?v=0.1.41-beta.9';
+export { DEFAULT_DISCOVERY_TEXTS } from './discovery.js?v=0.1.41-beta.9';
+export { cardBirthday } from './card-birthday.js?v=0.1.41-beta.9';
 
 // Fictional story simulation. All dates are story dates in UTC day units.
 const DAY = 86400000;
@@ -597,7 +597,9 @@ export function smartIntimacyBelongs(text, names = {}) {
     const pair = /[\u4e00-\u9fff·A-Za-z]{1,6}(?:和|与|跟)[\u4e00-\u9fff·A-Za-z]/;
     let named = false;
     for (const s of sentences) {
-        if (!pair.test(s)) continue;
+        // “我和他发生了关系”是代词叙述，不能被宽泛的姓名配对规则误拦。仍核对同句里其他具名配对。
+        const namedText = s.replace(/(?:[我你](?:和|与|跟)[他她]|[他她](?:和|与|跟)[我你])(?=(?:自愿|终于|一起|已经|再次|刚刚|确实|都|均|是|在|于|发生|有了|做了|共度|缠绵|圆房|[，,\s]|$))/g, ' ');
+        if (!pair.test(namedText)) continue;
         named = true;
         const hasUser = !!user && s.includes(user), hasChar = !!character && s.includes(character);
         if (hasUser && (hasChar || /我|你/.test(s))) return true;

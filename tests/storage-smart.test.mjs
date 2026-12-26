@@ -30,7 +30,25 @@ test('默认不请求模型，主动启用并发只允许一次',async()=>{
 test('连接配置直接调用并限制输入范围',async()=>{
  let args; const c={ConnectionManagerRequestService:{sendRequest:async (...a)=>{args=a;return {content:'{"storyDate":null,"events":[]}'};}}};
  await recognize(c,{enabled:true,smartEnabled:true,smartProfileId:'profile'},Array.from({length:8},(_,i)=>({mes:String(i).repeat(3000)})),null,null,{profile:{}});
- assert.equal(args[0],'profile'); assert.equal(args[2],400); assert.ok(args[1].length<6500); assert.equal(args[1].includes('00000'),false);
+ assert.equal(args[0],'profile'); assert.equal(args[2],2048); assert.ok(args[1].length<6500); assert.equal(args[1].includes('00000'),false);
+});
+test('日常识别分别描述梦内事实与主剧情时间，不把矛盾回复强改为发生',async()=>{
+ const opts={enabled:true,smartEnabled:true},prompts=[];
+ const ctx={generateRaw:async({prompt})=>{prompts.push(prompt);return {storyDate:null,events:[],intimacy:{happened:prompts.length===1,dream:true,protection:'yes'}};}};
+ const messages=[
+  {is_user:true,mes:'旧轮提问不外发'},{is_user:false,mes:'旧轮回应不外发'},
+  {is_user:true,mes:'翻看旧信和日记。'},{is_user:false,mes:'<plan>私有草稿不外发</plan>旧信写着“2031-04-06，次日出发”。日记记着“2031-04-07，下月启程”。梦里我和你明确发生了性关系，并做了措施。醒来知道现实并没有发生。'},
+ ];
+ assert.deepEqual((await recognize(ctx,opts,messages)).intimacy,{happened:true,dream:true,protection:true});
+ assert.deepEqual((await recognize(ctx,opts,messages)).intimacy,{happened:false,dream:true,protection:true});
+ const rules=prompts[0].split('剧情：\n')[0];
+ assert.match(rules,/梦内明确发生性关系填 happened=true,dream=true/);
+ assert.match(rules,/现实明确发生填 happened=true,dream=false/);
+ assert.match(rules,/回忆、对白、计划、假设、示例、第三人、仅暗示或体液痕迹不算/);
+ assert.match(rules,/protection.*梦内按梦内.*是否计入由插件判/);
+ assert.match(rules,/旧信、日记内的日期及“次日”等进展.*计划、梦境.*都不能作为今天或相对推进的证据/);
+ assert.match(rules,/无当前时间证据时填 dateEvidence.kind=none/);
+ assert.doesNotMatch(prompts[0],/不外发/);
 });
 test('旧怀孕配置兼容：未启用默认阶段，已启用固定值包括零',()=>{
  const c=makeContext();c.chatMetadata.ruchang={cycle:{seed:'a',pregnancy:{enabled:false,probability:0,conceivedDate:null}}};
@@ -56,7 +74,7 @@ test('当前连接仅单次覆盖模型，独立连接从自身地址取列表',
  const ctx={mainApi:'openai',chatCompletionSettings:original,getChatCompletionModel:()=> 'main',ChatCompletionService:{sendRequest:async x=>{generated=x;return {content:'{"storyDate":null,"events":[]}'};}},getRequestHeaders:()=>({})};
  const oa={createGenerationParameters:async(s,model,type,messages)=>{s.changed=true;return {model,chat_completion_source:s.chat_completion_source,messages,type};}};
  await recognize(ctx,{enabled:true,smartEnabled:true,smartModels:{'':'alt'}},[{mes:'剧情'}],null,oa);
- assert.equal(generated.model,'alt');assert.equal(generated.max_tokens,400);assert.equal(original.changed,undefined);
+ assert.equal(generated.model,'alt');assert.equal(generated.max_tokens,2048);assert.equal(original.changed,undefined);
  const conn={model:'old',url:'https://independent.test/v1',key:'key'};
  const fetcher=async(url,opts)=>{request={url,opts};return {ok:true,json:async()=>({data:[{id:'alt'}],has_more:false})};};
  assert.deepEqual(await listModels(ctx,'ruchang-custom:x',{resolve:()=>conn},oa,fetcher),{models:['old','alt'],partial:false});
@@ -85,7 +103,7 @@ test('文本补全连接只访问选定服务器且不复用别处默认密钥',
  assert.deepEqual(sent,['/api/backends/text-completions/status',{api_type:'vllm',api_server:'https://saved.test/v1',secret_id:'own'}]);
  delete profile['secret-id'];assert.throws(()=>getSavedProfile(c,'p',{proxies:[]}),/指定密钥/);
  let data;c.getTextGenServer=()=> 'https://current.test/v1';c.TextCompletionService={processRequest:async x=>{data=x;return {content:'{}'};}};
- await recognize(c,{enabled:true,smartEnabled:true,smartModels:{'':'next'}},[{mes:'剧情'}]);assert.equal(data.model,'next');assert.equal(data.api_server,'https://current.test/v1');
+ await recognize(c,{enabled:true,smartEnabled:true,smartModels:{'':'next'}},[{mes:'剧情'}]);assert.equal(data.model,'next');assert.equal(data.api_server,'https://current.test/v1');assert.equal(data.max_tokens,2048);
 });
 test('独立接口只发送到明确地址，禁止重定向与附带浏览器凭据',async()=>{
  let sent; const mock=async (url,opts)=>{sent={url,opts};return {ok:true,json:async()=>({choices:[{message:{content:'{}'}}]})};};

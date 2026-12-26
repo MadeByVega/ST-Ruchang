@@ -541,6 +541,7 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 .rc-wx-list { display: flex; flex-direction: column; gap: 6px; }
 .rc-wx-scene { display: flex; flex-direction: column; border-radius: 10px; background: color-mix(in srgb, var(--rc-fg) 4%, transparent); padding: 2px 0; }
 .rc-wx-line { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; row-gap: 2px; padding: 6px 10px 2px; }
+.rc-wx-line .rc-wx-today { flex-basis: 100%; }
 .rc-wx-spot { display: inline-flex; align-items: baseline; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
 .rc-wx-sky { color: var(--rc-fg); overflow-wrap: anywhere; }
 /* 共同场景：日期时刻后紧跟天气与室外温度；窄屏时天气整体换到下一行，不拆开 */
@@ -551,6 +552,10 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 .rc-wx-person { display: flex; flex-direction: column; gap: 6px; }
 .rc-wx-person + .rc-wx-person { border-top: 1px solid var(--rc-line); }
 .rc-wx-prow { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr) auto; align-items: center; column-gap: 10px; padding: 6px 6px 6px 10px; min-height: 36px; }
+.rc-wx-region .rc-wx-info { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
+.rc-wx-region .rc-wx-sky { min-width: 0; overflow-wrap: anywhere; }
+.rc-wx-region .rc-wx-today { display: block; white-space: nowrap; }
+.rc-wx-now, .rc-wx-common { overflow-wrap: anywhere; }
 .rc-wx-name { font-weight: 600; max-width: 9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rc-wx-info { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; row-gap: 2px; min-width: 0; }
 .rc-root .rc-wx-fix { min-height: 32px; padding: 3px 12px; border-radius: 999px; font-size: 0.9em; white-space: nowrap; }
@@ -1039,6 +1044,12 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 /* 亲密记录：心形和图例更显眼一些 */
 .rc-root .rc-cell .rc-heart { font-size: 0.72em; }
 .rc-root .rc-ity-legend { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
+.rc-ity-history { display: flex; flex-direction: column; gap: 7px; padding: 8px 0 2px; }
+.rc-ity-history-modes { width: 100%; }
+.rc-root .rc-ity-history-modes .rc-btn { flex: 1 1 0; min-width: 0; }
+.rc-ity-history-list { display: flex; flex-direction: column; gap: 4px; max-height: 220px; overflow-y: auto; }
+.rc-ity-history-item { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 3px 0; cursor: pointer; }
+.rc-ity-history-item > span { min-width: 0; overflow-wrap: anywhere; }
 .rc-root .rc-ity-legend .rc-ity { color: var(--rc-accent); }
 
 /* 0.1.41-beta.2 日历顶部：自动/手动整组铺满、等宽居中；日期框与 −1 +1 垂直居中对齐 */
