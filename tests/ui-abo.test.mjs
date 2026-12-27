@@ -235,6 +235,8 @@ const ovOf = doc => doc.body.children.filter(n => hasCls(n, 'rc-overlay'))[0];
 const byAria = (root, label) => root.findAll(n => n.attributes['aria-label'] === label)[0];
 const allAria = (root, label) => root.findAll(n => n.attributes['aria-label'] === label);
 const byText = (root, text) => root.findAll(n => n.tagName === 'BUTTON' && n.textContent === text)[0];
+const pregFold = (root, label) => root.findAll(n => n.tagName === 'DETAILS' && hasCls(n, 'rc-preg-tell')
+    && n.findAll(x => hasCls(x, 'rc-tell-k')).some(x => x.textContent === label))[0];
 const switchInput = (root, text) => root.findAll(n => n.tagName === 'LABEL' && n.findAll(x => hasCls(x, 'rc-switch-text') && x.textContent === text).length)[0]?.findAll(x => x.tagName === 'INPUT')[0];
 const ownerBtn = (doc, id) => byAria(ovOf(doc), '编辑谁的周期')?.findAll(n => n.tagName === 'BUTTON' && n.attributes['data-owner'] === id)[0];
 const barText = doc => doc.body.findAll(n => hasCls(n, 'rc-bar'))[0]?.textContent || '';
@@ -879,7 +881,7 @@ test('ABO pregnancy card: opt-in with a fixed probability only', async () => {
     assert.equal(writes(api).at(-1)[2].pregnancy.enabled, true);
     assert.match(ovOf(doc).findAll(n => hasCls(n, 'rc-preg-now'))[0].textContent, /固定/);
     assert.equal(byAria(ovOf(doc), '判定方式'), undefined);
-    assert.ok(byText(ovOf(doc), '验孕棒'));
+    assert.ok(pregFold(ovOf(doc), '验孕棒'));
     ui.destroy();
 });
 

@@ -1,10 +1,10 @@
-import { discoveryInstruction } from './discovery.js?v=0.1.41-beta.11';
-import { SPECIAL_PRESETS, CHARACTER_TEMPLATES } from './profile-copy.js?v=0.1.41-beta.11';
-import { getAboSettings, getAboProfile, getAboContext, getAboPhase } from './abo-cycle.js?v=0.1.41-beta.11';
-export { getAboSettings, getAboProfile } from './abo-cycle.js?v=0.1.41-beta.11';
-export { SPECIAL_PRESETS, ABO_PRESETS, CHARACTER_TEMPLATES, CHARACTER_DISCOVERY_TEXTS } from './profile-copy.js?v=0.1.41-beta.11';
-export { DEFAULT_DISCOVERY_TEXTS } from './discovery.js?v=0.1.41-beta.11';
-export { cardBirthday } from './card-birthday.js?v=0.1.41-beta.11';
+import { discoveryInstruction } from './discovery.js?v=0.1.41-beta.12';
+import { SPECIAL_PRESETS, CHARACTER_TEMPLATES } from './profile-copy.js?v=0.1.41-beta.12';
+import { getAboSettings, getAboProfile, getAboContext, getAboPhase } from './abo-cycle.js?v=0.1.41-beta.12';
+export { getAboSettings, getAboProfile } from './abo-cycle.js?v=0.1.41-beta.12';
+export { SPECIAL_PRESETS, ABO_PRESETS, CHARACTER_TEMPLATES, CHARACTER_DISCOVERY_TEXTS } from './profile-copy.js?v=0.1.41-beta.12';
+export { DEFAULT_DISCOVERY_TEXTS } from './discovery.js?v=0.1.41-beta.12';
+export { cardBirthday } from './card-birthday.js?v=0.1.41-beta.12';
 
 // Fictional story simulation. All dates are story dates in UTC day units.
 const DAY = 86400000;
@@ -476,25 +476,22 @@ export function intimacyOf(pregnancy) {
     if (Array.isArray(pregnancy?.intimacyList)) return { builtin: false, words: intimacyWordsOf(pregnancy.intimacyList) };
     return { builtin: true, words: intimacyWordsOf(pregnancy?.intimacyWords) };
 }
-// 明写的措施：戴套、射在外面、及时拔出……；“没戴套 / 不用戴套”、套破了、明写没避孕或射在里面是没有措施；看起来像的（套装、外套子、拔剑）不算
-const PROTECTED_RE = /(?:戴|带)(?:了|上|好|着)?(?:安全|避孕)?套(?![装])|(?<!外)套子|套套|(?<![没未不])外射|射在(?:了)?(?:外面|外边|外头)|(?:及时|最后|赶紧|赶在|抽身)[^，,。！？!?]{0,4}拔(?:了)?出(?:来)?|没射(?:进|在里)|避孕|安全套|保险套|安全措施|防护措施|未射精|体外|结扎/;
-const UNPROTECTED_RE = /(?:没|未|不|忘了|忘记)(?:有|用|必|需)?(?:戴|带)(?:了|上|好|着)?(?:安全|避孕)?套|套(?:套|子)?(?:破|滑|掉|脱)|(?:没|未)(?:有)?(?:采取|做|用)?(?:任何)?(?:避孕(?:措施)?|安全措施|防护措施)|射(?:在|进)(?:了)?(?:里面|里头|体内|深处)|内射/g;
-// 明写“没有内射 / 未内射 / 不内射 / 没有射在里面”是措施（按“不内射都算”）；先整段认出并拿掉，剩下的“内射”不再当成没措施
-const NO_INNER_RE = /(?:并没有|并未|没有|没|未|不)(?:有)?(?:内射|射(?:在|进)(?:了)?(?:里面|里头|体内|深处|里))/g;
-const INNER_RE = /射(?:在|进)(?:了)?(?:里面|里头|体内|深处)|内射/;
-const PROTECTION_PHRASES = new RegExp(`${NO_INNER_RE.source}|${UNPROTECTED_RE.source}|${PROTECTED_RE.source}`, 'g');
-function protectionIn(text) {
-    NO_INNER_RE.lastIndex = 0;
-    const noInner = NO_INNER_RE.test(text);
-    NO_INNER_RE.lastIndex = 0;
-    const rest = text.replace(NO_INNER_RE, ' ');
-    // 别处又明写射在里面：以没措施为准
-    if (INNER_RE.test(rest)) return false;
-    if (noInner) return true;
-    UNPROTECTED_RE.lastIndex = 0;
-    if (UNPROTECTED_RE.test(rest)) return false;
-    return PROTECTED_RE.test(rest) ? true : null;
-}
+// 措施需要已发生的动作；只出现“安全套”“避孕”等名词，不等于当场用了。
+const CONDOM = '(?:(?:安全|避孕|保险)套|套套|套子|套)(?![装盒袋住路头])';
+const WEAR_CONDOM = `(?:戴(?:了|上了?|好了?|着)?|(?:使)?用(?:了|上了?|着)?)(?:一[个只枚])?${CONDOM}|(?:把|将)${CONDOM}戴(?:上|好)了?`;
+const PRECAUTION = '(?:避孕(?:措施)?|安全措施|防护措施)';
+const CONDOM_SHOT = `(?:内射了?(?:都|只)?(?:在|进|入|到)|(?:把精液)?射(?:在|进|入|到)了?)${CONDOM}(?:里[面头]?|中|内)|(?:在${CONDOM}(?:里[面头]?|中|内)|隔着${CONDOM})(?:内射|射精|射了)`;
+const FAILED_CONDOM = `${CONDOM}(?:不慎|突然)?(?:破(?:了|裂|掉|损|(?=\\s*$))|滑(?:脱|落|掉|出)|脱落|掉(?:了|下来))`;
+const NO_CONDOM = `(?:并未|没(?:有)?|未|不|忘了|忘记)(?:有)?(?:${WEAR_CONDOM}|(?:采取|做了?|用|使用)?(?:任何)?${PRECAUTION})|(?:没做|没有|无)(?:任何)?保护(?:措施)?|无套(?=做爱|发生|进行|交合|来了一次|又来)`;
+// “不内射”同一次里仍算措施；套破、明确射进体内或另一次明确没有措施优先。
+const NO_INNER_RE = /(?:并没有|并未|没有|没|未|不)(?:有)?(?:内射|射精|射进去|射(?:在|进|入)(?:了)?(?:里面|里头|体内|深处|里))/g;
+const INNER_SHOT = '射(?:在|进|入|到)了?(?:里面|里头|体内|深处)|在体内(?:内射|射精|射了)';
+const OTHER_PROTECTION = `(?:采取|采用|做|使用)(?:了|过了)?(?:有效的?|必要的?)?${PRECAUTION}|(?:做了|已经)?结扎(?:了|手术)?|外射|射在了?(?:外面|外边|外头)|(?:及时|最后|赶紧|赶在|抽身)[^，,。！？!?]{0,4}拔(?:了)?出(?:来)?|(?:选择|采取|采用)(?:了)?体外射精|体外(?:(?:射精|排精)了?)?(?=\\s*$)`;
+const MEASURE_ACTIONS = {
+    contained: CONDOM_SHOT, failed: FAILED_CONDOM, withdrawal: NO_INNER_RE.source,
+    unused: NO_CONDOM, inside: INNER_SHOT, inner: '内射', used: `${WEAR_CONDOM}|${OTHER_PROTECTION}`,
+};
+const PROTECTION_PHRASES = new RegExp(Object.values(MEASURE_ACTIONS).map(rule => `(?:${rule})`).join('|'), 'g');
 // 先移除整块草稿、代码、引用、状态等，再找正文；不能先拿原楼字数判断。
 const NON_STORY_BLOCK = /<!--[\s\S]*?(?:-->|$)|(`{3,}|~{3,})[\s\S]*?(?:\1|$)|<(think|thinking|reasoning|reason|thought|thoughts|analysis|draft|scratchpad|思考|思维链|推理|分析|草稿|内心草稿|blockquote|status|state|scene|mise-en-scene|bbs_start|bbs_end|calendar|date-card|weather-card|状态栏|状态卡|场景卡|GM变量|GM笔记|GM暗线|GM调度|NEXT|CAL|character_card|character_description|world_info|lorebook|system|developer|examples?)(?:\s[^<>]*?)?(?<!\/)>[\s\S]*?(?:<\/\2\s*>|$)/gi;
 function intimacyBody(text) {
@@ -505,7 +502,7 @@ function intimacyBody(text) {
     const blocks = [...visible.matchAll(/<content(?:\s[^<>]*?)?>([\s\S]*?)(?:<\/content\s*>|$)/gi)];
     return (blocks.length ? blocks.map(m => m[1]).join('\n\n') : visible).replace(/<[^>\n]{0,200}>/g, '\n').trim();
 }
-const META_LINE_RE = /^\s*(?:\b(?:system|assistant|developer|prompt|instructions?|example)\s*[:：]|(?:NOW|NEXT|CAL|日期|时间|地点|位置|天气|气温|状态(?:栏|卡)?|场景(?:卡)?|GM(?:变量|笔记|暗线|调度))\s*[|｜:：]|(?:系统提示|提示词|系统指令|角色设定|示例|举例|例如|输出格式|格式要求|注意事项)\s*[:：]?)/i;
+const META_LINE_RE = /^\s*(?:\b(?:system|assistant|developer|prompt|instructions?|example)\s*[:：]|(?:NOW|NEXT|CAL|日期|时间|地点|位置|天气|气温|草稿|内心草稿|思考|状态(?:栏|卡)?|场景(?:卡)?|GM(?:变量|笔记|暗线|调度))\s*[|｜:：]|(?:系统提示|提示词|系统指令|角色设定|示例|举例|例如|输出格式|格式要求|注意事项)\s*[:：]?)/i;
 const INTIMACY_NAME = '[\\u4e00-\\u9fff·A-Za-z]{1,6}?';
 // 只认明确的场景标题、入场和场内叙述；剧本、副本、异世界本身不代表非现实。
 const SPECIAL_PLACE = '(?:梦境|幻境|全息(?:虚拟)?(?:世界|空间|场景)|虚拟(?:世界|空间)|意识空间|精神空间|精神连接)';
@@ -534,7 +531,7 @@ function* storyLines(text) {
         const head = SECTION_RE.exec(line);
         const section = (head?.[1] || head?.[2] || '').trim();
         if (head) {
-            skip = MEMORY_WORD.test(section) || /^(?:草稿|思考|状态栏|状态卡|场景卡|示例)$/.test(section);
+            skip = MEMORY_WORD.test(section) || /^(?:草稿|内心草稿|思考|状态栏|状态卡|场景卡|示例)(?:\s*[｜|:：]|$)/.test(section);
             newParagraph = true;
             line = line.slice(head[0].length);
         }
@@ -589,6 +586,21 @@ const NEXT_MOTION = new RegExp(`^${CONTEXT_LEAD}[我你他她]?${MANNER}${MOTION
 const IN_BODY = new RegExp(`^${CONTEXT_LEAD}(${INTIMACY_NAME})${MANNER}在(${INTIMACY_NAME})的?${BODY_LOCATION}${MANNER}(${MOTION}|内射|射精|射(?=了))${ACT_END}`);
 const INTO_BODY = new RegExp(`^${CONTEXT_LEAD}(${INTIMACY_NAME})${MANNER}(顶[入进]|(?:把|将)精液射[进入])了?(${INTIMACY_NAME})(?:的?${BODY_LOCATION}|的深处)\\s*$`);
 const TOWARD_INNER = new RegExp(`^${CONTEXT_LEAD}(${INTIMACY_NAME})${MANNER}[对向](${INTIMACY_NAME})${MANNER}内射${ACT_END}`);
+const MEASURE_LEAD = '(?:但(?:是)?|却|而且|并且|而后|不过|后来|之后|随后|接着|然后|紧接着|最后|当时|第[一二]次|下一次|另一次|这一次|这次|再次|又|再|也|还是|始终|一直|全程|已经|确实|特意|认真地|都)';
+const MEASURE_ACTOR = `(?:我们俩|你们俩|咱们俩|我们|你们|咱们|他们|她们|他俩|她俩|两个人|两人|二人|俩人|${INTIMACY_NAME})`;
+const ACTION_AT = `(?:${Object.entries(MEASURE_ACTIONS).map(([kind, rule]) => `(?<${kind}>${rule})`).join('|')})`;
+const BARE_MEASURE = new RegExp(`^${MEASURE_LEAD}*${ACTION_AT}`);
+const NAMED_MEASURE = new RegExp(`^${MEASURE_LEAD}*(?<actor>${MEASURE_ACTOR})(?:[和与跟给为对向替帮](?<other>${MEASURE_ACTOR}))?(?:的(?=${CONDOM}))?${MEASURE_LEAD}*${ACTION_AT}`);
+const NON_FACTUAL_MEASURE = /想|建议|提议|提到|提起|提及|提醒|说|问|要求|打算|准备|应该|可以|需要|必须|要|是否|考虑|记得|担心|希望|买|拿|取|放|看|听|讨论|研究|拒绝|决定|选择|叫|让|适合|似乎|忘不了/;
+const MEASURE_TOPIC = new RegExp(`${CONDOM}|${PRECAUTION}|内射|外射`);
+const MEASURE_TAIL = /^(?:的(?:话|建议|提议|事|方案|打算)|与否|[或与和]不|是(?:个|一|不|更|好)|这件事|这个(?:建议|话题|词)|更(?:好|舒服|安全))/;
+const MEASURE_CONTRAST = /(?<=.)(?=但是|但(?!是)|不过|却(?=(?:没有|没戴|未戴|[安全避孕保险]*套)))/;
+const MEASURE_REPEAT = /(?:第二次|下一次|另一次|又(?:来|做|发生|没|无)|再(?:次|来|做|发生)|(?:后来|随后|接着)[^，,]{0,12}(?:又|没戴|没用|无保护))/;
+const MEASURE_SCOPE_PAIR = new RegExp(`^${INTIMACY_PAIR}(?=则|也|又|再(?:次)?|在|一起|一同|发生了|做了|来了一次|交合了)`);
+const THIRD_PAIR = /^(?:他们|她们|他俩|她俩|两个人|两人|二人|俩人)$/;
+const FIRST_PAIR = /^(?:[我你咱]们俩?)$/;
+const PERSON_PRONOUN = /^[我你他她]$/;
+const newParties = () => ({ first: false, custom: false, pronoun: false, pairs: [] });
 
 function addIntimacyPair(parties, a, b, contextual) {
     if (a === b || [a, b].some(p => BAD_SUBJECT.test(p) || (contextual && BAD_CONTEXT_SUBJECT.test(p)))) return false;
@@ -602,9 +614,8 @@ function addIntimacySubject(parties, match, contextual) {
     if (match[2]) { parties.pronoun = true; return true; }
     return addIntimacyPair(parties, match[3], match[4], contextual);
 }
-function contextualIntimacy(sentence, parties, onlyShot) {
-    const clauses = sentence.split(/[，,]/).map(clause => clause.trim());
-    let hit = false, inner = false;
+function contextualIntimacy(clauses, parties, onlyShot, anchors) {
+    let hit = false;
     for (const [i, clause] of clauses.entries()) {
         if (REPORTED_ACT.test(clauses[i - 1] || '')) continue;
         const inBody = IN_BODY.exec(clause);
@@ -616,7 +627,10 @@ function contextualIntimacy(sentence, parties, onlyShot) {
             || toward && [toward[1], toward[2], true];
         if (directed && (!onlyShot || directed[2]) && (!directed[2] || !NON_INTIMATE_SHOT.test(clause))
             && addIntimacyPair(parties, directed[0], directed[1], true)) {
-            hit = true; inner ||= directed[2];
+            const owner = newParties();
+            addIntimacyPair(owner, directed[0], directed[1], true);
+            anchors.set(i, { owner, inside: directed[2] });
+            hit = true;
         }
         if (onlyShot) continue;
         const explicit = CONTACT.exec(clause), bare = BARE_CONTACT.exec(clause);
@@ -625,9 +639,87 @@ function contextualIntimacy(sentence, parties, onlyShot) {
         // “交合处”本身不算；同句紧贴的分句可补明是谁或动作，不能从整段借词。
         const paired = PAIRED_ACT.exec(clause) || (contact && (WITH_MOTION.test(detail) || NEXT_MOTION.test(detail)
             || (CONTACT_STATE.test(detail) && NEXT_MOTION.test(clauses[i + 1] || ''))) && contact);
-        if (paired && addIntimacySubject(parties, paired, true)) hit = true;
+        if (paired && addIntimacySubject(parties, paired, true)) {
+            const owner = newParties();
+            addIntimacySubject(owner, paired, true);
+            anchors.set(i, { owner });
+            hit = true;
+        }
     }
-    return { hit, inner };
+    return hit;
+}
+
+function collectMeasures(scene, clauses, anchors) {
+    for (const [i, clause] of clauses.entries()) {
+        if (REPORTED_ACT.test(clauses[i - 1] || '')) continue;
+        // 后续分句里的具名行为只用于划分措施归属，不新增可记录的亲密。
+        const anchor = anchors.get(i);
+        const scopedClause = clause.replace(/^(?:后来|随后|接着|然后)\s*/, '');
+        const subject = !anchor && (CLASSIC_INTIMACY.exec(scopedClause) || MEASURE_SCOPE_PAIR.exec(scopedClause));
+        const owner = anchor?.owner || (subject && newParties());
+        if (owner && (anchor || addIntimacySubject(owner, subject, false))) {
+            scene.owner = owner;
+            scene.firstOwner ??= owner;
+            scene.actors = [];
+        }
+        if (MEASURE_REPEAT.test(clause)) scene.encounter++;
+        if (anchor?.inside) scene.measures.push({ kind: 'inside', owner: anchor.owner, actors: [], encounter: scene.encounter });
+        for (const part of clause.split(MEASURE_CONTRAST)) {
+            if (part.includes('射') && NON_INTIMATE_SHOT.test(part)) continue;
+            const action = BARE_MEASURE.exec(part) || NAMED_MEASURE.exec(part);
+            if (!action || MEASURE_TAIL.test(part.slice(action[0].length))) continue;
+            const { actor, other } = action.groups;
+            if (NON_FACTUAL_MEASURE.test(actor || '') || NON_FACTUAL_MEASURE.test(other || '')) continue;
+            const kind = Object.keys(MEASURE_ACTIONS).find(key => action.groups[key]);
+            // 裸措施和“他/她”沿用紧邻动作的参与者，不回跳到本楼另一对人。
+            const actors = [actor, other].filter(Boolean);
+            if (actors.length > 1 || actors[0] && !PERSON_PRONOUN.test(actors[0])) scene.actors = actors;
+            scene.measures.push({ kind, owner: scene.owner, actors: scene.actors, encounter: scene.encounter });
+        }
+    }
+}
+
+function pairMatches(a, b) {
+    return a[0] === b[0] && a[1] === b[1] || a[0] === b[1] && a[1] === b[0];
+}
+function protectionIn(scene, names) {
+    const parties = scene.parties;
+    const fallback = parties.first || parties.custom ? { first: true }
+        : parties.pairs.length ? { pairs: [parties.pairs[0]] } : { pronoun: parties.pronoun };
+    const owns = owner => {
+        if (names) return ownsIntimacy(owner, names);
+        if (owner.first || owner.custom) return !!fallback.first;
+        return owner.pairs?.some(p => fallback.pairs?.some(q => pairMatches(p, q))) || owner.pronoun && fallback.pronoun;
+    };
+    const defaultOwner = names && parties.pairs.length && !parties.first && !parties.custom ? parties : fallback;
+    const applicable = ({ owner, actors }) => {
+        const context = owner || scene.firstOwner || defaultOwner;
+        if (!actors.length) return owns(context);
+        const [a, b] = actors;
+        if (actors.some(p => THIRD_PAIR.test(p))) return owns(context) && context.pronoun;
+        if (!b && FIRST_PAIR.test(a) || b && [a, b].every(p => PERSON_PRONOUN.test(p)) && /[我你]/.test(a + b)) {
+            return names ? ownsIntimacy(parties, names) : !!fallback.first;
+        }
+        if (b) return names ? ownsIntimacy({ pairs: [[a, b, true]] }, names)
+            : !!fallback.pairs?.some(p => pairMatches(p, [a, b]));
+        if (!owns(context)) return false;
+        if (PERSON_PRONOUN.test(a)) return true;
+        if (!names) return !!fallback.pairs?.some(p => p[0] === a || p[1] === a);
+        return a === names.user || a === names.character;
+    };
+    const encounters = new Map();
+    for (const measure of scene.measures) {
+        if (!applicable(measure)) continue;
+        if (measure.kind === 'failed' || measure.kind === 'inside') return false;
+        if (!encounters.has(measure.encounter)) encounters.set(measure.encounter, new Set());
+        encounters.get(measure.encounter).add(measure.kind);
+    }
+    let used = false;
+    for (const kinds of encounters.values()) {
+        if (kinds.has('inner') && !kinds.has('contained') || kinds.has('unused') && !kinds.has('withdrawal')) return false;
+        used ||= kinds.has('used') || kinds.has('contained') || kinds.has('withdrawal');
+    }
+    return used ? true : null;
 }
 
 /** 剧情里明写的亲密；归属由 intimacyBelongs 另核。沿用 dream 传递特殊场景。 */
@@ -638,7 +730,7 @@ export function intimacyEvent(text, extraWords = [], builtin = true, options = {
     const dream = options?.dream === true;
     const words = intimacyWordsOf(extraWords);
     const singleShot = words.includes('射');
-    const scene = () => ({ parties: { first: false, custom: false, pronoun: false, pairs: [] }, measures: [], hit: false, inner: false });
+    const scene = () => ({ parties: newParties(), measures: [], hit: false, owner: null, firstOwner: null, actors: [], encounter: 0 });
     const real = scene(), special = scene();
     let inside = false, memory = false;
     for (const { line, section, newParagraph } of storyLines(body)) {
@@ -655,8 +747,11 @@ export function intimacyEvent(text, extraWords = [], builtin = true, options = {
                 if (!rest.trim() || SCENE_MENTION.test(rest)) continue;
                 sentence = rest;
             }
-            // “没戴套”“没有避孕”是措施，不是否定这次亲密。
-            const plain = sentence.replace(PROTECTION_PHRASES, ' ');
+            // 措施的否定不等于没发生；明确事实后的措施讨论也不推翻前面的事实。
+            const completed = CLASSIC_INTIMACY.exec(sentence);
+            const remainder = completed && sentence.slice(completed[0].length);
+            const plain = (completed ? completed[0] + remainder.replace(/([，,])([^，,]+)/g, (part, separator, clause) =>
+                MEASURE_TOPIC.test(clause) && NON_FACTUAL_MEASURE.test(clause) ? separator : part) : sentence).replace(PROTECTION_PHRASES, ' ');
             const mention = SCENE_MENTION.test(plain);
             const location = SCENE_AT.exec(sentence), entry = location || ENTER_SPECIAL.exec(sentence) || DREAM_ENTRY.exec(sentence);
             const trailing = TRAILING_LOCATION.exec(sentence);
@@ -669,31 +764,36 @@ export function intimacyEvent(text, extraWords = [], builtin = true, options = {
             if (entry || trailing) inside = true;
             if (inside && !dream) continue;
             const current = inside ? special : real;
-            const { parties, measures } = current;
+            const { parties } = current;
             sentence = action;
-            measures.push(sentence.split(/[，,]/).filter(c => !c.includes('射') || !NON_INTIMATE_SHOT.test(c)).join('，'));
+            const clauses = sentence.split(/[，,]/).map(clause => clause.trim());
+            const anchors = new Map();
             const ev = builtin ? CLASSIC_INTIMACY.exec(sentence) : null;
             const classic = !!ev && addIntimacySubject(parties, ev, false);
+            if (classic) {
+                const owner = newParties();
+                addIntimacySubject(owner, ev, false);
+                anchors.set(ev[0].split(/[，,]/).length - 1, { owner });
+            }
             const context = (builtin || singleShot) && !NOT_CONTEXT_ACT.test(plain)
-                && contextualIntimacy(sentence.replace(NO_INNER_RE, ' '), parties, !builtin);
+                && contextualIntimacy(clauses.map(clause => clause.replace(NO_INNER_RE, ' ').trim()), parties, !builtin, anchors);
             let custom = sentence.length <= 100 && words.some(w => w !== '射' && sentence.includes(w));
             if (custom && inside) {
                 const subject = SPECIAL_CUSTOM_SUBJECT.exec(sentence);
                 custom = !!subject && words.some(w => w !== '射' && (sentence.trimStart().startsWith(w)
                     || sentence.slice(subject[0].length).startsWith(w))) && addIntimacySubject(parties, subject, false);
             }
-            if (!classic && !context?.hit && !custom) continue;
-            current.hit = true; current.inner ||= context?.inner === true;
             if (custom && !inside) parties.custom = true;
+            if (classic || context || custom) current.hit = true;
+            collectMeasures(current, clauses, anchors);
         }
     }
     // 同一条消息仍只返回一条；现实命中优先，但不让无归属的“他们”盖过特殊场景里的明确双方。
     const { first, custom, pairs } = real.parties;
     const selected = real.hit && (first || custom || pairs.length || !special.hit) ? real : special;
-    const { hit, inner, measures, parties } = selected;
-    if (!hit) return null;
-    const out = { protection: inner ? false : protectionIn(measures.join('\n')), ...(selected === special ? { dream: true } : {}) };
-    Object.defineProperty(out, 'who', { value: parties, enumerable: false });
+    if (!selected.hit) return null;
+    const out = { protection: protectionIn(selected), ...(selected === special ? { dream: true } : {}) };
+    Object.defineProperties(out, { who: { value: selected.parties }, measureScene: { value: selected } });
     return out;
 }
 /**
@@ -704,34 +804,47 @@ export function intimacyEvent(text, extraWords = [], builtin = true, options = {
 export function smartIntimacyBelongs(text, names = {}) {
     if (typeof text !== 'string' || !text.trim()) return false;
     const user = typeof names.user === 'string' ? names.user.trim() : '', character = typeof names.character === 'string' ? names.character.trim() : '';
-    const narration = text.replace(/“[^”]*”|「[^」]*」|『[^』]*』|"[^"\n]*"/g, ' ');
-    if (/我们|咱们|我和你|你和我|我与你|你与我|我跟你|你跟我/.test(narration)) return true;
-    const sentences = narration.split(/[。！？!?；;\n]/);
-    const pair = /[\u4e00-\u9fff·A-Za-z]{1,6}(?:和|与|跟)[\u4e00-\u9fff·A-Za-z]/;
-    let named = false;
-    for (const s of sentences) {
-        // “我和他发生了关系”是代词叙述，不能被宽泛的姓名配对规则误拦。仍核对同句里其他具名配对。
-        const namedText = s.replace(/(?:[我你](?:和|与|跟)[他她]|[他她](?:和|与|跟)[我你])(?=(?:自愿|终于|一起|已经|再次|刚刚|确实|都|均|是|在|于|发生|有了|做了|共度|缠绵|圆房|[，,\s]|$))/g, ' ');
-        if (!pair.test(namedText)) continue;
-        named = true;
-        const hasUser = !!user && s.includes(user), hasChar = !!character && s.includes(character);
-        if (hasUser && (hasChar || /我|你/.test(s))) return true;
-        if (hasChar && /(?:我|你)(?:和|与|跟)|(?:和|与|跟)(?:我|你)/.test(s)) return true;
+    // A conjunction anywhere in a long story is not evidence of another couple.
+    // Only reject an explicit third-party pairing tied to the act or its scene heading.
+    const direct = new RegExp(`${INTIMACY_PAIR}${MANNER}(?:发生了?(?:性关系|性行为|关系)|进行了性行为|做了?爱|共赴云雨|共度了?春宵|一夜缠绵|缠绵了|交合|圆了房|行了房|内射)`);
+    const heading = new RegExp(`^${INTIMACY_PAIR}$`);
+    let visible = false, other = false;
+    for (const {line,section} of storyLines(intimacyBody(text))) {
+        if (!line.trim()) continue;
+        visible = true;
+        const pairs = [heading.exec(section), ...line.split(/[。！？!?；;，,：:]/).map(part => direct.exec(part))];
+        for (const m of pairs) {
+            if (!m) continue;
+            if (m[1]) return true;
+            if (!m[3] || !m[4]) continue;
+            // 没有标点的叙述前缀可能被算进左侧姓名；右侧仍须完整匹配。
+            const left = m[3], right = m[4];
+            const leftOwn = [user, character, '我', '你'].some(name => name && left.endsWith(name));
+            if (leftOwn && [user, character, '我', '你'].includes(right)) return true;
+            if ((/[我你]$/.test(left) && /^[他她]$/.test(right)) || (/[他她]$/.test(left) && /^[我你]$/.test(right))) return true;
+            if (!/[他她]$/.test(left) || !/^[他她]$/.test(right)) other = true;
+        }
     }
-    return !named;
+    return visible && !other;
 }
-/** 本地归属：“我/你”、当前双方或既有多字补充词；纯第三人称代词和只在别处出现的人名不算。 */
-export function intimacyBelongs(found, names = {}) {
-    if (!found) return false;
-    const who = found.who;
-    if (!who) return true;
+function ownsIntimacy(who, { user, character }) {
     if (who.first || who.custom) return true;
-    const user = typeof names.user === 'string' ? names.user.trim() : '', character = typeof names.character === 'string' ? names.character.trim() : '';
     // 旧句式保留姓名后缀匹配；新句式在长叙述里取到的双方必须与当前名字相同。
     const named = (p, name, contextual) => !!name && (contextual ? p === name : p.endsWith(name));
     const isUser = (p, contextual) => p === '我' || p === '你' || named(p, user, contextual);
     const self = (p, contextual) => isUser(p, contextual) || named(p, character, contextual);
-    return who.pairs.some(([a, b, contextual]) => self(a, contextual) && self(b, contextual) && (isUser(a, contextual) || isUser(b, contextual)) && a !== b);
+    return !!who.pairs?.some(([a, b, contextual]) => self(a, contextual) && self(b, contextual) && (isUser(a, contextual) || isUser(b, contextual)) && a !== b);
+}
+/** 本地归属：“我/你”、当前双方或既有多字补充词；纯第三人称代词和只在别处出现的人名不算。 */
+export function intimacyBelongs(found, names = {}) {
+    if (!found) return false;
+    if (!found.who) return true;
+    const user = typeof names.user === 'string' ? names.user.trim() : '', character = typeof names.character === 'string' ? names.character.trim() : '';
+    const participants = { user, character };
+    if (!ownsIntimacy(found.who, participants)) return false;
+    // 名字只在归属核对时可用；不让同楼另一个配对的措施进入当前这条记录。
+    if (found.measureScene) found.protection = protectionIn(found.measureScene, participants);
+    return true;
 }
 // 旧接口：明写了措施的那次不算“可能怀孕的机会”（新的判定按措施后的比例另算，见 pregnancy.js）
 export function isPregnancyOpportunity(text, extraWords = [], builtin = true) {

@@ -199,6 +199,23 @@ const ovOf = doc => doc.body.children.filter(n => hasCls(n, 'rc-overlay'))[0];
 const byAria = (root, label) => root.findAll(n => n.attributes['aria-label'] === label)[0];
 const allAria = (root, label) => root.findAll(n => n.attributes['aria-label'] === label);
 const byText = (root, text) => root.findAll(n => n.tagName === 'BUTTON' && n.textContent === text)[0];
+const pregFold = (root, label) => root.findAll(n => n.tagName === 'DETAILS' && hasCls(n, 'rc-preg-tell')
+    && n.findAll(x => hasCls(x, 'rc-tell-k')).some(x => x.textContent === label))[0];
+function expandPreg(doc, label) {
+    const d = pregFold(ovOf(doc), label);
+    assert.ok(d, 'preg fold: ' + label);
+    d.open = true; d.dispatch('toggle');
+    return ovOf(doc);
+}
+async function tapPregTest(doc) {
+    const d = pregFold(ovOf(doc), '验孕棒');
+    assert.ok(d, 'preg fold: 验孕棒');
+    if (!('open' in d.attributes)) { d.open = true; d.dispatch('toggle'); }
+    const one = byText(ovOf(doc), '测一下');
+    assert.ok(one, '测一下 button');
+    one.dispatch('click');
+    await settle();
+}
 const switchInput = (root, text) => root.findAll(n => n.tagName === 'LABEL' && n.findAll(x => hasCls(x, 'rc-switch-text') && x.textContent === text).length)[0]?.findAll(x => x.tagName === 'INPUT')[0];
 const ownerSeg = doc => byAria(ovOf(doc), '编辑谁的周期');
 const ownerBtn = (doc, id) => ownerSeg(doc)?.findAll(n => n.tagName === 'BUTTON' && n.attributes['data-owner'] === id)[0];
@@ -246,7 +263,7 @@ test('specialOf: custom only, normalized copy with summed length', () => {
 test('ui.js imports cycle/weather plus the canonical smart connection prefix', async () => {
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
     const imports = [...src.matchAll(/^import[^;]*from\s+'([^']+)'/gm)].map(m => m[1]);
-    assert.deepEqual([...new Set(imports)].sort(), ['./cycle.js?v=0.1.41-beta.11', './smart.js?v=0.1.41-beta.11', './weather-context.js?v=0.1.41-beta.11']);
+    assert.deepEqual([...new Set(imports)].sort(), ['./cycle.js?v=0.1.41-beta.12', './smart.js?v=0.1.41-beta.12', './weather-context.js?v=0.1.41-beta.12']);
     assert.doesNotMatch(src, /profile-copy/);
 });
 
@@ -423,8 +440,7 @@ test('dual: character archive uses its own wording; pregnancy test and result st
     await settle();
     assert.deepEqual(writes(api).at(-1), ['updateCycle', 'character', { discovery: 'self' }]);
     assert.equal(ovOf(doc).findAll(n => n.attributes['data-discovery'] === 'self')[0].value, CHARACTER_DISCOVERY_TEXTS.self);
-    byText(ovOf(doc), '验孕棒').dispatch('click');
-    await settle();
+    await tapPregTest(doc);
     assert.deepEqual(api.calls.filter(c => c[0] === 'tryPregnancy'), [['tryPregnancy', 'character']]);
     assert.ok(ovOf(doc).findAll(n => hasCls(n, 'rc-preg-result') && n.textContent === '暂未怀孕').length);
     ownerBtn(doc, 'user').dispatch('click');
@@ -741,7 +757,7 @@ test('persona switch in the same chat: unsaved cycle template draft is dropped a
 test('persona switch in the same chat: unsaved pregnancy weeks are dropped and the old form cannot register', async () => {
     const { doc, api, ui } = setup(s => { shared(s); s.user.cycle.pregnancy.enabled = true; });
     ui.open('cycle');
-    byText(ovOf(doc), '已经怀孕？直接登记').dispatch('click');
+    expandPreg(doc, '已经怀孕？');
     const w = byAria(ovOf(doc), '孕周');
     w.value = '8'; w.dispatch('input');
     const oldReg = byText(ovOf(doc), '登记');

@@ -1,10 +1,25 @@
-import { validDate, fingerprint, smartDateEvidence, hasBirthdayEvidence } from './timeline.js?v=0.1.41-beta.11';
-export { buildSmartStatusRows } from './smart-status.js?v=0.1.41-beta.11';
+import { validDate, fingerprint, smartDateEvidence, hasBirthdayEvidence } from './timeline.js?v=0.1.41-beta.12';
+export { buildSmartStatusRows } from './smart-status.js?v=0.1.41-beta.12';
 export const CUSTOM_PREFIX = 'ruchang-custom:';
 const OFFICIAL_FLASH_MODELS=new Set(['deepseek-flash']);
 const OVERRIDE_CHAT_SOURCES=new Set(['openai','openrouter','custom','mistralai','groq','deepseek','xai','chutes','electronhub','nanogpt','aimlapi','moonshot','claude','makersuite']);
 const OVERRIDE_TEXT_TYPES=new Set(['generic','vllm','ollama','openrouter','featherless','togetherai','infermaticai','aphrodite','huggingface','dreamgen','mancer']);
-const SMART_REQUEST_LIMITS={daily:{maxTokens:2048,timeoutMs:30_000},test:{maxTokens:1024,timeoutMs:30_000}};
+const SMART_DEFAULTS={inputChars:20_000,maxTokens:2048,timeoutSeconds:180};
+const SMART_TEST_MAX_TOKENS=1024, MAX_TIMEOUT_SECONDS=2_147_483;
+export const SMART_BUDGET = 16_000;
+const positiveInteger=value=>Number.isSafeInteger(value)&&value>0;
+export function smartLimits(settings = {}) {
+    const {smartInputChars,smartMaxTokens,smartTimeoutSeconds,smartEnabled,smartRounds}=settings;
+    // A missing new setting on an enabled installation keeps the previous authorization.
+    const legacy=smartInputChars===undefined&&smartEnabled===true;
+    const oldRange=positiveInteger(smartRounds)&&smartRounds<=20;
+    return {
+        inputChars:legacy?(oldRange?SMART_BUDGET:6000):positiveInteger(smartInputChars)?smartInputChars:SMART_DEFAULTS.inputChars,
+        maxTokens:positiveInteger(smartMaxTokens)?smartMaxTokens:SMART_DEFAULTS.maxTokens,
+        timeoutSeconds:positiveInteger(smartTimeoutSeconds)?Math.min(smartTimeoutSeconds,MAX_TIMEOUT_SECONDS):SMART_DEFAULTS.timeoutSeconds,
+        legacy,
+    };
+}
 const FAILURE_KINDS=new Set(['auth','notfound','rate','server','http','busy','empty','emptyReply','truncated','network','timeout','format','setup','other']);
 const SMART_RESULT_KEYS=['storyDate','dateEvidence','events','weatherRegions','weatherPeople','intimacy'];
 const failureRecord=value=>value&&typeof value==='object'&&!Array.isArray(value)?value:null;
@@ -131,7 +146,7 @@ export function customEndpoint(input) {
 }
 
 export async function requestCustom(connection, prompt, fetcher = globalThis.fetch, selectedModel = '') {
-    return withSmartDeadline(SMART_REQUEST_LIMITS.daily,request=>sendCustomPrompt(connection,prompt,fetcher,selectedModel,request));
+    return withSmartDeadline({maxTokens:SMART_DEFAULTS.maxTokens,timeoutMs:SMART_DEFAULTS.timeoutSeconds*1000},request=>sendCustomPrompt(connection,prompt,fetcher,selectedModel,request));
 }
 async function sendCustomPrompt(connection,prompt,fetcher,selectedModel,{maxTokens,signal,check}) {
     const endpoint=customEndpoint(connection?.url);
@@ -345,54 +360,75 @@ export function parseSmartResult(raw) {
     const data=parseOfficialObject(raw,recognitionObject,{allowEmptyObject:true});
     const parsed={ ...(Array.isArray(data.weatherRegions)?{weatherRegions:regionResults(data.weatherRegions)}:{}), ...(Object.hasOwn(data,'intimacy')?{intimacy:intimacyResult(data.intimacy)}:{}), storyDate:validDate(data.storyDate)?data.storyDate:null, events:Array.isArray(data.events)?data.events.filter(e=>validDate(e.date)&&typeof e.title==='string'&&e.title.trim()).slice(0,10).map(e=>({id:`smart-${fingerprint(`${e.type}|${e.title}|${e.date}`)}`,title:e.title.slice(0,60),date:e.date,type:['first_meet','first_date','relationship','birthday','anniversary','other'].includes(e.type)?e.type:'other',source:'auto'})):[], weatherPeople:Array.isArray(data.weatherPeople)?data.weatherPeople.filter(p=>p&&typeof p.name==='string').slice(0,12).map(p=>({name:p.name.slice(0,80),region:typeof p.region==='string'?p.region.slice(0,80):'',place:typeof p.place==='string'?p.place.slice(0,80):'',room:typeof p.room==='string'?p.room.slice(0,80):'',weather:typeof p.weather==='string'?p.weather.slice(0,80):null,temperature:typeof p.temperature==='number'&&Number.isFinite(p.temperature)&&p.temperature>=-90&&p.temperature<=60?p.temperature:null})):[] };
     Object.defineProperty(parsed,'dateEvidence',{value:reportedDateEvidence(data.dateEvidence),enumerable:false});
+    if(Object.hasOwn(data,'playerIntimacy'))Object.defineProperty(parsed,'playerIntimacy',{value:intimacyResult(data.playerIntimacy),configurable:true,enumerable:false});
     return parsed;
 }
 let pending=false;
 const LEGACY_DATE_PROMPT_LENGTH='只从以下当前一轮剧情提取明确的当前剧情日期；玩家输入和同轮较早回复只作背景，events 只写最后一条角色回复中新发生且明确写出的初见、初次约会、交往、生日等事件。忽略回忆和猜测。不足则填 null 或空数组。只返回 JSON：{"storyDate":"YYYY-MM-DD或null","events":[{"title":"名称","date":"YYYY-MM-DD","type":"first_meet|first_date|relationship|birthday|anniversary|other"}]}。'.length;
 // 固定只读当前一轮：一条玩家输入及其后的角色回复；开场白和连续角色回复按同一实际轮处理。
 // 先剔除思考、草稿、注释、审查和计划类的块，保留正文和日期、地点、天气；不整条去标签。
-// 旧设置里没有 smartRounds，表示从未授权扩大外发上限，继续最多发送约 6000 字；已有选择只保留较高上限，不再决定轮数。
-export const SMART_BUDGET = 16000;
-const DROP_BLOCKS = /<(think|thinking|reasoning|reason|thought|thoughts|analysis|draft|scratchpad|review|critique|plan|planning|思考|思维链|草稿|审查|自检|计划)(?:\s[^>]*)?>[\s\S]*?<\/\1\s*>/gi;
+const PRIVATE_TAGS='think|thinking|reasoning|reason|thought|thoughts|analysis|draft|scratchpad|review|critique|plan|planning|思考|思维链|推理|分析|草稿|内心草稿|审查|自检|计划|GM笔记|GM暗线|GM调度|NEXT|CAL';
+const PRIVATE_OPEN=`<(?:${PRIVATE_TAGS})(?:\\s[^<>]*?)?(?<!\\/)>`;
+const VISIBLE_START=String.raw`<(?:content|正文|story|status|state|scene|mise-en-scene|bbs_start|bbs_end|calendar|date-card|weather-card|状态栏|状态卡|场景卡|GM变量)(?=[\s>])|^[\t ]*(?:(?:NOW|日期|时间|地点|天气|气温)[\t ]*[｜|:：]|【[^\n】]*(?:\d{1,2}月\d{1,2}日|\d{4}-\d{2}-\d{2}|日期|天气|气温))`;
+// Prefer the explicit closer; recover recognizable visible sections only for unclosed blocks.
+const PRIVATE_TAIL=String.raw`[\s\S]*?(?=${VISIBLE_START}|(?![\s\S]))`;
+const PRIVATE_BLOCKS=new RegExp([
+    `<!--[\\s\\S]*?-->|<!--${PRIVATE_TAIL}`,
+    `<(${PRIVATE_TAGS})(?:\\s[^<>]*?)?(?<!\\/)>[\\s\\S]*?<\\/\\1\\s*>`,
+    `<(?:${PRIVATE_TAGS})(?:\\s[^<>]*?)?\\s*\\/>|${PRIVATE_OPEN}${PRIVATE_TAIL}`,
+    "^[\\t ]*(`{3,}|~{3,})[\\t ]*(?:"+PRIVATE_TAGS+")(?=[\\t \\r\\n]|$)[^\\n]*(?:\\n[\\s\\S]*?^[\\t ]*\\2[\\t ]*(?=\\r?$)|"+PRIVATE_TAIL+")",
+].join('|'),'gim');
 export function cleanForSmart(text) {
-    return String(text || '').replace(/<!--[\s\S]*?-->/g, '\n').replace(DROP_BLOCKS, '\n')
-        .replace(/<(GM笔记|GM暗线|GM调度|NEXT|CAL)(?:\s[^>]*)?>[\s\S]*?<\/\1\s*>/gi, '\n')
+    const cleaned=String(text || '').replace(PRIVATE_BLOCKS,'\n')
         .replace(/\n{3,}/g, '\n\n').trim();
+    // An empty display wrapper around a removed draft is not a role reply.
+    return cleaned.replace(/<\/?[\w\p{L}][^<>]*>/gu,'').trim()?cleaned:'';
 }
-export function smartExcerpt(messages, settings = {}, reserve = 0) {
+function currentSmartRound(messages) {
     const list = Array.isArray(messages) ? messages : [];
-    // Find the boundary without cleaning or copying older history. An empty or
-    // draft-only player message still owns the new round and never falls back.
+    // Find the boundary by role, without touching older message text (even if the last player input is empty).
     let start = 0;
     for (let i = list.length - 1; i >= 0; i--) {
-        const message = list[i];
-        if (!message || message.is_system || typeof message.mes !== 'string') continue;
-        if (message.is_user) { start = i; break; }
+        if (list[i]?.is_user && !list[i].is_system) { start = i; break; }
     }
     const current = [];
+    let latestReply=null,hasRoleReply=false;
     for (let i = start; i < list.length; i++) {
         const message = list[i];
-        if (!message || message.is_system || typeof message.mes !== 'string') continue;
-        const mes = cleanForSmart(message.mes);
-        if (mes) current.push({ ...message, mes });
+        if (!message || message.is_system) continue;
+        const raw=message.mes,mes=typeof raw==='string'?cleanForSmart(raw):'';
+        const cleaned=mes?{ ...message, mes }:null;
+        if (!message.is_user) {latestReply=cleaned;hasRoleReply=true;}
+        if (cleaned) current.push(cleaned);
     }
-    const authorized = Number.isInteger(settings.smartRounds) && settings.smartRounds >= 1 && settings.smartRounds <= 20;
-    const budget = Math.max(0, (authorized ? SMART_BUDGET : 6000) - reserve);
-    const size = current.reduce((total, message) => total + message.mes.length + 5, 0), recent = [];
-    const note = '（当前一轮太长，只保留了后面部分）\n';
-    let truncated = false;
-    if (size <= budget) recent.push(...current);
-    else {
-        // 当前这一轮本身太长：从最新回复向前截取，绝不带回更早轮次；说明文字也计入原上限。
-        let left = Math.max(0, budget - note.length);
-        for (let i = current.length - 1; i >= 0 && left > 0; i--) {
-            const text = current[i].mes.slice(-left);
-            if (text) recent.unshift({ ...current[i], mes: text });
-            left -= text.length + 5;
+    return {current,latestReply,hasRoleReply};
+}
+const SMART_SEPARATOR='\n---\n', SMART_TRUNCATION_NOTE='（当前一轮太长，只保留了后面部分）\n';
+function limitSmartRound({current,latestReply},{inputChars,legacy},reserve) {
+    // Only legacy windows reserve space for added instructions, separators and the truncation notice.
+    const budget=legacy?Math.max(0,inputChars-reserve):inputChars;
+    const overhead=legacy?SMART_SEPARATOR.length:0;
+    const truncated=current.reduce((total,m)=>total+m.mes.length+overhead,0)>budget;
+    const recent=[];
+    let inputSent=0,hasLatestReply=false;
+    let left=budget-(truncated&&legacy?SMART_TRUNCATION_NOTE.length:0);
+    for (let i=current.length-1;i>=0&&left>0;i--) {
+        const message=current[i],offset=Math.max(0,message.mes.length-left);
+        // Don't send a dangling low surrogate when cutting through a supplementary character.
+        const text=message.mes.slice(offset).replace(/^[\uDC00-\uDFFF]/,'');
+        if (text) {
+            recent.push(offset?{...message,mes:text}:message);inputSent+=text.length;
+            if(message===latestReply)hasLatestReply=true;
         }
-        truncated = true;
+        if(offset)break;
+        left-=text.length+overhead;
     }
-    return { recent, excerpt: (truncated ? note : '') + recent.map(m => m.mes).join('\n---\n'), budget, legacy: !authorized, omitted: 0, truncated, rounds: 1 };
+    recent.reverse();
+    return { recent, excerpt: (truncated ? SMART_TRUNCATION_NOTE : '') + recent.map(m=>m.mes).join(SMART_SEPARATOR),
+        budget, legacy, omitted:0, truncated, rounds:1, inputChars:inputSent, hasLatestReply };
+}
+export function smartExcerpt(messages, settings = {}, reserve = 0) {
+    return limitSmartRound(currentSmartRound(messages),smartLimits(settings),reserve);
 }
 function openingYear(value){return value&&Number.isInteger(value.year)&&value.year>=1&&value.year<=9999?value.year:null;}
 function openingExactDate(value) {
@@ -423,8 +459,8 @@ function validatedStoryDate(candidate,messages,context={},opening=null) {
     return expected===candidate?candidate:null;
 }
 // 日常和测试共用选路，每次只发一次，时间限制在构造宿主请求之前开始。
-function sendSmartPrompt(context,settings,prompt,customConnection,openai,saved,limits=SMART_REQUEST_LIMITS.daily) {
-    return withSmartDeadline(limits,request=>sendSmartRoute(context,settings,prompt,customConnection,openai,saved,request));
+function sendSmartPrompt(context,settings,prompt,customConnection,openai,saved,{maxTokens,timeoutSeconds}) {
+    return withSmartDeadline({maxTokens,timeoutMs:timeoutSeconds*1000},request=>sendSmartRoute(context,settings,prompt,customConnection,openai,saved,request));
 }
 async function sendSmartRoute(context,settings,prompt,customConnection,openai,saved,request) {
     const {maxTokens,signal,check}=request;
@@ -485,7 +521,7 @@ export async function testSmartConnection(context, settings, customConnection = 
     testing = true;
     try {
         let raw;
-        try { raw = await sendSmartPrompt(context, settings, SMART_TEST_PROMPT, customConnection, openai, saved, SMART_REQUEST_LIMITS.test); }
+        try { raw = await sendSmartPrompt(context, settings, SMART_TEST_PROMPT, customConnection, openai, saved, {...smartLimits(settings),maxTokens:SMART_TEST_MAX_TOKENS}); }
         catch (error) { return {status:'failed',reason:smartFailureKind(error)}; }
         try { parseSmartResult(raw); return { status: 'ok' }; }
         catch (error) {const reason=smartFailureKind(error);return reason==='format'?{status:'format'}:{status:'failed',reason};}
@@ -494,43 +530,51 @@ export async function testSmartConnection(context, settings, customConnection = 
 export async function recognize(context, settings, messages, customConnection = null, openai = null, saved = null, weatherScope = null) {
     if (!settings.enabled || !settings.smartEnabled) throw new Error('请先开启智能识别');
     if (pending) throw new Error('识别正在进行');
-    // 亲密记录开着时，在同一次请求里顺带问一句；不另发请求，也不附带角色卡或其他设置。
-    // 只判断最后一段（最新那条消息）；前面的轮只作上下文，不重复记、不重复判
+    const limits=smartLimits(settings),round=currentSmartRound(messages);
     const intimacyOn=settings.intimacyRecord!==false;
-    const intimacyInstruction=intimacyOn?' 另只判断最后一条角色回复的 "intimacy":{"happened":false,"protection":"unknown","dream":false}。当前玩家与角色在梦内明确发生性关系填 happened=true,dream=true；幻境、全息虚拟世界、意识空间或精神连接中明确发生也同样填。醒来或退出不抹掉场内已发生的事。现实明确发生填 happened=true,dream=false；同条也有现实中双方的新事件时优先填现实。普通剧本、副本或异世界不自动算特殊场景。回忆、对白、计划、假设、示例、第三人、仅暗示或体液痕迹不算；旧事、仅谈论、只看设备或仅醒来回归也不算。protection 只按该次场景（梦内按梦内）明确有/无措施填 yes/no，未写明或未发生填 unknown。是否计入由插件判。':'';
+    // 没收到过角色回复时保留手动识别本条玩家输入；有末条回复但只剩草稿时不回退。
+    const playerOnly=!round.hasRoleReply&&round.current[0]?.is_user;
+    const intimacyTarget=round.latestReply?'最后一条角色回复':playerOnly?'当前玩家输入（不是角色回复）':'';
+    const noReplyInstruction=round.latestReply?'':' 当前一轮最后没有可用的角色回复，events 必须为空；不要把玩家输入或同轮较早的回复当成最后一条角色回复。';
+    const intimacyInstruction=intimacyOn&&intimacyTarget?` 另只判断${intimacyTarget}的 "intimacy":{"happened":false,"protection":"unknown","dream":false}。当前玩家与角色在梦内明确发生性关系填 happened=true,dream=true；幻境、全息虚拟世界、意识空间或精神连接中明确发生也同样填。醒来或退出不抹掉场内已发生的事。现实明确发生填 happened=true,dream=false；同条也有现实中双方的新事件时优先填现实。普通剧本、副本或异世界不自动算特殊场景。回忆、对白、计划、假设、示例、第三人、仅暗示或体液痕迹不算；旧事、仅谈论、只看设备或仅醒来回归也不算。protection 只按该次场景（梦内按梦内）判断：全程戴套、射在套内且套未破，填 yes；明确没有使用措施或套破损，填 no；避孕用品在场、买了或拿了不等于用了，未写明是否使用或未发生，填 unknown。是否计入由插件判。`:'';
     const dateInstruction='只从以下当前一轮剧情的主时间线提取时间事实：明确完整年月日可填 storyDate；只写月日、季节或“次日/几天后”等实际推进时，在 dateEvidence 写类别和值，无法由本轮证据可靠得到完整日期就令 storyDate 为 null。旧信、日记内的日期及“次日”等进展，以及生日、回忆、计划、梦境、示例和年龄学段，都不能作为今天或相对推进的证据。无当前时间证据时填 dateEvidence.kind=none；不得猜年份或把相对推进重复计算。玩家输入和同轮较早回复只作背景，events 只写最后一条角色回复中新发生且明确写出的初见、初次约会、交往、生日等事件。无证据返回空。只返回一个JSON对象，不要解释、代码框、思考过程或第二份JSON：{"storyDate":"YYYY-MM-DD或null","dateEvidence":{"kind":"exact|month_day|season|relative|none","value":"不超过32字的短值或null"},"events":[{"title":"名称","date":"YYYY-MM-DD","type":"first_meet|first_date|relationship|birthday|anniversary|other"}]}。';
-    const addedInstruction=Math.max(0,dateInstruction.length-LEGACY_DATE_PROMPT_LENGTH),baseReserve=intimacyInstruction.length+addedInstruction;
-    let win=smartExcerpt(messages,settings,baseReserve),currentEvidence=smartDateEvidence(win.recent);
+    const checkPlayer=intimacyOn&&weatherScope?.playerTurn===true&&round.current[0]?.is_user===true&&!!round.latestReply;
+    const playerInstruction=checkPlayer?' 本轮以独立一行 --- 分隔。第一段是刚发送的玩家输入，另用 playerIntimacy 按相同三字段判其明确写出的当下事件。最后一段角色回复仍用 intimacy。若只是复述同一次，只算最先写出的一段，另一段填未发生。':'';
+    const addedInstruction=Math.max(0,dateInstruction.length-LEGACY_DATE_PROMPT_LENGTH),baseReserve=intimacyInstruction.length+noReplyInstruction.length+playerInstruction.length+addedInstruction;
+    let win=limitSmartRound(round,limits,baseReserve);
+    const currentEvidence=smartDateEvidence(win.recent);
     const opening=weatherScope?.openingTime,openingYearValue=openingYear(opening),contextYear=validDate(weatherScope?.dateContext?.date)?+weatherScope.dateContext.date.slice(0,4):null;
     const compatibleOpening=!openingYearValue||!contextYear||weatherScope?.dateContext?.reliable!==true||openingYearValue===contextYear;
     const useOpening=!!opening&&compatibleOpening&&currentEvidence.kind!=='exact'
         && (weatherScope?.dateContext?.reliable!==true||currentEvidence.kind==='relative'||currentEvidence.kind==='month_day');
     const openingInstruction=useOpening?` 开场时间约束（只用于校准，不是新事件）：${JSON.stringify(opening)}。`:'';
-    if(openingInstruction){win=smartExcerpt(messages,settings,baseReserve+openingInstruction.length);currentEvidence=smartDateEvidence(win.recent);}
-    const {recent,excerpt,budget}=win;
-    if (!excerpt) throw new Error('没有可识别的聊天内容');
+    if(openingInstruction&&limits.legacy)win=limitSmartRound(round,limits,baseReserve+openingInstruction.length);
+    const {recent,excerpt,inputChars,hasLatestReply}=win;
+    if (!inputChars) throw new Error('没有可识别的聊天内容');
     const scopedNames=Array.isArray(weatherScope?.names)?weatherScope.names.filter(x=>typeof x==='string'&&x.trim()).slice(0,12):[];
     const weatherOn=settings.weatherEnabled!==false&&settings.weatherAuto!==false;
     const weatherInstruction=weatherOn?' 只取玩家当前场景的一条天候，以明确状态栏为准。只写地区，不写人物、建筑或房间名；地区不明留空。同城不同屋只取玩家这边的室温。忽略异地角色、电话对面、回忆、梦、计划和预报，不猜。weatherRegions 为 [{"region":"地区","weather":"天气或null","temperature":"室外摄氏数值或null","indoorTemperature":"室内摄氏数值或null"}]。':'';
-    const prompt=dateInstruction+openingInstruction+weatherInstruction+intimacyInstruction+'剧情：\n'+excerpt;
+    const includePlayer=checkPlayer&&recent[0]===round.current[0];
+    const prompt=dateInstruction+openingInstruction+weatherInstruction+intimacyInstruction+noReplyInstruction+(includePlayer?playerInstruction:'')+'剧情：\n'+excerpt;
+    weatherScope?.onExcerpt?.({inputChars,truncated:win.truncated});
     pending=true;
     try {
-        const result=await sendSmartPrompt(context,settings,prompt,customConnection,openai,saved);
+        const result=await sendSmartPrompt(context,settings,prompt,customConnection,openai,saved,limits);
         const parsed=parseSmartResult(result);
+        if(!includePlayer)delete parsed.playerIntimacy;
         parsed.storyDate=validatedStoryDate(parsed.storyDate,recent,weatherScope?.dateContext||{},useOpening?opening:null);
-        // The model may summarize event titles. Keep its semantic result contract;
-        // only birthdays retain the existing independent owner/date evidence check for this round.
-        let remaining=budget;const evidence=[];
-        for(let i=recent.length-1;i>=0&&remaining>0;i--) {const m=recent[i],text=m.mes.slice(-remaining);if(text)evidence.unshift({...m,mes:text});remaining-=text.length;if(i>0)remaining=Math.max(0,remaining-5);}
-        parsed.events=parsed.events.filter(event=>event.type!=='birthday' || hasBirthdayEvidence(evidence,event,weatherScope?.identity || {}));
+        // The model may summarize event titles, but needs a latest reply; birthdays still need local owner/date evidence.
+        parsed.events=hasLatestReply?parsed.events.filter(event=>event.type!=='birthday' || hasBirthdayEvidence(recent,event,weatherScope?.identity || {})):[];
         if(!weatherOn) {parsed.weatherRegions=[];parsed.weatherPeople=[];}
-        else if(parsed.weatherRegions) parsed.weatherRegions=supportedRegions(parsed.weatherRegions,evidence,weatherScope?.identity?.user);
+        else if(parsed.weatherRegions) parsed.weatherRegions=supportedRegions(parsed.weatherRegions,recent,weatherScope?.identity?.user);
         if(weatherScope&&scopedNames.length){const allowed=new Set(scopedNames);parsed.weatherPeople=parsed.weatherPeople.filter(p=>allowed.has(p.name)||/^(?:玩家|user|我)$/i.test(p.name)||(weatherScope.allowCharacterAlias&&/^(?:角色|character)$/i.test(p.name)));}
         // 没问就不收；问了没给或给得不对，单独标出来，界面能分清“没认出”和“识别没给结果”
         if(!intimacyOn)delete parsed.intimacy;
+        else if(!hasLatestReply&&!playerOnly)parsed.intimacy={happened:false,protection:null,dream:false};
         else if(!parsed.intimacy)parsed.intimacy={missing:true};
-        // 截断与旧上限只给状态用，不可枚举：不写进存档，也不再伪装成“省略了几轮”。
+        // 外发字数、截断与旧上限只给状态用，不写进存档。
         Object.defineProperty(parsed,'omitted',{value:win.omitted||0,enumerable:false});
+        Object.defineProperty(parsed,'inputChars',{value:inputChars,enumerable:false});
         Object.defineProperty(parsed,'truncated',{value:win.truncated===true,enumerable:false});
         Object.defineProperty(parsed,'legacyWindow',{value:win.legacy===true,enumerable:false});
         return parsed;

@@ -72,10 +72,10 @@ test('仅官方独立 DeepSeek Flash 为识别和测试禁用思考，保留各�
  const previous=globalThis.fetch,bodies=[];
  globalThis.fetch=async(url,init)=>{const body=JSON.parse(init.body);bodies.push({url,body});return {ok:true,status:200,json:async()=>({choices:[{message:{content:'{"storyDate":null,"events":[]}'}}]})};};
  try {
-  const connection={url:'https://api.deepseek.com/v1',model:'deepseek-flash',key:'synthetic-key'},settings={...opts,smartProfileId:'ruchang-custom:official',smartModels:{'ruchang-custom:official':'deepseek-flash'}};
+  const connection={url:'https://api.deepseek.com/v1',model:'deepseek-flash',key:'synthetic-key'},settings={...opts,smartMaxTokens:3072,smartProfileId:'ruchang-custom:official',smartModels:{'ruchang-custom:official':'deepseek-flash'}};
   await recognize({},settings,[{mes:'示例剧情',is_user:false}],connection);
   assert.deepEqual(await testSmartConnection({},settings,connection),{status:'ok'});
-  assert.deepEqual(bodies.map(({body})=>body.max_tokens),[2048,1024]);
+  assert.deepEqual(bodies.map(({body})=>body.max_tokens),[3072,1024]);
   for(const {url,body} of bodies){assert.equal(new URL(url).origin,'https://api.deepseek.com');assert.equal(body.model,'deepseek-flash');assert.deepEqual(body.thinking,{type:'disabled'});}
  } finally {if(previous===undefined)delete globalThis.fetch;else globalThis.fetch=previous;}
 });
@@ -93,6 +93,10 @@ test('智能特殊场景仍只用原调用和 dream 字段，不扩大当前轮�
  assert.match(rules,/幻境、全息虚拟世界、意识空间或精神连接中明确发生也同样填/);
  assert.match(rules,/普通剧本、副本或异世界不自动算特殊场景/);
  assert.match(rules,/旧事、仅谈论、只看设备或仅醒来回归也不算/);
+ assert.match(rules,/全程戴套、射在套内且套未破，填 yes/);
+ assert.match(rules,/明确没有使用措施或套破损，填 no/);
+ assert.match(rules,/避孕用品在场、买了或拿了不等于用了，未写明是否使用或未发生，填 unknown/);
+ assert.match(story,/^（当前一轮太长，只保留了后面部分）/);
  assert.match(story,/在精神连接中，我们做了爱。$/);
  assert.doesNotMatch(story,/合成旧轮|合成当前玩家/);
  await recognize(context,{...opts,intimacyRecord:false},messages);

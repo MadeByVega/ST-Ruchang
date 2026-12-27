@@ -29,7 +29,7 @@ test('自动智能识别：每轮有效角色回复一次，串行排队，边�
   .replace("'/script.js'", "'data:text/javascript,export%20function%20isGenerating()%7Breturn%20false%7D'")
   .replace("'/scripts/group-chats.js'", "'data:text/javascript,export%20const%20is_group_generating%3Dfalse'")
   .replace(/'\.\/ui\.js\?v=[^']+'/, "'data:text/javascript,export%20function%20mountUI(api)%7BglobalThis.__smartAutoApi%3Dapi%3Breturn%20%7Brefresh()%7B%7D%7D%7D'");
- for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.41-beta.11'`,`'${new URL('../'+name+'?v=0.1.41-beta.11',import.meta.url).href}'`);
+ for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.41-beta.12'`,`'${new URL('../'+name+'?v=0.1.41-beta.12',import.meta.url).href}'`);
  await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
  const api=globalThis.__smartAutoApi;
  const flush=async()=>{for(let i=0;i<15;i++)await Promise.resolve();await new Promise(r=>setTimeout(r,0));for(let i=0;i<15;i++)await Promise.resolve();};
@@ -267,6 +267,18 @@ test('自动智能识别：每轮有效角色回复一次，串行排队，边�
  const other=mk('other-chat',[{mes:'别处',is_user:false}]);active=other;handlers.chat();finish();await flush();
  assert.equal(active.chatMetadata.ruchang?.smart,undefined);
  autoOn();
+ // An unresolved player target is cancelled with the chat session and cannot be revived on return.
+ await reset('player-chat-a');autoOn();
+ const playerPrompts=[];let releasePlayer;
+ requestHandler=({prompt})=>{started++;playerPrompts.push(prompt);return new Promise(resolve=>{releasePlayer=resolve;});};
+ active.chat.push({mes:'我们发生了关系。',is_user:true});handlers.sent(1);
+ handlers.generating('normal',{},false);active.chat.push({mes:'第一版回复',is_user:false});handlers.received(2,'normal');handlers.rendered(2);await flush();
+ assert.match(playerPrompts[0],/playerIntimacy/);
+ const playerChat=active;active=mk('player-chat-b',[{mes:'别处',is_user:false}]);handlers.chat();releasePlayer(JSON.stringify({events:[],playerIntimacy:{happened:true,protection:'no',dream:false}}));await flush();
+ active=playerChat;handlers.chat();requestHandler=async({prompt})=>{started++;playerPrompts.push(prompt);return JSON.stringify({events:[]});};
+ handlers.generating('regenerate',{},false);active.chat.at(-1).mes='返回后替换';handlers.received(2,'regenerate');handlers.rendered(2);await flush();
+ assert.equal(playerPrompts.length,2);assert.doesNotMatch(playerPrompts[1],/playerIntimacy/);
+ autoOn();
  finish=await inflight('stale-connection');
  api.updateSettings({smartModels:{'':'changed-model'}});finish();await flush();
  assert.equal(smartSaved().length,0);
@@ -275,7 +287,7 @@ test('自动智能识别：每轮有效角色回复一次，串行排队，边�
  active.chat[active.chat.length-1].mes='处理中的回复（已改写）';handlers.edited();finish();await flush();
  assert.equal(smartSaved().length,0);
  assert.equal(notices.length,0,'stale results are discarded silently');
- assert.equal(api.getState().smartStatus.reason,'reply');
+ assert.equal(api.getState().smartStatus.reason,'edited');
 
  // An old fold can change the persisted prefix but not the round an in-flight call received.
  await reset('old-fold');autoOn();
@@ -298,8 +310,22 @@ test('自动智能识别：每轮有效角色回复一次，串行排队，边�
  answer=await pendingRound();active.chat.at(-2).mes='改写本轮输入';await answer();
  assert.equal(api.smartStatusAt(2).reason,'prefix');assert.equal(smartSaved().length,1);
  answer=await pendingRound();active.chat.at(-1).swipes=['这轮角色的正文','这轮角色的正文'];active.chat.at(-1).swipe_id=1;await answer();
- assert.equal(api.smartStatusAt(3).reason,'reply');assert.equal(smartSaved().length,1);
+ assert.equal(api.smartStatusAt(3).reason,'swipe');assert.equal(smartSaved().length,1);
  assert.equal(started,4);assert.doesNotMatch(JSON.stringify([0,1,2,3].map(i=>api.smartStatusAt(i))),/这轮角色|not-json-private|这轮输入/);
  const here=active;active=mk('other-place',[]);handlers.chat();assert.equal(api.smartStatusAt(0),null);
  active=here;handlers.chat();assert.equal(api.smartStatusAt(0).kind,'ok');assert.equal(api.getState().smartStatus.position,3);
+ for(const [change,kind,reason] of [
+  [c=>{c.chat.at(-1).mes+='<draft>后补的草稿</draft>';},'ok',undefined],
+  [c=>{c.chat.at(-1).is_system=true;},'stale','hidden'],
+  [c=>{c.chat.pop();},'stale','deleted'],
+  [c=>{c.chat.at(-1).send_date='another timestamp';},'stale','meta'],
+ ]){
+  await reset('check-'+kind+'-'+(reason||'body'));autoOn();
+  const done=await pendingRound();change(active);await done();
+  const status=api.getState().smartStatus;
+  assert.equal(status.kind,kind);assert.equal(status.reason,reason);
+  assert.equal(smartSaved().length,kind==='ok'?1:0);
+  if(kind==='ok')assert.equal(smartSaved()[0].prefix,messagesHash(active.chat));
+  assert.equal(started,1);
+ }
 });

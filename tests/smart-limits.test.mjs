@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {recognize,requestCustom,smartFailureKind,testSmartConnection} from '../smart.js';
+import {recognize,requestCustom,smartFailureKind,smartLimits,SMART_TEST_PROMPT,testSmartConnection} from '../smart.js';
 
 const opts={enabled:true,smartEnabled:true};
 const messages=[{mes:'合成当前回复',is_user:false}];
@@ -25,10 +25,25 @@ function fakeClock(t){
  }};
 }
 
+test('识别限制只接受正安全整数，未设置的新用户与已启用旧用户分开',()=>{
+ const defaults={inputChars:20_000,maxTokens:2048,timeoutSeconds:180,legacy:false};
+ assert.deepEqual(smartLimits({}),defaults);
+ assert.deepEqual(smartLimits({smartEnabled:false,smartRounds:4}),defaults);
+ assert.deepEqual(smartLimits(opts),{...defaults,inputChars:6000,legacy:true});
+ for(const smartRounds of [1,4,20])assert.deepEqual(smartLimits({...opts,smartRounds}),{...defaults,inputChars:16_000,legacy:true});
+ for(const smartRounds of [0,21,1.5,'4'])assert.deepEqual(smartLimits({...opts,smartRounds}),{...defaults,inputChars:6000,legacy:true});
+ for(const bad of [undefined,null,0,-1,1.5,'8',NaN,Infinity,Number.MAX_SAFE_INTEGER+1]){
+  assert.deepEqual(smartLimits({smartInputChars:bad,smartMaxTokens:bad,smartTimeoutSeconds:bad}),defaults);
+ }
+ assert.deepEqual(smartLimits({...opts,smartRounds:4,smartInputChars:12,smartMaxTokens:13,smartTimeoutSeconds:14}),
+  {inputChars:12,maxTokens:13,timeoutSeconds:14,legacy:false});
+ assert.deepEqual(smartLimits({smartTimeoutSeconds:Number.MAX_SAFE_INTEGER}),{...defaults,timeoutSeconds:2_147_483});
+});
+
 // All routes are in-process stubs, including the independent fetch.
-test('识别和测试在非 DS 各路线使用各自预算，成功后清除唯一的定时器',async t=>{
+test('非 DS 各路线日常使用配置输出，测试仍只发固定短文，均使用配置时限和唯一的定时器',async t=>{
  const clock=fakeClock(t),sent=[],savedOptions=[];
- const record=(route,_prompt,maxTokens,model)=>{sent.push([route,maxTokens,model]);return dailyReply;};
+ const record=(route,prompt,maxTokens,model)=>{sent.push([route,maxTokens,model,prompt]);return dailyReply;};
  const config={chat_completion_source:'openai',openai_model:'primary'};
  const context={mainApi:'openai',chatCompletionSettings:config,
   generateRaw:({prompt,responseLength,model})=>record('native',prompt,responseLength,model),
@@ -51,23 +66,33 @@ test('识别和测试在非 DS 各路线使用各自预算，成功后清除唯�
   ['custom','chosen',context,customOpts,connection],
  ];
  for(const [route,model,ctx,settings,custom,oa,profile] of routes){
-  await recognize(ctx,settings,messages,custom,oa,profile);
-  assert.deepEqual(await testSmartConnection(ctx,settings,custom,oa,profile),{status:'ok'});
-  assert.deepEqual(sent.splice(0),[2048,1024].map(tokens=>[route,tokens,model]));
+  const configured={...settings,smartMaxTokens:3072,smartTimeoutSeconds:23};
+  await recognize(ctx,configured,messages,custom,oa,profile);
+  assert.deepEqual(await testSmartConnection(ctx,configured,custom,oa,profile),{status:'ok'});
+  assert.equal(sent.length,2);
+  const [daily,linkTest]=sent.splice(0);
+  assert.deepEqual(daily.slice(0,3),[route,3072,model]);assert.match(daily[3],/合成当前回复/);
+  assert.deepEqual(linkTest,[route,1024,model,SMART_TEST_PROMPT]);
   if(route==='saved'){
    const options=savedOptions.splice(0);
    assert.deepEqual(options.map(option=>option.extractData),[true,true]);
    for(const option of options){assert.equal(option.stream,false);assert.ok(option.signal instanceof AbortSignal);assert.equal(option.signal.aborted,false);}
    assert.equal(new Set(options.map(option=>option.signal)).size,2);
   }
-  assert.deepEqual(clock.scheduled.splice(0),[30_000,30_000]);
+  assert.deepEqual(clock.scheduled.splice(0),[23_000,23_000]);
   assert.equal(clock.cleared.splice(0).length,2);
   assert.equal(clock.active.size,0);
  }
  assert.equal(config.openai_model,'primary');
 });
 
-test('独立请求从等响应到读正文共用 30 秒；超时 Abort，迟到正文不干扰下一次',async t=>{
+test('大于定时器物理边界的超时按最大整秒值调度，不会溢出成即时超时',async t=>{
+ const clock=fakeClock(t),ctx={generateRaw:()=>dailyReply};
+ await recognize(ctx,{...opts,smartTimeoutSeconds:2_147_484},messages);
+ assert.deepEqual(clock.scheduled,[2_147_483_000]);assert.equal(clock.active.size,0);
+});
+
+test('独立请求从等响应到读正文默认共用 180 秒；超时 Abort，迟到正文不干扰下一次',async t=>{
  const clock=fakeClock(t),headers=deferred(),body=deferred(),nextBody=deferred(),signals=[];
  let bodyReads=0,lateReads=0,mainCalls=0;
  t.mock.method(globalThis,'fetch',(_url,{signal})=>{
@@ -78,7 +103,7 @@ test('独立请求从等响应到读正文共用 30 秒；超时 Abort，迟到�
  clock.advance(18_000);
  headers.resolve({ok:true,json:()=>{bodyReads++;return body.promise;}});
  await Promise.resolve();assert.equal(bodyReads,1);
- clock.advance(11_999);assert.equal(signals[0].aborted,false);
+ clock.advance(161_999);assert.equal(signals[0].aborted,false);
  clock.advance(1);await overdue;
  assert.equal(signals[0].aborted,true);assert.equal(clock.active.size,0);assert.equal(signals.length,1);
  const next=recognize(context,customOpts,messages,connection);
@@ -88,13 +113,13 @@ test('独立请求从等响应到读正文共用 30 秒；超时 Abort，迟到�
  assert.equal(lateReads,0);
  nextBody.resolve({content:dailyReply});assert.equal((await next).storyDate,null);
  assert.equal(signals.length,2);assert.equal(signals[1].aborted,false);assert.equal(mainCalls,0);
- assert.deepEqual(clock.scheduled,[30_000,30_000]);assert.equal(clock.cleared.length,2);assert.equal(clock.active.size,0);
+ assert.deepEqual(clock.scheduled,[180_000,180_000]);assert.equal(clock.cleared.length,2);assert.equal(clock.active.size,0);
 });
 
 test('独立请求超时后才到达的响应头不会再开始读正文',async t=>{
  const clock=fakeClock(t),headers=deferred();let signal,bodyReads=0,calls=0;
  const overdue=assert.rejects(requestCustom(connection,'合成短文',(_url,init)=>{calls++;signal=init.signal;return headers.promise;}),isTimeout);
- clock.advance(30_000);await overdue;
+ clock.advance(180_000);await overdue;
  assert.equal(signal.aborted,true);assert.equal(clock.active.size,0);assert.equal(calls,1);
  headers.resolve({ok:true,json:()=>{bodyReads++;return {content:dailyReply};}});
  await Promise.resolve();assert.equal(bodyReads,0);
@@ -107,7 +132,7 @@ test('当前聊天补全的参数构造计入时限，构造迟到不能再发�
   const build=deferred(),data={model:'untouched'};
   const openai={createGenerationParameters:()=>{builds++;return build.promise;}};
   const overdue=assert.rejects(recognize(context,selectedOpts,messages,null,openai),isTimeout);
-  clock.advance(30_000,timerHasRun);
+  clock.advance(180_000,timerHasRun);
   if(timerHasRun)await overdue; // The caller must leave before the uncancellable builder finishes.
   build.resolve(data);await overdue;await Promise.resolve();await Promise.resolve();
   assert.equal(sends,0);assert.deepEqual(data,{model:'untouched'});
@@ -116,14 +141,14 @@ test('当前聊天补全的参数构造计入时限，构造迟到不能再发�
  assert.equal(builds,2);assert.equal(clock.cleared.length,2);
 });
 
-test('已存连接测试 30 秒释放忙状态并 Abort，宿主迟到结果不解析',async t=>{
+test('已存连接测试 180 秒释放忙状态并 Abort，宿主迟到结果不解析',async t=>{
  const clock=fakeClock(t),firstTest=deferred(),signals=[];let lateReads=0;
  const context={generateRaw:()=>assert.fail('must not fall back'),ConnectionManagerRequestService:{sendRequest:(_id,_prompt,_tokens,{signal})=>{
   signals.push(signal);return signals.length===1?firstTest.promise:{content:dailyReply,reasoning:''};
  }}};
  const overdue=testSmartConnection(context,savedOpts,null,null,saved);
  assert.deepEqual(await testSmartConnection(context,savedOpts,null,null,saved),{status:'busy'});
- clock.advance(30_000);
+ clock.advance(180_000);
  assert.deepEqual(await overdue,{status:'failed',reason:'timeout'});
  assert.equal(signals.length,1);assert.equal(signals[0].aborted,true);assert.equal(clock.active.size,0);
  assert.deepEqual(await testSmartConnection(context,savedOpts,null,null,saved),{status:'ok'});
@@ -131,5 +156,5 @@ test('已存连接测试 30 秒释放忙状态并 Abort，宿主迟到结果不�
  firstTest.resolve({get content(){lateReads++;return dailyReply;}});
  await Promise.resolve();await Promise.resolve();
  assert.equal(lateReads,0);
- assert.deepEqual(clock.scheduled,[30_000,30_000]);assert.equal(clock.cleared.length,2);assert.equal(clock.active.size,0);
+ assert.deepEqual(clock.scheduled,[180_000,180_000]);assert.equal(clock.cleared.length,2);assert.equal(clock.active.size,0);
 });

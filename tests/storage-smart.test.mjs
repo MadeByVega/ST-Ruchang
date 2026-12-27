@@ -32,6 +32,21 @@ test('连接配置直接调用并限制输入范围',async()=>{
  await recognize(c,{enabled:true,smartEnabled:true,smartProfileId:'profile'},Array.from({length:8},(_,i)=>({mes:String(i).repeat(3000)})),null,null,{profile:{}});
  assert.equal(args[0],'profile'); assert.equal(args[2],2048); assert.ok(args[1].length<6500); assert.equal(args[1].includes('00000'),false);
 });
+test('显式额度只计清理后外发的本轮正文，不扣指令、分隔符或截断标记',async()=>{
+ const prompts=[],ctx={generateRaw:async({prompt})=>{prompts.push(prompt);return '{"storyDate":null,"events":[]}';}};
+ const opts={enabled:true,smartEnabled:true,smartRounds:2,smartInputChars:5};
+ const messages=[{is_user:false,get mes(){throw new Error('不得读取旧楼');}},
+  {is_user:true,mes:'甲乙'},{is_user:false,mes:`<think>${'草稿'.repeat(4000)}</think>丙丁戊`}];
+ const scope={openingTime:{kind:'year',year:2032,season:'春'}};
+ let result=await recognize(ctx,opts,messages,null,null,null,scope);
+ assert.match(prompts[0],/开场时间约束/);
+ assert.equal(prompts[0].split('剧情：\n')[1],'甲乙\n---\n丙丁戊');
+ assert.equal(result.inputChars,5);assert.equal(result.truncated,false);assert.equal(result.legacyWindow,false);
+ result=await recognize(ctx,{...opts,smartInputChars:4,intimacyRecord:false},messages);
+ assert.equal(prompts[1].split('剧情：\n')[1],'（当前一轮太长，只保留了后面部分）\n乙\n---\n丙丁戊');
+ assert.equal(result.inputChars,4);assert.equal(result.truncated,true);
+ for(const key of ['inputChars','truncated'])assert.equal(Object.getOwnPropertyDescriptor(result,key).enumerable,false);
+});
 test('日常识别分别描述梦内事实与主剧情时间，不把矛盾回复强改为发生',async()=>{
  const opts={enabled:true,smartEnabled:true},prompts=[];
  const ctx={generateRaw:async({prompt})=>{prompts.push(prompt);return {storyDate:null,events:[],intimacy:{happened:prompts.length===1,dream:true,protection:'yes'}};}};

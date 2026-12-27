@@ -47,6 +47,31 @@ test('0.1.41 明写的措施：戴了/没戴、没有避孕、套破了分得清
  assert.equal(isPregnancyOpportunity('我们做了爱，他没戴套。'),true);
 });
 
+test('本地措施看实际使用：射在套里、没用、破损和再次无保护与单纯提及分开',()=>{
+ for(const [text,protection] of [
+  ['我们发生了关系。全程戴套，内射在套里。',true],
+  ['我们发生了关系。他把精液射进了保险套里。',true],
+  ['我们发生了关系。他用了一只安全套。',true],
+  ['我们发生了关系。他把安全套戴上了。',true],
+  ['我们发生了关系。旁边的抽屉里放着安全套。',null],
+  ['我们发生了关系。他买了安全套。',null],
+  ['我们发生了关系。他拿出一只安全套。',null],
+  ['我们发生了关系。他看见床边有一盒没用过的安全套。',null],
+  ['我们发生了关系，他提议戴套。',null],
+  ['我们发生了关系，他只提到安全套。',null],
+  ['我们发生了关系。未用的安全套还在袋里。',null],
+  ['我们发生了关系。安全套没破。',null],
+  ['我们发生了关系。全程戴套，内射在套里，但套破了。',false],
+  ['我们发生了关系。他戴了安全套但套滑脱了。',false],
+  ['我们发生了关系。没有内射，但安全套滑脱了。',false],
+  ['我们发生了关系。他没有用安全套。',false],
+  ['我们发生了关系。全程戴套，内射在套里。后来我们又来了一次，没戴套。',false],
+  ['我们发生了关系。第一次没有内射。第二次没做任何避孕措施。',false],
+  ['我们发生了关系。他没戴套，但没有内射。',true],
+  ['我们发生了关系。他体外射精了。',true],
+ ]) assert.deepEqual(intimacyEvent(text),{protection},text);
+});
+
 test('0.1.41 梦里：只有这张卡写明“梦里的也算”才认，仍要明写发生了关系；不凭体液之类的描写推断',()=>{
  const dream={dream:true};
  assert.equal(intimacyEvent('梦里，我们做了爱。'),null);
@@ -194,7 +219,9 @@ test('本地新语境：长句里有明确动作与双方，或交合处紧邻�
   assert.deepEqual(intimacyEvent(text),{protection:null},text);
  }
  assert.deepEqual(intimacyEvent('你和他交合了，未内射。'),{protection:true});
- assert.deepEqual(intimacyEvent('我们做了爱，乙蓝向小甲没内射。'),{protection:true});
+ const namedWithdrawal=intimacyEvent('我们做了爱，乙蓝向小甲没内射。');
+ assert.equal(intimacyBelongs(namedWithdrawal,{user:'小甲',character:'乙蓝'}),true);
+ assert.deepEqual(namedWithdrawal,{protection:true});
  for(const text of ['他在你的体内射了。','他在我体内射精了。','他把精液射进了你的体内。','她对我内射了。']) {
   assert.deepEqual(intimacyEvent(text),{protection:false},text);
  }
@@ -233,6 +260,8 @@ test('特殊场景沿用卡开关和 dream 标记：场内明确发生才算，�
   ['【幻境】\n周围升起薄雾。\n\n我们做了爱。',null],
   ['我们在全息虚拟世界里发生了性关系，没有内射。',true],
   ['进入意识空间后，你们交合了。',null],
+  ['【意识空间】我们发生了关系。全程戴套，内射在套里。',true],
+  ['【意识空间】我们发生了关系。回到现实后，安全套滑脱了。',null],
   ['我们戴好头显，随后进入了全息虚拟世界。我们做了爱。',null],
   ['我们做了爱，在幻境里。',null],
   ['在精神连接中，他在你体内射了。',false],

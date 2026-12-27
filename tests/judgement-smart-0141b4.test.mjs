@@ -70,18 +70,23 @@ test('副 API 固定只取当前一轮，保留清洗、开场和连续回复边
   {mes:'第三句',is_user:true},{mes:`<think>先想想剧情</think>【1月3日 · 乙城 · 小雨】\n${long}<!-- 作者备注 -->\n<draft>草稿</draft><b>正文加粗</b>`,is_user:false},
  ];
  for(const old of [1,2,5,20]) {
-  const current=smartExcerpt(msgs,{smartRounds:old});
-  assert.equal(current.rounds,1);assert.equal(current.legacy,false);assert.equal(current.omitted,0);
+  const current=smartExcerpt(msgs,{smartEnabled:true,smartRounds:old});
+  assert.equal(current.rounds,1);assert.equal(current.legacy,true);assert.equal(current.omitted,0);
   assert.deepEqual(current.recent.map(m=>m.mes.slice(0,4)),['第三句','【1月3'],`old value ${old} does not change the round`);
   assert.doesNotMatch(current.excerpt,/开场|第一句|回复一|第二句|回复二/);
  }
- const last=smartExcerpt(msgs,{smartRounds:2}).recent.at(-1).mes;
+ const last=smartExcerpt(msgs,{smartEnabled:true,smartRounds:2}).recent.at(-1).mes;
  assert.ok(last.includes(long),'authorized old choice keeps the prior higher cap without a per-message 2000 cut');
  assert.match(last,/【1月3日 · 乙城 · 小雨】/);assert.match(last,/<b>正文加粗<\/b>/,'story markup is kept');
  assert.doesNotMatch(last,/先想想剧情|作者备注|草稿/);assert.equal(cleanForSmart('<thinking>x</thinking>正文'),'正文');
  for(const tag of ['思考','思维链','草稿','审查','自检','计划'])
   assert.equal(cleanForSmart(`<${tag}>隐藏</${tag}>正文`),'正文',`${tag} tag is removed without relying on ASCII word boundaries`);
  assert.equal(cleanForSmart('<思考 mode="private">隐藏</思考>正文'),'正文');
+ const status='<mise-en-scene>NOW｜2032-04-05｜合成城｜小雨</mise-en-scene>';
+ assert.equal(cleanForSmart('~~~draft\n私稿\n~~~\n<analysis />\n<b>正文</b>\n'+status),`<b>正文</b>\n${status}`);
+ assert.equal(cleanForSmart('<think>未闭合私稿\n<content><b>正文</b></content>\n'+status),`<content><b>正文</b></content>\n${status}`);
+ assert.equal(cleanForSmart('```analysis\n只有未闭合的草稿'), '');
+ assert.equal(cleanForSmart('<content><draft>只有草稿</draft></content>'), '');
  const opening=smartExcerpt([{mes:'开场甲',is_user:false},{mes:'连续开场乙',is_user:false}],{});
  assert.deepEqual(opening.recent.map(m=>m.mes),['开场甲','连续开场乙'],'opening and consecutive replies share their actual round');
  const unread={is_user:false,get mes(){throw new Error('older history must not be read');}};
@@ -97,12 +102,14 @@ test('副 API 固定只取当前一轮，保留清洗、开场和连续回复边
 
 test('副 API 当前轮过长时只保留后段；未选过范围的旧用户不超过原 6000 字保护上限',()=>{
  const messages=[{mes:'更早问题',is_user:true},{mes:'更早回复'.repeat(1000),is_user:false},{mes:'当前问题',is_user:true},{mes:'长'.repeat(40000),is_user:false}];
- const legacy=smartExcerpt(messages,{});
+ const legacy=smartExcerpt(messages,{smartEnabled:true});
  assert.equal(legacy.legacy,true);assert.equal(legacy.rounds,1);assert.equal(legacy.truncated,true);
  assert.match(legacy.excerpt,/^（当前一轮太长，只保留了后面部分）/);assert.ok(legacy.excerpt.length<=legacy.budget);assert.doesNotMatch(legacy.excerpt,/更早问题|更早回复/);
- const authorized=smartExcerpt(messages,{smartRounds:20});
- assert.equal(authorized.legacy,false);assert.equal(authorized.rounds,1);assert.ok(authorized.excerpt.length<=authorized.budget);
- assert.ok(authorized.budget>legacy.budget,'an old explicit choice only retains its prior higher cap');
+ const authorized=smartExcerpt(messages,{smartEnabled:true,smartRounds:20});
+ assert.equal(authorized.legacy,true);assert.equal(authorized.rounds,1);assert.ok(authorized.excerpt.length<=authorized.budget);
+ assert.equal(legacy.budget,6000);assert.equal(authorized.budget,16_000,'an old explicit choice only retains its prior higher cap');
+ const fresh=smartExcerpt(messages,{});
+ assert.equal(fresh.legacy,false);assert.equal(fresh.truncated,true);assert.equal(fresh.inputChars,20_000);
 });
 
 test('识别请求只带当前轮并要求只收当前回复新增事件；隐私开关和非枚举状态保留',async()=>{
@@ -112,6 +119,8 @@ test('识别请求只带当前轮并要求只收当前回复新增事件；隐�
  const on=await recognize(ctx,{enabled:true,smartEnabled:true,smartRounds:1},msgs);
  assert.doesNotMatch(prompts[0],/第一句|回复一/);assert.match(prompts[0],/第二句[\s\S]*回复二/);assert.match(prompts[0],/最后一条角色回复中新发生/);assert.match(prompts[0],/intimacy/);
  assert.deepEqual(on.intimacy,{missing:true});assert.equal(Object.keys(on).includes('omitted'),false,'range info is not enumerable');
+ assert.equal(on.inputChars,'第二句回复二'.length);assert.equal(on.truncated,false);
+ for(const key of ['inputChars','truncated'])assert.equal(Object.getOwnPropertyDescriptor(on,key).enumerable,false);
  const off=await recognize(ctx,{enabled:true,smartEnabled:true,smartRounds:9,intimacyRecord:false},msgs);
  assert.doesNotMatch(prompts[1],/第一句|回复一|intimacy|性关系/);assert.match(prompts[1],/第二句[\s\S]*回复二/);
  assert.equal(Object.hasOwn(off,'intimacy'),false);
@@ -124,6 +133,29 @@ test('识别请求只带当前轮并要求只收当前回复新增事件；隐�
  assert.deepEqual(events.events.map(event=>[event.title,event.date]),[
   ['特别的一天','2029-12-31'],['角色甲的生日','2030-01-02']],
  'model summaries and other historical dates stay valid; only a birthday date contradicted by this round is rejected');
+});
+
+test('末条角色回复只剩草稿时不提升玩家或同轮早先回复，仍保留本轮日期和天候',async()=>{
+ const prompts=[],opts={enabled:true,smartEnabled:true,smartInputChars:200};
+ const context={generateRaw:async({prompt})=>{prompts.push(prompt);return {
+  storyDate:'2032-04-05',events:[{title:'初见',date:'2032-04-05',type:'first_meet'}],
+  weatherRegions:[{region:'合成城',weather:'晴'}],intimacy:{happened:true,protection:'no',dream:false},
+ };}};
+ const user={mes:'2032-04-05。地点：合成城。天气晴。',is_user:true};
+ const last={mes:'<content><think>私稿</think></content>',is_user:false};
+ for(const messages of [[user,last],[user,{mes:'同轮早先的回复',is_user:false},last]]){
+  const result=await recognize(context,opts,messages);
+  assert.equal(result.storyDate,'2032-04-05');assert.deepEqual(result.events,[]);
+  assert.deepEqual(result.weatherRegions,[{region:'合成城',place:'',room:'',weather:'晴',temperature:null}]);
+  assert.deepEqual(result.intimacy,{happened:false,protection:null,dream:false});
+  assert.match(prompts.at(-1),/最后没有可用的角色回复/);assert.doesNotMatch(prompts.at(-1),/"intimacy"|私稿/);
+ }
+ const manual=await recognize(context,opts,[{mes:'我们一夜缠绵。',is_user:true}]);
+ assert.match(prompts.at(-1),/只判断当前玩家输入（不是角色回复）的 "intimacy"/);
+ assert.deepEqual(manual.intimacy,{happened:true,protection:false,dream:false});
+ assert.deepEqual(manual.events,[]);
+ await assert.rejects(recognize(context,opts,[last]),/没有可识别的聊天内容/);
+ assert.equal(prompts.length,3,'only calls with readable current-round content are sent');
 });
 
 test('智能日期只接受本轮时间证据，旧响应兼容且拒绝日期不影响其他字段',async()=>{

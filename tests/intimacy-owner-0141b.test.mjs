@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {intimacyEvent,intimacyBelongs} from '../cycle.js';
+import {intimacyEvent,intimacyBelongs,smartIntimacyBelongs} from '../cycle.js';
 
 const names={user:'小甲',character:'乙蓝'};
 test('0.1.41-beta.2 intimacyBelongs：第一人称和补充识别词算；写名字的两人都得是玩家和这张卡的角色；纯代词、两个配角不算',()=>{
@@ -27,6 +27,56 @@ test('本地新语境：按参与动作的人核对归属，不借附近的玩�
  }
  assert.equal(intimacyBelongs(intimacyEvent('乙蓝在小甲体内抽送了。'),{user:'小甲',character:''}),false);
  assert.equal(intimacyBelongs(intimacyEvent('乙蓝在丁紫棠体内射了。',['射'],false),names),false);
+});
+
+test('同一楼只用当前两人的措施，别把配角的套、破损或体内动作合并进来',()=>{
+ for(const [text,protection] of [
+  ['我们发生了关系。丙青给丁紫棠戴了套。',null],
+  ['我们发生了关系。丙青向丁紫棠没内射。',null],
+  ['我们发生了关系。丙青戴了套，后来又内射了。',null],
+  ['我们发生了关系。后来丙青与丁紫棠也发生了关系，他戴了套。',null],
+  ['我们发生了关系。丙青与丁紫棠则在隔壁亲热，戴了套。',null],
+  ['套破了。丙青与丁紫棠发生了关系。我们发生了关系。',null],
+  ['我们发生了关系，他们戴了套。',null],
+  ['我们发生了关系。全程戴套，内射在套里。丙青与丁紫棠发生了关系，安全套滑脱了。',true],
+  ['我们发生了关系。全程戴套，内射在套里。丙青把精液射进了丁紫棠的体内。',true],
+  ['我们发生了关系。乙蓝戴了套。',true],
+  ['丙青与丁紫棠发生了关系，他没戴套。小甲跟乙蓝发生了关系，他戴了套。',true],
+  ['小甲跟乙蓝发生了关系，他没戴套。丙青与丁紫棠发生了关系，他戴了套。',false],
+  ['丙青与丁紫棠发生了关系，他戴了套。小甲跟乙蓝发生了关系。',null],
+ ]) {
+  const result=intimacyEvent(text);
+  assert.equal(intimacyBelongs(result,names),true,text);
+  assert.equal(result.protection,protection,text);
+ }
+ assert.deepEqual(intimacyEvent('我们发生了关系。丙青与丁紫棠发生了关系，他戴了套。'),{protection:null});
+ assert.deepEqual(intimacyEvent('我们发生了关系。丙青把精液射进了丁紫棠的体内。'),{protection:null});
+});
+
+test('智能归属只看干净叙事：草稿和状态栏里的配角不挡，正文里的明确配角仍拦',()=>{
+ const neutral='两人一夜缠绵。';
+ for(const pair of ['小甲与乙蓝','乙蓝和小甲','我和他','他和你','他和她','两人']){
+  assert.equal(smartIntimacyBelongs(`夜色渐深之后${pair}一夜缠绵。`,names),true,pair);
+ }
+ assert.equal(smartIntimacyBelongs('夜色渐深之后丙青与丁紫棠一夜缠绵。',names),false);
+ for(const text of [
+  `房间里有灯和书。你和他都没有说话。${neutral}`,
+  `窗帘跟着风晃动，茶与咖啡都凉了。${neutral}`,
+  `【清晨与傍晚之外的长标题】你们之间的事只有彼此知道。`,
+  `<draft>丙青与丁紫棠共度春宵。</draft>${neutral}`,
+  `<thinking><content>丙青与丁紫棠共度春宵。</content></thinking><content>${neutral}</content>`,
+  `<状态栏>丙青与丁紫棠在客房。</状态栏>\n${neutral}`,
+  `状态栏｜丙青与丁紫棠在客房。\n${neutral}`,
+  `【草稿】丙青与丁紫棠在客房。\n\n${neutral}`,
+  '<status>丙青与丁紫棠在客房。</status><content>小甲与乙蓝共赴云雨。</content>',
+ ]) assert.equal(smartIntimacyBelongs(text,names),true,text);
+ for(const text of [
+  '我们坐在窗前读书。丙青与丁紫棠发生了关系。',
+  '<draft>我们共度春宵。</draft>丙青与丁紫棠共赴云雨。',
+  '<status>小甲与乙蓝在客房。</status><content>丙青与丁紫棠共赴云雨。</content>',
+  '<content>【丙青与丁紫棠】两人一夜缠绵。</content>',
+  '<draft>我们共度春宵。</draft>',
+ ]) assert.equal(smartIntimacyBelongs(text,names),false,text);
 });
 
 const PERSONA="data:text/javascript,export%20let%20user_avatar%3D%22alice%22";
@@ -78,7 +128,7 @@ test('0.1.41-beta.2 真实宿主：两个配角、纯代词的第三人称不记
 test('合成宿主：新说法仍要过归属和措施，才按原规则判怀孕',async()=>{
  const {api,mk,go,say}=await host();
  const date='2026-03-10';
- const opts={...sure,pregnancy:{...sure.pregnancy,protectedRate:0,intimacyWords:['射']}};
+ const opts={...sure,pregnancy:{...sure.pregnancy,protection:false,protectedRate:0,intimacyWords:['射']}};
  for(const [i,t] of ['我和你并肩看雨，丙青在丁紫棠体内抽送。','他把精液射进你的嘴里。',
   '灯光投射进了房间。','梦里，你们交合了。'].entries()){
   const c=mk(`context-no-${i}`,date);go(c);api.updateCycle(opts);
@@ -88,12 +138,14 @@ test('合成宿主：新说法仍要过归属和措施，才按原规则判怀�
   assert.equal(s.cycle.pregnancy.conceivedDate,null,t);
  }
  for(const [i,t,protection] of [[1,'风吹动窗帘，乙蓝在小甲体内射了。',false],
-  [2,'你们的交合处相贴，仍在反复抽送。他戴了套。',true]]){
+  [2,'你们的交合处相贴，仍在反复抽送。他戴了套。',true],
+  [3,'我们发生了关系。全程戴套，内射在套里。丙青与丁紫棠发生了关系，他没戴套。',true],
+  [4,'丙青与丁紫棠发生了关系，他戴了套。小甲跟乙蓝发生了关系。',null]]){
   const c=mk(`context-yes-${i}`,date);go(c);api.updateCycle(opts);
   const s=say(c,t);
   assert.equal(s.intimacy.days[date].story,1,t);
-  assert.equal(meta(c).intimacyRecords[0].protection,protection,t);
-  assert.equal(meta(c).pregnancyAttempts[0].protection,protection,t);
+  assert.equal(meta(c).intimacyRecords[0].protection,protection??undefined,t);
+  assert.equal(meta(c).pregnancyAttempts[0].protection,protection??undefined,t);
   assert.equal(s.cycle.pregnancy.conceivedDate,protection?null:date,t);
  }
 });

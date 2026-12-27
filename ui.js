@@ -1,11 +1,11 @@
 // 潮汐月信 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.41-beta.11';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.41-beta.12';
 // 命名空间读取可选导出（如 DEFAULT_LACTATION_DESCRIPTION）：周期模块未提供时不影响加载
-import * as cycleModule from './cycle.js?v=0.1.41-beta.11';
+import * as cycleModule from './cycle.js?v=0.1.41-beta.12';
 // 命名空间导入：主线的 sceneWeatherPeople 只用于显示分组；缺失时按各人原地区分组。
 // hasSeparateOutdoorScenes(people) 判断这一批人是否确认异地；缺失时只按真实地区保守判断
-import * as weatherContext from './weather-context.js?v=0.1.41-beta.11';
-import { CUSTOM_PREFIX } from './smart.js?v=0.1.41-beta.11';
+import * as weatherContext from './weather-context.js?v=0.1.41-beta.12';
+import { CUSTOM_PREFIX, smartLimits } from './smart.js?v=0.1.41-beta.12';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -191,6 +191,12 @@ const MODULES = [
 ];
 // 更新日志：随插件内置，离线可看；新版本在最前，每版几句用户能懂的话
 export const CHANGELOG = [
+    ['0.1.41-beta.12', [
+        '点月历上的爱心日，就能看当天的措施和判定依据。周期页的「亲密与判定」也能跳回月历。',
+        '验孕棒和已有孕情登记各收成一行。点「测一下」才揭晓，不会重新判定，也不告诉角色。点 ⓘ 查看规则。',
+        '开启智能识别后，同一次请求分别判断玩家输入和角色回复。修正避孕措施和人物归属的误判，识别失败时由本地接手。',
+        '识别参数可调整正文长度、输出上限和超时。旧版已开启的读取上限保留，可选「改用新默认」。最近识别会提示截取和未采用的原因。',
+    ]],
     ['0.1.41-beta.11', [
         '可以在剧情里写「（明天下雨，后天放晴）」，按天安排天气。点开月历日期，三个操作排在一起。',
         '细栏显示距下一阶段还有几天。特殊场景可按角色卡决定是否计入亲密，补充识别词移到「故障排查」。',
@@ -1233,7 +1239,8 @@ export function mountUI(api) {
         ui.open = false;
         ui.msg = '';
         ui.editing = null; ui.confirmDel = null;
-        ui.conn = null; ui.confirmConn = null; ui.modelDrafts = {}; // 关闭面板即丢弃未保存的密钥与模型草稿
+        ui.conn = null; ui.confirmConn = null; ui.modelDrafts = {}; ui.smartLimitDraft = undefined; // 关闭面板即丢弃未保存的连接和识别参数草稿
+        ui.folds.delete('smart-limits');
         ui.anchor = null; ui.storyPick = null; ui.storyAsk = false; ui.pregResult = null; ui.pregReg = null; ui.pregEnd = false; ui.discOpen = false; ui.scheme = null; ui.specialAsk = null; ui.personaBday = null; ui.aboSupDays = undefined; // 收起小月历；验孕棒结果与孕周草稿不跨次保留
         ui.wEdit = null; ui.wDay = null; ui.wHist = null; ui.focusWeather = false; ui.back = null;
         refresh();
@@ -1345,6 +1352,33 @@ export function mountUI(api) {
             el('div', { class: 'rc-fold-body' }, body));
         d.addEventListener('toggle', () => { if (d.open) ui.folds.add(key); else ui.folds.delete(key); });
         return d;
+    }
+    // 共享的 ⓘ：24px 热区、14px 图形；点一下就原位展开静态规则或示例，同组（同一张卡）只开一个。
+    // aria-label 写明“说明：名称”，按钮的 aria-expanded 表示展开状态；点它不会触发外面的开关。
+    // 建出的说明内容先隐藏，点击直接改 hidden，不重绘，正在输入的框不丢焦点。
+    function infoDot(name, buildBody, group = '') {
+        const body = typeof buildBody === 'function' ? buildBody() : buildBody;
+        body.hidden = true;
+        body.className = (body.className ? body.className + ' ' : '') + 'rc-info-body';
+        const label = `说明：${name}`;
+        const btnEl = el('button', { type: 'button', class: 'rc-btn rc-info-btn', 'aria-label': label, 'aria-expanded': 'false', title: label,
+            onclick: e => {
+                e.preventDefault?.(); e.stopPropagation?.();
+                const opening = body.hidden === true;
+                const prev = ui.infoOpen?.get(group);
+                if (prev && prev.btn !== btnEl) { prev.body.hidden = true; prev.btn.setAttribute('aria-expanded', 'false'); }
+                body.hidden = !opening;
+                btnEl.setAttribute('aria-expanded', String(opening));
+                (ui.infoOpen ??= new Map()).set(group, { btn: btnEl, body });
+            } }, el('span', { class: 'rc-info-ico', 'aria-hidden': 'true', text: 'ⓘ' }));
+        // 用 div 避免 span 包含块级说明的无效真实 DOM；display:contents 让按钮和说明参与外层布局。
+        return el('div', { class: 'rc-info', 'data-info-group': group }, btnEl, body);
+    }
+    function infoText(name, text, group, cls = '') {
+        return infoDot(name, () => el('small', { class: 'rc-hint' + (cls ? ' ' + cls : ''), text }), group);
+    }
+    function explained(control, name, text, group, cls = '') {
+        return el('div', { class: 'rc-explained' + (cls ? ' ' + cls : '') }, control, infoText(name, text, group));
     }
     // 周期“告诉角色”的摘要与内容：一个开关，开着时是一段可改的话；关闭写“不告诉”，再开回到“仅告知”。四种周期页共用
     function cycleTell(c, extra = null) {
@@ -1961,7 +1995,7 @@ export function mountUI(api) {
                         c.weatherTypes = c.weatherTypes.includes(k) ? c.weatherTypes.filter(x => x !== k) : [...c.weatherTypes, k];
                         refresh();
                     }, t))),
-                el('small', { class: 'rc-hint', text: '不选天气类型即不限。' }),
+                infoText('天气类型', '不选天气类型即不限。', 'weather-edit'),
             ] : null);
     }
     // 小锁：只放在真的手动固定的字段旁；没锁不显示。可点时解锁该项
@@ -2021,7 +2055,7 @@ export function mountUI(api) {
                 inOk ? input('indoorTemperature', '室内°C', { ...numAttrs, placeholder: '仅当前场景' }, unlock('indoorTemperature')) : null,
                 inOk && tOk ? el('span', { class: 'rc-wx-arrow', 'aria-hidden': 'true', text: '→' }) : null,
                 tOk ? input('temperature', '室外°C', numAttrs, unlock('temperature')) : null) : null,
-            el('small', { class: 'rc-hint', text: '保存后固定，旁边会出现小锁，点锁恢复自动。室温换地点或换日失效。' }),
+            infoText('天候校正', '保存后固定，旁边会出现小锁，点锁恢复自动。室温换地点或换日失效。', 'weather-edit'),
             climateBlock(d),
             el('div', { class: 'rc-row rc-end' },
                 btn('取消', () => { ui.wEdit = null; refresh(); }, 'rc-ghost'),
@@ -2162,7 +2196,7 @@ export function mountUI(api) {
             el('div', { class: 'rc-row' },
                 wxOk ? input('weather', '天气', { maxlength: '20', placeholder: '如 小雨' }) : null,
                 tOk ? input('temperature', '室外°C', { type: 'number', inputmode: 'decimal', step: '0.1', min: '-90', max: '60' }) : null),
-            el('small', { class: 'rc-hint', text: `只改 ${shortDate(w.date)} 这一天，不改今天的日期。` }),
+            infoText('单日天气', `只改 ${shortDate(w.date)} 这一天，不改今天的日期。`, 'weather-day'),
             el('div', { class: 'rc-row rc-end' },
                 p.dayOverride ? btn('恢复', () => act(async () => { await api.setWeatherDay(w.id, w.date, null); ui.wDay = null; ui.wHist = null; }, '已恢复'), 'rc-link', '恢复这一天') : null,
                 btn('取消', () => { ui.wDay = null; refresh(); }, 'rc-ghost'),
@@ -2295,9 +2329,28 @@ export function mountUI(api) {
         if (!ity) return null;
         const on = ity.enabled === true;
         return rowFold('ity', '亲密记录', on ? '开' : '关', on,
-            toggle('记录亲密', on, v => setS({ intimacyRecord: v }), '只记日期和措施，点月历上的日子可补记或删除。'),
+            explained(toggle('记录亲密', on, v => setS({ intimacyRecord: v })), '亲密记录', '只记日期和措施，点月历上的日子可补记或删除。', 'intimacy'),
             on && str(ity.smartNote) ? el('small', { class: 'rc-hint rc-ity-smart', role: 'status', text: str(ity.smartNote) }) : null,
             specialScenes());
+    }
+    // 月历点开某一天：复用“查看判定”的只读数据，写出这天的来源、阶段、措施、实际概率和是否判定。
+    // 不给怀没怀上、不给随机数；缺数据、未开启、记录关闭或不同档案都不出现，免得误导。
+    function pregnancyDayBlock(date) {
+        if (typeof api.pregnancyDetails !== 'function' || toDays(date) == null) return null;
+        let r = null; try { r = api.pregnancyDetails(); } catch { r = null; }
+        if (!r || (r.status !== 'ok' && r.status !== 'no-record')) return null;
+        const day = Array.isArray(r.days) ? r.days.find(d => d && d.date === date) : null;
+        if (!day) return null;
+        const parts = [day.sources.map(s => SOURCE_LABELS[s]).filter(Boolean).join('、') || '来源未知'];
+        if (!day.judged) parts.push('未判定');
+        else if (day.legacy) parts.push('阶段未知', '措施未知', '概率未知', '已判定');
+        else parts.push(phaseLabel(day.phase), PROT_LABELS[day.protection] || '措施未知', `${pct1(day.probability)}%`, '已判定');
+        return el('div', { class: 'rc-card rc-preg-day', role: 'note', 'data-date': date },
+            el('div', { class: 'rc-row rc-center rc-between' },
+                el('b', { class: 'rc-preg-day-head', text: `这天的判定 · ${shortDate(date)}` }),
+                btn('查看判定', () => goCyclePreg(date), 'rc-link rc-preg-day-view', `在周期页查看${shortDate(date)}的判定`)),
+            el('div', { class: 'rc-preg-day-row', text: parts.join(' · ') }),
+            !day.judged ? el('small', { class: 'rc-hint', text: '这天有亲密记录，但当时未开启怀孕或无法确定对象，不补判。' }) : null);
     }
     function renderCalendar() {
         const s = S();
@@ -2445,6 +2498,8 @@ export function mountUI(api) {
                         ityOn ? intimacyDayBtn(ui.selected, storyOk, ityDays) : null)) : null,
                 ui.selected && !picking && ityOn && ui.ityDel === ui.selected && ityDays[ui.selected] && C().pregnancy?.conceivedDate === ui.selected
                     ? el('small', { class: 'rc-hint rc-warn rc-ity-warn', text: '这天的亲密是这次怀孕的来源，删掉后这次孕期也会撤销。' }) : null,
+                // 点开有亲密的这天：只读这天的判定详情，不剧透、不改数据
+                ui.selected && !picking && ityDays[ui.selected] ? pregnancyDayBlock(ui.selected) : null,
                 ui.selected && !picking && canDay && ui.wDay ? dayEditor(month) : null,
                 monthHearts ? el('div', { class: 'rc-legend rc-ity-legend' }, el('span', { class: 'rc-lg rc-ity', text: `♥ 亲密 · 本月 ${Object.keys(ityDays).filter(d => d.slice(0, 7) === ui.view).length} 天` })) : null,
                 intimacyFold(ity)));
@@ -2485,7 +2540,7 @@ export function mountUI(api) {
                     el('div', { class: 'rc-bday-pair' },
                         toggle('读取角色卡生日', s.cardBirthday !== false, v => setS({ cardBirthday: v }), BDAY_READ[s.cardBirthday === false ? 'off' : reads.card] || null),
                         personaSource),
-                    el('small', { class: 'rc-hint', text: '只读写明的本人生日，每年标在月历上，不发给角色；读不到或写得含糊就不加。' })));
+                    infoText('生日来源', '只读写明的本人生日，每年标在月历上，不发给角色；读不到或写得含糊就不加。', 'birthdays')));
             if (ui.personaBday && ui.personaBday.scope === scope) {
                 const maxDay = new Date(Date.UTC(2000, ui.personaBday.month, 0)).getUTCDate();
                 ui.personaBday.day = Math.min(ui.personaBday.day, maxDay);
@@ -2573,9 +2628,8 @@ export function mountUI(api) {
         const day = Number.isInteger(c.firstStartDay) && c.firstStartDay >= 1 && c.firstStartDay <= 31 ? c.firstStartDay : null;
         const input = el('input', { class: 'rc-input rc-num', type: 'number', min: '1', max: '31', step: '1', inputmode: 'numeric', placeholder: '自动', 'aria-label': '首次起点（每月几号）', value: day ?? '',
             onchange: e => { const raw = String(e.target.value ?? '').trim(); const v = raw === '' ? null : clampNum(raw, 1, 31, null); e.target.value = v ?? ''; if (v !== day) setC({ firstStartDay: v }); } });
-        return el('div', { class: 'rc-first-start' },
-            field('首次起点（每月几号）', input, 'rc-preg-prob'),
-            el('small', { class: 'rc-hint', text: day ? `没填经期日时，从今天往前最近的 ${day} 号算起，之后照周期推算。` : '留空就自动安排。' }));
+        return explained(field('首次起点（每月几号）', input, 'rc-preg-prob'), '首次起点',
+            day ? `没填经期日时，从今天往前最近的 ${day} 号算起，之后照周期推算。` : '留空就自动安排。', 'cycle-basics', 'rc-first-start');
     }
     // 起始日字段（经期开始、特殊周期首阶段开始共用）：草稿 ui.anchor 带 key，只在同一字段上展开，换类型或档案即收起
     // auto：未手填时显示的自动起点（只显示，不写入）；follow：清除手填后恢复跟随；extra(a, save)：展开时附加的一行（如 ABO 的“距下次几天”）
@@ -2733,14 +2787,13 @@ export function mountUI(api) {
         const note = cur === 'abo' ? 'ABO：玩家和当前角色各自选身份，分别记录。'
             : cur === 'advanced' ? '进阶：可为当前角色卡单独记录周期，并自定义阶段。' : '只记录玩家的常规周期。';
         return el('div', { class: (inline ? 'rc-plan-mode ' : 'rc-card ') + 'rc-cycle-mode', 'data-mode': cur },
-            optRow('周期模式', cur, labels, pickMode, 'rc-mode-opt'),
-            el('small', { class: 'rc-hint rc-mode-note', text: note }));
+            explained(optRow('周期模式', cur, labels, pickMode, 'rc-mode-opt'), '周期模式', note, inline ? 'onboard' : 'cycle-mode'));
     }
     // 共享周期与我的方案：双人档案时共享只管玩家，方案跟随正在编辑的档案
     function shareCard() {
         const s = S();
         return el('div', { class: 'rc-card rc-share' },
-            toggle('同一玩家人设共享周期', !!s.personaSharing, v => setS({ personaSharing: v }), '换角色或聊天时沿用同一玩家人设的周期。'),
+            explained(toggle('同一玩家人设共享周期', !!s.personaSharing, v => setS({ personaSharing: v })), '共享周期', '换角色或聊天时沿用同一玩家人设的周期。', 'cycle-share'),
             dual() ? el('small', { class: 'rc-hint rc-share-owner', text: `共享只管玩家的周期；方案作用于正在编辑的${profileName(ownerOf(state))}。` }) : null,
             schemeBlock());
     }
@@ -2785,7 +2838,7 @@ export function mountUI(api) {
         else if (chat) out.push(el('small', { class: 'rc-hint rc-plan-group', text: '群聊和没有角色卡的聊天跟随默认。' }));
         out.push(el('small', { class: 'rc-hint rc-plan-reach', text: planReach(b) }));
         out.push(el('div', { class: 'rc-plan-more' },
-            toggle('同一玩家人设共享周期', !!S().personaSharing, v => setS({ personaSharing: v }), '跟随默认的聊天共用一份日期和进度；专属卡仍各记各的。'),
+            explained(toggle('同一玩家人设共享周期', !!S().personaSharing, v => setS({ personaSharing: v })), '共享周期', '跟随默认的聊天共用一份日期和进度；专属卡仍各记各的。', 'cycle-plan'),
             schemeBlock()));
         return el('div', { class: 'rc-card rc-plan rc-open', 'data-source': b.source }, out);
     }
@@ -2849,6 +2902,8 @@ export function mountUI(api) {
     // 切换编辑对象：只换编辑档案，不改实际发送；先丢掉另一人的未保存草稿与对话框。排队执行，先前的保存仍落在原档案
     function clearOwnerLocal() {
         ui.anchor = null; ui.pregReg = null; ui.pregEnd = false; ui.pregResult = null; ui.discOpen = false; ui.scheme = null; ui.specialAsk = null; ui.aboSupDays = undefined; ui.bindPick = null; ui.bindTouched = false;
+        // 换档案/人设时收起怀孕卡的三个折叠，免得把上一个档案的展开状态和登记草稿带过来
+        for (const k of PREG_FOLDS) ui.folds.delete(k);
         if (ui.drafts) for (const k of Object.keys(ui.drafts)) if (k.startsWith('cycle:')) delete ui.drafts[k];
     }
     function selectOwner(id) {
@@ -3007,8 +3062,49 @@ export function mountUI(api) {
                 reactions.map(reactionRow)))));
         return out;
     }
-    // 怀孕：关闭时只有开关；开启后一句规则、当前概率、验孕棒、登记已有孕期与“谁先发现”，概率细调收起。
+    // 怀孕：关闭时只有开关；开启后当前概率与避孕措施常显，
+    // 验孕、查看判定与登记收成三个互斥的一行折叠（每行约 36px，键盘可用，窄屏不裁切）。
     // 特殊周期只用固定概率（不按经期阶段），不改动保存的判定方式，切回常规时原样都在
+    const PREG_FOLDS = ['preg-intimacy', 'preg-test', 'preg-reg'];
+    function pregDetailsSafe() {
+        if (typeof api.pregnancyDetails !== 'function') return null;
+        try { return api.pregnancyDetails(); } catch { return null; }
+    }
+    // 登记草稿：与旧“已经怀孕？直接登记”一致；打开折叠时直接生成表单，不再套一层入口
+    function startPregRegDraft() {
+        const r = { src: null, mo: '', w: '', d: '', half: '' };
+        r.init = { src: r.src, mo: r.mo, w: r.w, d: r.d };
+        ui.pregReg = r;
+    }
+    // 三个折叠互斥：点开一个就收起另外两个；展开/收起时按需初始化草稿或清理临时结果
+    function pregAccordion(key, label, value, lit, body, handlers = {}) {
+        const open = ui.folds.has(key);
+        const d = el('details', { class: 'rc-fold rc-tell-fold rc-preg-tell', open, 'data-tell': key },
+            el('summary', { class: 'rc-tell-sum' }, el('span', { class: 'rc-tell-k', text: label }), el('span', { class: 'rc-tell-v' + (lit ? ' rc-on' : ''), text: value })),
+            el('div', { class: 'rc-fold-body' }, body));
+        d.addEventListener('toggle', () => {
+            if (d.open === open) return; // 重建时浏览器补发的 toggle 不重复处理
+            if (d.open) {
+                if (key !== 'preg-test') ui.pregResult = null;
+                for (const k of PREG_FOLDS) if (k !== key) ui.folds.delete(k);
+                ui.folds.add(key);
+                handlers.onOpen?.();
+            } else {
+                ui.folds.delete(key);
+                handlers.onClose?.();
+            }
+            refresh();
+        });
+        return d;
+    }
+    function pregIntimacyValue(pd) {
+        if (!pd) return '无';
+        if (pd.status === 'record-off') return '记录已关';
+        if (pd.status === 'disabled') return '未开启怀孕';
+        if (pd.status === 'no-date') return '先设日期';
+        const days = Array.isArray(pd.days) ? pd.days : [];
+        return days.length ? `近12周 ${days.length} 天 · 最近 ${shortDate(days[0].date)}` : '无';
+    }
     function pregCard(c, preg, story, special) {
         const pProb = pregProb(preg);
         const pr = pregResultNow();
@@ -3026,22 +3122,33 @@ export function mountUI(api) {
         const tune = special
             ? field('怀孕概率%', el('input', { class: 'rc-input rc-num', type: 'number', min: '0', max: '100', inputmode: 'numeric', value: toPct(pProb), onchange: e => setPreg({ probability: fromPct(e.target.value) }) }), 'rc-preg-prob')
             : pregModeBlock(preg, setPreg, pProb);
+        const pd = pregDetailsSafe();
+        const intimacyOpen = ui.folds.has('preg-intimacy');
+        const testOpen = ui.folds.has('preg-test');
+        const regOpen = ui.folds.has('preg-reg');
+        if (regOpen && !ui.pregReg && (weeksApi() || monthsApi())) startPregRegDraft();
+        const fIntimacy = pd ? pregAccordion('preg-intimacy', '亲密与判定', pregIntimacyValue(pd), false,
+            intimacyOpen ? pregJudgements(pd) : null) : null;
+        const fTest = pregAccordion('preg-test', '验孕棒', '偷看结果', false, [
+            el('div', { class: 'rc-row rc-center rc-preg-try' },
+                btn('测一下', () => tryPreg(), 'rc-ghost rc-preg-testone'),
+                infoDot('验孕棒怎么算', () => pregRules(), 'preg')),
+            testOpen ? pregOutcome(pr, story) : null,
+        ], { onClose: () => { ui.pregResult = null; } });
+        const fReg = (weeksApi() || monthsApi()) ? pregAccordion('preg-reg', '已经怀孕？', '直接登记', false,
+            regOpen ? pregRegBlock(story, '已经怀孕') : null,
+            { onOpen: () => { if (!ui.pregReg) startPregRegDraft(); }, onClose: () => { ui.pregReg = null; } }) : null;
         return el('div', { class: 'rc-card rc-preg' },
             toggle('允许怀孕情节', !!preg.enabled, v => setPreg({ enabled: v })),
             preg.enabled ? [
                 // 一行概率：今天的
                 now ? el('div', { class: 'rc-preg-now', role: 'status' }, el('span', { text: now })) : null,
-                // 避孕措施：一个开关，跟着这份档案和方案走；开着时剧情里没写明措施的那几次只按剩下的比例算
-                toggle('做了避孕措施', preg.protection === true, v => setPreg({ protection: v }), `戴套、体外射精都算。开着时，未写明措施的那次按原概率的 ${pct1(protRate(preg))}% 计算；剧情明写的以剧情为准。`),
-                // 验孕棒和它的“怎么算”在一起；结果紧跟其下；“已经怀孕”是直接登记，放在结果下面
-                el('div', { class: 'rc-row rc-center rc-preg-try' },
-                    btn('验孕棒', () => tryPreg(), 'rc-ghost'),
-                    howBtn(),
-                    viewBtn()),
-                ui.folds.has('preg-how') ? pregRules() : null,
-                ui.folds.has('preg-view') ? pregJudgements() : null,
-                pregOutcome(pr, story),
-                ui.pregReg ? pregRegBlock(story, '已经怀孕') : el('div', { class: 'rc-row rc-end rc-preg-known' }, pregRegBtn('已经怀孕？直接登记', null, 'rc-link')),
+                // 实际比例与剧情优先是当前判定规则，保持直显；具体例子收进说明。
+                el('div', { class: 'rc-protection' },
+                    explained(toggle('做了避孕措施', preg.protection === true, v => setPreg({ protection: v })), '避孕措施', '戴套、体外射精都算。', 'preg'),
+                    el('small', { class: 'rc-hint rc-protection-live', text: `开着时，未写明措施的那次按原概率的 ${pct1(protRate(preg))}% 计算；剧情明写的以剧情为准。` })),
+                // 三个互斥的一行折叠：亲密与判定、验孕棒、直接登记
+                el('div', { class: 'rc-preg-tells' }, fIntimacy, fTest, fReg),
                 // 不常改的各收成一行：谁先发现、概率、算作发生了关系的说法、孕期意外
                 el('div', { class: 'rc-preg-folds' },
                     rowFold('preg-disc', '谁先发现', discLabels()[discoveryOf(c)] || '', false, discoveryBlock(c, true)),
@@ -3049,26 +3156,12 @@ export function mountUI(api) {
                     lossFold(preg, setPreg)),
             ] : null);
     }
-    function howBtn() {
-        const open = ui.folds.has('preg-how');
-        const b = btn('怎么算', () => { if (open) ui.folds.delete('preg-how'); else ui.folds.add('preg-how'); refresh(); }, 'rc-link rc-preg-howbtn', open ? '收起验孕棒怎么算' : '验孕棒怎么算');
-        b.setAttribute('aria-expanded', String(open));
-        return b;
-    }
-    // 查看判定：原地展开，只读宿主已存的判定；不抽、不写，不显示怀没怀上，也不显示随机数
-    function viewBtn() {
-        if (typeof api.pregnancyDetails !== 'function') return null;
-        const open = ui.folds.has('preg-view');
-        const b = btn('查看判定', () => { if (open) ui.folds.delete('preg-view'); else ui.folds.add('preg-view'); refresh(); }, 'rc-link rc-preg-viewbtn', open ? '收起查看判定' : '查看判定');
-        b.setAttribute('aria-expanded', String(open));
-        return b;
-    }
     const SOURCE_LABELS = { story: '本地', smart: '智能', manual: '手动' };
     const PROT_LABELS = { 'story-yes': '明写有措施', 'story-no': '明写没措施', 'switch-on': '未写明，按开关：开', 'switch-off': '未写明，按开关：关' };
     const phaseLabel = p => p === 'none' ? '不分阶段' : ({ period: '经期', follicular: '卵泡期', ovulation: '排卵期', luteal: '黄体期' })[p] || '未知';
-    function pregJudgements() {
-        let r = null;
-        try { r = api.pregnancyDetails(); } catch { r = null; }
+    function pregJudgements(pd) {
+        let r = pd;
+        if (r === undefined) { try { r = api.pregnancyDetails(); } catch { r = null; } }
         const days = Array.isArray(r?.days) ? r.days : [];
         const smart = state?.smartStatus;
         // 最近一次识别的情况：智能识别失败 / 没识别到 / 有记录未判定 / 已判定（本地、智能或手动）
@@ -3078,19 +3171,38 @@ export function mountUI(api) {
         else if (r?.status === 'disabled') head = '未开启怀孕';
         else if (!days.length) head = '近 12 周未识别到亲密';
         else head = `最近 ${shortDate(days[0].date)} · ${days[0].sources.map(s => SOURCE_LABELS[s]).filter(Boolean).join('、') || '来源未知'} · ${days[0].judged ? '已判定' : '有记录未判定'}`;
-        const failed = smart?.kind === 'failed' ? '上次智能识别失败，照本地识别' : '';
+        const failed = smart?.kind === 'failed' ? '上次智能识别失败' + (smart.localFallback === true ? '，亲密由本地接手' : '') : '';
         const row = d => {
-            const parts = [shortDate(d.date), d.sources.map(s => SOURCE_LABELS[s]).filter(Boolean).join('、') || '来源未知'];
+            const parts = [d.sources.map(s => SOURCE_LABELS[s]).filter(Boolean).join('、') || '来源未知'];
             if (!d.judged) parts.push('未判定');
             else if (d.legacy) parts.push('阶段未知', '措施未知', '概率未知', '已判定');
             else parts.push(phaseLabel(d.phase), PROT_LABELS[d.protection] || '措施未知', `${pct1(d.probability)}%`, '已判定');
-            return el('div', { class: 'rc-preg-judge-row', text: parts.join(' · ') });
+            const dateBtn = btn(shortDate(d.date), () => goCalendar(d.date), 'rc-link rc-preg-judge-date', `在月历查看${shortDate(d.date)}`);
+            return el('div', { class: 'rc-preg-judge-row' + (ui.pregFocus === d.date ? ' rc-cur' : ''), 'data-preg-date': d.date },
+                dateBtn, el('span', { class: 'rc-preg-judge-rest', text: ' · ' + parts.join(' · ') }));
         };
         return el('div', { class: 'rc-preg-judge', role: 'note' },
             el('div', { class: 'rc-preg-judge-head', role: 'status', text: head }),
             failed ? el('small', { class: 'rc-hint rc-warn', text: failed }) : null,
-            days.length ? el('div', { class: 'rc-preg-judge-list' }, days.slice(0, 12).map(row)) : null,
+            days.length ? el('div', { class: 'rc-preg-judge-list' }, days.map(row)) : null,
             days.some(d => d.legacy) ? el('small', { class: 'rc-hint', text: '旧版判定没存这些数，显示未知。' }) : null);
+    }
+    // 判定里的日期跳到对应月历：只选中查看，不改剧情日期
+    function goCalendar(date) {
+        ui.tab = 'calendar'; ui.back = null; ui.msg = '';
+        ui.view = String(date).slice(0, 7); ui.viewManual = true; ui.selected = date;
+        ui.editing = null; ui.storyPick = null; ui.storyAsk = false;
+        refresh();
+    }
+    // 月历某天的“查看判定”：回到周期页，展开“亲密与判定”并定位到这一天
+    function goCyclePreg(date) {
+        ui.tab = 'cycle'; ui.back = null; ui.msg = '';
+        ui.editing = null; ui.anchor = null; ui.storyPick = null; ui.storyAsk = false;
+        ui.pregResult = null; ui.pregReg = null; ui.pregEnd = false; ui.specialAsk = null; ui.resetAsk = null;
+        for (const k of PREG_FOLDS) if (k !== 'preg-intimacy') ui.folds.delete(k);
+        ui.folds.add('preg-intimacy');
+        ui.pregFocus = date; ui.focusPreg = date; ui.selected = null;
+        refresh();
     }
     const intimacyOfPreg = preg => (typeof cycleModule.intimacyOf === 'function' ? cycleModule.intimacyOf(preg) : { builtin: true, words: [] });
     function lossFold(preg, setPreg) {
@@ -3209,7 +3321,7 @@ export function mountUI(api) {
                 el('div', { class: 'rc-row rc-end' },
                     btn('取消', () => { ui.specialAsk = null; refresh(); }, 'rc-ghost'),
                     btn('恢复', reset, 'rc-primary'))) : null,
-            el('small', { class: 'rc-hint', text: `每段 1–${STAGE_DAYS_MAX} 天，最多 ${STAGE_MAX} 段。${preg?.enabled ? '标了“易孕”的阶段，验孕棒测的就是它。' : ''}` })));
+            infoText('阶段设置', `每段 1–${STAGE_DAYS_MAX} 天，最多 ${STAGE_MAX} 段。${preg?.enabled ? '标了“易孕”的阶段，验孕棒测的就是它。' : ''}`, 'special-stages')));
     }
     function renderSpecial(c, kind, info, preg, story, postpartum) {
         const out = [];
@@ -3247,7 +3359,7 @@ export function mountUI(api) {
             kindRow(c),
             datePicker({ key: `special:${kind}`, label: `${first}开始`, saved: toDays(prof.anchorDate) != null ? prof.anchorDate : null,
                 write: d => specialWrite(kind, p => ({ ...p, anchorDate: d })) }),
-            !prof.anchorDate && !postpartum ? el('small', { class: 'rc-hint', text: '不填也会先按默认起点推算。' }) : null));
+            !prof.anchorDate && !postpartum ? infoText('特殊周期起点', '不填也会先按默认起点推算。', 'special-basics') : null));
         const tell = cycleTell(c);
         if (postpartum) { out.push(tell); return out; }
 
@@ -3363,7 +3475,7 @@ export function mountUI(api) {
                         if (!(n >= 0 && n < prof.length)) { ui.msg = `请填 0 到 ${prof.length - 1} 的整数，0 表示今天开始。`; refresh(); return; }
                         save(addDays(story, n));
                     }, 'rc-ghost', '按距下次天数设开始日')) : null) }) : null,
-            prof && !prof.anchorDate && !inferred && !postpartum ? el('small', { class: 'rc-hint', text: '不填也会先按默认起点推算。' }) : null,
+            prof && !prof.anchorDate && !inferred && !postpartum ? infoText('ABO 周期起点', '不填也会先按默认起点推算。', 'abo-basics') : null,
             role !== 'beta' ? aboSuppressBlock(set, a, manual, story) : null));
         // 信息素与标记：自动识别的值直接显示，改了即为手动，可恢复自动
         const scentIn = role !== 'beta' ? labeled(el('input', { class: 'rc-input rc-grow rc-abo-scent', type: 'text', maxlength: '40', placeholder: '如：雪松、白桃', value: set.scent || '',
@@ -3481,7 +3593,7 @@ export function mountUI(api) {
                     el('div', { class: 'rc-row rc-end' },
                         btn('取消', () => { ui.specialAsk = null; refresh(); }, 'rc-ghost'),
                         btn('恢复', reset, 'rc-primary'))) : null,
-                el('small', { class: 'rc-hint', text: `每段 1–${STAGE_DAYS_MAX} 天，最多 ${STAGE_MAX} 段。` })));
+                infoText('阶段设置', `每段 1–${STAGE_DAYS_MAX} 天，最多 ${STAGE_MAX} 段。`, 'abo-stages')));
     }
     // 验孕棒结果只属于点击时的聊天、剧情日与档案；换日、换聊天、换档案、改设置或结束后不再显示
     const pregResultNow = () => (ui.pregResult && ui.pregResult.scope === ui.wxScope && ui.pregResult.date === (state?.storyDate ?? null)
@@ -3901,6 +4013,7 @@ export function mountUI(api) {
     // 智能识别失败的安全分类：只显示类别，不显示请求报错原文
     const SMART_ERR = { auth: '鉴权失败（密钥或权限）', notfound: '地址或模型不存在', rate: '请求过多或额度不足', server: '上游服务异常', http: '请求被拒绝',
         network: '连不上（网络或跨域）', timeout: '等待超时', format: '返回格式不符', emptyReply: '返回内容为空', truncated: '输出被截断', setup: '连接或模型设置有问题', busy: '识别正在进行', empty: '没有可识别的内容', other: '原因暂不明确' };
+    const smartErrorText = reason => Object.hasOwn(SMART_ERR, reason) ? SMART_ERR[reason] : SMART_ERR.other;
     // 测试连接：发一段固定的合成短文，不带聊天；点着时再点无效，旧结果晚到不覆盖新结果
     let testSeq = 0;
     function invalidateSmartTest(redraw = false) {
@@ -3909,13 +4022,13 @@ export function mountUI(api) {
         ui.smartTest = null;
         if (redraw && had) refresh();
     }
-    function smartTestBlock(enabled = true, disabledText = '') {
+    function smartTestBlock(enabled) {
         if (typeof api.testSmartConnection !== 'function') return null;
         const t = enabled ? ui.smartTest : null;
         const busy = t?.status === 'testing';
-        const text = !t ? '' : busy ? '测试中…' : t.status === 'ok' ? '已连接' : t.status === 'format' ? '已连接，但返回格式不对'
-            : t.status === 'failed' && t.reason === 'busy' ? '连接正忙，请稍后再试'
-                : t.status === 'failed' ? `连接失败：${SMART_ERR[t.reason] || SMART_ERR.other}` : t.status === 'stale' ? '设置已变化，结果作废' : '';
+        const inline = busy ? '测试中…' : (t?.status === 'ok' || t?.status === 'format') ? '已连接' : '';
+        const note = t?.status === 'format' ? '返回格式不对' : t?.status === 'stale' ? '设置已变化，结果作废'
+            : t?.status !== 'failed' ? '' : t.reason === 'busy' ? '连接正忙，请稍后再试' : `连接失败：${smartErrorText(t.reason)}`;
         const b = btn('测试连接', () => {
             if (!enabled || ui.smartTest?.status === 'testing') return;
             const seq = ++testSeq;
@@ -3930,8 +4043,8 @@ export function mountUI(api) {
         if (busy || !enabled) { b.disabled = true; if (busy) b.setAttribute('aria-busy', 'true'); }
         else b.disabled = false; // 假 DOM 与浏览器都明确恢复可点击状态
         return el('div', { class: 'rc-smart-testrow' },
-            el('div', { class: 'rc-row' }, b, text ? el('span', { class: 'rc-hint rc-smart-testres' + (t.status === 'failed' || t.status === 'format' ? ' rc-warn' : ''), role: 'status', text }) : null),
-            !enabled && disabledText ? el('small', { class: 'rc-hint rc-warn', text: disabledText }) : null,
+            el('div', { class: 'rc-row rc-center' }, b, inline ? el('span', { class: 'rc-hint rc-smart-testres', role: note ? null : 'status', text: inline }) : null),
+            note ? el('small', { class: 'rc-hint rc-warn rc-smart-testnote', role: 'status', text: note }) : null,
             el('small', { class: 'rc-hint', text: '会多发一次很短的请求，可能产生费用。' }));
     }
     // 每个连接各自记住的识别模型；空值表示沿用连接自己的模型
@@ -4010,8 +4123,10 @@ export function mountUI(api) {
             oninput: e => {
                 ui.modelDrafts[id] = e.target.value;
                 invalidateSmartTest();
-                q(overlay, 'rc-smart-testres')?.remove?.();
-                const test = q(overlay, 'rc-smart-test');
+                const root = e.target.closest?.('.rc-smart');
+                q(root, 'rc-smart-testres')?.remove?.();
+                q(root, 'rc-smart-testnote')?.remove?.();
+                const test = q(root, 'rc-smart-test');
                 if (test) { test.disabled = true; test.setAttribute('title', '请先完成识别模型修改再测试'); }
             },
             onchange: e => { const v = e.target.value; invalidateSmartTest(); act(async () => { await api.updateSettings({ smartModels: nextModels(id, v) }); delete ui.modelDrafts[id]; }, '', { queue: true }); } });
@@ -4029,10 +4144,9 @@ export function mountUI(api) {
         }
         return el('div', { class: 'rc-field rc-smart-model' },
             el('span', { class: 'rc-field-label', text: '识别模型' }),
-            el('div', { class: 'rc-row rc-center' }, input,
+            el('div', { class: 'rc-row rc-smart-model-row' }, input,
                 canList ? btn(info?.status === 'loading' ? '获取中…' : '获取模型', () => fetchModels(id), 'rc-ghost', '获取该连接支持的模型', info?.status === 'loading') : null),
-            status, list,
-            el('small', { class: 'rc-hint', text: '只用于智能识别，不会更改酒馆主连接的模型。' }));
+            status, list);
     }
     function nextModels(id, model) {
         const next = { ...(S().smartModels && typeof S().smartModels === 'object' ? S().smartModels : {}) };
@@ -4219,16 +4333,80 @@ export function mountUI(api) {
             state?.cycle && typeof api.updateCycle === 'function' ? intimacyWordsAdvanced() : null,
         ];
     }
+    const SMART_LIMIT_FIELDS = [
+        ['inputChars', 'smartInputChars', '正文上限（字符）'],
+        ['maxTokens', 'smartMaxTokens', '输出上限（Token）'],
+        ['timeoutSeconds', 'smartTimeoutSeconds', '超时（秒）'],
+    ];
+    const defaultLimits = smartLimits();
+    const SMART_LIMIT_DEFAULTS = Object.fromEntries(SMART_LIMIT_FIELDS.map(([key, setting]) => [setting, defaultLimits[key]]));
+    const SMART_TIMEOUT_MAX = 2147483;
+    function smartLimitDraftDirty() {
+        const draft = ui.smartLimitDraft;
+        if (!draft) return false;
+        const limits = smartLimits(S());
+        return SMART_LIMIT_FIELDS.some(([key]) => Object.hasOwn(draft, key) && draft[key].trim() !== String(limits[key]));
+    }
+    function smartLimitBlock(s) {
+        const limits = smartLimits(s);
+        const value = key => ui.smartLimitDraft?.[key] ?? String(limits[key]);
+        const error = el('small', { class: 'rc-hint rc-warn', role: 'alert' });
+        error.hidden = true;
+        const write = (patch, message) => {
+            const draft = ui.smartLimitDraft;
+            return act(async () => {
+                await api.updateSettings(patch);
+                if (ui.smartLimitDraft === draft) ui.smartLimitDraft = undefined;
+            }, message, { queue: true });
+        };
+        const save = () => {
+            const patch = {};
+            for (const [key, setting, label] of SMART_LIMIT_FIELDS) {
+                const raw = value(key).trim(), number = Number(raw);
+                if (!/^\d+$/.test(raw) || !Number.isSafeInteger(number) || number < 1 || (key === 'timeoutSeconds' && number > SMART_TIMEOUT_MAX)) {
+                    error.hidden = false;
+                    error.textContent = key === 'timeoutSeconds' ? `超时请填 1 到 ${SMART_TIMEOUT_MAX} 秒的整数。` : `${label}请填有效的正整数。`;
+                    return;
+                }
+                if (number !== limits[key]) patch[setting] = number;
+            }
+            // 未改正文上限时不要写入它，旧用户仍沿用原有额度规则。
+            if (Object.keys(patch).length) write(patch, '已保存识别参数');
+            else if (ui.smartLimitDraft) { ui.smartLimitDraft = undefined; refresh(); }
+        };
+        return rowFold('smart-limits', '识别参数', `正文 ${limits.inputChars} 字 · 输出 ${limits.maxTokens} Token · ${limits.timeoutSeconds} 秒`, false,
+            el('div', { class: 'rc-row rc-center rc-smart-limit-head' },
+                el('span', { class: 'rc-sub', text: '每轮正文、输出与超时' }),
+                infoDot('识别参数', () => el('div', { class: 'rc-info-body-inner' },
+                    el('small', { class: 'rc-hint', text: '只调整当前一轮，不增加读取的历史。' }),
+                    limits.legacy ? el('small', { class: 'rc-hint', text: '沿用旧版正文上限。' }) : null), 'smart')),
+            el('div', { class: 'rc-row rc-smart-limit-fields' }, SMART_LIMIT_FIELDS.map(([key, , label]) =>
+                field(label, el('input', { class: 'rc-input', type: 'text', inputmode: 'numeric', 'aria-label': label, autocomplete: 'off', value: value(key),
+                    oninput: e => { ui.smartLimitDraft = { ...ui.smartLimitDraft, [key]: e.target.value }; error.hidden = true; } })))),
+            error,
+            el('div', { class: 'rc-row rc-end' },
+                btn(limits.legacy ? '改用新默认' : '恢复默认', () => write({ ...SMART_LIMIT_DEFAULTS }, '已恢复默认识别参数'), 'rc-ghost'),
+                btn('保存', save, 'rc-primary')));
+    }
     // 按需翻看当前聊天各轮摘要，测试连接不写入。
-    const STALE_LABELS = {chat:'已切换聊天、角色或人设', settings:'识别设置已改变', date:'日期设置或开场时间已改变', reply:'原回复已改写、删除或切换', prefix:'本轮或前面的剧情已改变', connection:'连接或模型已改变'};
-    const INTIMACY_STATUS = { 'not-asked': '未询问（记录亲密已关）', missing: '没给出', invalid: '读不懂', none: '没有', dream: '特殊场景，未计入', 'no-date': '无日期，未记', 'not-own': '不是当前两人，未记', exists: '已有记录', recorded: '已记录' };
+    const STALE_LABELS = {
+        reply: '原回复已变化（旧记录未区分原因）', edited: '原回复正文已改写', deleted: '原回复已删除', swipe: '原回复已换页',
+        hidden: '原回复已隐藏', meta: '原回复的楼层标识已变化', prefix: '本轮或前面的剧情已变化', date: '日期设置或开场时间已变化',
+        chat: '已切换聊天、角色或人设', connection: '连接或模型已变化', settings: '识别设置已变化', changed: '聊天或识别设置已变化',
+    };
+    const INTIMACY_STATUS = { 'not-asked': '未询问（记录亲密已关）', missing: '没给出', invalid: '读不懂', dream: '特殊场景，未计入', 'no-date': '无日期，未记', 'not-own': '不是当前两人，未记', exists: '已有记录', recorded: '已记录' };
     const SMART_ROW_LABELS = { date: '日期', region: '地区', weather: '天气', outdoor: '室外温度', indoor: '室内温度', events: '纪念日', protection: '措施' };
-    const SMART_ROW_STATUS = { updated: '已更新', same: '无变化', absent: '未给出', ignored: '未采用', locked: '手动锁定', disabled: '未启用', received: '已识别' };
+    const SMART_ROW_STATUS = { updated: '已更新', same: '无变化', absent: '未给出', locked: '手动锁定', disabled: '未启用', received: '已识别' };
+    function smartStatusText(st) {
+        if (!st) return '暂无结果';
+        if (st.kind === 'ok') return '成功';
+        if (st.kind === 'failed') return `失败：${smartErrorText(st.reason)}`;
+        const reason = Object.hasOwn(STALE_LABELS, st.reason) ? STALE_LABELS[st.reason] : STALE_LABELS.changed;
+        return `${reason}，这次结果未写入。`;
+    }
     function smartStatusBlock() {
         const latest = state?.smartStatus, open = ui.folds.has('smart-recent');
-        const summary = !latest ? '最近识别 · 当前聊天尚无识别'
-            : latest.kind === 'ok' ? '最近识别 · 当前聊天成功'
-                : latest.kind === 'stale' ? '最近识别 · 本次未采用' : '最近识别 · 当前聊天失败';
+        const summary = open ? '最近识别' : `最近识别 · ${smartStatusText(latest)}`;
         const d = el('details', { class: 'rc-fold rc-smart-recent' }, el('summary', { text: summary }));
         d.open = open;
         d.addEventListener('toggle', () => {
@@ -4240,34 +4418,38 @@ export function mountUI(api) {
         const body = el('div', { class: 'rc-fold-body rc-smart-recent-body' });
         const hasHistory = Number.isInteger(latest?.position) && typeof api.smartStatusAt === 'function';
         const st = hasHistory && ui.smartCursor != null ? api.smartStatusAt(ui.smartCursor) || latest : latest;
-        if (st && Number.isInteger(st.floor) && st.floor >= 0) {
-            const label = '第 ' + st.floor + ' 楼 · ' + (st.kind === 'ok' ? '成功' : st.kind === 'stale' ? '未采用' : '失败');
-            const go = position => { ui.smartCursor = position === latest.position ? null : position; refresh(); };
-            body.appendChild(el('div', { class: 'rc-row rc-center rc-between' },
-                el('span', { class: 'rc-sub', text: label }),
-                hasHistory && latest.position > 0 ? el('div', { class: 'rc-row rc-center' },
-                    btn('上一轮', () => go(st.position - 1), 'rc-link', '', st.position <= 0),
-                    btn('下一轮', () => go(st.position + 1), 'rc-link', '', st.position >= latest.position)) : null));
-        }
-        if (!st) body.appendChild(el('small', { class: 'rc-hint', text: '当前聊天还没有智能识别结果。' }));
-        else if (st.kind === 'failed') body.appendChild(el('small', { class: 'rc-hint rc-warn', role: 'status', text: `失败：${SMART_ERR[st.reason] || SMART_ERR.other}` }));
-        else if (st.kind === 'stale') body.appendChild(el('small', { class: 'rc-hint', role: 'status', text: (STALE_LABELS[st.reason] || '聊天或设置已变化') + '，这次结果未写入。' }));
-        else {
+        const floor = Number.isInteger(st?.floor) && st.floor >= 0 ? `第 ${st.floor} 楼` : '';
+        const go = position => { ui.smartCursor = position === latest.position ? null : position; refresh(); };
+        if (floor || (hasHistory && latest.position > 0)) body.appendChild(el('div', { class: 'rc-row rc-center rc-between' },
+            floor ? el('span', { class: 'rc-sub', text: floor }) : null,
+            hasHistory && latest.position > 0 ? el('div', { class: 'rc-row rc-center' },
+                btn('上一轮', () => go(st.position - 1), 'rc-link', '', st.position <= 0),
+                btn('下一轮', () => go(st.position + 1), 'rc-link', '', st.position >= latest.position)) : null));
+        body.appendChild(el('small', { class: 'rc-hint rc-smart-outcome' + (st?.kind === 'failed' ? ' rc-warn' : ''), role: 'status', text: smartStatusText(st) }));
+        if (st?.kind === 'ok') {
             for (const row of Array.isArray(st.rows) ? st.rows : []) {
-                const label = SMART_ROW_LABELS[row?.key], status = SMART_ROW_STATUS[row?.status];
-                if (!label || !status) continue;
+                if (!Object.hasOwn(SMART_ROW_LABELS, row?.key)) continue;
                 const value = typeof row.value === 'string' ? row.value.trim() : '';
+                const status = row.status === 'ignored' ? (value ? '识别值未写入' : '返回值不可用') : SMART_ROW_STATUS[row.status];
+                if (!status) continue;
                 body.appendChild(el('div', { class: 'rc-smart-result-row', 'data-key': row.key },
-                    el('span', { class: 'rc-smart-result-k', text: label }),
+                    el('span', { class: 'rc-smart-result-k', text: SMART_ROW_LABELS[row.key] }),
                     el('span', { class: 'rc-smart-result-s', text: status }),
                     value ? el('span', { class: 'rc-smart-result-v', text: value }) : null));
             }
-            if (typeof st.intimacy === 'string') body.appendChild(el('div', { class: 'rc-smart-result-row', 'data-key': 'intimacy' },
+            if (st.localFallback !== true && st.intimacy === 'none') body.appendChild(el('small', { class: 'rc-hint', 'data-key': 'intimacy', text: '未识别到亲密' }));
+            else if (st.localFallback !== true && typeof st.intimacy === 'string') body.appendChild(el('div', { class: 'rc-smart-result-row', 'data-key': 'intimacy' },
                 el('span', { class: 'rc-smart-result-k', text: '亲密' }),
-                el('span', { class: 'rc-smart-result-s', text: INTIMACY_STATUS[st.intimacy] || '未知' })));
-            if (st.truncated === true) body.appendChild(el('small', { class: 'rc-hint rc-warn', text: '本轮内容过长，已截取后段识别。' }));
-            if (!body.children.length) body.appendChild(el('small', { class: 'rc-hint', text: '当前聊天识别成功，未返回分项。' }));
+                el('span', { class: 'rc-smart-result-s', text: Object.hasOwn(INTIMACY_STATUS, st.intimacy) ? INTIMACY_STATUS[st.intimacy] : '未知' })));
         }
+        if (st?.localFallback === true) {
+            // 宿主此时的 intimacy 是本地判读，不是智能的明确否定。
+            const local = st.intimacy === 'none' ? '未找到亲密线索' : Object.hasOwn(INTIMACY_STATUS, st.intimacy) ? INTIMACY_STATUS[st.intimacy] : '';
+            body.appendChild(el('small', { class: 'rc-hint', 'data-key': 'intimacy', text: '亲密由本地接手' + (local ? ` · ${local}` : '') }));
+        }
+        const chars = Number.isSafeInteger(st?.inputChars) && st.inputChars >= 0 ? `本轮用于识别的正文：${st.inputChars} 字符` : '';
+        const truncation = st?.truncated === true ? '本轮内容过长，已截取后段识别。' : '';
+        if (chars || truncation) body.appendChild(el('small', { class: 'rc-hint' + (truncation ? ' rc-warn' : ''), text: [chars, truncation].filter(Boolean).join(' · ') }));
         d.appendChild(body);
         return d;
     }
@@ -4384,8 +4566,7 @@ export function mountUI(api) {
         // 以下是不常改的项：一行淡色小标题与上面的日常设置分开
         out.push(el('div', { class: 'rc-sub rc-more-head', role: 'heading', 'aria-level': '3', text: '更多设置' }));
         out.push(el('div', { class: 'rc-card rc-memory' },
-            toggle('读取记忆插件', memOn, v => setS({ readMemoryPlugins: v })),
-            el('small', { class: 'rc-hint rc-memory-note', text: '装了记录场景的记忆插件时打开，用来补充日期、地点和天气。只读本地数据。' }),
+            explained(toggle('读取记忆插件', memOn, v => setS({ readMemoryPlugins: v })), '读取记忆插件', '装了记录场景的记忆插件时打开，用来补充日期、地点和天气。只读本地数据。', 'memory'),
             memOn ? el('small', { class: 'rc-hint rc-memory-src', role: 'status', text: memSrc ? `已读取：${memSrc}` : '暂未读到，照常用本地识别' }) : null));
         const smartOn = s.smartEnabled === true && s.smartAutoEnabled === true;
         ui.smartSource ??= smart.source;
@@ -4393,7 +4574,6 @@ export function mountUI(api) {
         const sourceActive = browseSource === smart.source;
         const sourceOpts = [...(browseSource === 'custom' ? smart.customOpts : smart.tavernOpts)];
         if (sourceActive && smart.missing && !sourceOpts.some(([id]) => id === smart.sel)) sourceOpts.push([smart.sel, '原连接已不存在']);
-        const sourceHint = browseSource === 'custom' ? '在插件内单独配置' : '使用酒馆已有连接';
         const modelDraftDirty = sourceActive && Object.hasOwn(ui.modelDrafts || {}, smart.sel)
             && String(ui.modelDrafts[smart.sel] ?? '').trim() !== smartModelOf(s, smart.sel);
         const editingCurrent = sourceActive && ui.conn?.id === smart.sel;
@@ -4415,19 +4595,20 @@ export function mountUI(api) {
         // 智能识别不折叠：连接方式平级浏览；只有显式选用的真实连接能够改模型或测试
         out.push(el('div', { class: 'rc-card rc-smart' },
             toggle('允许智能识别（副 API，推荐 DeepSeek Flash）', smartOn, v => setS({ smartEnabled: v, smartAutoEnabled: v })),
-            el('small', { class: 'rc-hint', text: '每次回复后发送本轮对话给所选模型，首次可参考开场时间线索。可能计费。' }),
+            el('small', { class: 'rc-hint', text: '每次角色回复读取当前一轮，可能计费。智能识别失败时由本地接手。' }),
+            infoText('首次识别', '首次识别可能参考开场时间校准剧情日期，不发送开场原文。', 'smart'),
             smart.listErr ? el('small', { class: 'rc-hint rc-warn', role: 'alert', text: smart.listErr }) : null,
             smartOn ? [
                 el('div', { class: 'rc-smart-source' },
                     sourceTabs,
-                    el('small', { class: 'rc-hint rc-smart-source-hint', text: sourceHint }),
-                    field('使用连接', sourceSelect),
+                    field('使用连接', sourceSelect, 'rc-smart-connection'),
                     disabledReason ? el('small', { class: 'rc-hint rc-warn', role: 'status', text: disabledReason }) : null,
                     sourceActive && !smart.blocked ? modelBlock(smart, s) : inactiveModel,
-                    smartTestBlock(sourceActive && !disabledReason, disabledReason),
+                    smartTestBlock(sourceActive && !disabledReason),
                     browseSource === 'custom'
                         ? (smart.manage ? customManager(smart) : el('small', { class: 'rc-hint', text: '当前酒馆版本未提供独立 API 管理。' }))
                         : null),
+                smartLimitBlock(s),
             ] : null,
             smartStatusBlock()));
         out.push(lazyFold('advanced', '故障排查', () => advancedBody(rows), 'rc-advanced'));
@@ -4448,7 +4629,7 @@ export function mountUI(api) {
         if (!ity || typeof api.setCardDream !== 'function') return null;
         return el('div', { class: 'rc-special', 'data-tell': 'special' },
             ity.cardAvailable
-                ? toggle('特殊场景也算亲密', ity.dream === true, v => act(() => api.setCardDream(v)), '仅限此卡的梦境、幻境、全息等。允许怀孕时也会判定。')
+                ? explained(toggle('特殊场景也算亲密', ity.dream === true, v => act(() => api.setCardDream(v))), '特殊场景', '仅限此卡的梦境、幻境、全息等。允许怀孕时也会判定。', 'intimacy')
                 : el('small', { class: 'rc-hint rc-special-nocard', text: '特殊场景按角色卡设置，群聊或没有角色卡时不能设。' }));
     }
     // 恢复默认设置：只重置插件的通用开关，点一下先确认，再点才执行
@@ -4527,6 +4708,15 @@ export function mountUI(api) {
             // 从设置直达校正时滚到展开的那一行（不自动聚焦输入框，手机上不弹键盘）
             const row = target && ui.wEdit ? q(target, 'rc-cur') : null;
             try { (row || target)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); } catch { /* 旧 WebView 忽略 */ }
+        }
+        // 从月历“查看判定”跳回周期页：把对应日期那一行滚到可见处
+        if (ui.focusPreg && ui.open) {
+            const date = ui.focusPreg; ui.focusPreg = null; ui.pregFocus = null;
+            const root = ui.where === 'inline' ? q(drawer, 'rc-inline') : (popup && !popup.closing ? popup.host : overlay);
+            let row = null;
+            try { row = root?.querySelector?.(`[data-preg-date="${date}"]`); } catch { row = null; }
+            if (!row && root?.findAll) row = root.findAll(n => n.attributes?.['data-preg-date'] === date)[0] || null;
+            try { (row || q(root, 'rc-preg-judge'))?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); } catch { /* 旧 WebView 忽略 */ }
         }
     }
     function renderPanelInner() {
@@ -4613,15 +4803,18 @@ export function mountUI(api) {
             oninput: e => { const raw = String(e.target.value ?? '').trim(); draft[key] = raw === '' ? dflt : clampNum(raw, lo, hi, dflt); reg.refreshRange({ [key]: draft[key] }); },
             onchange: e => { e.target.value = draft[key] ?? ''; } }));
         const modes = Object.fromEntries(Object.entries(CYCLE_MODE_LABELS).filter(([k]) => k !== 'abo' || aboReady()));
-        const feat = (key, label, hint) => toggle(label, draft.feat[key], v => { draft.feat[key] = v; if (key === 'calendarEnabled' && bdays) bdays.hidden = !v; }, hint);
+        const feat = (key, label, hint) => {
+            const control = toggle(label, draft.feat[key], v => { draft.feat[key] = v; if (key === 'calendarEnabled' && bdays) bdays.hidden = !v; });
+            return hint ? explained(control, label, hint, 'onboard') : control;
+        };
         // 周期细节默认收起，按需展开；“允许怀孕”放在外面一眼可见
         const details = full ? el('details', { class: 'rc-fold rc-ob-details', open: ui.folds.has('ob-cycle') },
             el('summary', { text: '周期细节 ›' }),
             el('div', { class: 'rc-fold-body' },
                 el('div', { class: 'rc-opt' }, el('span', { class: 'rc-field-label', text: '周期模式' }), segPick(draft.mode === 'legacy' ? 'advanced' : draft.mode, modes, k => { draft.mode = k; }, '周期模式')),
                 el('div', { class: 'rc-row' }, num('length', '周期(天)', 14, 90, 28), num('periodLength', '经期(天)', 1, 14, 5)),
-                el('div', { class: 'rc-first-start' }, num('firstStartDay', '首次起点（每月几号）', 1, 31, null, '自动'),
-                    el('small', { class: 'rc-hint', text: '留空就自动安排；填 22，新开局从剧情今天往前最近的 22 号算起。' })),
+                explained(num('firstStartDay', '首次起点（每月几号）', 1, 31, null, '自动'), '首次起点',
+                    '留空就自动安排；填 22，新开局从剧情今天往前最近的 22 号算起。', 'onboard', 'rc-first-start'),
                 reg.node)) : null;
         if (details) details.addEventListener('toggle', () => { if (details.open) ui.folds.add('ob-cycle'); else ui.folds.delete('ob-cycle'); });
         const body = full ? el('div', { class: 'rc-ob-cycle', hidden: !draft.cycle },
@@ -4647,7 +4840,7 @@ export function mountUI(api) {
                 body,
                 feat('intimacyRecord', '亲密记录', '只记日期和是否明写措施，随聊天存档保存。'),
                 feat('readMemoryPlugins', '读取记忆插件', '装了记录场景的记忆插件再开，只读本地。')),
-            el('small', { class: 'rc-hint rc-ob-tell', text: '是否告诉角色，在日历和周期页各区的“告诉角色”里设。' }),
+            infoText('告诉角色', '是否告诉角色，在日历和周期页各区的“告诉角色”里设。', 'onboard', 'rc-ob-tell'),
             smartLine,
             el('div', { class: 'rc-row rc-end rc-ob-actions' },
                 btn('跳过', skip, 'rc-link'),
@@ -4856,6 +5049,7 @@ export function mountUI(api) {
         if (pending > 0 || reloading) return true;
         for (const n of dirtyFields) { if (connected(n)) return true; dirtyFields.delete(n); }
         return eventDirty(ui.editing) || connDirty(ui.conn) || draftsDirty() || onboardDirty() || modelDraftsDirty() || weatherDirty()
+            || smartLimitDraftDirty()
             || !!ui.anchor?.touched || !!ui.storyPick?.touched || !!ui.pregReg?.touched // 已输入但未保存的年月日与孕周
             || (!!ui.personaBday && (ui.personaBday.month !== ui.personaBday.initialMonth || ui.personaBday.day !== ui.personaBday.initialDay))
             || !!String(ui.scheme?.name ?? '').trim() // 未保存的方案名称
@@ -4882,6 +5076,8 @@ export function mountUI(api) {
 
     function render() {
         if (ui.destroyed) return;
+        // 共享 ⓘ 的同卡互斥状态每次重绘重新开始，旧节点不再引用
+        ui.infoOpen = new Map();
         // 各部件独立渲染：一处异常不会连带入口、面板一起失效；抽屉先建好，内嵌面板与引导才有位置
         const parts = { 扩展设置: renderDrawer, 细栏: renderBar, 剧情状态栏: renderStoryCard, 面板: renderPanel, 引导: renderOnboarding, 魔法棒入口: renderWand };
         for (const [name, fn] of Object.entries(parts)) {

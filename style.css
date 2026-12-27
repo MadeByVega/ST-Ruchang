@@ -284,17 +284,22 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 /* 周期页顶部的模式单选：常规｜进阶｜ABO 等宽一行 */
 .rc-cycle-mode { gap: 4px; }
 .rc-root .rc-mode-opt .rc-seg .rc-btn { flex: 1 1 0; min-width: 0; }
+.rc-smart > .rc-switch { grid-template-columns: minmax(0, 1fr) auto; }
+.rc-smart > .rc-switch .rc-switch-text { grid-area: 1 / 1; overflow-wrap: anywhere; }
+.rc-smart > .rc-switch .rc-switch-track { grid-area: 1 / 2; }
 .rc-smart-source { display: flex; flex-direction: column; gap: 6px; }
-.rc-smart-source-tabs { width: 100%; }
+.rc-smart-source-tabs, .rc-smart-connection { width: 100%; min-width: 0; }
 .rc-root .rc-smart-source-tabs .rc-btn { flex: 1 1 0; min-width: 0; }
-.rc-smart-source-hint { margin-top: -2px; }
 .rc-custom-manager { display: flex; flex-direction: column; gap: 6px; }
+.rc-smart-testrow { display: flex; flex-direction: column; gap: 4px; }
+.rc-smart [data-tell="smart-limits"] .rc-tell-v { white-space: normal; overflow-wrap: anywhere; }
+.rc-smart-limit-fields > .rc-field { flex-basis: 11em; min-width: 0; }
 .rc-smart-recent { margin-top: 2px; background: none; }
 .rc-root .rc-smart-recent > summary { padding: 5px 0; font-weight: 500; }
 .rc-smart-recent-body { display: flex; flex-direction: column; gap: 4px; padding: 2px 0 0; }
 .rc-smart-result-row { display: grid; grid-template-columns: minmax(72px, auto) auto minmax(0, 1fr); gap: 6px 10px; align-items: baseline; font-size: 0.9em; }
 .rc-smart-result-k { color: var(--rc-fg); }
-.rc-smart-result-s { color: var(--rc-muted); white-space: nowrap; }
+.rc-smart-result-s { color: var(--rc-muted); min-width: 0; overflow-wrap: anywhere; }
 .rc-smart-result-v { min-width: 0; overflow-wrap: anywhere; }
 @media (max-width: 380px) { .rc-smart-result-row { grid-template-columns: minmax(64px, auto) 1fr; } .rc-smart-result-v { grid-column: 1 / -1; padding-left: 4px; } }
 /* 各项“告诉角色X”：开关在上，开着时下面选怎么说；日期、天候、纪念日同一写法 */
@@ -473,9 +478,10 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 .rc-preg-mode { display: flex; flex-direction: column; gap: 6px; }
 .rc-preg-phases { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px 10px; }
 .rc-root .rc-preg-phases .rc-preg-prob { justify-content: space-between; }
-/* 智能识别模型：手填框与“获取模型”同一行 */
-.rc-smart-model .rc-row { flex-wrap: nowrap; }
-.rc-root .rc-smart-model .rc-model-input { flex: 1 1 auto; width: auto; min-width: 0; }
+/* 智能识别模型：手填框与“获取模型”同一行、同高 */
+.rc-smart-model-row { flex-wrap: nowrap; align-items: stretch; }
+.rc-root .rc-smart-model-row > .rc-model-input { flex: 1 1 0; width: auto; min-width: 0; margin: 0; }
+.rc-root .rc-smart-model-row > .rc-btn { flex: 0 0 auto; margin: 0; }
 /* 获取到的模型：按钮下方直接展开，限高滚动，长名省略，小屏可见 */
 .rc-model-pick { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .rc-model-list {
@@ -651,7 +657,7 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 .rc-cycle-line { font-size: 0.95em; }
 .rc-unit { color: var(--rc-muted); margin-left: -2px; }
 /* 验孕棒与已经怀孕：窄屏也并排，两键等宽、可点，不挤出行 */
-.rc-preg-try { flex-wrap: nowrap; }
+.rc-preg-try { flex-wrap: wrap; }
 .rc-root .rc-preg-try > .rc-btn { flex: 1 1 0; min-width: 0; min-height: 36px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rc-preg-out { display: flex; min-width: 0; }
 .rc-preg-result { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
@@ -1059,3 +1065,40 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 .rc-root .rc-story-row { display: flex; align-items: center; gap: 6px; }
 .rc-root .rc-story-row > .rc-datefield { flex: 1 1 auto; min-width: 0; align-self: stretch; display: flex; align-items: center; }
 .rc-root .rc-story-row > .rc-btn { flex: 0 0 auto; align-self: center; }
+
+/* 0.1.41：怀孕卡的三个互斥一行折叠（亲密与判定 / 验孕棒 / 直接登记），每行约 36px，窄屏值换行不裁切 */
+.rc-root .rc-preg-tells { display: flex; flex-direction: column; border-top: 1px solid var(--rc-line); margin-top: 2px; }
+.rc-root .rc-preg-tells > .rc-tell-fold + .rc-tell-fold { border-top: 1px dashed var(--rc-line); }
+.rc-root .rc-preg-tell > summary.rc-tell-sum { min-height: 36px; }
+.rc-root .rc-preg-tell > summary.rc-tell-sum > .rc-tell-v {
+    white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; line-height: 1.35;
+}
+/* 共享 ⓘ：24px 热区、14px 图形；点开原位展开静态规则与示例，同卡只开一个，不触发开关。
+   rc-info 用 display:contents 参与父级布局，展开的说明占满整行，不会挤在 ⓘ 旁边被裁切。 */
+.rc-root .rc-info { display: contents; }
+.rc-root .rc-info-body[hidden] { display: none !important; }
+.rc-root .rc-explained {
+    display: grid; grid-template-columns: minmax(0, 1fr) 24px; column-gap: 4px; align-items: center; min-width: 0;
+}
+.rc-root .rc-explained > .rc-switch,
+.rc-root .rc-explained > .rc-field,
+.rc-root .rc-explained > .rc-opt { min-width: 0; }
+.rc-root .rc-explained .rc-info-btn { grid-column: 2; grid-row: 1; }
+.rc-root .rc-explained .rc-info-body { grid-column: 1 / -1; }
+.rc-root .rc-explained.rc-first-start { display: grid; gap: 2px 4px; }
+.rc-root .rc-btn.rc-info-btn {
+    display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto;
+    width: 24px; height: 24px; min-width: 24px; min-height: 24px; padding: 0;
+    border: 0; background: none; color: var(--rc-muted); cursor: pointer; border-radius: 50%;
+}
+.rc-root .rc-btn.rc-info-btn:hover { color: var(--rc-fg); }
+.rc-root .rc-btn.rc-info-btn:focus-visible { outline: 2px solid var(--rc-accent); outline-offset: 1px; }
+.rc-root .rc-info-ico { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; font-size: 14px; line-height: 1; }
+.rc-root .rc-info-body { flex: 1 1 100%; min-width: 0; white-space: normal; overflow-wrap: anywhere; line-height: 1.4; }
+.rc-root .rc-info-body-inner { display: flex; flex-direction: column; gap: 3px; }
+/* 月历点开有亲密的这天：只读判定详情，独立一张小卡 */
+.rc-root .rc-preg-day { display: flex; flex-direction: column; gap: 4px; }
+.rc-root .rc-preg-day-row { font-size: 0.9em; overflow-wrap: anywhere; }
+.rc-root .rc-preg-judge-date { padding: 0; min-height: 0; white-space: nowrap; }
+.rc-root .rc-preg-judge-rest { min-width: 0; overflow-wrap: anywhere; }
+.rc-root .rc-preg-judge-row.rc-cur { background: var(--rc-soft); border-radius: 6px; padding: 2px 4px; }

@@ -117,6 +117,81 @@ async function finishAuto(c,handlers,flush,type,text) {
  await flush();
 }
 
+test('自动智能先判角色回复，等待期间不提前掷骰，明确否定不让关键词翻案，失败才接手',async t=>{
+ const {api,mk,go,handlers,flush}=await host(t);
+ api.updateSettings({smartEnabled:true,smartAutoEnabled:true});
+ assert.equal(api.getState().settings.smartInputChars,20000);
+ for(const [id,text,result,source,protectedValue] of [
+  ['body-no','我们发生了关系，没有采取避孕措施。',{intimacy:{happened:true,protection:'yes',dream:false}},'smart',false],
+  ['body-used','我们发生了关系。全程戴套，内射在套里。',{intimacy:{happened:true,protection:'no',dream:false}},'smart',true],
+  ['model-only','我们一夜缠绵。',{intimacy:{happened:true,protection:'yes',dream:false}},'smart',true],
+  ['side-measure','我们发生了关系。丙青与丁紫棠发生了关系，他没戴套。',{intimacy:{happened:true,protection:'yes',dream:false}},'smart',true],
+  ['negative','我们发生了关系，没有采取避孕措施。',{intimacy:{happened:false,protection:'unknown',dream:false}},null,null],
+  ['missing','我们发生了关系，没有采取避孕措施。',{events:[]},'story',false],
+  ['invalid','我们发生了关系，没有采取避孕措施。',{intimacy:'bad'},'story',false],
+  ['failure','我们发生了关系，没有采取避孕措施。',null,'story',false],
+  ['timeout','我们发生了关系，没有采取避孕措施。',new Error('timeout'),'story',false],
+  ['special','我们发生了关系，没有采取避孕措施。',{intimacy:{happened:true,protection:'no',dream:true}},null,null],
+ ]){
+  const c=mk('priority-'+id);go(c);api.updateCycle(cycle('once',0));
+  let settle,started=0;c.generateRaw=()=>new Promise((resolve,reject)=>{started++;settle=()=>result instanceof Error?reject(result):resolve(result?JSON.stringify(result):'not json');});
+  handlers.generating('normal',{},false);c.chat.push({mes:text,is_user:false,send_date:'current'});
+  handlers.received(1,'normal');handlers.rendered(1,'normal');handlers.ended(2);await flush();
+  assert.equal(started,1,id);assert.equal(meta(c).intimacyRecords?.length||0,0,id);assert.equal(meta(c).pregnancyAttempts?.length||0,0,id);
+  settle();await flush();const st=api.getState().smartStatus;
+  assert.equal(started,1);assert.equal(meta(c).intimacyRecords?.length||0,source?1:0,id);assert.equal(meta(c).pregnancyAttempts?.length||0,source?1:0,id);
+  if(source){assert.equal(meta(c).intimacyRecords[0].source,source,id);assert.equal(meta(c).intimacyRecords[0].protection,protectedValue,id);}
+  assert.equal(!!st.localFallback,source==='story',id);
+  assert.ok(st.inputChars>0,'请求失败也能看到送去识别的字符数');
+ }
+});
+
+test('玩家先写明的事件也由同一请求判断，不会在角色回答前先判孕；续写不再回判玩家楼',async t=>{
+ const {api,mk,go,handlers,flush,say}=await host(t);
+ const no={happened:false,protection:'unknown',dream:false};
+ for(const [id,player,source] of [['yes',{happened:true,protection:'yes',dream:false},'smart'],['no',no,null],['omitted',undefined,'story']]){
+  const c=mk('player-first-'+id);go(c);api.updateSettings({smartEnabled:true,smartAutoEnabled:true});api.updateCycle(cycle('actor',0));
+  const sent=[];c.generateRaw=async({prompt})=>{sent.push(prompt);return JSON.stringify({events:[],intimacy:no,playerIntimacy:player});};
+  say(c,'我们发生了关系。',true);assert.equal(meta(c).pregnancyAttempts?.length||0,0);
+  await finishAuto(c,handlers,flush,'normal','后来我们一起去散步。');
+  assert.equal(sent.length,1);assert.match(sent[0],/playerIntimacy/);assert.match(sent[0],/我们发生了关系。/);
+  assert.equal(meta(c).intimacyRecords?.length||0,source?1:0,id);
+  if(source){assert.equal(meta(c).intimacyRecords[0].source,source);assert.match(meta(c).intimacyRecords[0].token,/^user:/);}
+  assert.equal(meta(c).pregnancyAttempts?.length||0,source?1:0,id);
+  assert.equal(Object.hasOwn(meta(c).smart[0],'playerIntimacy'),false);
+  await finishAuto(c,handlers,flush,'continue','回家后各自读书。');
+  assert.equal(sent.length,2);assert.doesNotMatch(sent[1],/playerIntimacy/);
+  assert.equal(meta(c).pregnancyAttempts?.length||0,source?1:0,id);
+ }
+});
+
+test('玩家目标随未决普通回复移交给重生成或划页替代，完成或明确否定后不再交给续写',async t=>{
+ const {api,mk,go,handlers,flush,say}=await host(t);
+ const no={happened:false,protection:'unknown',dream:false};
+ for(const [type,player,records] of [['regenerate',{happened:true,protection:'no',dream:false},1],['swipe',no,0],['continue',{happened:true,protection:'no',dream:false},1]]){
+  const c=mk('player-transfer-'+type);go(c);api.updateSettings({smartEnabled:true,smartAutoEnabled:true});api.updateCycle(cycle('transfer',0));
+  const prompts=[],releases=[];
+  c.generateRaw=({prompt})=>{prompts.push(prompt);return new Promise(resolve=>releases.push(resolve));};
+  say(c,'我们发生了关系，没有采取避孕措施。',true);
+  handlers.generating('normal',{},false);c.chat.push({mes:'第一版普通回复。',is_user:false,send_date:'same-reply',swipe_id:0,swipes:['第一版普通回复。']});
+  handlers.received(2,'normal');handlers.rendered(2,'normal');handlers.ended(3);await flush();
+  assert.equal(prompts.length,1);assert.match(prompts[0],/playerIntimacy/);
+  handlers.generating(type,{},false);
+  c.chat[2]={...c.chat[2],mes:'有效替代回复。',...(type==='swipe'?{swipe_id:1,swipes:['第一版普通回复。','有效替代回复。']}: {})};
+  handlers.received(2,type);handlers.rendered(2,type);handlers.ended(3);await flush();
+  assert.equal(prompts.length,1,'替代 job 在旧请求完成前只排队');
+  releases.shift()(JSON.stringify({events:[],intimacy:no,playerIntimacy:no}));await flush();
+  assert.equal(prompts.length,2,'旧 job 失效后只启动已有替代 job');assert.match(prompts[1],/playerIntimacy/);
+  releases.shift()(JSON.stringify({events:[],intimacy:no,playerIntimacy:player}));await flush();
+  assert.equal(meta(c).intimacyRecords?.length||0,records,type);
+  if(records)assert.match(meta(c).intimacyRecords[0].token,/^user:/);
+  c.generateRaw=async({prompt})=>{prompts.push(prompt);return JSON.stringify({events:[],intimacy:no,playerIntimacy:{happened:true,protection:'no',dream:false}});};
+  await finishAuto(c,handlers,flush,'continue','续写完成。');
+  assert.equal(prompts.length,3);assert.doesNotMatch(prompts[2],/playerIntimacy/);
+  assert.equal(meta(c).intimacyRecords?.length||0,records,type);
+ }
+});
+
 test('logic-cross-0141b3 自动智能重生成当前双方正文：重复宿主事件不重复，旧页不与新页重复显示',async t=>{
  const {api,mk,go,prompts,handlers,flush}=await host(t);
  const c=mk('auto-regenerate-own');go(c);
