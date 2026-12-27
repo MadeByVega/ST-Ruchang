@@ -844,7 +844,16 @@ test('settings: module toggles, preview, smart recognition one switch writes bot
     assert.deepEqual(sel.children.map(o => o.value), ['', 'p1']);
     for (const gone of ['识别一次', '确认发送']) assert.equal(byText(ov, gone), undefined, gone);
     assert.doesNotMatch(ov.textContent, /收费|最近 4 条|读取范围|仅在你确认后/);
-    assert.match(ov.textContent, /每次角色回复读取当前一轮，可能计费。智能识别失败时由本地接手。/);
+    const smartInfo = byAria(ov, '说明：智能识别');
+    const smartInfoBody = smartInfo.parentNode.findAll(n => hasCls(n, 'rc-info-body'))[0];
+    assert.ok(smartInfo.closest('rc-explained'), 'the info button shares the switch row');
+    assert.equal(smartInfoBody.hidden, true, 'long explanation is folded');
+    assert.match(smartInfoBody.textContent, /每次角色回复.*当前一轮.*外发给所选连接.*费用.*本地规则接手.*首次自动识别.*校准剧情日期.*不发送开场原文/);
+    assert.equal(ov.findAll(n => hasCls(n, 'rc-smart-cost'))[0].textContent, '可能计费', 'only the short cost warning stays visible beside the switch');
+    const callsBeforeInfo = api.calls.length;
+    smartInfo.dispatch('click');
+    assert.equal(api.calls.length, callsBeforeInfo, 'opening info does not toggle or request');
+    assert.equal(sm.checked, true);
     assert.ok(!api.calls.some(c => c[0] === 'recognizeOnce'), 'the page never calls the model itself');
     const sm2 = ov.findAll(n => n.tagName === 'LABEL' && n.textContent === '允许智能识别（副 API，推荐 DeepSeek Flash）')[0].findAll(n => n.tagName === 'INPUT')[0];
     sm2.checked = false; sm2.dispatch('change');
@@ -1054,7 +1063,7 @@ test('panel opens without story date or open chat (host no-chat state)', () => {
     for (const tab of ['周期', '设置', '日历']) {
         byText(d, tab).dispatch('click');
         assert.equal(topDialog(doc), d, tab + ' keeps same dialog');
-        assert.doesNotMatch(d.textContent.replace('智能识别失败时由本地接手。', ''), /无法显示|失败/, tab);
+        assert.doesNotMatch(d.textContent.replace('识别失败时由本地规则接手。', ''), /无法显示|失败/, tab);
     }
 });
 
@@ -1638,6 +1647,17 @@ test('smart source groups browse without switching; only an explicitly selected 
     pick(connection, 'ruchang-custom:one');
     await tick(); await tick();
     assert.deepEqual(api.calls.at(-1), ['updateSettings', { smartProfileId: 'ruchang-custom:one' }]);
+    const testButton = byText(ov(), '测试连接');
+    const testInfo = byAria(ov(), '说明：测试连接');
+    const testHelp = testInfo.parentNode.findAll(n => hasCls(n, 'rc-info-body'))[0];
+    const testLine = testButton.parentNode;
+    assert.equal(testLine.children.indexOf(testInfo.parentNode), testLine.children.indexOf(testButton) + 1, 'ⓘ sits immediately right of the test button');
+    assert.equal(testHelp.hidden, true);
+    assert.match(testHelp.textContent, /额外.*很短合成请求.*费用.*不带聊天、角色卡或人设.*不写记录.*不.*改酒馆主模型/);
+    assert.equal(ov().findAll(n => hasCls(n, 'rc-smart-test-cost'))[0].textContent, '可能计费');
+    testInfo.dispatch('click');
+    assert.equal(testHelp.hidden, false);
+    assert.equal(tests.length, 0, 'test info never sends a request');
     byText(ov(), '测试连接').dispatch('click');
     await tick();
     assert.deepEqual(tests, ['ruchang-custom:one'], 'test uses the explicitly selected current connection');
@@ -2179,12 +2199,12 @@ test('current profile: weather merges people at the same place with the same wea
     t2.ui.destroy();
 });
 
-test('ui.js imports cycle.js, smart.js and weather-context.js with the 0.1.41-beta.14 cache key', async () => {
+test('ui.js imports cycle.js, smart.js and weather-context.js with the 0.1.41-beta.15 cache key', async () => {
     const { readFile } = await import('node:fs/promises');
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
-    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.41-beta\.14'/);
-    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.41-beta\.14'/);
-    assert.match(src, /from '\.\/smart\.js\?v=0\.1\.41-beta\.14'/);
+    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.41-beta\.15'/);
+    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.41-beta\.15'/);
+    assert.match(src, /from '\.\/smart\.js\?v=0\.1\.41-beta\.15'/);
     assert.doesNotMatch(src, /\?v=0\.1\.(?:[6-9]|1[0123456])'/);
 });
 
@@ -2373,19 +2393,31 @@ test('reactions: optional with example; all phases by default, single or multi p
     assert.equal('phases' in api.calls.at(-1)[1].reactions[1], false, 'deselecting the last returns to all');
 });
 
-test('smart recognition explains one-round reading, billing, local fallback and first date calibration', () => {
-    const { doc, ui } = setup(s => { s.settings.onboardingDone = true; });
+test('smart recognition keeps one short billing warning visible and folds one-round, outbound, fallback and calibration details beside the switch', () => {
+    const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; });
     ui.open('settings');
-    const t = overlays(doc)[0].textContent;
-    assert.match(t, /允许智能识别（副 API，推荐 DeepSeek Flash）每次角色回复读取当前一轮，可能计费。智能识别失败时由本地接手。/);
-    assert.match(t, /首次识别可能参考开场时间校准剧情日期，不发送开场原文。/);
-    assert.doesNotMatch(t, /读取范围|最近 4 条|手动点|识别一次”|6000/);
+    const ov = overlays(doc)[0];
+    const info = byAria(ov, '说明：智能识别');
+    const body = info.parentNode.findAll(n => hasCls(n, 'rc-info-body'))[0];
+    assert.ok(info.closest('rc-explained'));
+    assert.equal(body.hidden, true);
+    assert.match(body.textContent, /每次角色回复.*当前一轮.*外发给所选连接.*可能产生费用.*本地规则接手.*首次自动识别.*校准剧情日期.*不发送开场原文/);
+    const cost = ov.findAll(n => hasCls(n, 'rc-smart-cost'))[0];
+    assert.equal(cost.textContent, '可能计费');
+    assert.equal(cost.parentNode, info.closest('rc-explained'), 'the short warning stays in the switch/info row');
+    assert.doesNotMatch(ov.children.filter(n => hasCls(n, 'rc-card')).map(n => n.children.filter(x => hasCls(x, 'rc-hint')).map(x => x.textContent).join('')).join(''), /每次角色回复读取当前一轮/);
+    const before = api.calls.length;
+    info.dispatch('click');
+    assert.equal(body.hidden, false);
+    assert.equal(api.calls.length, before, 'info is read-only');
+    assert.equal(labelInput(ov, '允许智能识别（副 API，推荐 DeepSeek Flash）').checked, false);
+    assert.doesNotMatch(ov.textContent, /读取范围|最近 4 条|手动点|识别一次”|6000/);
     ui.destroy();
 });
 test('smart recognition legacy weatherAuto flag is irrelevant to the page', () => {
     const disabled = setup(s => { s.settings.onboardingDone = true; s.settings.weatherAuto = false; });
     disabled.ui.open('settings');
-    assert.match(overlays(disabled.doc)[0].textContent, /每次角色回复读取当前一轮，可能计费。智能识别失败时由本地接手。/);
+    assert.equal(overlays(disabled.doc)[0].findAll(n => hasCls(n, 'rc-smart-cost'))[0].textContent, '可能计费');
     disabled.ui.destroy();
 });
 
@@ -4231,7 +4263,7 @@ test('weather settings live at the bottom of the calendar weather card: 地区�
     ui.open('settings');
     ov = overlays(doc)[0];
     // 智能识别说明仍在开关旁；独立接口仍说明密钥保存位置
-    assert.match(ov.textContent, /每次角色回复读取当前一轮，可能计费。智能识别失败时由本地接手。/);
+    assert.equal(ov.findAll(n => hasCls(n, 'rc-smart-cost'))[0].textContent, '可能计费');
     assert.doesNotMatch(ov.textContent, /可能收费/);
     browseSmartSource(ov, '独立 API');
     ov = overlays(doc)[0];
@@ -6248,10 +6280,22 @@ test('0.1.15 guidance: one editable line at the end of the send preview; default
     const area = () => byAria(ov(), '共同叙事提示');
     const guide = () => sendBox().findAll(n => hasCls(n, 'rc-guide'))[0];
     assert.ok(guide() && sendBox().children.at(-1) === guide(), 'at the end of the preview');
-    // 默认收起：只有开关、一行说明与“修改”，不占第一屏
+    // 默认收起：开关旁的说明在“修改”之前，解释“上方”但不写进提示词
     assert.equal(area(), undefined, 'editor folded by default');
     assert.match(guide().textContent, /附在发送内容末尾一次/);
     const edit = () => byAria(guide(), '修改共同叙事提示') || byAria(guide(), '收起共同叙事提示');
+    const guideInfo = () => byAria(guide(), '说明：共同叙事提示');
+    const infoBody = () => guideInfo().parentNode.findAll(n => hasCls(n, 'rc-info-body'))[0];
+    const head = guide().findAll(n => hasCls(n, 'rc-guide-head'))[0];
+    assert.equal(head.children.indexOf(guideInfo().parentNode), head.children.indexOf(edit()) - 1, 'ⓘ is beside the name and before 修改');
+    assert.equal(infoBody().hidden, true);
+    assert.match(infoBody().textContent, /接在本轮发给角色的背景之后.*『上方』指前面实际发送的日期、天候、周期或纪念日.*『这些背景』/);
+    const beforeInfo = api.calls.length;
+    guideInfo().dispatch('click');
+    assert.equal(labelInput(guide(), '共同叙事提示').checked, true, 'info does not toggle the switch');
+    assert.equal(api.calls.length, beforeInfo, 'info does not save or send');
+    assert.doesNotMatch(api.getState().preview, /『上方』指|『这些背景』/, 'UI help is not injected');
+    guideInfo().dispatch('click');
     assert.equal(edit().attributes['aria-expanded'], 'false');
     edit().dispatch('click');
     assert.equal(edit().attributes['aria-expanded'], 'true');
@@ -6261,9 +6305,12 @@ test('0.1.15 guidance: one editable line at the end of the send preview; default
     assert.equal(labelInput(guide(), '共同叙事提示').checked, true);
     assert.match(guide().textContent, /附在发送内容末尾一次/);
     assert.equal(sendBox().textContent.split(DF).length - 1, 0, 'not repeated as a preview row (only in the box value)');
-    // 草稿：输入不重建，刷新保留，可撤销
+    // 草稿：输入与查看说明都不重建，刷新保留，可撤销
     const a0 = area(); a0.value = '少报数字，多写感受。'; a0.dispatch('input');
     assert.equal(area(), a0, 'typing does not rebuild');
+    guideInfo().dispatch('click');
+    assert.equal(area(), a0, 'opening the help keeps the editor node');
+    assert.equal(area().value, '少报数字，多写感受。', 'opening the help keeps the draft');
     assert.equal(ui.hasUnsavedWork(), true);
     ui.refresh();
     assert.equal(area().value, '少报数字，多写感受。', 'draft kept across refresh');
@@ -6306,6 +6353,37 @@ test('0.1.15 guidance: one editable line at the end of the send preview; default
     // 预览仍是控制卡最后一项
     const ctl = ov().findAll(n => hasCls(n, 'rc-control'))[0];
     assert.ok(hasCls(ctl.children.at(-1), 'rc-sendview'));
+    ui.destroy();
+});
+
+test('long prompt editors use the full mobile row, grow with content up to a viewport cap, and keep old-WebView input fallback', async () => {
+    const long = '甲'.repeat(272);
+    const { doc, ui } = setup(s => { s.settings.onboardingDone = true; s.defaultBackgroundGuidance = long; s.backgroundGuidance = long; });
+    ui.open('settings');
+    const ov = () => overlays(doc)[0];
+    byAria(ov(), '修改共同叙事提示').dispatch('click');
+    const guide = byAria(ov(), '共同叙事提示');
+    assert.ok(hasCls(guide, 'rc-long-text'));
+    assert.equal(guide.attributes.rows, '4', 'older WebViews get a useful fallback height');
+    assert.equal(guide.attributes.maxlength, '300', 'the approved 272-character guidance fits');
+    guide.style = {};
+    guide.scrollHeight = 196;
+    guide.value = long + '乙';
+    guide.dispatch('input');
+    assert.equal(guide.style.height, '196px', 'fallback grows the same node without rebuilding');
+    assert.equal(byAria(ov(), '共同叙事提示'), guide, 'typing keeps the editor node and draft');
+
+    ui.open('cycle');
+    assert.ok(hasCls(tplArea(promptBox(doc, 'cycle:'))[0], 'rc-long-text'), 'cycle template uses the long editor');
+    ui.open('calendar');
+    for (const key of ['date:', 'weather:', 'anniversaries:']) {
+        assert.ok(hasCls(tplArea(promptBox(doc, key))[0], 'rc-long-text'), `${key} template uses the long editor`);
+    }
+
+    const css = await (await import('node:fs/promises')).readFile(new URL('../style.css', import.meta.url), 'utf8');
+    const rule = /\.rc-root textarea\.rc-input\.rc-long-text\s*\{([^}]*)\}/.exec(css)?.[1] || '';
+    for (const p of [/box-sizing:\s*border-box/, /width:\s*100%/, /min-height:\s*7\.25em/, /max-height:\s*42vh/, /max-height:\s*min\(42dvh, 22em\)/, /field-sizing:\s*content/, /overflow-y:\s*auto/, /white-space:\s*pre-wrap/]) assert.match(rule, p);
+    assert.match(/\.rc-guide-foot\s*\{([^}]*)\}/.exec(css)?.[1] || '', /flex-wrap:\s*wrap/, 'save controls remain reachable on narrow screens');
     ui.destroy();
 });
 
@@ -7550,8 +7628,8 @@ test('weather template: the full default fits the taller editor and its wording 
     assert.equal(area().getAttribute('rows'), '5');
     assert.equal(area().value, DEFAULT_WEATHER_TEMPLATE);
     assert.match(area().value, /同城.*室温.*异地时/);
-    assert.equal(tplArea(promptBox(doc, 'date:'))[0].getAttribute('rows'), '2', 'the date template stays compact');
-    assert.equal(tplArea(promptBox(doc, 'anniversaries:'))[0].getAttribute('rows'), '2', 'the anniversary template stays compact');
+    assert.equal(tplArea(promptBox(doc, 'date:'))[0].getAttribute('rows'), '4', 'the date template has the long-text fallback height');
+    assert.equal(tplArea(promptBox(doc, 'anniversaries:'))[0].getAttribute('rows'), '4', 'the anniversary template has the long-text fallback height');
     const save = async text => {
         typeTpl(box(), text);
         byText(box(), '保存模板').dispatch('click');
@@ -7569,7 +7647,7 @@ test('weather template: the full default fits the taller editor and its wording 
     assert.deepEqual(api.calls.filter(c => c[0] === 'updateSettings').at(-1), ['updateSettings', { weatherTemplate: '' }]);
     assert.equal(area().value, DEFAULT_WEATHER_TEMPLATE);
     ui.open('cycle');
-    assert.equal(tplArea(promptBox(doc, 'cycle:'))[0].getAttribute('rows'), '2', 'the cycle template stays compact');
+    assert.equal(tplArea(promptBox(doc, 'cycle:'))[0].getAttribute('rows'), '4', 'the cycle template has the long-text fallback height');
     ui.destroy();
 });
 
@@ -7631,7 +7709,7 @@ test('0.1.27 an opening without a written day reads like the story: no 推算 or
 
 test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newest first, plain words only', async () => {
     const { CHANGELOG } = await import('../ui.js');
-    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.41-beta.14', '0.1.41-beta.13', '0.1.41-beta.12', '0.1.41-beta.11', '0.1.41-beta.10', '0.1.41-beta.9', '0.1.41-beta.8', '0.1.41-beta.7', '0.1.41-beta.6', '0.1.41-beta.5', '0.1.41-beta.4', '0.1.41-beta.3', '0.1.41-beta.2', '0.1.41-beta.1', '0.1.40', '0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
+    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.41-beta.15', '0.1.41-beta.14', '0.1.41-beta.13', '0.1.41-beta.12', '0.1.41-beta.11', '0.1.41-beta.10', '0.1.41-beta.9', '0.1.41-beta.8', '0.1.41-beta.7', '0.1.41-beta.6', '0.1.41-beta.5', '0.1.41-beta.4', '0.1.41-beta.3', '0.1.41-beta.2', '0.1.41-beta.1', '0.1.40', '0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
     const all = CHANGELOG.flatMap(x => x[1]).join('');
     // 不含私人信息或技术细节：路径、邮箱、网址、账号句柄、模型名
     assert.doesNotMatch(all, /[A-Za-z]:[\\/]|\/(?:home|Users)\/|@[\w-]+\.\w|https?:\/\/|\bwww\.|@\w{2,}|模型|Claude|GPT|聊天记录/);
@@ -7652,7 +7730,10 @@ test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newe
     assert.equal(ov.findAll(n => hasCls(n, 'rc-title'))[0].textContent, '潮汐月信', 'plugin title has no version');
     fold.open = true; fold.dispatch('toggle');
     ov = overlays(t.doc)[0];
-    const [thisLog, newLog, latestLog, currentLog, sceneLog, previousLog, ...logs] = ov.findAll(n => hasCls(n, 'rc-log'));
+    const [guideLog, thisLog, newLog, latestLog, currentLog, sceneLog, previousLog, ...logs] = ov.findAll(n => hasCls(n, 'rc-log'));
+    assert.equal(guideLog.attributes['data-version'], '0.1.41-beta.15');
+    assert.match(guideLog.textContent, /共同叙事提示/);
+    assert.match(guideLog.textContent, /测试连接/);
     assert.equal(thisLog.attributes['data-version'], '0.1.41-beta.14');
     assert.match(thisLog.textContent, /受孕日/);
     assert.match(thisLog.textContent, /秋雨/);
@@ -8389,7 +8470,7 @@ test('0.1.41-beta.3 settings: smart recognition is an open card; the diagnostics
     let ov = overlays(doc)[0];
     const smart = ov.findAll(n => hasCls(n, 'rc-smart'))[0];
     assert.ok(smart && !smart.closest('rc-fold'), 'not folded');
-    assert.match(smart.textContent, /每次角色回复读取当前一轮，可能计费。智能识别失败时由本地接手。/);
+    assert.equal(smart.findAll(n => hasCls(n, 'rc-smart-cost'))[0].textContent, '可能计费');
     assert.ok(advancedFold(doc), 'diagnostics fold keeps only 发送内容核对');
     const actions = byText(ov, '重新看引导').parentNode;
     assert.ok(hasCls(actions, 'rc-settings-actions'));
@@ -8654,9 +8735,10 @@ test('最近识别 is separate from connection testing and 故障排查 keeps se
     assert.equal(ov().findAll(n => n.attributes['aria-label'] === '读取范围').length, 0, 'no range selector');
     assert.equal(labelInput(ov(), '轮数'), undefined, 'no custom round draft');
     assert.doesNotMatch(ov().textContent, /最近 4 条|自定义轮数/);
-    assert.match(ov().textContent, /每次角色回复读取当前一轮，可能计费。智能识别失败时由本地接手。/);
+    assert.match(byAria(ov(), '说明：智能识别').parentNode.textContent, /每次角色回复.*当前一轮.*外发给所选连接.*本地规则接手/);
     assert.ok(!api.calls.some(c => c[0] === 'updateSettings'), 'opening never rewrites');
-    assert.match(ov().textContent, /会多发一次很短的请求，可能产生费用/);
+    assert.equal(ov().findAll(n => hasCls(n, 'rc-smart-cost'))[0].textContent, '可能计费');
+    assert.match(byAria(ov(), '说明：测试连接').parentNode.textContent, /额外.*很短合成请求.*可能产生费用/);
     const recent = () => ov().findAll(n => hasCls(n, 'rc-smart-recent'))[0];
     assert.equal(recent().children[0].textContent, '最近识别 · 失败：鉴权失败（密钥或权限）');
     recent().open = true; recent().dispatch('toggle');
@@ -8806,6 +8888,10 @@ test('共享 ⓘ：24px 热区、14px 图形，aria-label 说明、aria-expanded
     // 有内部虚线分隔的列表子项拉直；普通 rc-fold 外框仍保留 12px 圆角
     assert.match(css, /\.rc-root \.rc-wx-settings > \.rc-tell-fold,[\s\S]*\.rc-root \.rc-preg-tells > \.rc-tell-fold,[\s\S]*\.rc-root \.rc-preg-folds > \.rc-tell-fold\s*\{\s*border-radius:\s*0/);
     assert.match(/\.rc-fold\s*\{([^}]*)\}/.exec(css)?.[1] || '', /border-radius:\s*12px/);
+    assert.match(/\.rc-root \.rc-cell\s*\{([^}]*)\}/.exec(css)?.[1] || '', /border-radius:\s*9px/, 'calendar cells keep their outer rounding');
+    for (const marker of ['rc-pred', 'rc-due', 'rc-spred']) {
+        assert.match(new RegExp(`\\.rc-root \\.rc-cell\\.${marker}\\s*\\{([^}]*)\\}`).exec(css)?.[1] || '', /border[^;]*dashed|border-style:\s*dashed/, `${marker} prediction marker stays dashed`);
+    }
     ui.destroy();
 });
 
@@ -8923,7 +9009,7 @@ test('静态原理、示例和范围说明统一收进 ⓘ；周期、天气、�
 
     ui.open('settings'); ov = overlays(doc)[0];
     assert.match(bodyOf(ov, '读取记忆插件')[1].textContent, /只读本地数据/);
-    const [first, firstBody] = bodyOf(ov, '首次识别');
+    const [first, firstBody] = bodyOf(ov, '智能识别');
     first.dispatch('click');
     assert.equal(firstBody.hidden, false);
     first.dispatch('click');

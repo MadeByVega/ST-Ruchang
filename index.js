@@ -4,21 +4,21 @@ import * as stScript from '/script.js';
 import * as stGroup from '/scripts/group-chats.js';
 import * as stExtensions from '/scripts/extensions.js';
 import * as stOpenAI from '/scripts/openai.js';
-import * as uiModule from './ui.js?v=0.1.41-beta.14';
-import { getCycleInfo, projectAutomaticCycleDate, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind, intimacyEvent, intimacyOf, intimacyBelongs, smartIntimacyBelongs, cardBirthday } from './cycle.js?v=0.1.41-beta.14';
-import { addDays, deriveTimeline, deriveTimelineWithMessageDates, openingTimeConstraint, fingerprint, messagesHash, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.41-beta.14';
-import { defaults, settings as storedSettings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.41-beta.14';
-import * as smartModule from './smart.js?v=0.1.41-beta.14';
-import { createCustomConnections } from './custom-connections.js?v=0.1.41-beta.14';
-import { currentPregnancySnapshot, currentPregnancyIdentity, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, judgeIntimacy, tryManualPregnancy, pregnancyDetails, pregnancyOpportunityOwner, pregnancyLossPlan, lossDismissed, dismissLoss, lossAnnounced, announceLoss, messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './pregnancy.js?v=0.1.41-beta.14';
-import { getDatePromptView } from './date-prompt.js?v=0.1.41-beta.14';
-import { createUpdateReloadGuard } from './update-reload.js?v=0.1.41-beta.14';
-import { expectedLines, checkAssembled } from './request-check.js?v=0.1.41-beta.14';
-import { createUpdateChecker } from './update-check.js?v=0.1.41-beta.14';
-import { listModels, getSavedProfile } from './models.js?v=0.1.41-beta.14';
-import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId, cardResidenceRegion } from './weather-context.js?v=0.1.41-beta.14';
-import { readMemoryScene } from './memory-source.js?v=0.1.41-beta.14';
-import { cycleSchemeSnapshot, applyCycleSchemeSnapshot, schemeModeOf, firstStartDayOf, firstStartDate } from './cycle-schemes.js?v=0.1.41-beta.14';
+import * as uiModule from './ui.js?v=0.1.41-beta.15';
+import { getCycleInfo, projectAutomaticCycleDate, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind, intimacyEvent, intimacyOf, intimacyBelongs, smartIntimacyBelongs, cardBirthday } from './cycle.js?v=0.1.41-beta.15';
+import { addDays, deriveTimeline, deriveTimelineWithMessageDates, openingTimeConstraint, fingerprint, messagesHash, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.41-beta.15';
+import { defaults, settings as storedSettings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.41-beta.15';
+import * as smartModule from './smart.js?v=0.1.41-beta.15';
+import { createCustomConnections } from './custom-connections.js?v=0.1.41-beta.15';
+import { currentPregnancySnapshot, currentPregnancyIdentity, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, judgeIntimacy, tryManualPregnancy, pregnancyDetails, pregnancyOpportunityOwner, pregnancyLossPlan, lossDismissed, dismissLoss, lossAnnounced, announceLoss, messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './pregnancy.js?v=0.1.41-beta.15';
+import { getDatePromptView } from './date-prompt.js?v=0.1.41-beta.15';
+import { createUpdateReloadGuard } from './update-reload.js?v=0.1.41-beta.15';
+import { expectedLines, checkAssembled } from './request-check.js?v=0.1.41-beta.15';
+import { createUpdateChecker } from './update-check.js?v=0.1.41-beta.15';
+import { listModels, getSavedProfile } from './models.js?v=0.1.41-beta.15';
+import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId, cardResidenceRegion } from './weather-context.js?v=0.1.41-beta.15';
+import { readMemoryScene } from './memory-source.js?v=0.1.41-beta.15';
+import { cycleSchemeSnapshot, applyCycleSchemeSnapshot, schemeModeOf, firstStartDayOf, firstStartDate } from './cycle-schemes.js?v=0.1.41-beta.15';
 
 const {recognize,testSmartConnection,buildSmartStatusRows,smartFailureKind,CUSTOM_PREFIX}=smartModule;
 const context = () => SillyTavern.getContext();
@@ -381,7 +381,9 @@ function putLactation(data,c,record,persona=user_avatar) {
     if(record)data.lactationStates.push({...record,chat:profileChatKey(data,c),persona:persona});
 }
 const validWeatherId = id => typeof id==='string' && (id==='user'||id==='character'||(/^person:.{1,80}$/u.test(id)&&!!context().chatId&&stateForRender().weather.people.some(p=>p.id===id)) || (/^region:[a-z0-9]+$/u.test(id) && !!context().chatId && !!(stateForRender() && weatherEngine?.hasRegion(id))));
-export const DEFAULT_BACKGROUND_GUIDANCE='这些状态只作剧情背景，不必逐条说给玩家听；角色只知道故事里能知道的事，贴合当下时借细节自然流露，被问到或剧情需要时再准确回答，更具体的设定优先。';
+export const DEFAULT_BACKGROUND_GUIDANCE=`上方列出的是本次的日期时间、天气、身体周期、纪念日等背景，仅作把握情境与氛围的参考，不是要逐条播报的台词。
+默认让它们安静存在：不必每轮提及，不复述数字、日期或原句，与情节无关时完全不提；也别逢天气就催穿衣、逢日子就送关怀。只在玩家主动问起、剧情确实需要、或角色能自然感知时，才用角色口吻带出——能答则答准，能融入则自然融入，不刻意渲染。
+角色只掌握其身份、处境与感官能合理得知的信息，不凭空知道隐私或未察觉的细节，也不替玩家行动、决定感受；在不违背角色原有设定的前提下自然推进剧情。角色卡若规定状态栏，按原格式照常填写对应字段，正文无需重复。`;
 let view, cachedKey='', cachedTimeline, cachedCycleDateCalibration=null, weatherKey='', weatherEngine=null, weatherMonths=new Map(), seenChat=null, seenEvents=new Set(), observedChat=null, observedCount=0, recognizing=0, reloadGuard, updateChecker, requestCheck=null, requestCheckChat=null, activeRequest=null;
 // Cycle prompt helpers expect one story.date for every profile. When an estimated
 // date is kept away from an incompatible pregnancy record, give each profile its

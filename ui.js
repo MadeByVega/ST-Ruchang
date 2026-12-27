@@ -1,11 +1,11 @@
 // 潮汐月信 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.41-beta.14';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.41-beta.15';
 // 命名空间读取可选导出（如 DEFAULT_LACTATION_DESCRIPTION）：周期模块未提供时不影响加载
-import * as cycleModule from './cycle.js?v=0.1.41-beta.14';
+import * as cycleModule from './cycle.js?v=0.1.41-beta.15';
 // 命名空间导入：主线的 sceneWeatherPeople 只用于显示分组；缺失时按各人原地区分组。
 // hasSeparateOutdoorScenes(people) 判断这一批人是否确认异地；缺失时只按真实地区保守判断
-import * as weatherContext from './weather-context.js?v=0.1.41-beta.14';
-import { CUSTOM_PREFIX, smartLimits } from './smart.js?v=0.1.41-beta.14';
+import * as weatherContext from './weather-context.js?v=0.1.41-beta.15';
+import { CUSTOM_PREFIX, smartLimits } from './smart.js?v=0.1.41-beta.15';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -191,6 +191,11 @@ const MODULES = [
 ];
 // 更新日志：随插件内置，离线可看；新版本在最前，每版几句用户能懂的话
 export const CHANGELOG = [
+    ['0.1.41-beta.15', [
+        '更新共同叙事提示，减少对白和旁白里没必要的报数，保留角色卡要求的状态栏。已有自定义内容和关闭状态不变。',
+        '提示词编辑框会随内容长高。点共同叙事提示旁的 ⓘ 可以了解「上方」指什么。',
+        '智能识别与测试连接的说明各自收进旁边的 ⓘ，费用提示和失败原因仍直接显示。',
+    ]],
     ['0.1.41-beta.14', [
         '验孕揭晓时写明已知的受孕日。验孕结果和孕期档案里的日期，有对应记录时可点开查看当天判定。',
         '默认避孕改为只在剧情没写明时生效的说法。避孕规则和识别参数说明收进 ⓘ，周期模式说明照常显示。直接登记改为文字入口，去掉「细调」标题，拉直列表分隔线。',
@@ -1336,6 +1341,22 @@ export function mountUI(api) {
             }));
     }
     const labeled = (n, label) => { n.setAttribute('aria-label', label); return n; };
+    // 长提示词编辑器优先交给 field-sizing 随内容长高；旧 WebView 在建成和输入时按 scrollHeight 回退。
+    // 高度上限与滚动由 CSS 统一控制，输入只改原节点，不重建也不丢草稿或焦点。
+    function longTextArea(attrs, label) {
+        let area;
+        const oninput = attrs?.oninput;
+        const fit = () => {
+            if (globalThis.CSS?.supports?.('field-sizing: content') === true) return;
+            if (!area?.style || !Number.isFinite(area.scrollHeight) || area.scrollHeight <= 0) return;
+            area.style.height = 'auto';
+            area.style.height = `${area.scrollHeight}px`;
+        };
+        area = el('textarea', { ...attrs, class: `${attrs?.class || ''} rc-long-text`.trim(), oninput: e => { oninput?.(e); fit(); } });
+        labeled(area, label);
+        Promise.resolve().then(fit);
+        return area;
+    }
     function btn(text, onClick, cls = '', title, disabled = false) {
         return el('button', { type: 'button', class: 'rc-btn ' + cls, text, title, 'aria-label': title, disabled, onclick: onClick });
     }
@@ -1638,12 +1659,12 @@ export function mountUI(api) {
         // 输入时只改草稿和“撤销”的显隐，不重建，输入框不丢焦点
         const revert = btn('撤销', () => { delete ui.drafts[dk]; refresh(); }, 'rc-link', '撤销未保存的修改');
         revert.hidden = same(value);
-        const area = labeled(el('textarea', { class: 'rc-input rc-tpl', rows: kind === 'weather' ? '5' : '2', maxlength: '500', placeholder: mode === 'custom' ? '写下要告诉角色的话' : '留空即用默认', value,
+        const area = longTextArea({ class: 'rc-input rc-tpl', rows: kind === 'weather' ? '5' : '4', maxlength: '500', placeholder: mode === 'custom' ? '写下要告诉角色的话' : '留空即用默认', value,
             oninput: e => {
                 // 周期模板草稿只属于建出这个输入框的档案：换人设/档案后旧框里的输入不写进新档案的草稿
                 if (kind === 'cycle' && ui.eventToken !== undefined && ui.eventToken !== cycleToken()) return;
                 ui.drafts[dk] = e.target.value; revert.hidden = same(e.target.value);
-            } }), label);
+            } }, label);
         const save = () => {
             const next = String(ui.drafts[dk] ?? value).trim();
             if (same(next)) { delete ui.drafts[dk]; ui.msg = '没有改动'; refresh(); return; }
@@ -4087,9 +4108,12 @@ export function mountUI(api) {
         if (busy || !enabled) { b.disabled = true; if (busy) b.setAttribute('aria-busy', 'true'); }
         else b.disabled = false; // 假 DOM 与浏览器都明确恢复可点击状态
         return el('div', { class: 'rc-smart-testrow' },
-            el('div', { class: 'rc-row rc-center' }, b, inline ? el('span', { class: 'rc-hint rc-smart-testres', role: note ? null : 'status', text: inline }) : null),
-            note ? el('small', { class: 'rc-hint rc-warn rc-smart-testnote', role: 'status', text: note }) : null,
-            el('small', { class: 'rc-hint', text: '会多发一次很短的请求，可能产生费用。' }));
+            el('div', { class: 'rc-row rc-center rc-smart-testline' },
+                b,
+                infoText('测试连接', '会额外向当前选中的连接发送一次固定的很短合成请求，可能产生费用；不带聊天、角色卡或人设，不写记录，也不会改酒馆主模型。', 'smart'),
+                el('small', { class: 'rc-smart-test-cost', text: '可能计费' }),
+                inline ? el('span', { class: 'rc-hint rc-smart-testres', role: note ? null : 'status', text: inline }) : null),
+            note ? el('small', { class: 'rc-hint rc-warn rc-smart-testnote', role: 'status', text: note }) : null);
     }
     // 每个连接各自记住的识别模型；空值表示沿用连接自己的模型
     function smartModelOf(s, id) {
@@ -4322,17 +4346,18 @@ export function mountUI(api) {
         const open = ui.guideOpen === true;
         const toggleEdit = btn(open ? '收起' : '修改', () => { ui.guideOpen = !open; refresh(); }, 'rc-link rc-guide-edit', open ? '收起共同叙事提示' : '修改共同叙事提示');
         toggleEdit.setAttribute('aria-expanded', String(open));
+        const guideInfo = infoText('共同叙事提示', '这段提示会接在本轮发给角色的背景之后。『上方』指前面实际发送的日期、天候、周期或纪念日等内容。改写时也可以用『这些背景』来指代。', 'guidance');
         if (!open) {
             return el('div', { class: 'rc-guide', 'data-on': 'true' },
-                el('div', { class: 'rc-row rc-center rc-between rc-guide-head' }, sw, toggleEdit),
+                el('div', { class: 'rc-row rc-center rc-between rc-guide-head' }, sw, guideInfo, toggleEdit),
                 note);
         }
         const value = typeof ui.bgDraft === 'string' ? ui.bgDraft : saved;
         const same = v => String(v ?? '').trim() === saved;
         const revert = btn('撤销', () => { ui.bgDraft = undefined; refresh(); }, 'rc-link', '撤销未保存的修改');
         revert.hidden = same(value);
-        const area = labeled(el('textarea', { class: 'rc-input rc-tpl rc-guide-text', rows: '2', maxlength: '300', placeholder: dflt || '留空即用默认', value,
-            oninput: e => { ui.bgDraft = e.target.value; revert.hidden = same(e.target.value); } }), '共同叙事提示');
+        const area = longTextArea({ class: 'rc-input rc-tpl rc-guide-text', rows: '4', maxlength: '300', placeholder: dflt || '留空即用默认', value,
+            oninput: e => { ui.bgDraft = e.target.value; revert.hidden = same(e.target.value); } }, '共同叙事提示');
         const save = () => {
             const t = String(ui.bgDraft ?? value).trim();
             if (same(t)) { ui.bgDraft = undefined; ui.msg = '没有改动'; refresh(); return; }
@@ -4341,7 +4366,7 @@ export function mountUI(api) {
         };
         const custom = typeof raw === 'string' && !!raw.trim() && raw.trim() !== dflt;
         return el('div', { class: 'rc-guide', 'data-on': 'true' },
-            el('div', { class: 'rc-row rc-center rc-between rc-guide-head' }, sw, toggleEdit),
+            el('div', { class: 'rc-row rc-center rc-between rc-guide-head' }, sw, guideInfo, toggleEdit),
             area,
             // 说明与按钮同一行：只有本次真的附带时才说“附在末尾”；没有要发的内容时直说暂不附带
             el('div', { class: 'rc-row rc-center rc-between rc-guide-foot' },
@@ -4715,9 +4740,10 @@ export function mountUI(api) {
         }, '连接方式', 'rc-smart-source-tabs');
         // 智能识别不折叠：连接方式平级浏览；只有显式选用的真实连接能够改模型或测试
         out.push(el('div', { class: 'rc-card rc-smart' },
-            toggle('允许智能识别（副 API，推荐 DeepSeek Flash）', smartOn, v => setS({ smartEnabled: v, smartAutoEnabled: v })),
-            el('small', { class: 'rc-hint', text: '每次角色回复读取当前一轮，可能计费。智能识别失败时由本地接手。' }),
-            infoText('首次识别', '首次识别可能参考开场时间校准剧情日期，不发送开场原文。', 'smart'),
+            el('div', { class: 'rc-explained rc-smart-toggle' },
+                toggle('允许智能识别（副 API，推荐 DeepSeek Flash）', smartOn, v => setS({ smartEnabled: v, smartAutoEnabled: v })),
+                infoText('智能识别', '开启后，每次角色回复会把当前一轮的玩家输入和角色回复外发给所选连接识别，可能产生费用；识别失败时由本地规则接手。首次自动识别可能只参考开场中的时间线索校准剧情日期，不发送开场原文。', 'smart'),
+                el('small', { class: 'rc-smart-cost', text: '可能计费' })),
             smart.listErr ? el('small', { class: 'rc-hint rc-warn', role: 'alert', text: smart.listErr }) : null,
             smartOn ? [
                 el('div', { class: 'rc-smart-source' },

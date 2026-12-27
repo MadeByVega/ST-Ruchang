@@ -284,14 +284,18 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 /* 周期页顶部的模式单选：常规｜进阶｜ABO 等宽一行 */
 .rc-cycle-mode { gap: 4px; }
 .rc-root .rc-mode-opt .rc-seg .rc-btn { flex: 1 1 0; min-width: 0; }
-.rc-smart > .rc-switch { grid-template-columns: minmax(0, 1fr) auto; }
-.rc-smart > .rc-switch .rc-switch-text { grid-area: 1 / 1; overflow-wrap: anywhere; }
-.rc-smart > .rc-switch .rc-switch-track { grid-area: 1 / 2; }
+.rc-smart > .rc-switch, .rc-smart-toggle > .rc-switch { grid-template-columns: minmax(0, 1fr) auto; }
+.rc-smart > .rc-switch .rc-switch-text, .rc-smart-toggle > .rc-switch .rc-switch-text { grid-area: 1 / 1; overflow-wrap: anywhere; }
+.rc-smart > .rc-switch .rc-switch-track, .rc-smart-toggle > .rc-switch .rc-switch-track { grid-area: 1 / 2; }
 .rc-smart-source { display: flex; flex-direction: column; gap: 6px; }
 .rc-smart-source-tabs, .rc-smart-connection { width: 100%; min-width: 0; }
 .rc-root .rc-smart-source-tabs .rc-btn { flex: 1 1 0; min-width: 0; }
 .rc-custom-manager { display: flex; flex-direction: column; gap: 6px; }
 .rc-smart-testrow { display: flex; flex-direction: column; gap: 4px; }
+.rc-smart-testline { gap: 2px; min-width: 0; }
+.rc-smart-test-cost, .rc-smart-cost { color: var(--rc-fg); font-size: 0.82em; font-weight: 500; overflow-wrap: anywhere; }
+.rc-smart-test-cost { margin-left: 4px; }
+.rc-smart-testres { margin-left: auto; }
 .rc-smart [data-tell="smart-limits"] .rc-tell-v { white-space: normal; overflow-wrap: anywhere; }
 .rc-smart-limit-fields > .rc-field { flex-basis: 11em; min-width: 0; }
 .rc-smart-recent { margin-top: 2px; background: none; }
@@ -380,9 +384,15 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 .rc-card .rc-fold > .rc-fold-body, .rc-fold .rc-fold > .rc-fold-body { padding-left: 0; padding-right: 0; }
 .rc-fold-body { display: flex; flex-direction: column; gap: 8px; padding: 0 10px 10px; }
 
-/* 提示词模板：选项下方原位一份，直接可改，不另加边框 */
-.rc-prompt { display: flex; flex-direction: column; gap: 4px; }
+/* 长提示词模板：手机上吃满整行，随内容增高；到合理视口上限后框内滚动，保存区始终留在外面。 */
+.rc-prompt { display: flex; flex-direction: column; gap: 4px; width: 100%; min-width: 0; }
 .rc-root textarea.rc-input.rc-tpl { min-height: 52px; line-height: 1.35; }
+.rc-root textarea.rc-input.rc-long-text {
+    box-sizing: border-box; width: 100%; min-width: 0; min-height: 7.25em;
+    max-height: 42vh; max-height: min(42dvh, 22em);
+    field-sizing: content; overflow-y: auto; overscroll-behavior: contain;
+    resize: vertical; white-space: pre-wrap; overflow-wrap: anywhere;
+}
 .rc-root .rc-btn[hidden] { display: none; }
 /* 周期页与日历页的“怎么告诉角色” */
 .rc-tell { gap: 6px; }
@@ -630,14 +640,16 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 /* 低频项小标题 */
 .rc-more-head { margin: 4px 2px -4px; }
 /* 共同叙事提示：预览末尾一处；默认只有开关和一行说明，点“编辑”才在原位展开编辑框 */
-.rc-guide { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
-.rc-guide-head { flex-wrap: nowrap; gap: 6px; }
-.rc-guide-head > .rc-switch { flex: 1 1 auto; min-width: 0; }
-.rc-root .rc-guide-edit { flex: 0 0 auto; }
-.rc-root textarea.rc-guide-text { min-height: 44px; line-height: 1.35; overflow-wrap: anywhere; }
-.rc-guide-foot { flex-wrap: nowrap; gap: 6px; }
-.rc-guide-foot > .rc-guide-note { flex: 1 1 auto; min-width: 0; }
-.rc-guide-btns { flex: 0 0 auto; flex-wrap: nowrap; gap: 6px; }
+.rc-guide { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; min-width: 0; }
+.rc-guide-head { display: grid; grid-template-columns: minmax(0, 1fr) 24px auto; align-items: center; gap: 2px 4px; }
+.rc-guide-head > .rc-switch { grid-column: 1; min-width: 0; }
+.rc-guide-head .rc-info-btn { grid-column: 2; grid-row: 1; }
+.rc-guide-head .rc-info-body { grid-column: 1 / -1; grid-row: 2; }
+.rc-root .rc-guide-edit { grid-column: 3; grid-row: 1; }
+.rc-root textarea.rc-guide-text { line-height: 1.35; }
+.rc-guide-foot { flex-wrap: wrap; align-items: flex-start; gap: 6px; }
+.rc-guide-foot > .rc-guide-note { flex: 1 1 12em; min-width: 0; }
+.rc-guide-btns { flex: 1 1 auto; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 /* 阶段描述同一块底部的随机反应 */
 .rc-phases .rc-reacts { display: flex; flex-direction: column; gap: 2px; padding-top: 4px; }
 .rc-cycle-detail { display: block; }
@@ -1126,6 +1138,10 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 .rc-root .rc-explained > .rc-opt { min-width: 0; }
 .rc-root .rc-explained .rc-info-btn { grid-column: 2; grid-row: 1; }
 .rc-root .rc-explained .rc-info-body { grid-column: 1 / -1; }
+.rc-root .rc-explained.rc-smart-toggle { grid-template-columns: minmax(0, 1fr) 24px auto; }
+.rc-root .rc-explained.rc-smart-toggle .rc-info-btn { grid-column: 2; grid-row: 1; }
+.rc-root .rc-explained.rc-smart-toggle > .rc-smart-cost { grid-column: 3; grid-row: 1; white-space: nowrap; }
+.rc-root .rc-explained.rc-smart-toggle .rc-info-body { grid-column: 1 / -1; grid-row: 2; }
 .rc-root .rc-explained.rc-first-start { display: grid; gap: 2px 4px; }
 .rc-root .rc-btn.rc-info-btn {
     display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto;
