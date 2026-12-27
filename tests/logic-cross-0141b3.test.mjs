@@ -229,6 +229,32 @@ test('同楼切换候选只补缺失版本，复用成功页且不重复记亲�
  select(2);go(mk('different-chat'));await flush();assert.equal(prompts.length,3,'切聊天绝不追发');
 });
 
+test('有可核对摘要的旧结果不能借给另一个人设，切回仍然可见且不补发',async t=>{
+ const {api,mk,go,persona}=await host(t);const c=mk('old-binding');go(c);
+ api.updateSettings({smartEnabled:true,smartAutoEnabled:true});let calls=0;
+ c.generateRaw=async()=>{calls++;return JSON.stringify({events:[{title:'原人设标记',type:'other',date:DATE}]});};
+ await api.recognizeOnce();delete meta(c).smart[0].binding;
+ const has=()=>api.getState().events.some(e=>e.title==='原人设标记');
+ assert.equal(has(),true);persona('other','另一人');assert.equal(has(),false);
+ persona('alice','小甲');assert.equal(has(),true);assert.equal(calls,1);
+ assert.equal(Object.hasOwn(meta(c).smart[0],'binding'),false);
+});
+
+test('正文和时间相同的不同候选各识别一次；翻回旧页恢复各自结果，不重复判定',async t=>{
+ const {api,mk,go,handlers,flush}=await host(t);
+ const c=mk('matching-pages'),m={mes:'相同正文',is_user:false,swipes:['相同正文','相同正文'],swipe_id:0,send_date:'same'};
+ c.chat.push({mes:'玩家输入',is_user:true},m);go(c);
+ api.updateSettings({smartEnabled:true,smartAutoEnabled:true,weatherEnabled:false});api.updateCycle(cycle('same',0));
+ let calls=0;c.generateRaw=async()=>{calls++;return JSON.stringify({events:[{title:`候选${m.swipe_id}`,type:'other',date:DATE}],intimacy:{happened:true,protection:'no',dream:false}});};
+ await api.recognizeOnce();
+ for(const i of [1,0,1,0]){
+  m.swipe_id=i;handlers.swiped(2);await flush();const state=api.getState();
+  assert.equal(state.smartStatus.kind,'ok');assert.equal(calls,2);
+  assert.deepEqual(state.events.filter(e=>e.title.startsWith('候选')).map(e=>e.title),[`候选${i}`]);
+  assert.equal(meta(c).pregnancyAttempts.length,1);
+ }
+});
+
 test('切页后单次请求失败只本地接手，不重试；占位页、关闭和非当前编辑均不发',async t=>{
  const {api,mk,go,handlers,flush}=await host(t);const c=mk('no-auto-retry');
  const m={mes:'原页',swipes:['原页','我们发生了关系。'],swipe_id:0,is_user:false};

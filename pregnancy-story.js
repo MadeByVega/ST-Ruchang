@@ -1,5 +1,6 @@
 // Read explicit current-story pregnancy facts only; no model requests or writes.
-import { fingerprint, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.42-beta.3';
+import { messagesHashPrefixes, validDate } from './timeline.js?v=0.1.42-beta.4';
+import { messageToken } from './intimacy.js?v=0.1.42-beta.4';
 const NUM={零:0,〇:0,一:1,二:2,两:2,三:3,四:4,五:5,六:6,七:7,八:8,九:9,十:10};
 function number(s) {
     if(/^\d+(?:\.5)?$/.test(s))return Number(s);
@@ -46,8 +47,7 @@ export function detectStoryPregnancy(chat,dates,chatId,persona,names={},blocked=
     for(let i=0;i<chat.length;i++) {
         const m=chat[i];if(!m||m.is_system||typeof m.mes!=='string'||!m.mes.trim())continue;
         const floor=pregnancyStoryFloorKey(chatId,persona,m,i,prefixes.get(i));
-        const token=`${m.is_user?'user':'character'}:${fingerprint(m.send_date || `index:${i}`)}:${fingerprint(m.mes)}`;
-        if(stopped.has(floor)||exactBlocked.has(`${chatId}:${persona}:${token}`))continue;
+        if(stopped.has(floor)||(exactBlocked.size && exactBlocked.has(`${chatId}:${persona}:${messageToken(m,i)}`)))continue;
         const text=clean(m.mes).replace(/\{\{user\}\}/gi,'玩家');
         let context=false,contextUntil=0,position=0;
         const sentences=(text.match(/[^。！？!?；;\n]+[。！？!?；;]?/g)||[]).flatMap(part=>{

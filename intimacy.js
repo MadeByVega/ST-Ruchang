@@ -1,9 +1,21 @@
-import { fingerprint, validDate } from './timeline.js?v=0.1.42-beta.3';
+import { fingerprint, validDate } from './timeline.js?v=0.1.42-beta.4';
 
 // 亲密记录：只记“哪一天、来自哪条消息（发送者+时间+正文的散列）、有没有明确的避孕措施”，不存正文。
 // 剧情记录跟着原消息走：消息被改写、翻页换掉或撤回后就看不到；玩家补记的记录一直有效，删掉才消失。
+// 只弱引用当前消息；每次仍核对会影响 token 的原始字段，无时间时也核对楼层索引。
+const messageTokenCache = new WeakMap();
 export function messageToken(message, index) {
-    return `${message.is_user ? 'user' : 'character'}:${fingerprint(message.send_date || `index:${index}`)}:${fingerprint(message.mes || '')}`;
+    const isUser = message.is_user, sendDate = message.send_date, mes = message.mes;
+    const fallbackIndex = sendDate ? undefined : index;
+    const cached = messageTokenCache.get(message);
+    if (cached && Object.is(cached.isUser, isUser) && Object.is(cached.sendDate, sendDate)
+        && Object.is(cached.mes, mes) && Object.is(cached.fallbackIndex, fallbackIndex)) return cached.token;
+    const token = `${isUser ? 'user' : 'character'}:${fingerprint(sendDate || `index:${index}`)}:${fingerprint(mes || '')}`;
+    // 宿主有时提供可原地修改的 Date 等对象；只缓存能按值核对的输入。
+    if (typeof mes === 'string' && (sendDate == null || typeof sendDate === 'string' || typeof sendDate === 'number')) {
+        messageTokenCache.set(message, { isUser, sendDate, mes, fallbackIndex, token });
+    }
+    return token;
 }
 export function visibleTokens(chat) {
     return new Set((Array.isArray(chat) ? chat : []).flatMap((m, i) => m && !m.is_system && typeof m.mes === 'string' ? [messageToken(m, i)] : []));

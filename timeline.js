@@ -502,14 +502,31 @@ export function parseDate(text, base = null) {
 }
 export function fingerprint(text) { let h=2166136261; for(const c of String(text)) { h^=c.charCodeAt(0); h=Math.imul(h,16777619); } return (h>>>0).toString(36); }
 export function messagesHash(messages) { return fingerprint(JSON.stringify(messages.map(m=>[m.mes,m.is_system,m.send_date]))); }
-// Hash all requested prefixes in one pass while retaining the existing JSON/FNV format.
-export function messagesHashPrefixes(messages, indices) {
+// 仍逐楼核对原始字段和前文。前文或本楼变化才重新序列化；切卡后不强留聊天对象。
+// 普通存档与识别期间的旧楼折叠检查使用不同的中间值，互不替换。
+const prefixSteps=new WeakMap(), foldedSteps=new WeakMap();
+const scalar=value=>value==null||['string','number','boolean'].includes(typeof value);
+export function messagesHashPrefixes(messages, indices, foldBefore = 0) {
     const wanted=new Set(indices.filter(i=>Number.isInteger(i)&&i>=0&&i<=messages.length)), result=new Map();
+    const steps=foldBefore>0?foldedSteps:prefixSteps;
     let h=2166136261;
     const feed=text=>{for(const c of text){h^=c.charCodeAt(0);h=Math.imul(h,16777619);}};
     const record=i=>{if(wanted.has(i)){const end=Math.imul(h^']'.charCodeAt(0),16777619);result.set(i,(end>>>0).toString(36));}};
     feed('[');record(0);
-    for(let i=0;i<messages.length;i++){if(i)feed(',');const m=messages[i];feed(JSON.stringify([m.mes,m.is_system,m.send_date]));record(i+1);}
+    for(let i=0;i<messages.length;i++){
+        if(i)feed(',');
+        const m=messages[i],body=m.mes,date=m.send_date,flag=m.is_system;
+        const system=i<foldBefore&&(!flag||m.extra?.bbs_hidden===true)?false:flag;
+        const hit=steps.get(m);
+        if(hit&&hit.before===h&&hit.body===body&&hit.system===system&&hit.date===date){
+            h=hit.after;
+        } else {
+            const before=h;
+            feed(JSON.stringify([body,system,date]));
+            if(typeof m==='object'&&typeof body==='string'&&scalar(date)&&scalar(system))steps.set(m,{before,after:h,body,system,date});
+        }
+        record(i+1);
+    }
     return result;
 }
 const eventPatterns = [ ['first_meet','初见',/初次见面|第一次见面|初遇|first met|met for the first time/i], ['first_date','第一次约会',/第一次约会|首次约会|first date/i], ['relationship','开始交往',/开始交往|正式交往|确定关系|成为恋人|became a couple|started dating/i] ];
