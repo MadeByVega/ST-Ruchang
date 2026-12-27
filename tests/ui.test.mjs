@@ -164,11 +164,16 @@ function typeYmd(root, label, y, m, d) {
 const nativeDate = root => root.findAll(n => n.tagName === 'INPUT' && ['date', 'month', 'datetime-local'].includes(n.attributes.type));
 const nativeSelect = root => root.findAll(n => n.tagName === 'SELECT');
 const monthGrids = root => root.findAll(n => n.attributes.role === 'grid');
-// 怀孕卡两个互斥一行折叠（亲密与判定 / 已经怀孕？）：按左边标题找折叠行
+// 怀孕卡只有“亲密与判定”是一行折叠；已有孕情登记是安静文字入口。
 const pregFold = (root, label) => root.findAll(n => n.tagName === 'DETAILS' && hasCls(n, 'rc-preg-tell')
     && n.findAll(x => hasCls(x, 'rc-tell-k')).some(x => x.textContent === label))[0];
-// 点开某个折叠行（原生 toggle），随后按需要重取 overlay
 function expandPreg(doc, label) {
+    if (label === '已经怀孕？') {
+        const entry = byText(overlays(doc)[0], '已经怀孕？直接登记');
+        assert.ok(entry, 'preg registration link');
+        entry.dispatch('click');
+        return overlays(doc)[0];
+    }
     const d = pregFold(overlays(doc)[0], label);
     assert.ok(d, 'preg fold: ' + label);
     d.open = true; d.dispatch('toggle');
@@ -611,18 +616,19 @@ test('0.1.41 pregnancy test (god view): no question and no 记下孕期; no reco
     await tick();
     assert.deepEqual(asked[0], [], 'a tap only reads; no options');
     assert.equal(result().textContent, '暂无亲密记录');
-    assert.match(when().textContent, /月历上点日期补记/);
+    assert.equal(when().textContent, '近 12 周没有记录。');
+    assert.ok(byText(ov(), '去月历补记'), 'no record offers an explicit calendar entry');
     assert.equal(god(), undefined, 'no extra god-view sentence');
     assert.doesNotMatch(ov().textContent, /上帝视角|角色不知道/);
     assert.equal(strip(), undefined, 'no strip without a record');
     for (const t of ['还没有', '有过', '记下孕期', '先不记']) assert.equal(byText(ov(), t), undefined, 'no question and nothing to keep: ' + t);
-    // 判过、没怀上：一条线，写明最近一次和剧情里测得准的日子
+    // 判过、没怀上：一条线，写明截至哪天判定，并保留剧情里测得准的日子
     reply = () => ({ eligible: true, conceived: false, reason: 'negative', line: 'none', lastDate: '2025-03-08', testableDate: '2025-03-18' });
     tapPregTest(doc);
     await tick();
     assert.equal(result().textContent, '一条线');
     assert.equal(meaning().textContent, '未怀孕');
-    assert.equal(when().textContent, '最近一次 3月8日，3月18日 起结果可靠。');
+    assert.equal(when().textContent, '截至 3月8日 判定未怀孕；3月18日 起结果可靠。');
     assert.equal(strip().attributes['data-line'], 'none');
     assert.ok(hasCls(strip().parentNode, 'rc-anim'), 'lines appear slowly the first time');
     await new Promise(r => setTimeout(r, 450));
@@ -639,21 +645,81 @@ test('0.1.41 pregnancy test (god view): no question and no 记下孕期; no reco
     tapPregTest(doc);
     await tick();
     assert.equal(result().textContent, '已怀孕，暂测不出');
-    assert.equal(when().textContent, '3月16日 起可测出浅两条线，3月20日 起两条线。');
+    assert.equal(when().textContent, '受孕日 3月6日；3月16日 起可测出浅两条线，3月20日 起两条线。');
     assert.equal(strip(), undefined, 'no strip before the story can read it');
     // 淡淡两条线
     reply = () => ({ eligible: true, conceived: true, reason: 'conceived', line: 'faint', conceivedDate: '2025-02-27', testableDate: '2025-03-09', clearDate: '2025-03-13' });
     tapPregTest(doc);
     await tick();
     assert.equal(result().textContent, '浅两条线');
-    assert.equal(meaning().textContent, '可能怀孕，过几天再测更清楚');
-    assert.equal(when().textContent, '3月13日 起显示两条线。');
+    assert.equal(meaning().textContent, '已怀孕');
+    assert.equal(when().textContent, '受孕日 2月27日；3月9日 起可测出浅两条线，3月13日 起两条线。');
+    // 两条线同样明确写受孕日和两档可测日期，不把已确定结果写成“可能”
+    reply = () => ({ eligible: true, conceived: true, reason: 'conceived', line: 'clear', conceivedDate: '2025-02-24', testableDate: '2025-03-06', clearDate: '2025-03-10' });
+    tapPregTest(doc);
+    await tick();
+    assert.equal(result().textContent, '两条线');
+    assert.equal(meaning().textContent, '已怀孕');
+    assert.equal(when().textContent, '受孕日 2月24日；3月6日 起可测出浅两条线，3月10日 起两条线。');
+    // 宿主没给受孕日时不倒推，只显示它确实给出的可测日期
+    reply = () => ({ eligible: true, conceived: true, reason: 'conceived', line: 'clear', testableDate: '2025-03-06', clearDate: '2025-03-10' });
+    tapPregTest(doc);
+    await tick();
+    assert.equal(when().textContent, '3月6日 起可测出浅两条线，3月10日 起两条线。');
+    assert.doesNotMatch(when().textContent, /受孕日/);
     assert.equal(api.calls.filter(c => c[0] === 'updateCycle').length, 0, 'reading writes nothing');
     // 旧宿主的“太早”照旧能读
     reply = () => ({ eligible: false, conceived: false, reason: 'too-early', testableDate: '2025-03-14' });
     tapPregTest(doc);
     await tick();
     assert.equal(result().textContent, '太早了，再过4天能测（3月14日）');
+    ui.destroy();
+});
+
+test('pregnancy result dates only link to a visible current-profile judgement and locate it directly', async () => {
+    const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; s.cycle.pregnancy = { enabled: true, probability: 0.2, conceivedDate: null }; });
+    let details = { status: 'record-off', days: [] };
+    api.pregnancyDetails = () => details;
+    api.tryPregnancy = async () => ({ eligible: true, conceived: true, reason: 'conceived', line: 'faint', conceivedDate: '2025-03-06', testableDate: '2025-03-16', clearDate: '2025-03-20' });
+    ui.open('cycle');
+    tapPregTest(doc); await tick();
+    const ov = () => overlays(doc)[0];
+    const when = () => ov().findAll(n => hasCls(n, 'rc-preg-when'))[0];
+    assert.equal(when().textContent, '受孕日 3月6日；3月16日 起可测出浅两条线，3月20日 起两条线。', 'nested date content renders as text, never as an object string');
+    assert.equal(byAria(when(), '查看3月6日的判定'), undefined, 'record off: pure text, no false entry');
+    details = { status: 'ok', days: [{ date: '2025-03-05', sources: ['story'], judged: true }] };
+    ui.refresh();
+    assert.equal(byAria(when(), '查看3月6日的判定'), undefined, 'no matching visible day: pure text');
+    details = { status: 'ok', days: [{ date: '2025-03-06', sources: ['story'], judged: true, probability: 0.2, phase: 'ovulation', protection: 'switch-off' }] };
+    ui.refresh();
+    const dateLink = byAria(when(), '查看3月6日的判定');
+    assert.ok(dateLink, 'matching current-profile day is linked');
+    const storyBefore = api.raw.storyDate;
+    dateLink.dispatch('click');
+    assert.equal(ov().querySelector('rc-sheet').getAttribute('data-tab'), 'cycle', 'goes straight to the judgement list, not calendar first');
+    const row = ov().findAll(n => n.attributes['data-preg-date'] === '2025-03-06')[0];
+    assert.ok(row && hasCls(row, 'rc-cur'), 'the exact day is located');
+    assert.equal(api.raw.storyDate, storyBefore, 'navigation does not change story day');
+    assert.ok(!api.calls.some(c => ['updateCycle', 'updateSettings', 'addIntimacy'].includes(c[0])), 'navigation neither writes nor supplements a record');
+    ui.destroy();
+});
+
+test('no-record pregnancy result only offers calendar supplement while recording is available, and never auto-writes', async () => {
+    const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; s.cycle.pregnancy = { enabled: true, probability: 0.2, conceivedDate: null }; });
+    let details = { status: 'record-off', days: [] };
+    api.pregnancyDetails = () => details;
+    api.tryPregnancy = async () => ({ eligible: true, conceived: false, reason: 'no-record', line: null });
+    ui.open('cycle'); tapPregTest(doc); await tick();
+    const ov = () => overlays(doc)[0];
+    assert.equal(byText(ov(), '去月历补记'), undefined, 'recording off has no unusable supplement entry');
+    details = { status: 'no-record', days: [] }; ui.refresh();
+    const entry = byText(ov(), '去月历补记');
+    assert.ok(entry, 'empty but available recording offers the calendar entry');
+    const storyBefore = api.raw.storyDate;
+    entry.dispatch('click');
+    assert.equal(ov().querySelector('rc-sheet').getAttribute('data-tab'), 'calendar');
+    assert.equal(api.raw.storyDate, storyBefore);
+    assert.ok(!api.calls.some(c => c[0] === 'addIntimacy'), 'jumping never creates a record');
     ui.destroy();
 });
 
@@ -2113,12 +2179,12 @@ test('current profile: weather merges people at the same place with the same wea
     t2.ui.destroy();
 });
 
-test('ui.js imports cycle.js, smart.js and weather-context.js with the 0.1.41-beta.13 cache key', async () => {
+test('ui.js imports cycle.js, smart.js and weather-context.js with the 0.1.41-beta.14 cache key', async () => {
     const { readFile } = await import('node:fs/promises');
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
-    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.41-beta\.13'/);
-    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.41-beta\.13'/);
-    assert.match(src, /from '\.\/smart\.js\?v=0\.1\.41-beta\.13'/);
+    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.41-beta\.14'/);
+    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.41-beta\.14'/);
+    assert.match(src, /from '\.\/smart\.js\?v=0\.1\.41-beta\.14'/);
     assert.doesNotMatch(src, /\?v=0\.1\.(?:[6-9]|1[0123456])'/);
 });
 
@@ -3926,6 +3992,17 @@ test('same region with different places shares one outdoor weather and keeps eac
     ui.destroy();
 });
 
+test('天候并列读数：不同温度取整撞值才保留小数，真实同温、单项和普通情况仍取整', async () => {
+    const { barWeather, skyTempText, regionSky } = await import('../ui.js');
+    const r = { id: 'region:scene', weather: '雨', temperature: 20.9, indoorTemperature: 21 };
+    const show = (patch = {}, settings = {}) => barWeather({ regions: [{ ...r, ...patch }] }, settings)[0].text.replace(/\s+/g, ' ');
+    assert.equal(show(), '雨 · 室内 21° 室外 20.9°');
+    assert.equal(skyTempText(regionSky(r)).replace(/\s+/g, ' '), '雨 室内 21° 室外 20.9°');
+    assert.equal(show({ temperature: 21 }), '雨 · 室内 21° 室外 21°');
+    assert.equal(show({ temperature: 18.6 }), '雨 · 室内 21° 室外 19°');
+    assert.equal(show({}, { weatherIndoor: false }), '雨 · 室外 21°');
+});
+
 // ---------- 0.1.12：按场景合并天候、锁定一眼可见、取整温度、设置基础直达 ----------
 test('0.1.12 scene weather: a person with no place but the same weather joins the scene for display only; editor keeps own values', async () => {
     const people = [
@@ -4549,7 +4626,7 @@ test('0.1.13: an already-pregnant start registers weeks+days on story today; arc
     assert.deepEqual(api.calls.at(-1), ['endPregnancy', 'cancel']);
     ov = overlays(doc)[0];
     assert.equal(sumOf(doc), undefined, 'archive gone');
-    assert.ok(pregPeek(ov) && pregFold(ov, '已经怀孕？'), 'back to the normal pregnancy card');
+    assert.ok(pregPeek(ov) && byText(ov, '已经怀孕？直接登记'), 'back to the normal pregnancy card');
     ui.destroy();
 });
 
@@ -4941,16 +5018,15 @@ test('0.1.13 discovery: one editable line for the chosen way, clear restores def
     const ov = () => overlays(doc)[0];
     const tune = () => ov().findAll(n => hasCls(n, 'rc-preg-tune'))[0];
     const boxes = () => ov().findAll(n => n.attributes['data-discovery']);
-    // 未怀孕：当日概率、验孕棒一行与两个互斥折叠（亲密与判定/已经怀孕？）常显；谁先发现、概率、孕期意外收在“细调”下
-    assert.ok(pregPeek(ov()) && pregFold(ov(), '已经怀孕？'), 'test is one open row, register is a folded row');
+    // 未怀孕：先验孕、后亲密与判定；已有孕情登记降成文字链接，低频设置直接以分隔线起组
+    assert.ok(pregPeek(ov()) && byText(ov(), '已经怀孕？直接登记'), 'test is one open row, register is a quiet link');
+    assert.equal(pregFold(ov(), '已经怀孕？'), undefined, 'registration is no longer a folded row');
     const tryRow = ov().findAll(n => hasCls(n, 'rc-preg-try'))[0];
     assert.equal(byText(tryRow, '测一下').textContent, '测一下', 'the test action sits in the 验孕棒 row');
-    const fine = ov().findAll(n => hasCls(n, 'rc-preg-fine-head'))[0];
-    assert.equal(fine?.textContent, '细调', 'less used settings sit under one small heading');
-    const sibs = fine.parentNode.children;
-    assert.ok(hasCls(sibs[sibs.indexOf(fine) + 1], 'rc-preg-folds'), 'heading right above them');
+    assert.equal(ov().findAll(n => hasCls(n, 'rc-preg-fine-head')).length, 0, '细调 heading removed');
+    const folds = ov().findAll(n => hasCls(n, 'rc-preg-folds'))[0];
+    assert.ok(folds && folds.parentNode.children.indexOf(folds) > folds.parentNode.children.indexOf(ov().findAll(n => hasCls(n, 'rc-preg-reg-wrap'))[0]), 'settings follow the registration link');
     assert.ok(byAria(tryRow, '说明：验孕棒怎么算'), 'its rules ⓘ sits next to the test');
-    assert.equal(pregFold(ov(), '已经怀孕？').findAll(n => hasCls(n, 'rc-tell-v'))[0].textContent, '直接登记', 'registering is its own folded row');
     assert.ok(!ov().findAll(n => hasCls(n, 'rc-preg-now'))[0].closest('rc-fold'), 'current chance outside');
     assert.equal(tune().attributes.open, undefined, 'collapsed by default');
     assert.match(tune().findAll(n => n.tagName === 'SUMMARY')[0].textContent, /^概率(按阶段|固定)$/);
@@ -4962,10 +5038,10 @@ test('0.1.13 discovery: one editable line for the chosen way, clear restores def
     assert.deepEqual(api.calls.at(-1), ['updateCycle', { discovery: 'partner' }]);
     assert.equal(byText(byAria(ov(), '谁先发现'), '角色').getAttribute('aria-checked'), 'true', 'current way shown');
     assert.ok(boxes()[0].closest('rc-fold') === byAria(ov(), '谁先发现').closest('rc-fold'), 'its line sits with the choice');
-    // 已经怀孕的登记表单：展开折叠行后直接出现，不再套一层入口
+    // 已经怀孕的登记表单：点安静文字入口后直接出现，不再套第二层入口
     expandPreg(doc, '已经怀孕？');
     const reg = ov().findAll(n => hasCls(n, 'rc-preg-reg'))[0];
-    assert.ok(reg && !reg.closest('rc-preg-try'), 'form appears inside its folded row');
+    assert.ok(reg && !reg.closest('rc-preg-try') && !reg.closest('rc-fold'), 'form appears directly under the text link');
     assert.ok(byText(reg, '取消'), 'registration form ready, no second entry');
     byText(reg, '取消').dispatch('click');
     assert.equal(boxes().length, 1, 'only one line');
@@ -7555,7 +7631,7 @@ test('0.1.27 an opening without a written day reads like the story: no 推算 or
 
 test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newest first, plain words only', async () => {
     const { CHANGELOG } = await import('../ui.js');
-    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.41-beta.13', '0.1.41-beta.12', '0.1.41-beta.11', '0.1.41-beta.10', '0.1.41-beta.9', '0.1.41-beta.8', '0.1.41-beta.7', '0.1.41-beta.6', '0.1.41-beta.5', '0.1.41-beta.4', '0.1.41-beta.3', '0.1.41-beta.2', '0.1.41-beta.1', '0.1.40', '0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
+    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.41-beta.14', '0.1.41-beta.13', '0.1.41-beta.12', '0.1.41-beta.11', '0.1.41-beta.10', '0.1.41-beta.9', '0.1.41-beta.8', '0.1.41-beta.7', '0.1.41-beta.6', '0.1.41-beta.5', '0.1.41-beta.4', '0.1.41-beta.3', '0.1.41-beta.2', '0.1.41-beta.1', '0.1.40', '0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
     const all = CHANGELOG.flatMap(x => x[1]).join('');
     // 不含私人信息或技术细节：路径、邮箱、网址、账号句柄、模型名
     assert.doesNotMatch(all, /[A-Za-z]:[\\/]|\/(?:home|Users)\/|@[\w-]+\.\w|https?:\/\/|\bwww\.|@\w{2,}|模型|Claude|GPT|聊天记录/);
@@ -7576,7 +7652,10 @@ test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newe
     assert.equal(ov.findAll(n => hasCls(n, 'rc-title'))[0].textContent, '潮汐月信', 'plugin title has no version');
     fold.open = true; fold.dispatch('toggle');
     ov = overlays(t.doc)[0];
-    const [newLog, latestLog, currentLog, sceneLog, previousLog, ...logs] = ov.findAll(n => hasCls(n, 'rc-log'));
+    const [thisLog, newLog, latestLog, currentLog, sceneLog, previousLog, ...logs] = ov.findAll(n => hasCls(n, 'rc-log'));
+    assert.equal(thisLog.attributes['data-version'], '0.1.41-beta.14');
+    assert.match(thisLog.textContent, /受孕日/);
+    assert.match(thisLog.textContent, /秋雨/);
     assert.equal(newLog.attributes['data-version'], '0.1.41-beta.13');
     assert.match(newLog.textContent, /20000 字符/);
     assert.match(newLog.textContent, /诊断摘要/);
@@ -8278,12 +8357,14 @@ test('irregular calendar marks follow each real varying cycle for period starts 
     ui.destroy();
 });
 
-test('0.1.41-beta.3 copy: 孕期意外 says 流产; the protection hint gives the share of the original chance; the words box names intimacy and says blank is fine', () => {
+test('0.1.41-beta.3 copy: 孕期意外 says 流产; one protection info gives the original share and priority; the words box names intimacy', () => {
     const { doc, ui } = setup(s => { s.settings.onboardingDone = true; s.intimacy = { enabled: true, dream: false, cardAvailable: true, days: {} }; s.cycle.pregnancy = { enabled: true, mode: 'fixed', probability: 0.2, conceivedDate: null }; });
     ui.open('cycle');
     const ov = overlays(doc)[0];
     assert.match(ov.textContent, /孕期意外（流产）/);
-    assert.match(ov.textContent, /未写明措施的那次按原概率的 10% 计算；剧情明写的以剧情为准/);
+    const info = byAria(ov, '说明：默认避孕措施').parentNode.findAll(n => hasCls(n, 'rc-info-body'))[0];
+    assert.equal(info.hidden, true);
+    assert.match(info.textContent, /剧情没写明措施的亲密按原概率的 10% 计算.*剧情写明有无措施时，以剧情为准/);
     assert.doesNotMatch(ov.textContent, /概率只剩/);
     ui.open('settings');
     const adv = openAdvanced(doc);
@@ -8386,7 +8467,7 @@ test('0.1.41-beta.3 folded rows name what they tell; 周期阶段与反应; the 
 });
 
 // ---------- 0.1.41-beta.4（工单）：查看判定、智能识别状态、读取范围、测试连接 ----------
-test('亲密与判定 / 已经怀孕？ 两个折叠互斥，验孕棒一行直接点；查看判定列出近12周判定，不含结果与随机数', async () => {
+test('验孕棒一行直接点，亲密与判定可展开，登记文字入口互斥；查看判定不含结果与随机数', async () => {
     const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; s.cycle.pregnancy = { enabled: true, probability: 0.2, conceivedDate: null }; });
     api.registerPregnancy = async () => {};
     api.pregnancyDetails = () => { api.calls.push(['pregnancyDetails']); return { status: 'ok', days: [
@@ -8419,10 +8500,11 @@ test('亲密与判定 / 已经怀孕？ 两个折叠互斥，验孕棒一行直�
     howBtn.dispatch('click');
     assert.equal(ov().findAll(n => hasCls(n, 'rc-preg-rules'))[0].hidden, true, 'tap again hides');
     assert.ok('open' in pregFold(ov(), '亲密与判定').attributes, 'the rules ⓘ does not close 亲密与判定');
-    // 互斥：打开已经怀孕？会收起亲密与判定
+    // 登记文字链接：点开表单时收起亲密与判定；登记本身不再伪装成折叠项
     expandPreg(doc, '已经怀孕？');
-    assert.ok('open' in pregFold(ov(), '已经怀孕？').attributes);
-    assert.ok(!('open' in pregFold(ov(), '亲密与判定').attributes), 'opening 已经怀孕？ closes 亲密与判定');
+    assert.equal(pregFold(ov(), '已经怀孕？'), undefined);
+    assert.ok(ov().findAll(n => hasCls(n, 'rc-preg-reg'))[0], 'registration form opens in place');
+    assert.ok(!('open' in pregFold(ov(), '亲密与判定').attributes), 'opening registration closes 亲密与判定');
     assert.equal(ov().findAll(n => hasCls(n, 'rc-preg-judge')).length, 0);
     // 状态：没识别到 + 智能识别失败；记录亲密关着
     api.pregnancyDetails = () => ({ status: 'no-record', days: [] });
@@ -8476,7 +8558,7 @@ test('最近识别竖着列最近十轮，最新一轮在上并展开；点楼�
     assert.equal(api.calls.length, 0); ui.destroy();
 });
 
-test('识别参数统一用新默认，三项用白话直接说明，草稿只在显式保存时提交，只留恢复默认和保存', async () => {
+test('识别参数统一用新默认，三项长说明共用一个 ⓘ，草稿只在显式保存时提交', async () => {
     const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; s.settings.smartEnabled = true; s.settings.smartAutoEnabled = true; });
     ui.open('settings');
     const panel = () => overlays(doc)[0].findAll(n => n.attributes['data-tell'] === 'smart-limits')[0];
@@ -8487,15 +8569,18 @@ test('识别参数统一用新默认，三项用白话直接说明，草稿只�
     assert.equal(panel().children[0].textContent, '识别参数正文 20000 字 · 输出 2048 Token · 180 秒');
     assert.equal(api.calls.length, 0, '查看不写设置');
     panel().open = true; panel().dispatch('toggle');
-    // 说明直接写出，不藏进 ⓘ；没有旧版提示和“改用新默认”
-    const help = panel().findAll(n => hasCls(n, 'rc-smart-limit-help'))[0];
-    assert.ok(help, 'plain explanation shown');
-    assert.match(help.textContent, /正文上限：每次最多读多少字的本轮剧情.*费用/);
-    assert.match(help.textContent, /输出上限：识别结果最多能写多长，不影响角色回复/);
-    assert.match(help.textContent, /超时：.*本地识别接手/);
-    assert.equal(byAria(panel(), '说明：识别参数'), undefined);
+    // 三项长说明统一藏进一个小 ⓘ；实际值仍在摘要和输入框，说明保留外发、费用与默认值
+    assert.equal(panel().findAll(n => hasCls(n, 'rc-smart-limit-help')).length, 0);
+    const info = byAria(panel(), '说明：识别参数');
+    assert.ok(info, 'one shared info button');
+    const help = info.parentNode.findAll(n => hasCls(n, 'rc-info-body'))[0];
+    assert.equal(help.hidden, true);
+    assert.match(help.textContent, /发给所选连接.*超长时只保留后段.*输入费用/);
+    assert.match(help.textContent, /输出上限只限制识别结果.*不影响角色回复/);
+    assert.match(help.textContent, /超时后.*本地识别接手/);
+    assert.match(help.textContent, /默认值：正文 20000 字符、输出 2048 Token、超时 180 秒/);
     assert.doesNotMatch(panel().textContent, /旧版|沿用|改用新默认|每轮正文、输出与超时/);
-    assert.deepEqual(panel().findAll(n => n.tagName === 'BUTTON').map(n => n.textContent), ['恢复默认', '保存']);
+    assert.deepEqual(panel().findAll(n => n.tagName === 'BUTTON').map(n => n.textContent), ['ⓘ', '恢复默认', '保存']);
     assert.deepEqual(values(), ['20000', '2048', '180']);
     const current = panel();
     type(0, '1234567890123456'); type(1, String(Number.MAX_SAFE_INTEGER)); type(2, '2147483');
@@ -8689,7 +8774,7 @@ test('共享 ⓘ：24px 热区、14px 图形，aria-label 说明、aria-expanded
     ui.open('cycle');
     const ov = overlays(doc)[0];
     const btn = byAria(ov, '说明：验孕棒怎么算');
-    const protection = byAria(ov, '说明：避孕措施');
+    const protection = byAria(ov, '说明：默认避孕措施');
     assert.ok(btn && protection && hasCls(btn, 'rc-info-btn'), 'shared ⓘ buttons');
     assert.equal(btn.attributes['aria-label'], '说明：验孕棒怎么算', 'aria-label names it');
     assert.equal(btn.attributes['aria-expanded'], 'false', 'collapsed by default');
@@ -8718,6 +8803,9 @@ test('共享 ⓘ：24px 热区、14px 图形，aria-label 说明、aria-expanded
     for (const p of [/width:\s*14px/, /height:\s*14px/, /font-size:\s*14px/]) assert.match(ico, p, '14px glyph: ' + p);
     // 窄屏不裁切：怀孕折叠的值允许换行
     assert.match(/\.rc-root \.rc-preg-tell > summary\.rc-tell-sum > \.rc-tell-v\s*\{([^}]*)\}/.exec(css)?.[1] || '', /white-space:\s*normal/);
+    // 有内部虚线分隔的列表子项拉直；普通 rc-fold 外框仍保留 12px 圆角
+    assert.match(css, /\.rc-root \.rc-wx-settings > \.rc-tell-fold,[\s\S]*\.rc-root \.rc-preg-tells > \.rc-tell-fold,[\s\S]*\.rc-root \.rc-preg-folds > \.rc-tell-fold\s*\{\s*border-radius:\s*0/);
+    assert.match(/\.rc-fold\s*\{([^}]*)\}/.exec(css)?.[1] || '', /border-radius:\s*12px/);
     ui.destroy();
 });
 
@@ -8768,6 +8856,40 @@ test('月历爱心日：点开复用 pregnancyDetails 显示来源/阶段/措施
     assert.equal(api.raw.storyDate, before, 'story date unchanged');
 });
 
+test('real conceivedDate pregnancy archive and calendar both locate the existing judgement; hidden details stay plain text', () => {
+    const { doc, api, ui } = setup(s => {
+        s.settings.onboardingDone = true;
+        s.cycle.pregnancy = { enabled: true, probability: 0.2, conceivedDate: '2025-03-05' };
+        s.intimacy = { enabled: true, days: { '2025-03-05': { source: 'story' } } };
+    });
+    let details = { status: 'ok', days: [
+        { date: '2025-03-05', sources: ['story'], judged: true, probability: 0.2, phase: 'ovulation', protection: 'switch-off' },
+    ] };
+    api.pregnancyDetails = () => details;
+    const ov = () => overlays(doc)[0];
+    const storyBefore = api.raw.storyDate;
+    ui.open('cycle');
+    const conceived = byAria(ov(), '查看3月5日的判定');
+    assert.ok(conceived && conceived.closest('rc-preg-on'), 'stored conception day is linked from the real pregnancy archive');
+    conceived.dispatch('click');
+    let panel = ov().findAll(n => hasCls(n, 'rc-preg-judge'))[0];
+    let row = panel?.findAll(n => n.attributes['data-preg-date'] === '2025-03-05')[0];
+    assert.ok(row && hasCls(row, 'rc-cur'), 'archive link reuses the visible judgement list and locates the day');
+    ui.open('calendar');
+    ov().findAll(n => n.attributes['aria-label'] === '2025-03-05')[0].dispatch('click');
+    const day = ov().findAll(n => hasCls(n, 'rc-preg-day'))[0];
+    byText(day, '查看判定').dispatch('click');
+    panel = ov().findAll(n => hasCls(n, 'rc-preg-judge'))[0];
+    row = panel?.findAll(n => n.attributes['data-preg-date'] === '2025-03-05')[0];
+    assert.ok(row && hasCls(row, 'rc-cur'), 'calendar jump has a target even after the profile is already pregnant');
+    assert.equal(api.raw.storyDate, storyBefore);
+    assert.ok(!api.calls.some(c => ['updateCycle', 'updateSettings', 'addIntimacy', 'tryPregnancy'].includes(c[0])), 'all archive navigation is read-only and does not test again');
+    details = { status: 'record-off', days: [] }; ui.refresh();
+    assert.equal(byAria(ov(), '查看3月5日的判定'), undefined, 'record-off archive keeps the conception date as plain text');
+    assert.equal(ov().findAll(n => hasCls(n, 'rc-preg-judge')).length, 0, 'no hidden or stale target');
+    ui.destroy();
+});
+
 test('静态原理、示例和范围说明统一收进 ⓘ；周期、天气、特殊场景与设置均有覆盖', () => {
     const { doc, api, ui } = setup(s => {
         s.settings.onboardingDone = true; s.settings.smartEnabled = true; s.settings.smartAutoEnabled = true;
@@ -8788,7 +8910,7 @@ test('静态原理、示例和范围说明统一收进 ⓘ；周期、天气、�
     // 周期模式的区别直接写在选项下面，不藏进 ⓘ
     assert.equal(byAria(ov, '说明：周期模式'), undefined);
     assert.match(ov.findAll(n => hasCls(n, 'rc-mode-note'))[0].textContent, /只记录玩家的常规周期/);
-    assert.equal(bodyOf(ov, '避孕措施')[1].textContent, '戴套、体外射精都算。');
+    assert.match(bodyOf(ov, '默认避孕措施')[1].textContent, /戴套、体外射精都算.*按原概率的 10%.*剧情.*为准/);
 
     ui.open('calendar'); ov = overlays(doc)[0];
     assert.match(bodyOf(ov, '生日来源')[1].textContent, /每年标在月历上/);
@@ -8806,25 +8928,27 @@ test('静态原理、示例和范围说明统一收进 ⓘ；周期、天气、�
     assert.equal(firstBody.hidden, false);
     first.dispatch('click');
     assert.equal(firstBody.hidden, true, 'tap again closes');
-    // 识别参数的三项说明直接显示，不用 ⓘ
-    assert.equal(byAria(ov, '说明：识别参数'), undefined);
+    // 识别参数三项长说明共用一个 ⓘ
+    const [limitInfo, limitBody] = bodyOf(ov, '识别参数');
+    assert.ok(limitInfo && limitBody.hidden === true);
+    assert.match(limitBody.textContent, /发给所选连接.*输入费用.*默认值：正文 20000 字符、输出 2048 Token、超时 180 秒/);
     assert.equal(api.calls.length, 0, 'reading explanations never writes settings');
     ui.destroy();
 });
 
-test('重要提示保持可见：措施比例、每轮发送、费用外发与智能识别失败不被 ⓘ 收起', async () => {
+test('重要实值保持可见，措施长解释统一收进一个 ⓘ；发送、费用与失败状态仍准确', async () => {
     const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; s.settings.smartEnabled = true; s.settings.smartAutoEnabled = true;
         s.cycle.pregnancy = { enabled: true, probability: 0.2, conceivedDate: null }; s.smartStatus = { kind: 'failed', reason: 'timeout' }; });
     ui.open('cycle');
     const ov = () => overlays(doc)[0];
-    // 实际措施比例与剧情优先常显；具体例子收进 ⓘ
+    // 当前实际概率直显；措施例子、比例与剧情优先规则统一收进同一个 ⓘ
     const protection = ov().findAll(n => hasCls(n, 'rc-protection'))[0];
-    const protHint = protection.findAll(n => hasCls(n, 'rc-protection-live'))[0];
-    assert.ok(protHint && protHint.hidden !== true, 'measure ratio stays visible');
-    assert.match(protHint.textContent, /按原概率的 10% 计算；剧情明写的以剧情为准/);
-    const examples = byAria(protection, '说明：避孕措施').parentNode.findAll(n => hasCls(n, 'rc-info-body'))[0];
-    assert.equal(examples.hidden, true, 'examples start folded');
-    assert.equal(examples.textContent, '戴套、体外射精都算。');
+    assert.match(ov().findAll(n => hasCls(n, 'rc-preg-now'))[0].textContent, /当前概率 20%/);
+    assert.equal(protection.findAll(n => hasCls(n, 'rc-protection-live')).length, 0, 'no permanent long grey explanation');
+    assert.ok(labelInput(protection, '未写明时，默认采取避孕措施'));
+    const examples = byAria(protection, '说明：默认避孕措施').parentNode.findAll(n => hasCls(n, 'rc-info-body'))[0];
+    assert.equal(examples.hidden, true, 'the one long explanation starts folded');
+    assert.match(examples.textContent, /戴套、体外射精都算.*原概率的 10%.*关闭时按原概率.*剧情写明.*为准/);
     // 每轮发送：告诉角色的可见提示
     assert.match(ov().textContent, /这段话每轮都会发给角色/);
     ui.open('settings');

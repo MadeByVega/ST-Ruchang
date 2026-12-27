@@ -297,9 +297,10 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 .rc-smart-recent { margin-top: 2px; background: none; }
 .rc-root .rc-smart-recent > summary { padding: 5px 0; font-weight: 500; }
 .rc-smart-recent-body { display: flex; flex-direction: column; gap: 4px; padding: 2px 0 0; }
-/* beta.13：识别参数直接用白话说明三项；最近识别竖着列十轮，最新一轮在最上面并展开 */
-.rc-smart-limit-help { display: flex; flex-direction: column; gap: 2px; margin-bottom: 4px; }
-.rc-smart-limit-help .rc-hint { line-height: 1.4; overflow-wrap: anywhere; }
+/* 识别参数的三项长说明收进同一个 ⓘ；最近识别竖着列十轮，最新一轮在最上面并展开 */
+.rc-smart-limit-info { display: grid; grid-template-columns: minmax(0, 1fr) 24px; min-width: 0; }
+.rc-smart-limit-info .rc-info-btn { grid-column: 2; justify-self: end; }
+.rc-smart-limit-info .rc-info-body { grid-column: 1 / -1; line-height: 1.4; overflow-wrap: anywhere; }
 .rc-smart-rounds { display: flex; flex-direction: column; }
 .rc-smart-round + .rc-smart-round { border-top: 1px dashed var(--rc-line); }
 .rc-root .rc-btn.rc-smart-round-head {
@@ -717,10 +718,10 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 
 .rc-preg-rule-k { color: var(--rc-accent); white-space: nowrap; }
 .rc-preg-rule-v { min-width: 0; overflow-wrap: anywhere; }
-/* 不常改的各收成一行，彼此用虚线隔开 */
+/* 不常改的各收成一行，彼此用虚线隔开；上方直接用直分隔，不再另放“细调”标题 */
 .rc-preg-folds { display: flex; flex-direction: column; border-top: 1px solid var(--rc-line); padding-top: 2px; }
 .rc-preg-folds > .rc-tell-fold + .rc-tell-fold { border-top: 1px dashed var(--rc-line); }
-/* beta.13：验孕棒一行直接点；细调压低一级，标题淡、行字小，和上面的常用项分开 */
+/* 验孕棒一行直接点 */
 .rc-preg-peek { display: flex; flex-direction: column; gap: 6px; padding: 6px 0 4px; border-top: 1px solid var(--rc-line); min-width: 0; }
 .rc-preg-peek .rc-preg-try { gap: 6px; row-gap: 4px; }
 .rc-root .rc-preg-peek .rc-preg-try > .rc-btn { flex: 0 0 auto; padding-inline: 14px; }
@@ -729,8 +730,9 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 .rc-root .rc-hint.rc-preg-peek-note { display: inline; flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rc-preg-peek .rc-preg-out { padding: 6px 10px; border-radius: 10px; background: var(--rc-soft); }
 .rc-root .rc-preg-peek + .rc-preg-tells { margin-top: 0; }
-.rc-root .rc-sub.rc-preg-fine-head { margin-top: 10px; margin-bottom: 0; font-size: 0.8em; letter-spacing: 0.08em; }
-.rc-root .rc-preg-fine-head + .rc-preg-folds { border-top: 0; padding-top: 0; }
+.rc-preg-reg-wrap { border-top: 1px dashed var(--rc-line); padding: 2px 0; }
+.rc-root .rc-btn.rc-preg-reg-link { min-height: 32px; padding: 3px 2px; font-size: 0.9em; }
+.rc-root .rc-btn.rc-preg-out-date, .rc-root .rc-btn.rc-preg-conceived-link { min-height: 0; padding: 0 2px; }
 .rc-root .rc-preg-folds > .rc-tell-fold > summary.rc-tell-sum { min-height: 34px; font-size: 0.92em; }
 .rc-root .rc-preg-folds > .rc-tell-fold > summary.rc-tell-sum > .rc-tell-k { font-weight: 500; }
 .rc-preg-phase-reset { margin-top: -4px; }
@@ -1101,9 +1103,13 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 .rc-root .rc-story-row > .rc-datefield { flex: 1 1 auto; min-width: 0; align-self: stretch; display: flex; align-items: center; }
 .rc-root .rc-story-row > .rc-btn { flex: 0 0 auto; align-self: center; }
 
-/* 0.1.41：怀孕卡的三个互斥一行折叠（亲密与判定 / 验孕棒 / 直接登记），每行约 36px，窄屏值换行不裁切 */
+/* 怀孕卡的亲密与判定一行折叠，窄屏值换行不裁切 */
 .rc-root .rc-preg-tells { display: flex; flex-direction: column; border-top: 1px solid var(--rc-line); margin-top: 2px; }
 .rc-root .rc-preg-tells > .rc-tell-fold + .rc-tell-fold { border-top: 1px dashed var(--rc-line); }
+/* 只拉直带内部列表分隔线的折叠子项；外层卡片、普通折叠和按钮继续保留圆角。 */
+.rc-root .rc-wx-settings > .rc-tell-fold,
+.rc-root .rc-preg-tells > .rc-tell-fold,
+.rc-root .rc-preg-folds > .rc-tell-fold { border-radius: 0; }
 .rc-root .rc-preg-tell > summary.rc-tell-sum { min-height: 36px; }
 .rc-root .rc-preg-tell > summary.rc-tell-sum > .rc-tell-v {
     white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; line-height: 1.35;

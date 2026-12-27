@@ -202,6 +202,12 @@ const byText = (root, text) => root.findAll(n => n.tagName === 'BUTTON' && n.tex
 const pregFold = (root, label) => root.findAll(n => n.tagName === 'DETAILS' && hasCls(n, 'rc-preg-tell')
     && n.findAll(x => hasCls(x, 'rc-tell-k')).some(x => x.textContent === label))[0];
 function expandPreg(doc, label) {
+    if (label === '已经怀孕？') {
+        const entry = byText(ovOf(doc), '已经怀孕？直接登记');
+        assert.ok(entry, 'preg registration link');
+        entry.dispatch('click');
+        return ovOf(doc);
+    }
     const d = pregFold(ovOf(doc), label);
     assert.ok(d, 'preg fold: ' + label);
     d.open = true; d.dispatch('toggle');
@@ -263,7 +269,7 @@ test('specialOf: custom only, normalized copy with summed length', () => {
 test('ui.js imports cycle/weather plus the canonical smart connection prefix', async () => {
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
     const imports = [...src.matchAll(/^import[^;]*from\s+'([^']+)'/gm)].map(m => m[1]);
-    assert.deepEqual([...new Set(imports)].sort(), ['./cycle.js?v=0.1.41-beta.13', './smart.js?v=0.1.41-beta.13', './weather-context.js?v=0.1.41-beta.13']);
+    assert.deepEqual([...new Set(imports)].sort(), ['./cycle.js?v=0.1.41-beta.14', './smart.js?v=0.1.41-beta.14', './weather-context.js?v=0.1.41-beta.14']);
     assert.doesNotMatch(src, /profile-copy/);
 });
 

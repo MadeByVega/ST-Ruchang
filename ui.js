@@ -1,11 +1,11 @@
 // 潮汐月信 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.41-beta.13';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.41-beta.14';
 // 命名空间读取可选导出（如 DEFAULT_LACTATION_DESCRIPTION）：周期模块未提供时不影响加载
-import * as cycleModule from './cycle.js?v=0.1.41-beta.13';
+import * as cycleModule from './cycle.js?v=0.1.41-beta.14';
 // 命名空间导入：主线的 sceneWeatherPeople 只用于显示分组；缺失时按各人原地区分组。
 // hasSeparateOutdoorScenes(people) 判断这一批人是否确认异地；缺失时只按真实地区保守判断
-import * as weatherContext from './weather-context.js?v=0.1.41-beta.13';
-import { CUSTOM_PREFIX, smartLimits } from './smart.js?v=0.1.41-beta.13';
+import * as weatherContext from './weather-context.js?v=0.1.41-beta.14';
+import { CUSTOM_PREFIX, smartLimits } from './smart.js?v=0.1.41-beta.14';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -191,6 +191,11 @@ const MODULES = [
 ];
 // 更新日志：随插件内置，离线可看；新版本在最前，每版几句用户能懂的话
 export const CHANGELOG = [
+    ['0.1.41-beta.14', [
+        '验孕揭晓时写明已知的受孕日。验孕结果和孕期档案里的日期，有对应记录时可点开查看当天判定。',
+        '默认避孕改为只在剧情没写明时生效的说法。避孕规则和识别参数说明收进 ⓘ，周期模式说明照常显示。直接登记改为文字入口，去掉「细调」标题，拉直列表分隔线。',
+        '补认秋雨和紧凑天气栏，修正室内标签误用室外读数。两个不同温度取整后相同时，并列显示保留一位小数。',
+    ]],
     ['0.1.41-beta.13', [
         '周期模式的说明直接显示。验孕棒点「测一下」即可查看，结果只给你看。',
         '识别参数统一默认正文 20000 字符、输出 2048 Token、超时 180 秒。手动保存的值保留。长剧情可能比升级前发送更多内容，费用也可能增加。',
@@ -604,7 +609,7 @@ function hostOf(url) {
 // ---------- 天候显示（只用宿主已按开关过滤的 state.weather，不读聊天、不猜测） ----------
 const str = v => (typeof v === 'string' ? v.trim() : '');
 const tempOf = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
-// 普通界面摄氏取整，不出现 -0；原始精度只留在编辑框
+// 默认摄氏取整，不出现 -0；并列读数若取整后撞成同温，保留有意义的小数。
 const roundTemp = v => { const t = tempOf(v); return t == null ? null : (Math.round(t) || 0); };
 /** 摄氏度短写：18°；没有值为空串。 */
 export function tempText(v) {
@@ -623,7 +628,11 @@ export function rangeText(p) {
 }
 /** 日历、预览与细栏统一写“室内 22°　室外 14°”；缺哪项就省略，标签和值不拆行。 */
 export function tempPair(indoor, outdoor) {
-    const i = tempText(indoor), o = tempText(outdoor);
+    let i = tempText(indoor), o = tempText(outdoor);
+    if (i && i === o && indoor !== outdoor) {
+        i = `${Number(indoor.toFixed(1))}°`;
+        o = `${Number(outdoor.toFixed(1))}°`;
+    }
     return [i ? `室内 ${i}` : '', o ? `室外 ${o}` : ''].filter(Boolean).join('　');
 }
 export function tempCompact(indoor, outdoor) { return tempPair(indoor, outdoor); }
@@ -838,10 +847,10 @@ export function regionSky(r, settings = {}) {
     const t = outdoorTempOn(settings);
     return {
         weather: settings.weatherCondition !== false && wxLabel(r?.weather) ? wxLabel(r.weather) : null,
-        temperature: t ? roundTemp(r?.temperature) : null,
+        temperature: t ? tempOf(r?.temperature) : null,
         temperatureMin: t ? roundTemp(r?.temperatureMin) : null,
         temperatureMax: t ? roundTemp(r?.temperatureMax) : null,
-        indoorTemperature: indoorTempOn(settings) ? roundTemp(r?.indoorTemperature) : null,
+        indoorTemperature: indoorTempOn(settings) ? tempOf(r?.indoorTemperature) : null,
     };
 }
 /** 场所与房间已撤掉：不再显示，始终为空串（旧数据保留在宿主，不在界面露出）。 */
@@ -2730,7 +2739,7 @@ export function mountUI(api) {
         let chance = null;
         try { chance = pregnancyChance({ ...C(), pregnancy: { ...preg, probability: pProb } }, state?.storyDate ?? null); } catch (err) { report('计算当前概率', err); }
         if (!chance || chance.probability == null) return mode === 'phase' ? '当前概率：缺少日期，无法按阶段计算' : '';
-        return `当前概率 ${pct1(chance.probability)}%${mode === 'phase' && chance.phase ? `（${phaseNameOf(chance.phase)}）` : ''} · ${PREG_MODE_LABELS[mode]}${chance.protected ? ' · 做了措施' : ''}`;
+        return `当前概率 ${pct1(chance.probability)}%${mode === 'phase' && chance.phase ? `（${phaseNameOf(chance.phase)}）` : ''} · ${PREG_MODE_LABELS[mode]}${chance.protected ? ' · 默认按有措施' : ''}`;
     }
     function pregModeBlock(preg, setPreg, pProb) {
         const mode = preg.mode === 'phase' ? 'phase' : 'fixed';
@@ -3069,10 +3078,10 @@ export function mountUI(api) {
                 reactions.map(reactionRow)))));
         return out;
     }
-    // 怀孕：关闭时只有开关；开启后当前概率与避孕措施常显，
-    // 验孕棒一行直接点“测一下”（不折叠、不自动显示）；查看判定与登记是两个互斥的一行折叠。
+    // 怀孕：关闭时只有开关；开启后当前概率与默认措施常显。
+    // 验孕棒一行直接点“测一下”（不折叠、不自动显示）；亲密判定随后，已有孕情登记降为文字入口。
     // 特殊周期只用固定概率（不按经期阶段），不改动保存的判定方式，切回常规时原样都在
-    const PREG_FOLDS = ['preg-intimacy', 'preg-reg'];
+    const PREG_FOLDS = ['preg-intimacy'];
     function pregDetailsSafe() {
         if (typeof api.pregnancyDetails !== 'function') return null;
         try { return api.pregnancyDetails(); } catch { return null; }
@@ -3094,6 +3103,7 @@ export function mountUI(api) {
             if (d.open) {
                 for (const k of PREG_FOLDS) if (k !== key) ui.folds.delete(k);
                 ui.folds.add(key);
+                if (key === 'preg-intimacy') ui.pregReg = null;
                 handlers.onOpen?.();
             } else {
                 ui.folds.delete(key);
@@ -3124,14 +3134,12 @@ export function mountUI(api) {
                 testableDate: r.testableDate || null, clearDate: r.clearDate || null, conceivedDate: r.conceivedDate || null, lastDate: r.lastDate || null,
                 at: Date.now(), date, scope, owner } : null;
         });
-        const now = !preg.enabled ? '' : special ? `当前概率 ${pct1(preg.protection === true ? pProb * protRate(preg) : pProb)}% · ${PREG_MODE_LABELS.fixed}${preg.protection === true ? ' · 做了措施' : ''}` : pregNow(preg, pProb);
+        const now = !preg.enabled ? '' : special ? `当前概率 ${pct1(preg.protection === true ? pProb * protRate(preg) : pProb)}% · ${PREG_MODE_LABELS.fixed}${preg.protection === true ? ' · 默认按有措施' : ''}` : pregNow(preg, pProb);
         const tune = special
             ? field('怀孕概率%', el('input', { class: 'rc-input rc-num', type: 'number', min: '0', max: '100', inputmode: 'numeric', value: toPct(pProb), onchange: e => setPreg({ probability: fromPct(e.target.value) }) }), 'rc-preg-prob')
             : pregModeBlock(preg, setPreg, pProb);
         const pd = pregDetailsSafe();
         const intimacyOpen = ui.folds.has('preg-intimacy');
-        const regOpen = ui.folds.has('preg-reg');
-        if (regOpen && !ui.pregReg && (weeksApi() || monthsApi())) startPregRegDraft();
         const fIntimacy = pd ? pregAccordion('preg-intimacy', '亲密与判定', pregIntimacyValue(pd), false,
             intimacyOpen ? pregJudgements(pd) : null) : null;
         // 验孕棒是给玩家的一眼偷看：不再折叠，点一次“测一下”就出结果；不点不显示，“收起”即清掉
@@ -3143,24 +3151,27 @@ export function mountUI(api) {
                 pr ? btn('收起', () => { ui.pregResult = null; refresh(); }, 'rc-link rc-preg-peek-hide', '收起验孕结果') : null,
                 btn('测一下', () => tryPreg(), 'rc-ghost rc-preg-testone'),
                 infoDot('验孕棒怎么算', () => pregRules(), 'preg')),
-            pregOutcome(pr, story));
-        const fReg = (weeksApi() || monthsApi()) ? pregAccordion('preg-reg', '已经怀孕？', '直接登记', false,
-            regOpen ? pregRegBlock(story, '已经怀孕') : null,
-            { onOpen: () => { if (!ui.pregReg) startPregRegDraft(); }, onClose: () => { ui.pregReg = null; } }) : null;
+            pregOutcome(pr, story, pd));
+        const fReg = (weeksApi() || monthsApi()) ? el('div', { class: 'rc-preg-reg-wrap' },
+            ui.pregReg ? pregRegBlock(story, '已经怀孕') : btn('已经怀孕？直接登记', () => {
+                ui.folds.delete('preg-intimacy');
+                startPregRegDraft();
+                refresh();
+            }, 'rc-link rc-preg-reg-link')) : null;
         return el('div', { class: 'rc-card rc-preg' },
             toggle('允许怀孕情节', !!preg.enabled, v => setPreg({ enabled: v })),
             preg.enabled ? [
                 // 一行概率：今天的
                 now ? el('div', { class: 'rc-preg-now', role: 'status' }, el('span', { text: now })) : null,
-                // 实际比例与剧情优先是当前判定规则，保持直显；具体例子收进说明。
+                // 实际概率保持直显；例子、默认比例与剧情优先规则统一收进一个说明。
                 el('div', { class: 'rc-protection' },
-                    explained(toggle('做了避孕措施', preg.protection === true, v => setPreg({ protection: v })), '避孕措施', '戴套、体外射精都算。', 'preg'),
-                    el('small', { class: 'rc-hint rc-protection-live', text: `开着时，未写明措施的那次按原概率的 ${pct1(protRate(preg))}% 计算；剧情明写的以剧情为准。` })),
-                // 常用：验孕棒一点即看；亲密与判定、直接登记两个互斥折叠
+                    explained(toggle('未写明时，默认采取避孕措施', preg.protection === true, v => setPreg({ protection: v })), '默认避孕措施',
+                        `戴套、体外射精都算。打开时，剧情没写明措施的亲密按原概率的 ${pct1(protRate(preg))}% 计算；关闭时按原概率计算。剧情写明有无措施时，以剧情为准。`, 'preg')),
+                // 先验孕，再看亲密与判定；直接登记只是下方的安静入口
                 peek,
-                el('div', { class: 'rc-preg-tells' }, fIntimacy, fReg),
-                // 不常改的设定压低一级：小标题“细调”下各收成一行
-                el('div', { class: 'rc-sub rc-preg-fine-head', role: 'heading', 'aria-level': '4', text: '细调' }),
+                el('div', { class: 'rc-preg-tells' }, fIntimacy),
+                fReg,
+                // 不常改的设定直接以分隔线起组，不再另设“细调”标题
                 el('div', { class: 'rc-preg-folds' },
                     rowFold('preg-disc', '谁先发现', discLabels()[discoveryOf(c)] || '', false, discoveryBlock(c, true)),
                     pregTune([tune, protRateField(preg, setPreg)], special ? `${toPct(pProb)}%` : PREG_MODE_LABELS[preg.mode === 'phase' ? 'phase' : 'fixed']),
@@ -3628,27 +3639,41 @@ export function mountUI(api) {
     }
     // 试纸只在刚测完的那一下慢慢显线（测完后紧跟的几次重绘算同一次）；之后再刷新直接显示结果
     const fresh = pr => Number.isFinite(pr?.at) && Date.now() - pr.at < 400;
-    // 试纸结果的大白话：线是一眼的结果，下面一句说明是什么意思
-    const LINE_READ = { none: ['一条线', '未怀孕'], faint: ['浅两条线', '可能怀孕，过几天再测更清楚'], clear: ['两条线', '已怀孕'] };
+    // 试纸结果的大白话：宿主已经确认受孕时，浅线也不再写成“可能”。
+    const LINE_READ = { none: ['一条线', '未怀孕'], faint: ['浅两条线', '已怀孕'], clear: ['两条线', '已怀孕'] };
+    // 结果日期只在当前档案的可见判定详情里确有同日记录时可点；否则保持纯文本，避免假入口。
+    const visiblePregDay = (pd, date) => (pd?.status === 'ok' || pd?.status === 'no-record') && Array.isArray(pd.days) && pd.days.some(d => d?.date === date);
+    function pregOutcomeDate(date, pd) {
+        const label = toDays(date) != null ? shortDate(date) : '';
+        if (!label) return null;
+        return visiblePregDay(pd, date) ? btn(label, () => goCyclePreg(date), 'rc-link rc-preg-out-date', `查看${label}的判定`)
+            : el('span', { class: 'rc-preg-out-date-text', text: label });
+    }
     // 验孕结果：一行结论，下面一行写日期。暂无记录 / 有记录未判定 / 一条线 / 已怀孕暂测不出 / 浅两条线 / 两条线
-    function pregOutcome(pr, story) {
+    function pregOutcome(pr, story, pd) {
         if (!pr) return null;
-        let text = '暂未怀孕', line = null, when = '';
+        let text = '暂未怀孕', line = null, when = null, action = null;
         const day = d => (toDays(d) != null ? shortDate(d) : '');
         if (!pr.eligible && (pr.reason === 'no-date' || pr.reason === 'invalid-opportunity')) text = '先设日期';
-        else if (pr.reason === 'no-record') { text = '暂无亲密记录'; when = '近 12 周没有记录；可在月历上点日期补记。'; }
-        else if (pr.reason === 'unjudged') { text = '有记录，未判定'; when = `最近一次 ${day(pr.lastDate)}，当时未开启怀孕或无法确定对象，不补判。`; }
+        else if (pr.reason === 'no-record') {
+            text = '暂无亲密记录';
+            when = ['近 12 周没有记录。'];
+            if (toDays(story) != null && pd?.status !== 'record-off') action = btn('去月历补记', () => goCalendar(story), 'rc-link rc-preg-add-link');
+        }
+        else if (pr.reason === 'unjudged') { text = '有记录，未判定'; when = [`最近一次 ${day(pr.lastDate)}，当时未开启怀孕或无法确定对象，不补判。`]; }
         else if (pr.reason === 'too-early' && toDays(pr.testableDate) != null) {
             const left = story ? diffDays(pr.testableDate, story) : null;
             text = left > 0 ? `太早了，再过${left}天能测（${shortDate(pr.testableDate)}）` : '太早了，过几天再测';
         } else if (pr.reason === 'conceived' && !LINE_READ[pr.line]) text = '已怀孕，暂测不出';
         else if (pr.eligible && LINE_READ[pr.line]) line = pr.line;
         if (pr.reason === 'conceived') {
-            if (!line && day(pr.testableDate)) when = `${day(pr.testableDate)} 起可测出浅两条线${day(pr.clearDate) ? `，${day(pr.clearDate)} 起两条线` : ''}。`;
-            else if (line === 'faint' && day(pr.clearDate)) when = `${day(pr.clearDate)} 起显示两条线。`;
+            const conceived = pregOutcomeDate(pr.conceivedDate, pd);
+            const dates = [day(pr.testableDate) ? `${day(pr.testableDate)} 起可测出浅两条线` : '', day(pr.clearDate) ? `${day(pr.clearDate)} 起两条线` : ''].filter(Boolean).join('，');
+            when = [conceived ? ['受孕日 ', conceived, dates ? '；' : '。'] : null, dates ? `${dates}。` : null];
         } else if (pr.reason === 'negative' && day(pr.lastDate)) {
+            const judged = pregOutcomeDate(pr.lastDate, pd);
             const later = story && toDays(pr.testableDate) != null && diffDays(pr.testableDate, story) > 0;
-            when = `最近一次 ${day(pr.lastDate)}${later ? `，${day(pr.testableDate)} 起结果可靠` : ''}。`;
+            when = ['截至 ', judged || day(pr.lastDate), ' 判定未怀孕', later ? `；${day(pr.testableDate)} 起结果可靠` : '', '。'];
         }
         const anim = line && fresh(pr);
         return el('div', { class: 'rc-preg-out' + (line ? ' rc-preg-tested' : '') + (anim ? ' rc-anim' : '') },
@@ -3656,7 +3681,8 @@ export function mountUI(api) {
             el('div', { class: 'rc-preg-read' },
                 el('span', { class: 'rc-preg-result', role: 'status', text: line ? LINE_READ[line][0] : text }),
                 line ? el('small', { class: 'rc-hint rc-preg-meaning', text: LINE_READ[line][1] }) : null,
-                when ? el('small', { class: 'rc-hint rc-preg-when', text: when }) : null));
+                when ? el('small', { class: 'rc-hint rc-preg-when' }, when) : null,
+                action));
     }
     function pregRegBtn(label, cur = null, cls = 'rc-ghost') {
         if (!weeksApi() && !monthsApi()) return null;
@@ -3843,6 +3869,8 @@ export function mountUI(api) {
             else await api.updateCycle({ pregnancy: { ...preg, conceivedDate: null } });
         }, kind === 'birth' ? '宝宝出生了' : kind === 'loss' ? '已记下' : '已撤销孕期');
         const lact = p ? lactationBlock(c, true) : null;
+        const pd = pregDetailsSafe();
+        const conceivedVisible = !!preg.conceivedDate && visiblePregDay(pd, preg.conceivedDate);
         // 出生须有剧情日；无日期只能撤销
         const canBirth = !!(p && story && hasEnd);
         // 孕期记录与泌乳并排一行；泌乳开后才出现开始孕月与状态
@@ -3851,7 +3879,10 @@ export function mountUI(api) {
                 toggle('孕期记录', !!preg.enabled, v => setPreg({ enabled: v })),
                 lact ? lact.sw : null),
             lact ? lact.body : null,
-            preg.conceivedDate ? el('div', { class: 'rc-preg-on', text: `受孕 ${derivedDate(preg.conceivedDate) || preg.conceivedDate}` }) : null,
+            preg.conceivedDate ? el('div', { class: 'rc-preg-on' }, '受孕 ', conceivedVisible
+                ? btn(derivedDate(preg.conceivedDate) || preg.conceivedDate, () => goCyclePreg(preg.conceivedDate), 'rc-link rc-preg-conceived-link', `查看${shortDate(preg.conceivedDate)}的判定`)
+                : el('span', { text: derivedDate(preg.conceivedDate) || preg.conceivedDate })) : null,
+            pd?.days?.length && ui.folds.has('preg-intimacy') ? pregJudgements(pd) : null,
             ui.pregEnd
                 ? el('div', { class: 'rc-confirm rc-preg-end', role: 'group', 'aria-label': '结束孕期' },
                     el('span', { text: canBirth ? '宝宝出生了、意外失去了宝宝，还是撤销这次孕期？撤销会当作没有怀过。' : '撤销后当作没有怀过，周期恢复推算。' }),
@@ -4449,10 +4480,8 @@ export function mountUI(api) {
             else if (ui.smartLimitDraft) { ui.smartLimitDraft = undefined; refresh(); }
         };
         return rowFold('smart-limits', '识别参数', `正文 ${limits.inputChars} 字 · 输出 ${limits.maxTokens} Token · ${limits.timeoutSeconds} 秒`, false,
-            el('div', { class: 'rc-smart-limit-help' },
-                el('small', { class: 'rc-hint', text: '正文上限：每次最多读多少字的本轮剧情，太长时只读后面部分。调大读得更全，费用也会多一点。' }),
-                el('small', { class: 'rc-hint', text: '输出上限：识别结果最多能写多长，不影响角色回复。结果常被截断时再调大。' }),
-                el('small', { class: 'rc-hint', text: '超时：等这么久没回应就放弃，这一轮由本地识别接手。' })),
+            el('div', { class: 'rc-smart-limit-info' }, infoText('识别参数',
+                '正文上限决定每次最多把多少清理后的本轮剧情发给所选连接，超长时只保留后段；调大可能增加输入费用。输出上限只限制识别结果的长度，不影响角色回复。超时后放弃等待，由本地识别接手。默认值：正文 20000 字符、输出 2048 Token、超时 180 秒。', 'smart')),
             el('div', { class: 'rc-row rc-smart-limit-fields' }, SMART_LIMIT_FIELDS.map(([key, , label]) =>
                 field(label, el('input', { class: 'rc-input', type: 'text', inputmode: 'numeric', 'aria-label': label, autocomplete: 'off', value: value(key),
                     oninput: e => { ui.smartLimitDraft = { ...ui.smartLimitDraft, [key]: e.target.value }; error.hidden = true; } })))),

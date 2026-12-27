@@ -24,6 +24,39 @@ test('过去的雨天不改变当前晴雨，状态栏阴闷和后续真实降�
  assert.match(view(['天气：晴。','他心情阴闷。']),/当前场景：晴/);
 });
 
+test('紧凑状态栏：室外阴转雨，温度不变也要读到新天气且不回落到模拟',()=>{
+ const status=sky=>`NOW｜书房·2026/9/20 12:05·室外${sky}20.9℃·室内21℃`;
+ for(const skies of [['阴'],['阴','雨']]) {
+  const r=make(skies.map(status),{storyDate:'2026-09-20'}).current.regions[0];
+  assert.equal(r.weather,skies.at(-1));assert.equal(r.simulated.weather,false);
+  assert.equal(r.temperature,20.9);assert.equal(r.indoorTemperature,21);
+  assert.equal(r.simulated.temperature,false);assert.equal(r.simulated.indoorTemperature,false);
+ }
+});
+
+test('室内位置标签不能借用室外数值；明确同温照实保留',()=>{
+ const room=mes=>make([mes],{storyDate:'2026-09-20',storyTime:'16:00',seed:'autumn-0'}).current.regions[0];
+ for (const mes of ['地点：室内｜天气：秋雨｜室外21℃','人在室内看着室外21℃的温度计','室内|天气：雨|温度：21℃']) {
+  const r=room(mes);
+  assert.equal(r.temperature,21,mes);assert.equal(r.simulated.temperature,false,mes);
+  assert.equal(r.simulated.indoorTemperature,true,mes);
+ }
+ for(const t of [21,23]){
+  const r=room(`天气：秋雨｜室外21℃｜室内${t}℃`);
+  assert.equal(r.weather,'雨');assert.equal(r.temperature,21);assert.equal(r.indoorTemperature,t);
+  assert.equal(r.simulated.indoorTemperature,false);
+ }
+});
+
+test('秋雨只采信当前降雨或天气栏，不把人名、预报和回忆当成雨',()=>{
+ const view=mes=>make(['天气：晴。',mes],{storyDate:'2026-09-20'}).current.regions[0];
+ for(const text of ['窗外下起了秋雨。','窗外下秋雨了。','秋雨绵绵。','地点：室内｜天气：秋雨｜室外21℃']){
+  assert.equal(view(text).weather,'雨',text);assert.equal(view(text).simulated.weather,false);
+ }
+ for(const text of ['秋雨推开门。','昨日下起了秋雨。','明天会下秋雨。','此时并没有下秋雨。','“下秋雨了？”'])assert.equal(view(text).weather,'晴',text);
+ assert.equal(view('秋雨望着窗外的小雨。').weather,'小雨');
+});
+
 test('旧校正不创建额外地区；原地点回来仍能命中，单个旧地区可兜底',()=>{
  const manual={user:{location:{region:'北京'},weather:{value:'雪'}},character:{location:{region:'上海'}},other:{location:{region:'东京'}}};
  const original=structuredClone(manual);
