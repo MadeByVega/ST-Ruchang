@@ -1,11 +1,11 @@
 // 潮汐月信 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.42-beta.2';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.42-beta.3';
 // 命名空间读取可选导出（如 DEFAULT_LACTATION_DESCRIPTION）：周期模块未提供时不影响加载
-import * as cycleModule from './cycle.js?v=0.1.42-beta.2';
+import * as cycleModule from './cycle.js?v=0.1.42-beta.3';
 // 命名空间导入：主线的 sceneWeatherPeople 只用于显示分组；缺失时按各人原地区分组。
 // hasSeparateOutdoorScenes(people) 判断这一批人是否确认异地；缺失时只按真实地区保守判断
-import * as weatherContext from './weather-context.js?v=0.1.42-beta.2';
-import { CUSTOM_PREFIX, smartLimits } from './smart.js?v=0.1.42-beta.2';
+import * as weatherContext from './weather-context.js?v=0.1.42-beta.3';
+import { CUSTOM_PREFIX, smartLimits } from './smart.js?v=0.1.42-beta.3';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -191,6 +191,10 @@ const MODULES = [
 ];
 // 更新日志：随插件内置，离线可看；新版本在最前，每版几句用户能懂的话
 export const CHANGELOG = [
+    ['0.1.42-beta.3', [
+        '开启智能识别后，切到尚未识别的候选页、保存当前角色回复的正文改动，会自动补识别当前一轮，可能额外计费。已有有效结果直接复用。',
+        '同一版本的重复通知只处理一次。请求失败不会自动重试。',
+    ]],
     ['0.1.42-beta.2', [
         '最近识别同一楼只显示一行，按当前选中的回复显示结果。点楼号查看详情和原因。',
         '滑出新回复时，等页码和正文对上再识别。来回翻看已有回复不额外请求。',
@@ -4675,7 +4679,7 @@ export function mountUI(api) {
         out.push(el('div', { class: 'rc-card rc-smart' },
             el('div', { class: 'rc-explained rc-smart-toggle' },
                 toggle('允许智能识别（副 API，推荐 DeepSeek Flash）', smartOn, v => setS({ smartEnabled: v, smartAutoEnabled: v })),
-                infoText('智能识别', '开启后，每次角色回复会把当前一轮的玩家输入和角色回复外发给所选连接识别，可能产生费用；识别失败时由本地规则接手。首次自动识别可能只参考开场中的时间线索校准剧情日期，不发送开场原文。', 'smart'),
+                infoText('智能识别', '生成新回复、切到尚未识别的候选页，或保存当前角色回复的正文改动时，会把本轮玩家输入和角色回复发给所选连接。补识别会额外请求一次，可能计费。已有有效结果直接复用，不批量扫描历史。识别失败时由本地规则接手。不会自动重试。首次识别可能参考开场时间校准剧情日期，不发送开场原文。', 'smart'),
                 el('small', { class: 'rc-smart-cost', text: '可能计费' })),
             smart.listErr ? el('small', { class: 'rc-hint rc-warn', role: 'alert', text: smart.listErr }) : null,
             smartOn ? [

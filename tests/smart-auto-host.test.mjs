@@ -29,7 +29,7 @@ test('自动智能识别：每轮有效角色回复一次，串行排队，边�
   .replace("'/script.js'", "'data:text/javascript,export%20function%20isGenerating()%7Breturn%20false%7D'")
   .replace("'/scripts/group-chats.js'", "'data:text/javascript,export%20const%20is_group_generating%3Dfalse'")
   .replace(/'\.\/ui\.js\?v=[^']+'/, "'data:text/javascript,export%20function%20mountUI(api)%7BglobalThis.__smartAutoApi%3Dapi%3Breturn%20%7Brefresh()%7B%7D%7D%7D'");
- for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.42-beta.2'`,`'${new URL('../'+name+'?v=0.1.42-beta.2',import.meta.url).href}'`);
+ for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.42-beta.3'`,`'${new URL('../'+name+'?v=0.1.42-beta.3',import.meta.url).href}'`);
  await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
  const api=globalThis.__smartAutoApi;
  const flush=async()=>{for(let i=0;i<15;i++)await Promise.resolve();await new Promise(r=>setTimeout(r,0));for(let i=0;i<15;i++)await Promise.resolve();};
@@ -70,10 +70,11 @@ test('自动智能识别：每轮有效角色回复一次，串行排队，边�
  handlers.received(0,'swipe');handlers.rendered(0);handlers.ended(1);
  await flush();
  assert.equal(started,1);
- // Browsing an already generated swipe without a generation context sends nothing.
+ // 已生成但没有有效结果的候选页：没有生成上下文时也应自动补一次。
  await reset('swipe-browse');
  active.chat[0]={mes:'已有划',is_user:false,swipe_id:1,swipes:['旧','已有划']};
- handlers.swiped();handlers.rendered(0);await flush();assert.equal(started,0);
+ handlers.swiped();handlers.swiped(0);handlers.rendered(0);await flush();assert.equal(started,1);
+ assert.equal(api.getState().smartStatus.kind,'ok');assert.equal(smartSaved().length,1);
  // A completed swipe event during an active swipe generation also triggers once.
  await reset('swipe-event');
  handlers.generating('swipe',{},false);
@@ -101,8 +102,10 @@ test('自动智能识别：每轮有效角色回复一次，串行排队，边�
  await reset('swipe-change-while-unsettled');autoOn();
  active.chat[0]={mes:'甲页',is_user:false,swipe_id:0,swipes:['甲页']};handlers.generating('swipe',{},false);
  active.chat[0].mes='乙页';handlers.received(0,'swipe');handlers.ended(1);await flush();
+ let selectedPrompt='';requestHandler=async({prompt})=>{started++;selectedPrompt=prompt;return '{"events":[]}';};
  active.chat[0]={mes:'另一个候选',is_user:false,swipe_id:1,swipes:['甲页','另一个候选']};handlers.swiped(0);await flush();
- assert.equal(started,0,'不追认其它候选');
+ assert.equal(started,1,'只对明确切到的另一完整候选发起补识别');
+ assert.match(selectedPrompt,/另一个候选/);assert.doesNotMatch(selectedPrompt,/甲页|乙页/);
 
  // 同楼只投影当前页。旧页的成功和迟到的作废都不能决定其他页的状态。
  await reset('current-page-only');autoOn();
@@ -114,20 +117,33 @@ test('自动智能识别：每轮有效角色回复一次，串行排队，边�
  handlers.generating('swipe',{},false);page.swipes.push('B正文');show(1);handlers.ended(1);await flush();
  assert.equal(current().kind,'pending');assert.equal(active.chatMetadata.ruchang.smartRecent.length,1,'等待不写存档');
  show(0);assert.equal(current().kind,'ok');releaseB('{"events":[]}');await flush();
- assert.equal(current().kind,'ok','B失效不覆盖A');show(1);assert.equal(current().kind,'stale');assert.equal(current().reason,'swipe');
- assert.equal(current().rows,undefined);assert.equal(started,2,'来回浏览不产生请求');
- requestHandler=async()=>{started++;throw new Error('timeout');};await assert.rejects(api.recognizeOnce());assert.equal(current().kind,'failed');
- show(0);assert.equal(current().kind,'ok');show(1);assert.equal(current().kind,'failed');
- page.swipes.push('C正文');show(2);assert.equal(current().reason,'unmatched');assert.equal(current().rows,undefined);
- requestHandler=null;await api.recognizeOnce();assert.equal(current().kind,'ok');
- show(0);assert.equal(current().kind,'ok');show(2);assert.equal(current().kind,'ok');
+ assert.equal(current().kind,'ok','B失效不覆盖A');assert.equal(started,2,'回到有结果的 A 不额外发');
+ requestHandler=async({prompt})=>{started++;assert.match(prompt,/B正文/);throw new Error('timeout');};
+ show(1);assert.equal(current().kind,'stale');assert.equal(current().reason,'swipe');assert.equal(current().rows,undefined);
+ await flush();assert.equal(current().kind,'failed');assert.equal(started,3,'回到未识别的 B 自动补识别');
+ handlers.swiped(0);handlers.updated(0);await flush();await flush();assert.equal(started,3,'失败不重试，重复通知也不重发');
+ show(0);await flush();assert.equal(current().kind,'ok');assert.equal(started,3);
+ requestHandler=null;page.swipes.push('C正文');show(2);assert.equal(current().reason,'unmatched');assert.equal(current().rows,undefined);
+ await flush();assert.equal(current().kind,'ok');assert.equal(started,4);
+ show(0);await flush();assert.equal(current().kind,'ok');show(2);await flush();assert.equal(current().kind,'ok');assert.equal(started,4);
  page.swipes.push('C正文');show(3);assert.equal(current().kind,'stale','不同页即使正文相同也不借用成功');
  show(2);page.mes='修改后的C';handlers.edited();assert.equal(current().kind,'stale');assert.equal(current().rows,undefined);
- show(2);assert.equal(current().kind,'ok');assert.equal(started,4);
+ show(2);await flush();assert.equal(current().kind,'ok');assert.equal(started,4,'快速切回原页不再发送已离开的版本');
  // 旧版同楼一成功、一作废：没有页标识时按实际存下的前缀判定，不迁移也不展示其他页的数据。
  const data=active.chatMetadata.ruchang;data.smartRecent=data.smartRecent.slice(0,2).map(({target,prefix,...row})=>row);
+ data.smart=data.smart.map(({binding,...old})=>old);
  const preserved=JSON.stringify(data.smartRecent);show(1);assert.equal(current().kind,'stale');show(0);assert.equal(current().kind,'ok');
  assert.equal(current().rows,undefined);assert.equal(JSON.stringify(data.smartRecent),preserved);assert.equal(started,4);
+ await reset('failed-selection');autoOn();
+ const reply=active.chat[0]={mes:'原内容',swipe_id:0,swipes:['原内容','选中的内容'],is_user:false};handlers.chat();
+ let failSelection;requestHandler=()=>{started++;return new Promise((resolve,reject)=>{failSelection=()=>reject(new Error('timeout'));});};
+ const selectPage=n=>{reply.swipe_id=n;reply.mes=reply.swipes[n];handlers.swiped(0);};
+ selectPage(1);await flush();assert.equal(started,1);
+ selectPage(0);selectPage(1);failSelection();await flush();await flush();
+ assert.equal(started,1,'在途切回同页后失败，不允许定时器再发送');assert.equal(api.getState().smartStatus.kind,'failed');
+ requestHandler=null;selectPage(0);await flush();selectPage(1);await flush();
+ assert.equal(started,3,'失败后主动重新选中无有效结果的候选是一次新切页');
+ assert.equal(api.getState().smartStatus.kind,'ok');
  await reset('continue-a');
  handlers.generating('continue',{},false);
  active.chat[0].mes='已有开头续写完成';
@@ -186,7 +202,7 @@ test('自动智能识别：每轮有效角色回复一次，串行排队，边�
  active.chat.push({mes:'被中断的流式内容',is_user:false});
  handlers.ended(active.chat.length);await Promise.resolve();handlers.stopped();await flush();
  assert.equal(started,0);assert.equal(smartSaved().length,0);
- // Ended-only failed/empty generation closes; browsing an old swipe or re-render later sends nothing.
+ // 生成没有产出时不发送；随后实际切到另一条有正文且没有识别结果的候选才发送。
  await reset('ended-browse');
  active.chat[0]={mes:'旧回复A',is_user:false,swipe_id:0,swipes:['旧回复A','旧回复B']};
  handlers.generating('normal',{},false);
@@ -196,7 +212,7 @@ test('自动智能识别：每轮有效角色回复一次，串行排队，边�
  active.chat[0].mes='旧回复B';active.chat[0].swipe_id=1;
  handlers.swiped(0);handlers.rendered(0);
  await flush();
- assert.equal(started,0);assert.equal(smartSaved().length,0);
+ assert.equal(started,1);assert.equal(smartSaved().length,1);
 
  // 5. Legacy/manual-only settings and plugin disabled never auto-send.
  await reset('legacy-a');
@@ -299,10 +315,13 @@ test('自动智能识别：每轮有效角色回复一次，串行排队，边�
  started=0;requestHandler=({prompt})=>{started++;return new Promise(resolve=>held.push(()=>resolve(JSON.stringify({storyDate:'2026-05-25',events:[]}))));};
  handlers.generating('normal',{},false);active.chat.push({mes:'可保留一',is_user:false});handlers.received(1,'normal');handlers.rendered(1);await flush();
  handlers.generating('normal',{},false);active.chat.push({mes:'将被改写二',is_user:false});handlers.received(2,'normal');handlers.rendered(2);await flush();
- active.chat[2].mes='已经被改写二';handlers.edited();
+ active.chat[2].mes='已经被改写二';handlers.edited(2);handlers.updated(2);
  held.shift()();await flush();
- assert.equal(started,1);assert.equal(held.length,0);
+ assert.equal(started,2);assert.equal(held.length,1);
  assert.deepEqual(smartSaved().map(entry=>entry.index),[2]);
+ held.shift()();await flush();assert.equal(started,2);
+ assert.deepEqual(smartSaved().map(entry=>entry.index),[2,3]);
+ assert.equal(smartSaved()[1].prefix,messagesHash(active.chat));
 
  // 8. Turning off, switching chat or changing connection/text while in flight discards the stale result.
  const inflight=async id=>{
@@ -339,10 +358,15 @@ test('自动智能识别：每轮有效角色回复一次，串行排队，边�
  assert.equal(smartSaved().length,0);
  autoOn();
  finish=await inflight('stale-text');
- active.chat[active.chat.length-1].mes='处理中的回复（已改写）';handlers.edited();finish();await flush();
+ active.chat[active.chat.length-1].mes='处理中的回复（已改写）';handlers.edited(1);handlers.updated(1);
+ let editedPrompt,completeEdit;requestHandler=({prompt})=>{started++;editedPrompt=prompt;return new Promise(r=>{completeEdit=r;});};
+ finish();await flush();
  assert.equal(smartSaved().length,0);
  assert.equal(notices.length,0,'stale results are discarded silently');
- assert.equal(api.getState().smartStatus.reason,'edited');
+ assert.equal(active.chatMetadata.ruchang.smartRecent.at(-1).reason,'edited');
+ assert.equal(api.getState().smartStatus.kind,'pending');assert.equal(started,2);assert.match(editedPrompt,/已改写/);
+ completeEdit('{"events":[]}');await flush();assert.equal(api.getState().smartStatus.kind,'ok');assert.equal(smartSaved().length,1);
+ active.chat[1].mes+='\n\n<StatusPlaceHolderImpl/>';handlers.updated(1);await flush();assert.equal(started,2);
 
  // An old fold can change the persisted prefix but not the round an in-flight call received.
  await reset('old-fold');autoOn();

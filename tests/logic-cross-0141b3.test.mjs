@@ -209,6 +209,40 @@ test('玩家目标随未决普通回复移交给重生成或划页替代，完�
  }
 });
 
+test('同楼切换候选只补缺失版本，复用成功页且不重复记亲密或判孕',async t=>{
+ const {api,mk,go,prompts,handlers,flush}=await host(t);
+ const c=mk('existing-swipes'),m={mes:'甲版正文',swipes:['甲版正文','乙版正文','丙版正文'],swipe_id:0,send_date:'same',is_user:false};
+ c.chat.push({mes:'仅这一轮输入',is_user:true},m);go(c);
+ api.updateSettings({smartEnabled:true,smartAutoEnabled:true,weatherEnabled:false});api.updateCycle(cycle('one-per-page',0));
+ const select=i=>{m.mes=m.swipes[i];m.swipe_id=i;handlers.swiped(2);handlers.updated(2);handlers.rendered(2);};
+ assert.equal(prompts.length,0,'打开聊天不扫旧楼');
+ select(1);await flush();assert.equal(prompts.length,1);assert.match(prompts[0],/仅这一轮输入.*乙版正文/s);assert.doesNotMatch(prompts[0],/甲版正文|丙版正文/);
+ select(0);await flush();assert.equal(prompts.length,2);assert.match(prompts[1],/甲版正文/);
+ select(1);await flush();select(0);await flush();assert.equal(prompts.length,2);
+ assert.equal(meta(c).intimacyRecords.length,2);assert.equal(meta(c).pregnancyAttempts.length,2);
+ assert.equal(api.getState().intimacy.days[DATE].count,1);assert.equal(api.getState().smartStatus.kind,'ok');
+ meta(c).smartRecent=[];go(c);select(1);await flush();assert.equal(prompts.length,2,'摘要离开最近十条后仍可复用');
+ assert.equal(api.getState().smartStatus.kind,'ok');
+ m.mes='乙版保存后的正文';m.swipes[1]=m.mes;handlers.edited(2);handlers.updated(2);await flush();
+ assert.equal(prompts.length,3);assert.match(prompts[2],/乙版保存后的正文/);assert.equal(meta(c).pregnancyAttempts.length,3);
+ handlers.edited(2);handlers.updated(2);await flush();assert.equal(prompts.length,3);
+ select(2);go(mk('different-chat'));await flush();assert.equal(prompts.length,3,'切聊天绝不追发');
+});
+
+test('切页后单次请求失败只本地接手，不重试；占位页、关闭和非当前编辑均不发',async t=>{
+ const {api,mk,go,handlers,flush}=await host(t);const c=mk('no-auto-retry');
+ const m={mes:'原页',swipes:['原页','我们发生了关系。'],swipe_id:0,is_user:false};
+ c.chat.push({mes:'这一轮输入',is_user:true},m);go(c);api.updateSettings({smartEnabled:true,smartAutoEnabled:true});api.updateCycle(cycle('fallback',0));
+ let calls=0;c.generateRaw=async()=>{calls++;throw new Error('timeout');};
+ c.chat[0].mes='旧楼编辑';handlers.edited(0);handlers.updated(0);await flush();assert.equal(calls,0);
+ m.swipe_id=2;handlers.swiped(2);await flush();assert.equal(calls,0,'只预留页码不发');
+ m.swipe_id=1;m.mes=m.swipes[1];handlers.swiped(2);handlers.swiped(2);await flush();
+ handlers.updated(2);handlers.swiped(2);await flush();await flush();assert.equal(calls,1);
+ assert.equal(api.getState().smartStatus.kind,'failed');assert.equal(api.getState().smartStatus.localFallback,true);
+ assert.equal(meta(c).intimacyRecords.length,1);assert.equal(meta(c).pregnancyAttempts.length,1);
+ m.swipe_id=0;m.mes=m.swipes[0];handlers.swiped(2);api.updateSettings({smartEnabled:false});await flush();assert.equal(calls,1);
+});
+
 test('logic-cross-0141b3 自动智能重生成当前双方正文：重复宿主事件不重复，旧页不与新页重复显示',async t=>{
  const {api,mk,go,prompts,handlers,flush}=await host(t);
  const c=mk('auto-regenerate-own');go(c);
