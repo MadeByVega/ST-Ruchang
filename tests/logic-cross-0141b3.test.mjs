@@ -146,6 +146,23 @@ test('自动智能先判角色回复，等待期间不提前掷骰，明确否�
  }
 });
 
+test('等待中追加空状态栏占位符：只发一次，结果与亲密判定均绑定最终页面',async t=>{
+ const {api,mk,go,handlers,flush}=await host(t);
+ const c=mk('late-placeholder');go(c);api.updateSettings({smartEnabled:true,smartAutoEnabled:true});api.updateCycle(cycle('marker',0));
+ let release,calls=0;c.generateRaw=()=>new Promise(resolve=>{calls++;release=resolve;});
+ const body='<content>我们发生了关系。</content>\n<StatusBar>雨</StatusBar>\n<finish>结束</finish>';
+ const m={mes:body,is_user:false,swipes:[body],swipe_id:0,send_date:'same'};
+ handlers.generating('normal',{},false);c.chat.push(m);handlers.received(1,'normal');await flush();
+ m.mes+='\n\n<StatusPlaceHolderImpl/>';m.swipes[0]=m.mes;
+ handlers.rendered(1,'normal');handlers.ended(2);await flush();
+ release(JSON.stringify({events:[],intimacy:{happened:true,protection:'no',dream:false}}));await flush();
+ assert.equal(calls,1);assert.equal(api.getState().smartStatus.kind,'ok');assert.equal(meta(c).smart.length,1);
+ assert.equal(meta(c).intimacyRecords.length,1);assert.equal(meta(c).intimacyRecords[0].source,'smart');
+ assert.equal(meta(c).pregnancyAttempts.length,1);assert.equal(api.tryPregnancy().reason,'negative');
+ assert.equal(meta(c).pregnancyAttempts[0].token,meta(c).intimacyRecords[0].token);
+ assert.equal(m.mes,body+'\n\n<StatusPlaceHolderImpl/>','不改写酒馆消息');
+});
+
 test('玩家先写明的事件也由同一请求判断，不会在角色回答前先判孕；续写不再回判玩家楼',async t=>{
  const {api,mk,go,handlers,flush,say}=await host(t);
  const no={happened:false,protection:'unknown',dream:false};

@@ -2199,12 +2199,12 @@ test('current profile: weather merges people at the same place with the same wea
     t2.ui.destroy();
 });
 
-test('ui.js imports cycle.js, smart.js and weather-context.js with the 0.1.41 cache key', async () => {
+test('ui.js imports cycle.js, smart.js and weather-context.js with the 0.1.42-beta.1 cache key', async () => {
     const { readFile } = await import('node:fs/promises');
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
-    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.41'/);
-    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.41'/);
-    assert.match(src, /from '\.\/smart\.js\?v=0\.1\.41'/);
+    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.42-beta\.1'/);
+    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.42-beta\.1'/);
+    assert.match(src, /from '\.\/smart\.js\?v=0\.1\.42-beta\.1'/);
     assert.doesNotMatch(src, /\?v=0\.1\.(?:[6-9]|1[0123456])'/);
 });
 
@@ -7709,7 +7709,7 @@ test('0.1.27 an opening without a written day reads like the story: no 推算 or
 
 test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newest first, plain words only', async () => {
     const { CHANGELOG } = await import('../ui.js');
-    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.41', '0.1.40', '0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
+    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.42-beta.1', '0.1.41', '0.1.40', '0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
     const all = CHANGELOG.flatMap(x => x[1]).join('');
     // 不含私人信息或技术细节：路径、邮箱、网址、账号句柄、模型名
     assert.doesNotMatch(all, /[A-Za-z]:[\\/]|\/(?:home|Users)\/|@[\w-]+\.\w|https?:\/\/|\bwww\.|@\w{2,}|模型|Claude|GPT|聊天记录/);
@@ -7730,9 +7730,12 @@ test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newe
     assert.equal(ov.findAll(n => hasCls(n, 'rc-title'))[0].textContent, '潮汐月信', 'plugin title has no version');
     fold.open = true; fold.dispatch('toggle');
     ov = overlays(t.doc)[0];
-    const [release, ...logs] = ov.findAll(n => hasCls(n, 'rc-log'));
+    const [beta, release, ...logs] = ov.findAll(n => hasCls(n, 'rc-log'));
+    assert.equal(beta.attributes['data-version'], '0.1.42-beta.1');
+    assert.match(beta.textContent, /空状态栏占位符/);
+    assert.match(beta.textContent, /采取避孕措施/);
     assert.equal(release.attributes['data-version'], '0.1.41');
-    assert.deepEqual(logs.map(n => n.attributes['data-version']), CHANGELOG.slice(1).map(([version]) => version));
+    assert.deepEqual(logs.map(n => n.attributes['data-version']), CHANGELOG.slice(2).map(([version]) => version));
     assert.equal(logs[0].attributes['data-version'], '0.1.40');
     assert.doesNotMatch(fold.textContent, /0\.1\.41-beta/);
     for (const change of ['生日', '不规律', '明天下雨，后天放晴', '亲密记录', '受孕日', '可能计费', '最近 10 轮', '诊断摘要', '共同叙事提示']) {
@@ -8411,7 +8414,7 @@ test('0.1.41-beta.3 copy: 孕期意外 says 流产; one protection info gives th
     assert.match(ov.textContent, /孕期意外（流产）/);
     const info = byAria(ov, '说明：默认避孕措施').parentNode.findAll(n => hasCls(n, 'rc-info-body'))[0];
     assert.equal(info.hidden, true);
-    assert.match(info.textContent, /剧情没写明措施的亲密按原概率的 10% 计算.*剧情写明有无措施时，以剧情为准/);
+    assert.match(info.textContent, /剧情没写明时才看这个开关.*开启：按已避孕算.*原来的 10%.*关闭：按未避孕算.*使用原概率.*剧情写明有无措施时，以剧情为准/);
     assert.doesNotMatch(ov.textContent, /概率只剩/);
     ui.open('settings');
     const adv = openAdvanced(doc);
@@ -8568,6 +8571,8 @@ test('验孕棒一行直接点，亲密与判定可展开，登记文字入口�
 
 test('最近识别竖着列最近十轮，最新一轮在上并展开；点楼号展开或收起这一轮，不发送新请求', () => {
     const history = Array.from({ length: 12 }, (_, position) => ({ kind: 'ok', floor: 2 + position * 2, position, rows: [{ key: 'weather', value: '小雨', status: 'updated' }] }));
+    history[8] = { kind: 'stale', floor: 18, position: 8, reason: 'swipe' };
+    history[9] = { kind: 'stale', floor: 20, position: 9, reason: 'edited' };
     history[10] = { kind: 'failed', floor: 22, position: 10, reason: 'server' };
     history[11] = { kind: 'stale', floor: 24, position: 11, reason: 'reply' };
     const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; s.settings.smartEnabled = true; s.settings.smartAutoEnabled = true; s.smartStatus = history[11]; });
@@ -8589,6 +8594,9 @@ test('最近识别竖着列最近十轮，最新一轮在上并展开；点楼�
     assert.equal((recent().textContent.match(/原回复已变化/g) || []).length, 1, 'the open round shows its reason once');
     const failRow = rounds()[1].findAll(n => hasCls(n, 'rc-smart-round-s'))[0];
     assert.equal(failRow.textContent, '失败：上游服务异常');
+    assert.match(head('第 20 楼').textContent, /原回复正文已改写/);
+    assert.match(head('第 18 楼').textContent, /原回复已换页/);
+    assert.match(head('第 24 楼').textContent, /旧记录未区分原因/);
     assert.ok(hasCls(failRow, 'rc-warn'));
     assert.equal(rounds()[1].findAll(n => hasCls(n, 'rc-smart-round-body')).length, 0, 'other rounds stay one line');
     // 点开第 6 楼：只展开这一轮的详情
@@ -8962,7 +8970,7 @@ test('静态原理、示例和范围说明统一收进 ⓘ；周期、天气、�
     // 周期模式的区别直接写在选项下面，不藏进 ⓘ
     assert.equal(byAria(ov, '说明：周期模式'), undefined);
     assert.match(ov.findAll(n => hasCls(n, 'rc-mode-note'))[0].textContent, /只记录玩家的常规周期/);
-    assert.match(bodyOf(ov, '默认避孕措施')[1].textContent, /戴套、体外射精都算.*按原概率的 10%.*剧情.*为准/);
+    assert.match(bodyOf(ov, '默认避孕措施')[1].textContent, /原来的 10%.*戴套、体外射精都算.*剧情.*为准/);
 
     ui.open('calendar'); ov = overlays(doc)[0];
     assert.match(bodyOf(ov, '生日来源')[1].textContent, /每年标在月历上/);
@@ -8997,10 +9005,10 @@ test('重要实值保持可见，措施长解释统一收进一个 ⓘ；发送�
     const protection = ov().findAll(n => hasCls(n, 'rc-protection'))[0];
     assert.match(ov().findAll(n => hasCls(n, 'rc-preg-now'))[0].textContent, /当前概率 20%/);
     assert.equal(protection.findAll(n => hasCls(n, 'rc-protection-live')).length, 0, 'no permanent long grey explanation');
-    assert.ok(labelInput(protection, '未写明时，默认采取避孕措施'));
+    assert.ok(labelInput(protection, '采取避孕措施'));
     const examples = byAria(protection, '说明：默认避孕措施').parentNode.findAll(n => hasCls(n, 'rc-info-body'))[0];
     assert.equal(examples.hidden, true, 'the one long explanation starts folded');
-    assert.match(examples.textContent, /戴套、体外射精都算.*原概率的 10%.*关闭时按原概率.*剧情写明.*为准/);
+    assert.match(examples.textContent, /开启：按已避孕算.*原来的 10%.*关闭：按未避孕算.*使用原概率.*戴套、体外射精都算.*剧情写明.*为准/);
     // 每轮发送：告诉角色的可见提示
     assert.match(ov().textContent, /这段话每轮都会发给角色/);
     ui.open('settings');

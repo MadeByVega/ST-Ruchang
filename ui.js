@@ -1,11 +1,11 @@
 // 潮汐月信 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.41';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.42-beta.1';
 // 命名空间读取可选导出（如 DEFAULT_LACTATION_DESCRIPTION）：周期模块未提供时不影响加载
-import * as cycleModule from './cycle.js?v=0.1.41';
+import * as cycleModule from './cycle.js?v=0.1.42-beta.1';
 // 命名空间导入：主线的 sceneWeatherPeople 只用于显示分组；缺失时按各人原地区分组。
 // hasSeparateOutdoorScenes(people) 判断这一批人是否确认异地；缺失时只按真实地区保守判断
-import * as weatherContext from './weather-context.js?v=0.1.41';
-import { CUSTOM_PREFIX, smartLimits } from './smart.js?v=0.1.41';
+import * as weatherContext from './weather-context.js?v=0.1.42-beta.1';
+import { CUSTOM_PREFIX, smartLimits } from './smart.js?v=0.1.42-beta.1';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -191,6 +191,10 @@ const MODULES = [
 ];
 // 更新日志：随插件内置，离线可看；新版本在最前，每版几句用户能懂的话
 export const CHANGELOG = [
+    ['0.1.42-beta.1', [
+        '修正回复末尾补上空状态栏占位符时，智能识别结果被误判为正文改写的问题。最近识别在楼号旁直接显示未写入原因。',
+        '避孕开关改为「采取避孕措施」。点旁边的 ⓘ 查看开启、关闭和剧情写明时的判定规则。',
+    ]],
     ['0.1.41', [
         '打开面板先看日历。开场只写季节或月日也能接着过；可读取人设生日，单聊还可读取角色卡生日。周期可设规律或不规律。',
         '天气跟随当前场景，支持古代、架空地点。可以写「（明天下雨，后天放晴）」安排天气。',
@@ -3099,8 +3103,8 @@ export function mountUI(api) {
                 now ? el('div', { class: 'rc-preg-now', role: 'status' }, el('span', { text: now })) : null,
                 // 实际概率保持直显；例子、默认比例与剧情优先规则统一收进一个说明。
                 el('div', { class: 'rc-protection' },
-                    explained(toggle('未写明时，默认采取避孕措施', preg.protection === true, v => setPreg({ protection: v })), '默认避孕措施',
-                        `戴套、体外射精都算。打开时，剧情没写明措施的亲密按原概率的 ${pct1(protRate(preg))}% 计算；关闭时按原概率计算。剧情写明有无措施时，以剧情为准。`, 'preg')),
+                    explained(toggle('采取避孕措施', preg.protection === true, v => setPreg({ protection: v })), '默认避孕措施',
+                        `剧情没写明时才看这个开关。开启：按已避孕算，怀孕概率为原来的 ${pct1(protRate(preg))}%。关闭：按未避孕算，使用原概率。戴套、体外射精都算避孕。剧情写明有无措施时，以剧情为准。`, 'preg')),
                 // 先验孕，再看亲密与判定；直接登记只是下方的安静入口
                 peek,
                 el('div', { class: 'rc-preg-tells' }, fIntimacy),
@@ -4437,12 +4441,15 @@ export function mountUI(api) {
     const INTIMACY_STATUS = { 'not-asked': '未询问（记录亲密已关）', missing: '没给出', invalid: '读不懂', dream: '特殊场景，未计入', 'no-date': '无日期，未记', 'not-own': '不是当前两人，未记', exists: '已有记录', recorded: '已记录' };
     const SMART_ROW_LABELS = { date: '日期', region: '地区', weather: '天气', outdoor: '室外温度', indoor: '室内温度', events: '纪念日', protection: '措施' };
     const SMART_ROW_STATUS = { updated: '已更新', same: '无变化', absent: '未给出', locked: '手动锁定', disabled: '未启用', received: '已识别' };
-    function smartStatusText(st) {
+    function smartRoundBrief(st) {
         if (!st) return '暂无结果';
         if (st.kind === 'ok') return '成功';
         if (st.kind === 'failed') return `失败：${smartErrorText(st.reason)}`;
-        const reason = Object.hasOwn(STALE_LABELS, st.reason) ? STALE_LABELS[st.reason] : STALE_LABELS.changed;
-        return `${reason}，这次结果未写入。`;
+        return Object.hasOwn(STALE_LABELS, st.reason) ? STALE_LABELS[st.reason] : STALE_LABELS.changed;
+    }
+    function smartStatusText(st) {
+        const brief = smartRoundBrief(st);
+        return st?.kind === 'stale' ? `${brief}，这次结果未写入。` : brief;
     }
     function smartStatusBlock() {
         const latest = state?.smartStatus, open = ui.folds.has('smart-recent');
@@ -4472,21 +4479,17 @@ export function mountUI(api) {
                     el('span', { class: 'rc-smart-round-floor', text: floor }),
                     el('span', { class: 'rc-smart-round-s' + (st.kind === 'failed' ? ' rc-warn' : st.kind === 'ok' ? '' : ' rc-muted'), text: smartRoundBrief(st) }),
                     el('span', { class: 'rc-smart-round-go', 'aria-hidden': 'true', text: on ? '▾' : '▸' })));
-            if (on) { const detail = el('div', { class: 'rc-smart-round-body' }); smartRoundDetail(st, detail); item.appendChild(detail); }
+            if (on) { const detail = el('div', { class: 'rc-smart-round-body' }); smartRoundDetail(st, detail, true); item.appendChild(detail); }
             list.appendChild(item);
         }
         body.appendChild(list);
         d.appendChild(body);
         return d;
     }
-    // 列表里一行的短状态：成功 / 失败：原因类别 / 未写入
-    function smartRoundBrief(st) {
-        if (st?.kind === 'ok' || st?.kind === 'failed') return smartStatusText(st);
-        return '未写入';
-    }
-    // 一轮的详情：结论、各项结果、亲密、正文字数与截取
-    function smartRoundDetail(st, body) {
-        body.appendChild(el('small', { class: 'rc-hint rc-smart-outcome' + (st?.kind === 'failed' ? ' rc-warn' : ''), role: 'status', text: smartStatusText(st) }));
+    // 有列表标题时原因已写在楼号旁，展开后只补充影响，不重复原因。
+    function smartRoundDetail(st, body, hasHeader = false) {
+        const outcome = hasHeader && st?.kind === 'stale' ? '这次结果未写入。' : smartStatusText(st);
+        body.appendChild(el('small', { class: 'rc-hint rc-smart-outcome' + (st?.kind === 'failed' ? ' rc-warn' : ''), role: 'status', text: outcome }));
         if (st?.kind === 'ok') {
             for (const row of Array.isArray(st.rows) ? st.rows : []) {
                 if (!Object.hasOwn(SMART_ROW_LABELS, row?.key)) continue;
