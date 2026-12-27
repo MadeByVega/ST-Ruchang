@@ -4,21 +4,21 @@ import * as stScript from '/script.js';
 import * as stGroup from '/scripts/group-chats.js';
 import * as stExtensions from '/scripts/extensions.js';
 import * as stOpenAI from '/scripts/openai.js';
-import * as uiModule from './ui.js?v=0.1.42-beta.1';
-import { getCycleInfo, projectAutomaticCycleDate, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind, intimacyEvent, intimacyOf, intimacyBelongs, smartIntimacyBelongs, cardBirthday } from './cycle.js?v=0.1.42-beta.1';
-import { addDays, deriveTimeline, deriveTimelineWithMessageDates, openingTimeConstraint, fingerprint, messagesHash, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.42-beta.1';
-import { defaults, settings as storedSettings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.42-beta.1';
-import * as smartModule from './smart.js?v=0.1.42-beta.1';
-import { createCustomConnections } from './custom-connections.js?v=0.1.42-beta.1';
-import { currentPregnancySnapshot, currentPregnancyIdentity, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, judgeIntimacy, tryManualPregnancy, pregnancyDetails, pregnancyOpportunityOwner, pregnancyLossPlan, lossDismissed, dismissLoss, lossAnnounced, announceLoss, messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './pregnancy.js?v=0.1.42-beta.1';
-import { getDatePromptView } from './date-prompt.js?v=0.1.42-beta.1';
-import { createUpdateReloadGuard } from './update-reload.js?v=0.1.42-beta.1';
-import { expectedLines, checkAssembled } from './request-check.js?v=0.1.42-beta.1';
-import { createUpdateChecker } from './update-check.js?v=0.1.42-beta.1';
-import { listModels, getSavedProfile } from './models.js?v=0.1.42-beta.1';
-import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId, cardResidenceRegion } from './weather-context.js?v=0.1.42-beta.1';
-import { readMemoryScene } from './memory-source.js?v=0.1.42-beta.1';
-import { cycleSchemeSnapshot, applyCycleSchemeSnapshot, schemeModeOf, firstStartDayOf, firstStartDate } from './cycle-schemes.js?v=0.1.42-beta.1';
+import * as uiModule from './ui.js?v=0.1.42-beta.2';
+import { getCycleInfo, projectAutomaticCycleDate, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind, intimacyEvent, intimacyOf, intimacyBelongs, smartIntimacyBelongs, cardBirthday } from './cycle.js?v=0.1.42-beta.2';
+import { addDays, deriveTimeline, deriveTimelineWithMessageDates, openingTimeConstraint, fingerprint, messagesHash, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.42-beta.2';
+import { defaults, settings as storedSettings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.42-beta.2';
+import * as smartModule from './smart.js?v=0.1.42-beta.2';
+import { createCustomConnections } from './custom-connections.js?v=0.1.42-beta.2';
+import { currentPregnancySnapshot, currentPregnancyIdentity, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, judgeIntimacy, tryManualPregnancy, pregnancyDetails, pregnancyOpportunityOwner, pregnancyLossPlan, lossDismissed, dismissLoss, lossAnnounced, announceLoss, messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './pregnancy.js?v=0.1.42-beta.2';
+import { getDatePromptView } from './date-prompt.js?v=0.1.42-beta.2';
+import { createUpdateReloadGuard } from './update-reload.js?v=0.1.42-beta.2';
+import { expectedLines, checkAssembled } from './request-check.js?v=0.1.42-beta.2';
+import { createUpdateChecker } from './update-check.js?v=0.1.42-beta.2';
+import { listModels, getSavedProfile } from './models.js?v=0.1.42-beta.2';
+import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId, cardResidenceRegion } from './weather-context.js?v=0.1.42-beta.2';
+import { readMemoryScene } from './memory-source.js?v=0.1.42-beta.2';
+import { cycleSchemeSnapshot, applyCycleSchemeSnapshot, schemeModeOf, firstStartDayOf, firstStartDate } from './cycle-schemes.js?v=0.1.42-beta.2';
 
 const {recognize,testSmartConnection,buildSmartStatusRows,smartFailureKind,CUSTOM_PREFIX}=smartModule;
 const context = () => SillyTavern.getContext();
@@ -478,10 +478,51 @@ function staleSmartError(message,reason='changed') {
 const SMART_RECENT_LIMIT=10;
 const smartOwner=c=>fingerprint(JSON.stringify([user_avatar??null,c.groupId??null,characterIdentity(c)]));
 function smartLog(data){return Array.isArray(data?.smartRecent)?data.smartRecent.slice(-SMART_RECENT_LIMIT):[];}
-function smartStatusAt(c,index=-1){
-    const owner=smartOwner(c),log=smartLog(c.chatMetadata?.ruchang).filter(x=>x?.owner===owner&&['ok','failed','stale'].includes(x.kind));
-    const position=index===-1?log.length-1:index;
-    return log[position]?{...log[position],position}:null;
+// 保留原有最多十条请求摘要；列表只展示各楼当前选中的回复，不把旧页详情移到新页。
+let activeAutoJob=null;
+function smartHistory(c,hashes){
+    const data=c.chatMetadata?.ruchang,owner=smartOwner(c),byFloor=new Map();
+    const add=(floor,item)=>{
+        if(!Number.isSafeInteger(floor)||floor<0)return;
+        const group=byFloor.get(floor)||[];
+        byFloor.delete(floor);byFloor.set(floor,[item,...group]);
+    };
+    for(const row of smartLog(data))if(row?.owner===owner&&['ok','failed','stale'].includes(row.kind))add(row.floor,row);
+    for(const job of [activeAutoJob,...autoQueue]){
+        if(!job||job.reported||job.session!==autoSession||job.contextKey!==autoContextKey(c))continue;
+        add(job.index,{floor:job.index,kind:'pending',target:job.token});
+    }
+    if(!byFloor.size)return [];
+    hashes??=messagesHashPrefixes(c.chat,[...byFloor.keys()].map(i=>i+1));
+    const rows=[];
+    for(const [floor,group] of [...byFloor].slice(-SMART_RECENT_LIMIT)){
+        const m=c.chat[floor],latest=group[0];
+        if(!m||m.deleted||m.is_user){
+            if(latest.reason==='deleted')rows.push({floor,kind:'stale',reason:'deleted'});
+            continue;
+        }
+        const target=replyToken(m,floor),prefix=hashes.get(floor+1);
+        const bound=group.find(x=>x.target===target&&x.kind!=='stale'&&(!x.prefix||x.prefix===prefix));
+        // 旧版本没有页签名。只有对应楼层的实际识别结果仍与当前聊天前缀一致，才承认旧成功。
+        const saved=()=>prefix!=null&&data?.smart?.some(x=>x?.index===floor+1&&x.prefix===prefix);
+        let row=bound;
+        if(row?.kind==='ok'&&!saved())row=null;
+        if(!row){
+            const legacy=group.filter(x=>!x.target&&x.kind==='ok');
+            if(legacy.length&&saved())row=group.length===1?legacy[0]:{floor,kind:'ok'};
+            else if(!latest.target&&latest.kind==='failed'&&!(m.swipes?.length>1))row=latest;
+            else if(latest.kind==='stale')row=latest.target&&latest.target!==target?{floor,kind:'stale',reason:latest.reason}:latest;
+            else row={floor,kind:'stale',reason:group.some(x=>x.target===target&&x.prefix!==prefix)?'prefix':'unmatched'};
+        }
+        rows.push(row);
+    }
+    return rows.map((row,position)=>({...row,position}));
+}
+function attachSmartHistory(c,model){
+    const input=model[STATE_INPUT];
+    input.smartOwner=smartOwner(c);
+    input.history=smartHistory(c,input.hashes);
+    model.smartStatus=input.history.at(-1)??null;
 }
 let smartTesting=0;
 function smartErrorKind(error) {return smartFailureKind(error);}
@@ -490,7 +531,6 @@ function setSmartStatus(c,floor,status) {
     log.push({...status,owner:smartOwner(c),at:Date.now(),floor});
     data.smartRecent=log.slice(-SMART_RECENT_LIMIT);
     c.saveMetadataDebounced();
-    return smartStatusAt(c);
 }
 function notifySmartFailure(reason='other') {
     const messages={auth:'智能识别鉴权失败，已保留本地结果。',notfound:'智能识别服务或模型不存在，已保留本地结果。',rate:'智能识别请求过多或额度不足，已保留本地结果。',
@@ -542,9 +582,25 @@ function beginAutoGeneration(c,type,options,dryRun) {
     const lastIndex=chat.length-1,last=chat[lastIndex]&&typeof chat[lastIndex]==='object'?chat[lastIndex]:null;
     autoRound={id:++autoRoundSeq,chat:chatKey(c),persona:user_avatar,type,
         baselineLength:chat.length,
-        baselineLast:last?{index:lastIndex,token:replyToken(last,lastIndex)}:null,
+        baselineLast:last?{index:lastIndex,token:replyToken(last,lastIndex),...(type==='swipe'?{
+            body:replyBody(last),page:replyPage(last),next:Math.max(1,last.swipes?.length||0),
+        }:{})}:null,
         valid:AUTO_SMART_TYPES.has(type)&&!autoReplyQuiet(type,options,dryRun)&&smartSyncDepth===0,
         enabled:autoSettingsEnabled(c),stopped:false,ended:false,invoked:false};
+}
+// 酒馆可能先预留新页号，或先派发正文事件再把正文写进 swipes。
+// 仅等待本次生成的新槽位；返回后的检查仍严格匹配页号、正文和时间。
+function swipeReady(round,m,source){
+    const base=round.baselineLast,page=replyPage(m),body=replyBody(m);
+    const stop=()=>{round.stopped=true;return false;};
+    if(page!=null&&page!==base.next&&page!==base.page)return stop();
+    if(round.waitBody&&round.waitBody!==body)return stop();
+    if(body===base.body)return false;
+    const slot=m.swipes?.[base.next];
+    if(page===base.next&&typeof slot==='string'&&replyBody({mes:slot})===body)return true;
+    // 只有已经出现新正文、还差页号或候选数组的情况才允许结束事件之后补齐。
+    if(source==='received'||source==='ended'||(page!==base.next&&slot===m.mes))round.waitBody=body;
+    return false;
 }
 function autoCandidate(c,round,index,source,incomingType,previousCount) {
     if(incomingType&&AUTO_REPLY_BLOCKED.has(incomingType))return null;
@@ -559,7 +615,9 @@ function autoCandidate(c,round,index,source,incomingType,previousCount) {
             if(n<round.baselineLength){
                 if(!round.baselineLast||round.baselineLast.index!==n||round.baselineLast.token===token)return null;
             }
-        } else if(round.type==='regenerate'||round.type==='swipe'||round.type==='continue'){
+        } else if(round.type==='swipe'){
+            if(round.baselineLast?.index!==n||!swipeReady(round,chat[n],source))return null;
+        } else if(round.type==='regenerate'||round.type==='continue'){
             if(round.baselineLast&&round.baselineLast.index===n&&round.baselineLast.token===token)return null;
         } else return null;
         return {index:n,token,type:round.type};
@@ -651,13 +709,13 @@ function onAutoGenerationEnded(c) {
     if(round.ended)return;
     round.ended=true;
     if(round.stopped)return;
-    // Defer the ended-only decision one microtask so a synchronous STOPPED signal
-    // from stopGeneration wins before any request can start.
-    queueMicrotask(()=>{
+    // 仅结束事件兜底时让出本轮事件处理：酒馆可能在异步监听器之后才发 STOPPED。
+    if(round.invoked)return;
+    setTimeout(()=>{
         if(autoRound!==round||round.stopped||round.invoked)return;
         maybeAutoTrigger(context(),null,'ended');
-        if(!round.invoked)round.closed=true;
-    });
+        if(!round.invoked&&!round.waitBody)round.closed=true;
+    },0);
 }
 function onAutoGenerationStopped(c) {
     if(autoRound&&autoRound.chat===chatKey(c)&&autoRound.persona===user_avatar){autoRound.stopped=true;autoRound.invoked=true;}
@@ -678,11 +736,13 @@ async function processAutoQueue() {
     try {
         while(autoQueue.length){
             const job=autoQueue.shift();
+            activeAutoJob=job;
             if(recognizing>0)await new Promise(resolve=>smartIdleWaiters.push(resolve));
             // runSmartRecognition checks the snapshot immediately before dispatch.
             // Avoid serializing the full history again twice on long chats.
             try { await runSmartRecognition(true,job); }
             catch(error){ if(error?.code==='RUCHANG_SMART_STALE')continue; notifySmartFailure(smartErrorKind(error)); }
+            finally {activeAutoJob=null;}
         }
     } finally {
         autoProcessing=false;
@@ -708,12 +768,15 @@ async function runSmartRecognition(auto, job=null) {
     if(auto&&(!opts.enabled||opts.smartEnabled!==true||opts.smartAutoEnabled!==true))throw staleSmartError('智能识别设置已变化，识别结果未保存');
     if(auto&&job&&!autoJobReady(job,c))throw staleSmartError('聊天或设置已变化，识别结果未保存');
     let prepared=null;
-    const statusKey=autoContextKey(c),report=status=>{
+    const originalToken=job?.token??replyToken(messages.at(-1),length-1);
+    const statusKey=autoContextKey(c),report=(status,snapshot)=>{
+        if(job)job.reported=true;
         const current=context();
         if(!current?.chatId||autoContextKey(current)!==statusKey||current.chatMetadata!==c.chatMetadata)return null;
-        const row=setSmartStatus(current,length-1,{...prepared,...status});
-        if(status.kind!=='ok')view?.refresh?.();
-        return row;
+        const target=status.kind==='stale'?originalToken:replyToken(current.chat[length-1],length-1);
+        setSmartStatus(current,length-1,{...prepared,...status,target,prefix:job?.prefixHash??hash});
+        if(snapshot)attachSmartHistory(current,snapshot);
+        else view?.refresh?.();
     };
     const failed=error=>{
         const active=context();
@@ -771,7 +834,7 @@ async function runSmartRecognition(auto, job=null) {
         const {intimacy,localFallback}=auto&&job?resolveIntimacy(now,job,result):{intimacy:applySmartIntimacy(now,result,index)};
         const after=state();
         const rows=buildSmartStatusRows({result,before,after,settings:nowOpts,intimacy});
-        after.smartStatus=report({kind:'ok',intimacy,rows,...(localFallback?{localFallback:true}:{}),...(result.omitted?{omitted:result.omitted}:{})});
+        report({kind:'ok',intimacy,rows,...(localFallback?{localFallback:true}:{}),...(result.omitted?{omitted:result.omitted}:{})},after);
         publishState(after);return result;
     } catch (error) {
         failed(error);
@@ -935,7 +998,7 @@ function state(previous=null) {
     // save callbacks. All independent reads still hash the live conversation.
     const reusable=prior && prior.chat===c.chat && prior.metadata===c.chatMetadata && prior.length===c.chat.length
         && prior.scope===dateScope;
-    const hashes=reusable ? prior.hashes : messagesHashPrefixes(c.chat,[c.chat.length,cal?.index,...(data.smart||[]).map(x=>x.index),pregnancyDateCache.user?.index,pregnancyDateCache.character?.index]);
+    const hashes=reusable ? prior.hashes : messagesHashPrefixes(c.chat,[c.chat.length,cal?.index,...(data.smart||[]).map(x=>x.index),...smartLog(data).map(x=>x?.floor+1),pregnancyDateCache.user?.index,pregnancyDateCache.character?.index]);
     const hash=reusable ? prior.hash : hashes.get(c.chat.length),roles=reusable ? prior.roles : hashRoles(c);
     const memory=memoryFor(c,opts,hash,roles);
     const character=c.characters?.[c.characterId], card=[character?.description,character?.personality,character?.scenario,character?.data?.description,character?.data?.scenario].filter(Boolean).join('\n');
@@ -1194,8 +1257,9 @@ function state(previous=null) {
     model.preview=[...lines,model.backgroundGuidance].filter(Boolean).join('\n');
     model.requestCheck=requestCheckChat===chatKey(c) ? requestCheck : null;
     model.updateStatus=reloadGuard?.getStatus() ?? null;
-    model.smartStatus=opts.smartEnabled===true ? smartStatusAt(c) : null;
+    model.smartStatus=null;
     Object.defineProperty(model,STATE_INPUT,{value:{chat:c.chat,metadata:c.chatMetadata,length:c.chat.length,scope:dateScope,hashes,hash,roles}});
+    if(opts.smartEnabled===true)attachSmartHistory(c,model);
     return model;
 }
 function refresh() { return publishState(state()); }
@@ -1264,10 +1328,12 @@ function unlockRegionWeather(id,field) {
 }
 const api={
     getState:state,
-    smartStatusAt(position){
+    smartStatusAt(position,snapshot){
         const c=context();
         if(!c?.chatId||settings(c).smartEnabled!==true||!Number.isSafeInteger(position)||position<0)return null;
-        return smartStatusAt(c,position);
+        const input=snapshot?.[STATE_INPUT];
+        if(input?.history&&input.chat===c.chat&&input.metadata===c.chatMetadata&&input.smartOwner===smartOwner(c))return input.history[position]??null;
+        return smartHistory(c)[position]??null;
     },
     selectCycleOwner(owner) {
         const c=requireChat();selectedOwner(c);

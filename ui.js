@@ -1,11 +1,11 @@
 // 潮汐月信 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.42-beta.1';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.42-beta.2';
 // 命名空间读取可选导出（如 DEFAULT_LACTATION_DESCRIPTION）：周期模块未提供时不影响加载
-import * as cycleModule from './cycle.js?v=0.1.42-beta.1';
+import * as cycleModule from './cycle.js?v=0.1.42-beta.2';
 // 命名空间导入：主线的 sceneWeatherPeople 只用于显示分组；缺失时按各人原地区分组。
 // hasSeparateOutdoorScenes(people) 判断这一批人是否确认异地；缺失时只按真实地区保守判断
-import * as weatherContext from './weather-context.js?v=0.1.42-beta.1';
-import { CUSTOM_PREFIX, smartLimits } from './smart.js?v=0.1.42-beta.1';
+import * as weatherContext from './weather-context.js?v=0.1.42-beta.2';
+import { CUSTOM_PREFIX, smartLimits } from './smart.js?v=0.1.42-beta.2';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -191,6 +191,10 @@ const MODULES = [
 ];
 // 更新日志：随插件内置，离线可看；新版本在最前，每版几句用户能懂的话
 export const CHANGELOG = [
+    ['0.1.42-beta.2', [
+        '最近识别同一楼只显示一行，按当前选中的回复显示结果。点楼号查看详情和原因。',
+        '滑出新回复时，等页码和正文对上再识别。来回翻看已有回复不额外请求。',
+    ]],
     ['0.1.42-beta.1', [
         '修正回复末尾补上空状态栏占位符时，智能识别结果被误判为正文改写的问题。最近识别在楼号旁直接显示未写入原因。',
         '避孕开关改为「采取避孕措施」。点旁边的 ⓘ 查看开启、关闭和剧情写明时的判定规则。',
@@ -4342,17 +4346,18 @@ export function mountUI(api) {
             const key = check ? (CHECK_LABELS[check[r.kind]] ? check[r.kind] : 'unknown') : null;
             return `${KIND_LABELS[r.kind] || '其他'}${who} ${r.sent ? '发送' : r.stale ? '待刷新' : '不发送'}${key ? `/组装${CHECK_LABELS[key]}` : ''}`;
         }).join(' · ') : '无'));
-        // 最近识别只取类别：成功、失败原因、未写入原因、是否截取；不含楼层、识别值和亲密结果
+        // 最近识别只取类别：成功、失败原因、未写入原因、等待、是否截取；不含楼层、识别值和亲密结果
         const latest = state?.smartStatus;
         const rounds = [];
         if (latest) {
             const many = Number.isInteger(latest.position) && typeof api.smartStatusAt === 'function';
             for (let p = many ? latest.position : 0, n = 0; p >= 0 && n < 10; p--, n++) {
-                const st = !many || p === latest.position ? latest : api.smartStatusAt(p);
+                const st = !many || p === latest.position ? latest : api.smartStatusAt(p, state);
                 if (!st) continue;
                 const t = st.kind === 'ok' ? '成功' : st.kind === 'failed' ? `失败(${smartErrorText(st.reason)})`
-                    : `未写入(${Object.hasOwn(STALE_LABELS, st.reason) ? STALE_LABELS[st.reason] : STALE_LABELS.changed})`;
-                rounds.push(t + (st.truncated === true ? '·截取' : ''));
+                    : st.kind === 'pending' ? '识别中'
+                        : `未写入(${Object.hasOwn(STALE_LABELS, st.reason) ? STALE_LABELS[st.reason] : STALE_LABELS.changed})`;
+                rounds.push(t + (st.kind !== 'pending' && st.truncated === true ? '·截取' : ''));
                 if (!many) break;
             }
         }
@@ -4437,23 +4442,34 @@ export function mountUI(api) {
         reply: '原回复已变化（旧记录未区分原因）', edited: '原回复正文已改写', deleted: '原回复已删除', swipe: '原回复已换页',
         hidden: '原回复已隐藏', meta: '原回复的楼层标识已变化', prefix: '本轮或前面的剧情已变化', date: '日期设置或开场时间已变化',
         chat: '已切换聊天、角色或人设', connection: '连接或模型已变化', settings: '识别设置已变化', changed: '聊天或识别设置已变化',
+        unmatched: '当前回复没有可确认的识别结果',
     };
     const INTIMACY_STATUS = { 'not-asked': '未询问（记录亲密已关）', missing: '没给出', invalid: '读不懂', dream: '特殊场景，未计入', 'no-date': '无日期，未记', 'not-own': '不是当前两人，未记', exists: '已有记录', recorded: '已记录' };
     const SMART_ROW_LABELS = { date: '日期', region: '地区', weather: '天气', outdoor: '室外温度', indoor: '室内温度', events: '纪念日', protection: '措施' };
     const SMART_ROW_STATUS = { updated: '已更新', same: '无变化', absent: '未给出', locked: '手动锁定', disabled: '未启用', received: '已识别' };
     function smartRoundBrief(st) {
         if (!st) return '暂无结果';
-        if (st.kind === 'ok') return '成功';
-        if (st.kind === 'failed') return `失败：${smartErrorText(st.reason)}`;
-        return Object.hasOwn(STALE_LABELS, st.reason) ? STALE_LABELS[st.reason] : STALE_LABELS.changed;
+        if (st.kind === 'ok') return '识别成功';
+        if (st?.kind === 'failed') return '识别失败';
+        if (st?.kind === 'pending') return '识别中';
+        return '当前回复未识别';
     }
-    function smartStatusText(st) {
-        const brief = smartRoundBrief(st);
-        return st?.kind === 'stale' ? `${brief}，这次结果未写入。` : brief;
+    function smartStatusDetail(st) {
+        if (st?.kind === 'failed') return `识别失败：${smartErrorText(st.reason)}`;
+        if (st?.kind === 'stale') {
+            const reason = Object.hasOwn(STALE_LABELS, st.reason) ? STALE_LABELS[st.reason] : STALE_LABELS.changed;
+            return `${reason}，这次结果未写入。`;
+        }
+        return smartRoundBrief(st);
+    }
+    function smartRoundCursorKey(st, position) {
+        const scope = Object.hasOwn(state || {}, 'weatherChatKey') ? state.weatherChatKey : state?.cycleSchemeScope;
+        const round = Number.isInteger(st?.floor) && st.floor >= 0 ? `floor:${st.floor}` : `position:${position}`;
+        return JSON.stringify([scope ?? null, round]);
     }
     function smartStatusBlock() {
         const latest = state?.smartStatus, open = ui.folds.has('smart-recent');
-        const summary = open ? '最近识别' : `最近识别 · ${smartStatusText(latest)}`;
+        const summary = open ? '最近识别' : `最近识别 · ${smartRoundBrief(latest)}`;
         const d = el('details', { class: 'rc-fold rc-smart-recent' }, el('summary', { text: summary }));
         d.open = open;
         d.addEventListener('toggle', () => {
@@ -4464,32 +4480,33 @@ export function mountUI(api) {
         if (!open) return d;
         const body = el('div', { class: 'rc-fold-body rc-smart-recent-body' });
         const hasHistory = Number.isInteger(latest?.position) && typeof api.smartStatusAt === 'function';
-        // 竖着列最近十轮，最新在最上面并默认展开；点哪一轮就展开哪一轮，再点收起。只读本地摘要，不发请求
+        // 先列各楼当前页的结论；只有主动点开楼号才展示该页的详细信息。
         if (!hasHistory) { smartRoundDetail(latest, body); d.appendChild(body); return d; }
-        const openPos = ui.smartCursor === 'none' ? null : ui.smartCursor ?? latest.position;
+        const openKey = ui.smartCursor;
         const list = el('div', { class: 'rc-smart-rounds', role: 'list' });
         for (let p = latest.position; p >= 0 && p > latest.position - 10; p--) {
-            const st = p === latest.position ? latest : api.smartStatusAt(p);
+            const st = p === latest.position ? latest : api.smartStatusAt(p, state);
             if (!st) continue;
-            const on = p === openPos;
+            const cursorKey = smartRoundCursorKey(st, p), on = cursorKey === openKey;
             const floor = Number.isInteger(st.floor) && st.floor >= 0 ? `第 ${st.floor} 楼` : '楼层未知';
             const item = el('div', { class: 'rc-smart-round' + (on ? ' rc-cur' : ''), role: 'listitem', 'data-position': String(p) },
-                el('button', { type: 'button', class: 'rc-btn rc-smart-round-head', 'aria-expanded': String(on), 'aria-label': `${floor}：${smartStatusText(st)}`,
-                    onclick: () => { ui.smartCursor = on ? 'none' : p; refresh(); } },
+                el('button', { type: 'button', class: 'rc-btn rc-smart-round-head', 'aria-expanded': String(on), 'aria-label': `${floor}：${smartRoundBrief(st)}`,
+                    onclick: () => { ui.smartCursor = on ? null : cursorKey; refresh(); } },
                     el('span', { class: 'rc-smart-round-floor', text: floor }),
                     el('span', { class: 'rc-smart-round-s' + (st.kind === 'failed' ? ' rc-warn' : st.kind === 'ok' ? '' : ' rc-muted'), text: smartRoundBrief(st) }),
                     el('span', { class: 'rc-smart-round-go', 'aria-hidden': 'true', text: on ? '▾' : '▸' })));
-            if (on) { const detail = el('div', { class: 'rc-smart-round-body' }); smartRoundDetail(st, detail, true); item.appendChild(detail); }
+            if (on) { const detail = el('div', { class: 'rc-smart-round-body' }); smartRoundDetail(st, detail); item.appendChild(detail); }
             list.appendChild(item);
         }
         body.appendChild(list);
         d.appendChild(body);
         return d;
     }
-    // 有列表标题时原因已写在楼号旁，展开后只补充影响，不重复原因。
-    function smartRoundDetail(st, body, hasHeader = false) {
-        const outcome = hasHeader && st?.kind === 'stale' ? '这次结果未写入。' : smartStatusText(st);
-        body.appendChild(el('small', { class: 'rc-hint rc-smart-outcome' + (st?.kind === 'failed' ? ' rc-warn' : ''), role: 'status', text: outcome }));
+    // 楼号旁只放四种大白话状态；技术原因和识别结果只在展开详情里出现。
+    function smartRoundDetail(st, body) {
+        body.appendChild(el('small', { class: 'rc-hint rc-smart-outcome' + (st?.kind === 'failed' ? ' rc-warn' : ''), role: 'status', text: smartStatusDetail(st) }));
+        // 等待状态可能仍带着宿主上一轮的字段，不能把旧结果误当成当前回复的详情。
+        if (st?.kind === 'pending') return;
         if (st?.kind === 'ok') {
             for (const row of Array.isArray(st.rows) ? st.rows : []) {
                 if (!Object.hasOwn(SMART_ROW_LABELS, row?.key)) continue;

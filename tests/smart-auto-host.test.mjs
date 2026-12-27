@@ -29,7 +29,7 @@ test('自动智能识别：每轮有效角色回复一次，串行排队，边�
   .replace("'/script.js'", "'data:text/javascript,export%20function%20isGenerating()%7Breturn%20false%7D'")
   .replace("'/scripts/group-chats.js'", "'data:text/javascript,export%20const%20is_group_generating%3Dfalse'")
   .replace(/'\.\/ui\.js\?v=[^']+'/, "'data:text/javascript,export%20function%20mountUI(api)%7BglobalThis.__smartAutoApi%3Dapi%3Breturn%20%7Brefresh()%7B%7D%7D%7D'");
- for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.42-beta.1'`,`'${new URL('../'+name+'?v=0.1.42-beta.1',import.meta.url).href}'`);
+ for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.42-beta.2'`,`'${new URL('../'+name+'?v=0.1.42-beta.2',import.meta.url).href}'`);
  await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
  const api=globalThis.__smartAutoApi;
  const flush=async()=>{for(let i=0;i<15;i++)await Promise.resolve();await new Promise(r=>setTimeout(r,0));for(let i=0;i<15;i++)await Promise.resolve();};
@@ -79,6 +79,55 @@ test('自动智能识别：每轮有效角色回复一次，串行排队，边�
  handlers.generating('swipe',{},false);
  active.chat[0]={mes:'仅划动事件的新回复',is_user:false,swipe_id:1,swipes:['旧回复','仅划动事件的新回复']};
  handlers.swiped(0);handlers.swiped(0);await flush();assert.equal(started,1);
+ // 页号、正文、候选数组并不总是同时落地。中间态不提交，也不消费本轮。
+ for(const order of ['body-first','page-first','reserved-slot','late-array']){
+  await reset('swipe-'+order);autoOn();
+  const m=active.chat[0]={mes:'甲页',is_user:false,swipe_id:order==='reserved-slot'?1:0,swipes:['甲页']};
+  let sent='';requestHandler=async({prompt})=>{started++;sent=prompt;return '{"events":[]}';};
+  handlers.generating('swipe',{},false);
+  if(order==='body-first'){
+   m.mes='乙页';m.swipes.push(m.mes);handlers.received(0,'swipe');handlers.ended(1);
+  }else{
+   m.swipe_id=1;if(order==='late-array'||order==='reserved-slot')m.mes='乙页';
+   handlers.swiped(0);handlers.rendered(0,'swipe');
+  }
+  await flush();assert.equal(started,0,order+' 半成品不能外发');
+  m.swipe_id=1;m.mes='乙页';m.swipes[1]=m.mes;
+  if(order==='late-array')handlers.ended(1);
+  else {handlers.swiped(0);handlers.received(0,'swipe');handlers.rendered(0,'swipe');handlers.ended(1);}
+  await flush();assert.equal(started,1,order);assert.match(sent,/乙页/);assert.doesNotMatch(sent,/甲页/);
+  assert.equal(smartSaved()[0].prefix,messagesHash(active.chat));assert.equal(api.getState().smartStatus.kind,'ok');
+ }
+ await reset('swipe-change-while-unsettled');autoOn();
+ active.chat[0]={mes:'甲页',is_user:false,swipe_id:0,swipes:['甲页']};handlers.generating('swipe',{},false);
+ active.chat[0].mes='乙页';handlers.received(0,'swipe');handlers.ended(1);await flush();
+ active.chat[0]={mes:'另一个候选',is_user:false,swipe_id:1,swipes:['甲页','另一个候选']};handlers.swiped(0);await flush();
+ assert.equal(started,0,'不追认其它候选');
+
+ // 同楼只投影当前页。旧页的成功和迟到的作废都不能决定其他页的状态。
+ await reset('current-page-only');autoOn();
+ const page=active.chat[0]={mes:'A正文',is_user:false,send_date:'stamp',swipe_id:0,swipes:['A正文']};
+ await api.recognizeOnce();assert.equal(api.getState().smartStatus.kind,'ok');
+ const show=i=>{page.mes=page.swipes[i];page.swipe_id=i;handlers.swiped(0);};
+ const current=()=>{const snapshot=api.getState();assert.equal(snapshot.smartStatus.position,0);assert.equal(api.smartStatusAt(1,snapshot),null);return snapshot.smartStatus;};
+ let releaseB;requestHandler=()=>{started++;return new Promise(resolve=>{releaseB=resolve;});};
+ handlers.generating('swipe',{},false);page.swipes.push('B正文');show(1);handlers.ended(1);await flush();
+ assert.equal(current().kind,'pending');assert.equal(active.chatMetadata.ruchang.smartRecent.length,1,'等待不写存档');
+ show(0);assert.equal(current().kind,'ok');releaseB('{"events":[]}');await flush();
+ assert.equal(current().kind,'ok','B失效不覆盖A');show(1);assert.equal(current().kind,'stale');assert.equal(current().reason,'swipe');
+ assert.equal(current().rows,undefined);assert.equal(started,2,'来回浏览不产生请求');
+ requestHandler=async()=>{started++;throw new Error('timeout');};await assert.rejects(api.recognizeOnce());assert.equal(current().kind,'failed');
+ show(0);assert.equal(current().kind,'ok');show(1);assert.equal(current().kind,'failed');
+ page.swipes.push('C正文');show(2);assert.equal(current().reason,'unmatched');assert.equal(current().rows,undefined);
+ requestHandler=null;await api.recognizeOnce();assert.equal(current().kind,'ok');
+ show(0);assert.equal(current().kind,'ok');show(2);assert.equal(current().kind,'ok');
+ page.swipes.push('C正文');show(3);assert.equal(current().kind,'stale','不同页即使正文相同也不借用成功');
+ show(2);page.mes='修改后的C';handlers.edited();assert.equal(current().kind,'stale');assert.equal(current().rows,undefined);
+ show(2);assert.equal(current().kind,'ok');assert.equal(started,4);
+ // 旧版同楼一成功、一作废：没有页标识时按实际存下的前缀判定，不迁移也不展示其他页的数据。
+ const data=active.chatMetadata.ruchang;data.smartRecent=data.smartRecent.slice(0,2).map(({target,prefix,...row})=>row);
+ const preserved=JSON.stringify(data.smartRecent);show(1);assert.equal(current().kind,'stale');show(0);assert.equal(current().kind,'ok');
+ assert.equal(current().rows,undefined);assert.equal(JSON.stringify(data.smartRecent),preserved);assert.equal(started,4);
  await reset('continue-a');
  handlers.generating('continue',{},false);
  active.chat[0].mes='已有开头续写完成';
@@ -130,6 +179,12 @@ test('自动智能识别：每轮有效角色回复一次，串行排队，边�
  handlers.received(1,'normal');
  handlers.rendered(1,'normal');
  await flush();
+ assert.equal(started,0);assert.equal(smartSaved().length,0);
+ // 异步监听器在 ended 与 stopped 之间让出微任务时，不能把未完成的正文送出去。
+ await reset('stopped-after-microtask');autoOn();
+ handlers.generating('normal',{},false);
+ active.chat.push({mes:'被中断的流式内容',is_user:false});
+ handlers.ended(active.chat.length);await Promise.resolve();handlers.stopped();await flush();
  assert.equal(started,0);assert.equal(smartSaved().length,0);
  // Ended-only failed/empty generation closes; browsing an old swipe or re-render later sends nothing.
  await reset('ended-browse');
