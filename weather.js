@@ -153,6 +153,35 @@ function hourOf(time) {
 
 const labels = {clear:'晴', cloudy:'多云', overcast:'阴', rain:'雨', snow:'雪', storm:'雷雨', fog:'雾'};
 const types = Object.keys(labels);
+const WEATHER_WORDS=new Map([
+ ['晴','晴'],['晴天','晴'],['晴朗','晴'],['sunny','晴'],['clear','晴'],['clear skies','晴'],
+ ['多云','多云'],['cloudy','多云'],['阴','阴'],['阴天','阴'],['阴沉','阴'],['overcast','阴'],
+ ['雨','雨'],['下雨','雨'],['雨天','雨'],['raining','雨'],['rain','雨'],['细雨','细雨'],['小雨','小雨'],['light rain','小雨'],
+ ['中雨','中雨'],['大雨','大雨'],['heavy rain','大雨'],['暴雨','暴雨'],['阵雨','阵雨'],['showers','阵雨'],
+ ['雷雨','雷雨'],['雷阵雨','雷阵雨'],['thunderstorm','雷雨'],['thunderstorms','雷雨'],['雨夹雪','雨夹雪'],['sleet','雨夹雪'],['雨停','雨停'],
+ ['雪','雪'],['下雪','雪'],['雪天','雪'],['snow','雪'],['snowing','雪'],['小雪','小雪'],['中雪','中雪'],['大雪','大雪'],['暴雪','暴雪'],['暴风雪','暴风雪'],
+ ['雾','雾'],['雾天','雾'],['起雾','雾'],['fog','雾'],['foggy','雾'],['大雾','大雾'],['沙尘暴','沙尘暴'],['风','风'],['大风','大风'],['冰雹','冰雹'],
+ ['rainy','雨'],['drizzle','细雨'],['snowy','雪'],['mist','雾'],['partly cloudy','多云'],['windy','风'],['hail','冰雹'],['storm','风暴'],
+]);
+// 只读智能识别的天气字段，不扫描整句，也不处理玩家手填的天气。
+const extraSky=/^(?:少云|薄云|晴间多云|多云间晴|霾|雾霾|薄雾|浓雾|轻雾|浮尘|扬沙|沙暴|雹|冻雨|毛毛雨|阵雪|雷暴|雷暴雨|特?大暴雨|大暴雪|[小中大]到[中大暴][雨雪]|微风|清风|强风|狂风|台风|飓风|龙卷风|风暴|霜冻|霜|暴风雨|风雪|大风沙|阴雨|阵风|东风|南风|西风|北风)$/;
+function skyWord(word) {
+    return WEATHER_WORDS.get(word.toLowerCase()) || (extraSky.test(word)?word:'');
+}
+export function smartWeatherFact(value) {
+    if(typeof value!=='string'||!value)return null;
+    const word=value.trim().slice(0,80)
+        .replace(/^(?:凌晨|清晨|早晨|上午|中午|午后|下午|傍晚|黄昏|暮色中?|夜晚|深夜|夜间)[，、,·\s]*/,'')
+        .replace(/(?:蒙蒙|濛濛|绵绵|霏霏|纷飞|纷纷|飘飘|飘落|飘洒|淅淅沥沥|瓢泼|倾盆|弥漫|笼罩)$/,'');
+    // 保留原文中的天气词，供智能结果核对出处；不把细雨推断为某个雨量等级。
+    const parts=word.split('转');
+    return parts.length<=2 && parts.every(skyWord)?word:null;
+}
+export function weatherWord(value) {
+    const word=smartWeatherFact(value);
+    return word?word.split('转').map(skyWord).join('转'):'';
+}
+
 const presets = {
     temperate: [-3, 27, .45, 205], hot: [25, 34, .42, 205], cold: [-23, -3, .43, 205],
     wet: [18, 29, .78, 190], dry: [10, 36, .14, 205],

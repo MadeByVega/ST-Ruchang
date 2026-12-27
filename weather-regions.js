@@ -1,5 +1,5 @@
-import {parseDate,parseSceneClock,validDate,fingerprint,addDays} from './timeline.js?v=0.1.42';
-import {simulateWeather} from './weather.js?v=0.1.42';
+import {parseDate,parseSceneClock,validDate,fingerprint,addDays} from './timeline.js?v=0.1.43-beta.1';
+import {simulateWeather,smartWeatherFact} from './weather.js?v=0.1.43-beta.1';
 
 const safeName=value=>typeof value==='string'?value.trim().slice(0,80):'';
 const regionKey=value=>safeName(value).normalize('NFKC').toLocaleLowerCase();
@@ -340,8 +340,8 @@ export function deriveRegions(args,tools) {
    // other city's readings into a local scene, even if it was returned first.
    const choices=list.filter(item=>item&&typeof item==='object').map(item=>{
     const location=splitAutoLocation(item.region),region=outdoorRegion(location.region);
-    return {item,location,region,id:weatherRegionId(region)};
-   });
+    return {item:{...item,weather:smartWeatherFact(item.weather)},location,region,id:weatherRegionId(region)};
+   }).filter(choice=>hasFact(choice.item));
    const fixed=active[0]&&active[0]!=='region:scene'&&(anchor||mentioned.length||memoryText);
    const match=choices.find(x=>x.id===active[0]&&x.region);
    const pick=match||(!fixed?choices[0]:choices.length===1&&!choices[0].region&&mentioned.length<=1&&!elsewhere.size?choices[0]:null);

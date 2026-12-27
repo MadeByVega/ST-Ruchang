@@ -1,5 +1,6 @@
-import { validDate, fingerprint, smartDateEvidence, hasBirthdayEvidence } from './timeline.js?v=0.1.42';
-export { buildSmartStatusRows } from './smart-status.js?v=0.1.42';
+import { validDate, fingerprint, smartDateEvidence, hasBirthdayEvidence } from './timeline.js?v=0.1.43-beta.1';
+import { smartWeatherFact } from './weather.js?v=0.1.43-beta.1';
+export { buildSmartStatusRows } from './smart-status.js?v=0.1.43-beta.1';
 export const CUSTOM_PREFIX = 'ruchang-custom:';
 const OFFICIAL_FLASH_MODELS=new Set(['deepseek-flash']);
 const OVERRIDE_CHAT_SOURCES=new Set(['openai','openrouter','custom','mistralai','groq','deepseek','xai','chutes','electronhub','nanogpt','aimlapi','moonshot','claude','makersuite']);
@@ -178,7 +179,7 @@ function regionResults(value) {
     for(const item of value.slice(0,24)) {
         if(!item||typeof item!=='object')continue;
         const r={region:shortField(item.region),place:shortField(item.place),room:shortField(item.room),
-            weather:shortField(item.weather)||null,temperature:temperatureField(item.temperature)};
+            weather:smartWeatherFact(shortField(item.weather)),temperature:temperatureField(item.temperature)};
         // 模型把家里、卧室、被窝这类室内说法填成地区时，挪到场所，不当地区显示
         if(r.region&&/家|卧室|被窝|床|房间|屋|室|厅|宿舍|寝|窝/.test(r.region)&&!/(?:省|市|城|州|郡|县|镇|村|岛|国|都|京|港|区|旗|盟)$/.test(r.region)){r.place||=r.region;r.region='';}
         const indoor=temperatureField(item.indoorTemperature);
@@ -353,7 +354,7 @@ function parseOfficialObject(raw,accept,{allowEmptyObject=false}={}) {
 }
 export function parseSmartResult(raw) {
     const data=parseOfficialObject(raw,recognitionObject,{allowEmptyObject:true});
-    const parsed={ ...(Array.isArray(data.weatherRegions)?{weatherRegions:regionResults(data.weatherRegions)}:{}), ...(Object.hasOwn(data,'intimacy')?{intimacy:intimacyResult(data.intimacy)}:{}), storyDate:validDate(data.storyDate)?data.storyDate:null, events:Array.isArray(data.events)?data.events.filter(e=>validDate(e.date)&&typeof e.title==='string'&&e.title.trim()).slice(0,10).map(e=>({id:`smart-${fingerprint(`${e.type}|${e.title}|${e.date}`)}`,title:e.title.slice(0,60),date:e.date,type:['first_meet','first_date','relationship','birthday','anniversary','other'].includes(e.type)?e.type:'other',source:'auto'})):[], weatherPeople:Array.isArray(data.weatherPeople)?data.weatherPeople.filter(p=>p&&typeof p.name==='string').slice(0,12).map(p=>({name:p.name.slice(0,80),region:typeof p.region==='string'?p.region.slice(0,80):'',place:typeof p.place==='string'?p.place.slice(0,80):'',room:typeof p.room==='string'?p.room.slice(0,80):'',weather:typeof p.weather==='string'?p.weather.slice(0,80):null,temperature:typeof p.temperature==='number'&&Number.isFinite(p.temperature)&&p.temperature>=-90&&p.temperature<=60?p.temperature:null})):[] };
+    const parsed={ ...(Array.isArray(data.weatherRegions)?{weatherRegions:regionResults(data.weatherRegions)}:{}), ...(Object.hasOwn(data,'intimacy')?{intimacy:intimacyResult(data.intimacy)}:{}), storyDate:validDate(data.storyDate)?data.storyDate:null, events:Array.isArray(data.events)?data.events.filter(e=>validDate(e.date)&&typeof e.title==='string'&&e.title.trim()).slice(0,10).map(e=>({id:`smart-${fingerprint(`${e.type}|${e.title}|${e.date}`)}`,title:e.title.slice(0,60),date:e.date,type:['first_meet','first_date','relationship','birthday','anniversary','other'].includes(e.type)?e.type:'other',source:'auto'})):[], weatherPeople:Array.isArray(data.weatherPeople)?data.weatherPeople.filter(p=>p&&typeof p.name==='string').slice(0,12).map(p=>({name:p.name.slice(0,80),region:typeof p.region==='string'?p.region.slice(0,80):'',place:typeof p.place==='string'?p.place.slice(0,80):'',room:typeof p.room==='string'?p.room.slice(0,80):'',weather:smartWeatherFact(p.weather),temperature:typeof p.temperature==='number'&&Number.isFinite(p.temperature)&&p.temperature>=-90&&p.temperature<=60?p.temperature:null})):[] };
     Object.defineProperty(parsed,'dateEvidence',{value:reportedDateEvidence(data.dateEvidence),enumerable:false});
     if(Object.hasOwn(data,'playerIntimacy'))Object.defineProperty(parsed,'playerIntimacy',{value:intimacyResult(data.playerIntimacy),configurable:true,enumerable:false});
     return parsed;
@@ -541,7 +542,7 @@ export async function recognize(context, settings, messages, customConnection = 
     if (!inputChars) throw new Error('没有可识别的聊天内容');
     const scopedNames=Array.isArray(weatherScope?.names)?weatherScope.names.filter(x=>typeof x==='string'&&x.trim()).slice(0,12):[];
     const weatherOn=settings.weatherEnabled!==false&&settings.weatherAuto!==false;
-    const weatherInstruction=weatherOn?' 只取玩家当前场景的一条天候，以明确状态栏为准。只写地区，不写人物、建筑或房间名；地区不明留空。同城不同屋只取玩家这边的室温。忽略异地角色、电话对面、回忆、梦、计划和预报，不猜。weatherRegions 为 [{"region":"地区","weather":"天气或null","temperature":"室外摄氏数值或null","indoorTemperature":"室内摄氏数值或null"}]。':'';
+    const weatherInstruction=weatherOn?' 只取玩家当前场景的一条天候，以明确状态栏为准。只写地区，不写人物、建筑或房间名；地区不明留空。同城不同屋只取玩家这边的室温。忽略异地角色、电话对面、回忆、梦、计划和预报，不猜。weather只摘原文明写的天气词，去掉修饰（细雨蒙蒙取细雨，大雪纷飞取大雪）；只有时段、光照或氛围（如傍晚暮色）填null。weatherRegions 为 [{"region":"地区","weather":"天气或null","temperature":"室外摄氏数值或null","indoorTemperature":"室内摄氏数值或null"}]。':'';
     const includePlayer=checkPlayer&&recent[0]===round.current[0];
     const prompt=dateInstruction+openingInstruction+weatherInstruction+intimacyInstruction+noReplyInstruction+(includePlayer?playerInstruction:'')+'剧情：\n'+excerpt;
     weatherScope?.onExcerpt?.({inputChars,truncated:win.truncated});

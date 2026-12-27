@@ -1,12 +1,4 @@
-const WEATHER_WORDS=new Map([
- ['晴','晴'],['晴天','晴'],['晴朗','晴'],['sunny','晴'],['clear','晴'],['clear skies','晴'],
- ['多云','多云'],['cloudy','多云'],['阴','阴'],['阴天','阴'],['阴沉','阴'],['overcast','阴'],
- ['雨','雨'],['下雨','雨'],['雨天','雨'],['raining','雨'],['rain','雨'],['细雨','细雨'],['小雨','小雨'],['light rain','小雨'],
- ['中雨','中雨'],['大雨','大雨'],['heavy rain','大雨'],['暴雨','暴雨'],['阵雨','阵雨'],['showers','阵雨'],
- ['雷雨','雷雨'],['雷阵雨','雷阵雨'],['thunderstorm','雷雨'],['thunderstorms','雷雨'],['雨夹雪','雨夹雪'],['sleet','雨夹雪'],['雨停','雨停'],
- ['雪','雪'],['下雪','雪'],['雪天','雪'],['snow','雪'],['snowing','雪'],['小雪','小雪'],['中雪','中雪'],['大雪','大雪'],['暴雪','暴雪'],['暴风雪','暴风雪'],
- ['雾','雾'],['雾天','雾'],['起雾','雾'],['fog','雾'],['foggy','雾'],['大雾','大雾'],['沙尘暴','沙尘暴'],['风','风'],['大风','大风'],['冰雹','冰雹'],
-]);
+import {weatherWord} from './weather.js?v=0.1.43-beta.1';
 const record=value=>value&&typeof value==='object'&&!Array.isArray(value)?value:null;
 const text=value=>typeof value==='string'?value.trim().slice(0,80):'';
 const row=(key,status,value='')=>({key,value:typeof value==='string'?value.slice(0,48):'',status});
@@ -23,7 +15,6 @@ function monthDay(value) {
  const month=+match[1],day=+match[2],days=[31,29,31,30,31,30,31,31,30,31,30,31];
  return month>=1&&month<=12&&day>=1&&day<=days[month-1]?`${month}月${day}日`:'';
 }
-function weatherWord(value) {return WEATHER_WORDS.get(text(value).toLocaleLowerCase())||'';}
 function temperature(value) {return typeof value==='number'&&Number.isFinite(value)&&value>=-90&&value<=60?Math.round(value*10)/10:null;}
 const tempText=value=>`${Object.is(value,-0)?0:value}°`;
 function resultWeather(result) {

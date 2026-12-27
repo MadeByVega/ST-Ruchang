@@ -1,11 +1,11 @@
 // 潮汐月信 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.42';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.43-beta.1';
 // 命名空间读取可选导出（如 DEFAULT_LACTATION_DESCRIPTION）：周期模块未提供时不影响加载
-import * as cycleModule from './cycle.js?v=0.1.42';
+import * as cycleModule from './cycle.js?v=0.1.43-beta.1';
 // 命名空间导入：主线的 sceneWeatherPeople 只用于显示分组；缺失时按各人原地区分组。
 // hasSeparateOutdoorScenes(people) 判断这一批人是否确认异地；缺失时只按真实地区保守判断
-import * as weatherContext from './weather-context.js?v=0.1.42';
-import { CUSTOM_PREFIX, smartLimits } from './smart.js?v=0.1.42';
+import * as weatherContext from './weather-context.js?v=0.1.43-beta.1';
+import { CUSTOM_PREFIX, smartLimits } from './smart.js?v=0.1.43-beta.1';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -191,6 +191,10 @@ const MODULES = [
 ];
 // 更新日志：随插件内置，离线可看；新版本在最前，每版几句用户能懂的话
 export const CHANGELOG = [
+    ['0.1.43-beta.1', [
+        '天候只保留天气事实，如「细雨蒙蒙」记为细雨，「大雪纷飞」记为大雪。时段、光照和氛围不再覆盖当天的天气。',
+        '读取旧识别结果时也会过滤，不用重新识别，手动校正不变。',
+    ]],
     ['0.1.42', [
         '减少长聊天中日期、天气和周期的重复计算，加快切换候选和编辑回复。',
         '开启智能识别后，切到未识别的候选页或保存当前角色回复的正文改动，会补识别当前一轮，可能额外计费。已有有效结果直接复用，请求失败不会自动重试。',
