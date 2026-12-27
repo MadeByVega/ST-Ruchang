@@ -62,7 +62,8 @@ test('日常识别分别描述梦内事实与主剧情时间，不把矛盾回�
  const rules=prompts[0].split('剧情：\n')[0];
  assert.match(rules,/梦内明确发生性关系填 happened=true,dream=true/);
  assert.match(rules,/现实明确发生填 happened=true,dream=false/);
- assert.match(rules,/回忆、对白、计划、假设、示例、第三人、仅暗示或体液痕迹不算/);
+ assert.match(rules,/第三人称的“他们、两人”指当前双方时照常判断/);
+ assert.match(rules,/回忆、对白、计划、假设、示例、其他人物的事件、仅暗示或体液痕迹不算/);
  assert.match(rules,/protection.*梦内按梦内.*是否计入由插件判/);
  assert.match(rules,/旧信、日记内的日期及“次日”等进展.*计划、梦境.*都不能作为今天或相对推进的证据/);
  assert.match(rules,/无当前时间证据时填 dateEvidence.kind=none/);

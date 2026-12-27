@@ -1,5 +1,5 @@
-import {parseDate,parseSceneClock,validDate,fingerprint,addDays} from './timeline.js?v=0.1.43-beta.1';
-import {simulateWeather,smartWeatherFact} from './weather.js?v=0.1.43-beta.1';
+import {parseDate,parseSceneClock,validDate,fingerprint,addDays} from './timeline.js?v=0.1.43-beta.2';
+import {simulateWeather,smartWeatherFact,noSmartSkyHere,withoutIncidentalSky} from './weather.js?v=0.1.43-beta.2';
 
 const safeName=value=>typeof value==='string'?value.trim().slice(0,80):'';
 const regionKey=value=>safeName(value).normalize('NFKC').toLocaleLowerCase();
@@ -118,7 +118,10 @@ function setFact(target,fact,date) {
  if(fact.room && fact.room!==target.room){target.room=fact.room;target.indoorTemperature=null;target.indoorDate=null;target.climateControl=null;target.sceneRevision++;}
  if(fact.departure){if(!fact.leaveRoom)target.place='';target.room='';target.indoorTemperature=null;target.indoorDate=null;target.climateControl=null;target.sceneRevision++;}
  if(fact.weather){target.weather=fact.weather;target.weatherDate=date;target.noRainDate=null;}
- if(fact.noRain){target.weather=null;target.weatherDate=date;target.noRainDate=date;}
+ if(fact.noRain){
+  if(target.weatherDate!==date||/雨|rain|storm|drizzle|shower/i.test(target.weather||''))target.weather=null;
+  target.weatherDate=date;target.noRainDate=date;
+ }
  if(fact.temperature!==null && fact.temperature!==undefined){target.temperature=fact.temperature;target.temperatureDate=date;}
  if(fact.indoorTemperature!==null && fact.indoorTemperature!==undefined){target.indoorTemperature=fact.indoorTemperature;target.indoorDate=date;}
  if(fact.climateHint)target.climateHint=fact.climateHint;
@@ -233,6 +236,7 @@ export function deriveRegions(args,tools) {
    } else {time=null;season=null;}
    date=next;
   }
+  const noSky=noSmartSkyHere(smartByIndex,i+1);
   const period=[...clauses].reverse().map(clause=>clause.match(TIME_WORD)?.[0]).find(Boolean);
   const nowClock=parsed?.clock||period||((memoryText&&(!bodyDate||bodyDate===memoryDate))?parseSceneClock(memoryText):null);
   if(nowClock)time=nowClock;
@@ -268,9 +272,10 @@ export function deriveRegions(args,tools) {
     fact.place='';fact.room='';fact.indoorTemperature=null;fact.departure=false;
     sharedCity=true;
    }
-   const sky=directWeather(clause,name);
+   if(noSky&&fact.weather!=='雨停')fact.weather=null;
+   const sky=name&&directWeather(withoutIncidentalSky(clause),name);
    if(sky){
-    fact.weather=sky;
+    if(!noSky)fact.weather=sky;
     const degrees=clause.trim().slice(name.length).match(/^(?:的)?(?:天气[：:]?)?[\u4e00-\u9fff]{1,4}\s*([+-]?\d{1,2}(?:\.\d+)?)\s*(?:℃|°|度)/u);
     if(degrees && fact.temperature==null && +degrees[1]>=-80 && +degrees[1]<=60)fact.temperature=+degrees[1];
    }

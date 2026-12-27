@@ -168,11 +168,22 @@ const extraSky=/^(?:少云|薄云|晴间多云|多云间晴|霾|雾霾|薄雾|�
 function skyWord(word) {
     return WEATHER_WORDS.get(word.toLowerCase()) || (extraSky.test(word)?word:'');
 }
+// 同一处文字可能是物品、人名或比喻，不能只凭一个“雨”字给场景改天气。
+export function withoutIncidentalSky(text) {
+    return text.replace(/雨[伞衣鞋靴具棚披]|阴[影凉]|树阴|雪白|雪糕|雾气腾腾|(?:晴朗|阴沉)的?(?:笑容|微笑|脸色|面色|表情|嗓音|声音|性格|心情)|(?:名叫|叫做?|名为|名字是|姓名[:：])(?:小雨|小雪)|(?:小雨|小雪)(?=走进|走出|推门|说[道着：:]?|笑了|点头|摇头|抬头|开口|转身|看着|同学|小姐|姑娘|姐姐|妹妹)/g,' ');
+}
+// 只屏蔽实际完整送去判断的本条或相邻玩家输入，不改前轮、手动校正和未来安排。
+export function noSmartSkyHere(byIndex,index) {
+    return byIndex.get(index)?.some(x=>x.weatherAbsent===1||x.weatherAbsent===2)
+        || byIndex.get(index+1)?.some(x=>x.weatherAbsent===2);
+}
 export function smartWeatherFact(value) {
     if(typeof value!=='string'||!value)return null;
     const word=value.trim().slice(0,80)
         .replace(/^(?:凌晨|清晨|早晨|上午|中午|午后|下午|傍晚|黄昏|暮色中?|夜晚|深夜|夜间)[，、,·\s]*/,'')
-        .replace(/(?:蒙蒙|濛濛|绵绵|霏霏|纷飞|纷纷|飘飘|飘落|飘洒|淅淅沥沥|瓢泼|倾盆|弥漫|笼罩)$/,'');
+        .replace(/^(?:蒙蒙|濛濛|倾盆|瓢泼|漫天|鹅毛|淅淅沥沥的?|飘着|有)(?=细雨|小雨|大雨|大雪|小雪|雾)/,'')
+        .replace(/^(?:雪花纷飞|雾气弥漫)$/,s=>s[0])
+        .replace(/(?:蒙蒙|濛濛|绵绵|霏霏|纷飞|纷纷|飘飘|飘落|飘洒|淅淅沥沥|瓢泼|倾盆|弥漫|笼罩|缭绕|轻拂|呼啸|如注|交加)$/,'');
     // 保留原文中的天气词，供智能结果核对出处；不把细雨推断为某个雨量等级。
     const parts=word.split('转');
     return parts.length<=2 && parts.every(skyWord)?word:null;

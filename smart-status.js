@@ -1,4 +1,4 @@
-import {weatherWord} from './weather.js?v=0.1.43-beta.1';
+import {weatherWord} from './weather.js?v=0.1.43-beta.2';
 const record=value=>value&&typeof value==='object'&&!Array.isArray(value)?value:null;
 const text=value=>typeof value==='string'?value.trim().slice(0,80):'';
 const row=(key,status,value='')=>({key,value:typeof value==='string'?value.slice(0,48):'',status});

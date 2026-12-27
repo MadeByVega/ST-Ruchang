@@ -1,6 +1,6 @@
-import { validDate, fingerprint, smartDateEvidence, hasBirthdayEvidence } from './timeline.js?v=0.1.43-beta.1';
-import { smartWeatherFact } from './weather.js?v=0.1.43-beta.1';
-export { buildSmartStatusRows } from './smart-status.js?v=0.1.43-beta.1';
+import { validDate, fingerprint, smartDateEvidence, hasBirthdayEvidence, contradictedEvent } from './timeline.js?v=0.1.43-beta.2';
+import { smartWeatherFact, withoutIncidentalSky } from './weather.js?v=0.1.43-beta.2';
+export { buildSmartStatusRows } from './smart-status.js?v=0.1.43-beta.2';
 export const CUSTOM_PREFIX = 'ruchang-custom:';
 const OFFICIAL_FLASH_MODELS=new Set(['deepseek-flash']);
 const OVERRIDE_CHAT_SOURCES=new Set(['openai','openrouter','custom','mistralai','groq','deepseek','xai','chutes','electronhub','nanogpt','aimlapi','moonshot','claude','makersuite']);
@@ -173,25 +173,31 @@ async function sendCustomPrompt(connection,prompt,fetcher,selectedModel,{maxToke
 }
 const shortField=v=>typeof v==='string'?v.trim().replace(/\s+/g,' ').slice(0,80):'';
 const temperatureField=v=>typeof v==='number'&&Number.isFinite(v)&&v>=-90&&v<=60?v:null;
-function regionResults(value) {
+function regionResults(value,proofs) {
     if(!Array.isArray(value))return [];
     const found=new Map();
     for(const item of value.slice(0,24)) {
         if(!item||typeof item!=='object')continue;
         const r={region:shortField(item.region),place:shortField(item.place),room:shortField(item.room),
             weather:smartWeatherFact(shortField(item.weather)),temperature:temperatureField(item.temperature)};
+        // “窗外”描述观察位置，不能因此丢掉有原句支持的天候或凭空换城市。
+        if(/^(?:窗外|屋外|户外|室外|外面|当前场景|当地|本地|未知|不明|未提及|null)$/i.test(r.region))r.region='';
         // 模型把家里、卧室、被窝这类室内说法填成地区时，挪到场所，不当地区显示
         if(r.region&&/家|卧室|被窝|床|房间|屋|室|厅|宿舍|寝|窝/.test(r.region)&&!/(?:省|市|城|州|郡|县|镇|村|岛|国|都|京|港|区|旗|盟)$/.test(r.region)){r.place||=r.region;r.region='';}
         const indoor=temperatureField(item.indoorTemperature);
         if(indoor!==null)r.indoorTemperature=indoor;
         if(!r.region&&!r.place&&!r.room&&!r.weather&&r.temperature===null&&indoor===null)continue;
         const key=r.region?'region:'+r.region.toLowerCase():'scene:'+r.place+'|'+r.room;
-        if(!found.has(key))found.set(key,r);
+        if(!found.has(key)){
+            found.set(key,r);
+            if(r.weather&&proofs)proofs.set(r,item.weatherEvidence);
+        }
         else {
             const old=found.get(key);
             const samePlace=(!old.place||!r.place||old.place===r.place)&&(!old.room||!r.room||old.room===r.room);
             if(samePlace) {
-                old.place||=r.place;old.room||=r.room;old.weather||=r.weather;
+                old.place||=r.place;old.room||=r.room;
+                if(!old.weather&&r.weather){old.weather=r.weather;proofs?.set(old,item.weatherEvidence);}
                 old.temperature??=r.temperature;
                 if(old.indoorTemperature==null&&indoor!==null)old.indoorTemperature=indoor;
             }
@@ -201,7 +207,7 @@ function regionResults(value) {
     return [...found.values()];
 }
 // New regional results require current-scene evidence in the sent excerpt.
-function supportedRegions(regions,messages,player='') {
+function supportedRegions(regions,messages,player='',proofs) {
     const ignored=/回忆|回想|想起|曾经|从前|以前|往事|梦见|梦中|梦里|梦境|梦到|做梦|电话|通话|视频|短信|计划|打算|准备|明天|明日|后天|将来|预计|预报|预测|示例|例如|假设|假如|如果|听说|据说|提到|谈到|聊起|新闻|报道|想去|可能|也许/;
     const clauses=messages.flatMap(m=>String(m.mes||'')
         .replace(/<!--[\s\S]*?-->|\x60{3}[\s\S]*?\x60{3}|~~~[\s\S]*?~~~/g,'')
@@ -216,6 +222,8 @@ function supportedRegions(regions,messages,player='') {
     });
     const supported=regions.flatMap(r=>{
         const anchor=r.region||r.place||r.room;
+        const proof=proofs.get(r);
+        const quote=typeof proof==='string'?proof.trim().replace(/[。！？!?；;]+$/,''):'';
         const evidence=anchor?clauses.filter(s=>{
             const at=s.indexOf(anchor);
             if(at<0)return false;
@@ -224,18 +232,24 @@ function supportedRegions(regions,messages,player='') {
             return /(?:在|位于|身处|来到|抵达|回到|进入|地点[:：]|地区[:：]|城市[:：]|NOW[｜|:：]|场景[｜|:：]|[｜|])$/i.test(before)
                 ||(!before&&/^(?:[·｜|，,]|的?天气|气温|下雨|下雪|晴|阴|多云|雨|雪|雾)/.test(after));
         }):
-            clauses.filter(s=>/天气|气温|室外|室内|晴|阴|雨|雪|雾|多云/.test(s));
+            clauses.filter(s=>/天气|气温|室外|室内|晴|阴|雨|雪|雾|多云/.test(s)||(quote&&s.includes(quote)));
         if(!evidence.length)return [];
         const expanded=[...evidence];
         for(const s of evidence) {
             const next=clauses[clauses.indexOf(s)+1];
-            if(next&&/^\s*(?:天气|气温|室外|室内|屋内|室温|温度)\s*[：:，,]?\s*/.test(next)
+            if(next&&(/^\s*(?:天气|气温|室外|室内|屋内|室温|温度)\s*[：:，,]?\s*/.test(next)
+                ||(quote&&next.includes(quote)&&/^(?:窗外|屋外|外面|天空|头顶|抬头|推窗|此刻|眼下)/.test(next)))
                 &&!regions.some(other=>other.region&&other.region!==r.region&&next.includes(other.region)))expanded.push(next);
         }
         const joined=expanded.join('｜');
         const place=r.place&&joined.includes(r.place)?r.place:'',room=r.room&&joined.includes(r.room)?r.room:'';
-        const weather=r.weather&&expanded.some(s=>s.includes(r.weather)
-            ||(/^(晴|阴|雨|雪|雾|多云)(?:天|朗)?$/.test(r.weather)&&s.includes(r.weather.replace(/天$|朗$/,''))))?r.weather:null;
+        // 新格式核对原文证据而非要求结论逐字出现。未提供证据的老格式保留原有直引校验。
+        const weather=r.weather&&expanded.some(line=>{
+            const s=withoutIncidentalSky(line).replace(/(?:没(?:有)?|并未|不再|不)(?:在|正)?(?:下|飘)?(?:雨|雪)|(?:仿佛|好像|似乎|说不定)要?下(?:雨|雪)/g,' ');
+            if(proof!=null)return quote&&s.includes(quote)
+                && !/^(?:傍晚暮色|清晨|傍晚|暮色|夜色|黄昏|夕阳西下)$/.test(quote);
+            return s.includes(r.weather)||(/^(晴|阴|雨|雪|雾|多云)(?:天|朗)?$/.test(r.weather)&&s.includes(r.weather.replace(/天$|朗$/,'')));
+        })?r.weather:null;
         const temperature=expanded.some(s=>hasNumber(s,r.temperature,false))?r.temperature:null;
         const indoor=expanded.some(s=>hasNumber(s,r.indoorTemperature,true))?r.indoorTemperature:null;
         if(!r.region&&!place&&!room&&!weather&&temperature===null&&indoor===null)return [];
@@ -352,9 +366,13 @@ function parseOfficialObject(raw,accept,{allowEmptyObject=false}={}) {
     if(!failureRecord(data)||(!accept(data)&&!(allowEmptyObject&&Object.keys(data).length===0)))throw smartFailureError(null,'format');
     return data;
 }
-export function parseSmartResult(raw) {
+export function parseSmartResult(raw,weatherCheck=null) {
     const data=parseOfficialObject(raw,recognitionObject,{allowEmptyObject:true});
-    const parsed={ ...(Array.isArray(data.weatherRegions)?{weatherRegions:regionResults(data.weatherRegions)}:{}), ...(Object.hasOwn(data,'intimacy')?{intimacy:intimacyResult(data.intimacy)}:{}), storyDate:validDate(data.storyDate)?data.storyDate:null, events:Array.isArray(data.events)?data.events.filter(e=>validDate(e.date)&&typeof e.title==='string'&&e.title.trim()).slice(0,10).map(e=>({id:`smart-${fingerprint(`${e.type}|${e.title}|${e.date}`)}`,title:e.title.slice(0,60),date:e.date,type:['first_meet','first_date','relationship','birthday','anniversary','other'].includes(e.type)?e.type:'other',source:'auto'})):[], weatherPeople:Array.isArray(data.weatherPeople)?data.weatherPeople.filter(p=>p&&typeof p.name==='string').slice(0,12).map(p=>({name:p.name.slice(0,80),region:typeof p.region==='string'?p.region.slice(0,80):'',place:typeof p.place==='string'?p.place.slice(0,80):'',room:typeof p.room==='string'?p.room.slice(0,80):'',weather:smartWeatherFact(p.weather),temperature:typeof p.temperature==='number'&&Number.isFinite(p.temperature)&&p.temperature>=-90&&p.temperature<=60?p.temperature:null})):[] };
+    if(weatherCheck&&Array.isArray(data.weatherRegions)&&data.weatherRegions.length===1){
+        const item=data.weatherRegions[0];
+        if(item?.weather===null&&item.weatherEvidence==null)weatherCheck.absent=item;
+    }
+    const parsed={ ...(Array.isArray(data.weatherRegions)?{weatherRegions:regionResults(data.weatherRegions,weatherCheck?.proofs)}:{}), ...(Object.hasOwn(data,'intimacy')?{intimacy:intimacyResult(data.intimacy)}:{}), storyDate:validDate(data.storyDate)?data.storyDate:null, events:Array.isArray(data.events)?data.events.filter(e=>validDate(e.date)&&typeof e.title==='string'&&e.title.trim()).slice(0,10).map(e=>({id:`smart-${fingerprint(`${e.type}|${e.title}|${e.date}`)}`,title:e.title.slice(0,60),date:e.date,type:['first_meet','first_date','relationship','birthday','anniversary','other'].includes(e.type)?e.type:'other',source:'auto'})):[], weatherPeople:Array.isArray(data.weatherPeople)?data.weatherPeople.filter(p=>p&&typeof p.name==='string').slice(0,12).map(p=>({name:p.name.slice(0,80),region:typeof p.region==='string'?p.region.slice(0,80):'',place:typeof p.place==='string'?p.place.slice(0,80):'',room:typeof p.room==='string'?p.room.slice(0,80):'',weather:smartWeatherFact(p.weather),temperature:typeof p.temperature==='number'&&Number.isFinite(p.temperature)&&p.temperature>=-90&&p.temperature<=60?p.temperature:null})):[] };
     Object.defineProperty(parsed,'dateEvidence',{value:reportedDateEvidence(data.dateEvidence),enumerable:false});
     if(Object.hasOwn(data,'playerIntimacy'))Object.defineProperty(parsed,'playerIntimacy',{value:intimacyResult(data.playerIntimacy),configurable:true,enumerable:false});
     return parsed;
@@ -527,8 +545,9 @@ export async function recognize(context, settings, messages, customConnection = 
     const playerOnly=!round.hasRoleReply&&round.current[0]?.is_user;
     const intimacyTarget=round.latestReply?'最后一条角色回复':playerOnly?'当前玩家输入（不是角色回复）':'';
     const noReplyInstruction=round.latestReply?'':' 当前一轮最后没有可用的角色回复，events 必须为空；不要把玩家输入或同轮较早的回复当成最后一条角色回复。';
-    const intimacyInstruction=intimacyOn&&intimacyTarget?` 另只判断${intimacyTarget}的 "intimacy":{"happened":false,"protection":"unknown","dream":false}。当前玩家与角色在梦内明确发生性关系填 happened=true,dream=true；幻境、全息虚拟世界、意识空间或精神连接中明确发生也同样填。醒来或退出不抹掉场内已发生的事。现实明确发生填 happened=true,dream=false；同条也有现实中双方的新事件时优先填现实。普通剧本、副本或异世界不自动算特殊场景。回忆、对白、计划、假设、示例、第三人、仅暗示或体液痕迹不算；旧事、仅谈论、只看设备或仅醒来回归也不算。protection 只按该次场景（梦内按梦内）判断：全程戴套、射在套内且套未破，填 yes；明确没有使用措施或套破损，填 no；避孕用品在场、买了或拿了不等于用了，未写明是否使用或未发生，填 unknown。是否计入由插件判。`:'';
-    const dateInstruction='只从以下当前一轮剧情的主时间线提取时间事实：明确完整年月日可填 storyDate；只写月日、季节或“次日/几天后”等实际推进时，在 dateEvidence 写类别和值，无法由本轮证据可靠得到完整日期就令 storyDate 为 null。旧信、日记内的日期及“次日”等进展，以及生日、回忆、计划、梦境、示例和年龄学段，都不能作为今天或相对推进的证据。无当前时间证据时填 dateEvidence.kind=none；不得猜年份或把相对推进重复计算。玩家输入和同轮较早回复只作背景，events 只写最后一条角色回复中新发生且明确写出的初见、初次约会、交往、生日等事件。无证据返回空。只返回一个JSON对象，不要解释、代码框、思考过程或第二份JSON：{"storyDate":"YYYY-MM-DD或null","dateEvidence":{"kind":"exact|month_day|season|relative|none","value":"不超过32字的短值或null"},"events":[{"title":"名称","date":"YYYY-MM-DD","type":"first_meet|first_date|relationship|birthday|anniversary|other"}]}。';
+    const askIntimacy=intimacyOn&&!!intimacyTarget;
+    const intimacyInstruction=askIntimacy?`只判断${intimacyTarget}的 "intimacy"。当前玩家与角色在梦内明确发生性关系填 happened=true,dream=true；幻境、全息虚拟世界、意识空间或精神连接中明确发生也同样填。醒来或退出不抹掉场内已发生的事。现实明确发生填 happened=true,dream=false；同条也有现实中双方的新事件时优先填现实。普通剧本、副本或异世界不自动算特殊场景。第三人称的“他们、两人”指当前双方时照常判断。回忆、对白、计划、假设、示例、其他人物的事件、仅暗示或体液痕迹不算；旧事、仅谈论、只看设备或仅醒来回归也不算。protection 只按该次场景（梦内按梦内）判断：全程戴套、射在套内且套未破，填 yes；明确没有使用措施或套破损，填 no；避孕用品在场、买了或拿了不等于用了，未写明是否使用或未发生，填 unknown。是否计入由插件判。`:'';
+    const dateInstruction='主时间线：storyDate 只填明确的 YYYY-MM-DD，否则 null。dateEvidence.kind 选 exact/month_day/season/relative/none，value 填本轮时间线索或 null。旧信、日记内的日期及“次日”等进展，以及生日、回忆、计划、梦境、示例和年龄学段，都不能作为今天或相对推进的证据。无当前时间证据时填 dateEvidence.kind=none；不得猜年份或把相对推进重复计算。\nevents 只写最后一条角色回复中新发生且明确写出的事件，否定、回忆、计划不算。每项填 title、date(YYYY-MM-DD)、type(first_meet/first_date/relationship/birthday/anniversary/other)，生日标题写“姓名的生日”。普通动作不作纪念日，无则 []。';
     const checkPlayer=intimacyOn&&weatherScope?.playerTurn===true&&round.current[0]?.is_user===true&&!!round.latestReply;
     const playerInstruction=checkPlayer?' 本轮以独立一行 --- 分隔。第一段是刚发送的玩家输入，另用 playerIntimacy 按相同三字段判其明确写出的当下事件。最后一段角色回复仍用 intimacy。若只是复述同一次，只算最先写出的一段，另一段填未发生。':'';
     const win=limitSmartRound(round,limits);
@@ -542,20 +561,41 @@ export async function recognize(context, settings, messages, customConnection = 
     if (!inputChars) throw new Error('没有可识别的聊天内容');
     const scopedNames=Array.isArray(weatherScope?.names)?weatherScope.names.filter(x=>typeof x==='string'&&x.trim()).slice(0,12):[];
     const weatherOn=settings.weatherEnabled!==false&&settings.weatherAuto!==false;
-    const weatherInstruction=weatherOn?' 只取玩家当前场景的一条天候，以明确状态栏为准。只写地区，不写人物、建筑或房间名；地区不明留空。同城不同屋只取玩家这边的室温。忽略异地角色、电话对面、回忆、梦、计划和预报，不猜。weather只摘原文明写的天气词，去掉修饰（细雨蒙蒙取细雨，大雪纷飞取大雪）；只有时段、光照或氛围（如傍晚暮色）填null。weatherRegions 为 [{"region":"地区","weather":"天气或null","temperature":"室外摄氏数值或null","indoorTemperature":"室内摄氏数值或null"}]。':'';
+    const weatherInstruction=weatherOn?'weatherRegions 只取玩家当前场景的一条天候。明确状态栏优先，地区不含人物和建筑，未写地名填空串；只取玩家这边的室温，温度填摄氏数值。忽略异地、电话、回忆、梦、计划和预报。weather 填客观气象词，weatherEvidence 摘录原文依据，如万里无云→晴、细雨蒙蒙→细雨。时段、光照、氛围、人名、物品不算天气。只有暮色等描写时两项均填 null，仍保留地区和温度。':'';
     const includePlayer=checkPlayer&&recent[0]===round.current[0];
-    const prompt=dateInstruction+openingInstruction+weatherInstruction+intimacyInstruction+noReplyInstruction+(includePlayer?playerInstruction:'')+'剧情：\n'+excerpt;
+    const shape={storyDate:null,dateEvidence:{kind:'none',value:null},events:[]};
+    if(weatherOn)shape.weatherRegions=[{region:'',weather:null,weatherEvidence:null,temperature:null,indoorTemperature:null}];
+    if(askIntimacy)shape.intimacy={happened:false,protection:'unknown',dream:false};
+    if(includePlayer)shape.playerIntimacy=shape.intimacy;
+    const prompt=[dateInstruction,openingInstruction,weatherInstruction,intimacyInstruction,noReplyInstruction,includePlayer?playerInstruction:'',
+        `只返回一个JSON对象，逐项填写，保留全部键，不加解释：${JSON.stringify(shape)}`,'剧情：\n'+excerpt].filter(Boolean).join('\n');
     weatherScope?.onExcerpt?.({inputChars,truncated:win.truncated});
     pending=true;
     try {
         const result=await sendSmartPrompt(context,settings,prompt,customConnection,openai,saved,limits);
-        const parsed=parseSmartResult(result);
+        const weatherCheck={proofs:new Map()};
+        const parsed=parseSmartResult(result,weatherCheck);
         if(!includePlayer)delete parsed.playerIntimacy;
         parsed.storyDate=validatedStoryDate(parsed.storyDate,recent,weatherScope?.dateContext||{},useOpening?opening:null);
         // The model may summarize event titles, but needs a latest reply; birthdays still need local owner/date evidence.
-        parsed.events=hasLatestReply?parsed.events.filter(event=>event.type!=='birthday' || hasBirthdayEvidence(recent,event,weatherScope?.identity || {})):[];
+        parsed.events=hasLatestReply?parsed.events.filter(event=>event.type==='birthday'
+            ?hasBirthdayEvidence(recent,event,weatherScope?.identity || {})
+            :!contradictedEvent(recent.at(-1).mes,event.type)):[];
+        // 同一次生日已经确认，单独报出的切蛋糕、吹蜡烛等环节不再生成第二条纪念日。
+        const birthdays=parsed.events.filter(e=>e.type==='birthday');
+        if(birthdays.length)parsed.events=parsed.events.filter(e=>e.type!=='other'
+            ||!birthdays.some(b=>b.date===e.date)
+            ||!/^(?:两人|二人|他们|她们|双方)?(?:一起|共同)?(?:切(?:开|了)?(?:生日)?蛋糕|吹(?:灭|了)?(?:生日)?蜡烛|唱(?:了)?生日歌)[。！!]?$/u.test(e.title.trim()));
         if(!weatherOn) {parsed.weatherRegions=[];parsed.weatherPeople=[];}
-        else if(parsed.weatherRegions) parsed.weatherRegions=supportedRegions(parsed.weatherRegions,recent,weatherScope?.identity?.user);
+        else if(parsed.weatherRegions){
+            parsed.weatherRegions=supportedRegions(parsed.weatherRegions,recent,weatherScope?.identity?.user,weatherCheck.proofs);
+            // 只记录明确的空判断。字段缺失、无效、证据不符、截断或未发送的消息仍交本地处理。
+            const absent=weatherCheck.absent;
+            if(absent&&!win.truncated&&(hasLatestReply||playerOnly)&&!messages.at(-1)?.is_system
+                &&(!(absent.region||absent.place||absent.room)||parsed.weatherRegions.length)){
+                parsed.weatherAbsent=recent.length===2&&recent[0].is_user&&messages.at(-2)?.is_user&&!messages.at(-2)?.is_system?2:1;
+            }
+        }
         if(weatherScope&&scopedNames.length){const allowed=new Set(scopedNames);parsed.weatherPeople=parsed.weatherPeople.filter(p=>allowed.has(p.name)||/^(?:玩家|user|我)$/i.test(p.name)||(weatherScope.allowCharacterAlias&&/^(?:角色|character)$/i.test(p.name)));}
         // 没问就不收；问了没给或给得不对，单独标出来，界面能分清“没认出”和“识别没给结果”
         if(!intimacyOn)delete parsed.intimacy;

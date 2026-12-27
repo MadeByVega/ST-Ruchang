@@ -1,7 +1,7 @@
-import {deriveRegions,weatherRegionId} from './weather-regions.js?v=0.1.43-beta.1';
-export {weatherRegionId} from './weather-regions.js?v=0.1.43-beta.1';
-import {parseDate, parseSceneClock, messagesHash, validDate} from './timeline.js?v=0.1.43-beta.1';
-import {simulateWeather,smartWeatherFact} from './weather.js?v=0.1.43-beta.1';
+import {deriveRegions,weatherRegionId} from './weather-regions.js?v=0.1.43-beta.2';
+export {weatherRegionId} from './weather-regions.js?v=0.1.43-beta.2';
+import {parseDate, parseSceneClock, messagesHash, validDate} from './timeline.js?v=0.1.43-beta.2';
+import {simulateWeather,smartWeatherFact,noSmartSkyHere,withoutIncidentalSky} from './weather.js?v=0.1.43-beta.2';
 
 const clean=v=>typeof v==='string' ? v.trim().slice(0,80) : '';
 const absent=/回忆|回想|想起|曾经|曾在|曾去|曾到|以前|从前|早年|当年|往事|梦见|梦中|做梦|计划|打算|准备(?:去|到|在|前往)|想去|(?:没有|并未|不|未曾|尚未|如果|假如)(?:在|到达|来到|抵达|去|前往)|将来|天气预报|预报|预计|预测|明天(?:去|到|会|要|见)|电话|视频通话|短信|出生|原籍|remembered|recalled|flashback|dream(?:ed|ing)?|planned|want to|born in|next (?:day|week)|tomorrow|phone|called|texted/i;
@@ -287,6 +287,7 @@ function guessTail(before) {
     return /(?:会|将会|就要|快要)$/.test(before);
 }
 function observedSky(s) {
+    s=withoutIncidentalSky(s);
     const match=s.match(weatherPattern) || s.match(/秋雨/);
     if (!match) {
         // Compact status lines may put the sky directly between two temperatures.
@@ -563,7 +564,7 @@ function deriveLegacyWeatherEngine({messages=[],storyDate=null,storyTime=null, n
             if(fact.departure){fields.add('place');fields.add('room');fields.add('indoorTemperature');}
             seen.set(id,fields);
         };
-        const snapshots=byIndex.get(i+1)||[];
+        const snapshots=byIndex.get(i+1)||[],noSky=noSmartSkyHere(byIndex,i+1);
         // The last valid smart date belongs to this whole message, including its text facts.
         const smartDate=[...snapshots].reverse().find(x=>validDate(x.storyDate))?.storyDate;
         let nextDate=smartDate||(options.weatherAuto===false?date:parseDate(msg.mes,date));
@@ -589,6 +590,7 @@ function deriveLegacyWeatherEngine({messages=[],storyDate=null,storyTime=null, n
             let ids=[];
             if(otherWeatherSubject(clause,idFor)){activeIds=[];sceneAnchor=null;continue;}
             const fact=factOf(clause),speaker=msg.is_user?'user':speakerId,listener=msg.is_user?'character':'user';
+            if(noSky&&fact.weather!=='雨停')fact.weather=null;
             if(sceneMarker&&!multiCard){
                 const namedScene=[user,character].some(name=>{
                     const escaped=name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
@@ -690,7 +692,10 @@ function deriveLegacyWeatherEngine({messages=[],storyDate=null,storyTime=null, n
                 applyFact(p,applied,date);
                 applyCardClimate(p,id);
                 remember(id,fact);
-                if(fact.noRain){p.weather=null;p.weatherDate=date;p.noRainDate=date;}else if(fact.weather)p.noRainDate=null;
+                if(fact.noRain){
+                    if(p.weatherDate!==date||/雨|rain|storm|drizzle|shower/i.test(p.weather||''))p.weather=null;
+                    p.weatherDate=date;p.noRainDate=date;
+                }else if(fact.weather)p.noRainDate=null;
                 // An observed outdoor condition belongs to the city. A later arrival
                 // can inherit today's observation; different cities never share it.
                 if(p.region && oldRegion!==p.region && !fact.weather && !fact.noRain && fact.temperature==null) {

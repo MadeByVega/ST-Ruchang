@@ -71,6 +71,8 @@ const DREAM_DATE_SPAN=new RegExp(String.raw`(?:梦里|梦中(?!情人)|梦境[�
 function withoutNonCurrentDateSources(text) {
     if(OLD_TEXT_MENTION.test(text))text=text.replace(SOURCE_WITH_VALUE,'$1 ').replace(SOURCE_WITH_QUOTE,'$1 ')
         .replace(SOURCE_WITH_DATE_HEADING,'$1 ').replace(VALUE_WITH_SOURCE,' ');
+    // 否定的日期不参与时间线；同一句随后给出的更正仍可识别。
+    text=text.replace(/(?:不是|并非|不在|而非)\s*(?:公元)?(?:\d{4}[-/.年]\s*)?\d{1,2}[-/.月]\s*\d{1,2}(?:日|号)?(?!\d)/g,' ');
     return text.includes('梦')?text.replace(FROM_DREAM,'').replace(DREAM_DATE_SPAN,' '):text;
 }
 // Ignore examples and explicitly non-current planning sections before reading scene facts.
@@ -188,6 +190,8 @@ function parseOrdinaryDate(text, base = null, prepared = false) {
         if (m) { current=dateOf(num(m[1]),num(m[2]),num(m[3]))||current; continue; }
         m = part.match(/\b(January|February|March|April|May|June|July|August|September|October|November|December)\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})\b/i);
         if (m) { current = dateOf(+m[3],months.indexOf(m[1].toLowerCase())+1,+m[2]) || current; continue; }
+        m = part.match(/\b(\d{1,2})(?:st|nd|rd|th)?\s+(January|February|March|April|May|June|July|August|September|October|November|December)\s+(\d{4})\b/i);
+        if(m){current=dateOf(+m[3],months.indexOf(m[2].toLowerCase())+1,+m[1])||current;continue;}
         if (!validDate(current)) continue;
         m = part.match(/(?:^|[^\d])(\d{1,2})月\s*(\d{1,2})[日号]/);
         if (m) { current=dateOf(+current.slice(0,4),+m[1],+m[2])||current; continue; }
@@ -530,15 +534,34 @@ export function messagesHashPrefixes(messages, indices, foldBefore = 0) {
     return result;
 }
 const eventPatterns = [ ['first_meet','初见',/初次见面|第一次见面|初遇|first met|met for the first time/i], ['first_date','第一次约会',/第一次约会|首次约会|first date/i], ['relationship','开始交往',/开始交往|正式交往|确定关系|成为恋人|became a couple|started dating/i] ];
+// 同一楼中可有回忆、否定和当下事实。只排除对应句，不用整楼的一个词否决其他事件。
+function eventMention(text,pattern) {
+    let excluded=false;
+    for(const sentence of text.split(/(?<=[。！？!?；;\n])/)) {
+        const hit=pattern.exec(sentence);if(!hit)continue;
+        const before=sentence.slice(0,hit.index).split(/[，,｜|]/).at(-1);
+        if(ignored.test(sentence)||/[？?]|梦里|梦中|梦境|如果|假如|要是|也许|可能/.test(sentence)
+            ||/(?:不是|并非|并未|还没|没有|从未|尚未|不算|没能|不曾|不是说|不会|\bnot\b|\bnever\b)[^。！？；，,｜|]{0,12}$/i.test(before)){
+            excluded=true;continue;
+        }
+        return true;
+    }
+    return excluded?false:null;
+}
+export function contradictedEvent(text,type) {
+    const pattern=type==='anniversary'?/纪念日|周年|anniversary/i:eventPatterns.find(([kind])=>kind===type)?.[2];
+    return !!pattern&&eventMention(sceneText(text),pattern)===false;
+}
 function birthdayPerson(text, message, names) {
-    const sentences=sceneText(text).split(/(?<=[。！？!?；;\n])/);
+    const sentences=text.split(/(?<=[。！？!?；;\n])/);
     for(const sentence of sentences) {
         if(/[？?]|回忆|回想|想起|曾经|当年|往事|以前|昨天|前天|明天|后天|明年|将来|计划|打算|如果|假如|假设|要是|也许|可能|是否|难道|莫非|不确定|询问|不是|并非|并不是|不算|还没|尚未/i.test(sentence)) continue;
         for(const part of partsOfClean(sentence)) {
             const match=part.match(/(?:今天|今日)(?:正好|恰好)?(?:是|为)\s*([\u4e00-\u9fffA-Za-z·]{1,16}?)(?:的)?生日(?:呀|啦|呢|哦|啊|哟)?(?:$|[^\u4e00-\u9fff])/)
                 || part.match(/(?:^|[：:\s])([\u4e00-\u9fffA-Za-z·]{1,16}?)的生日(?:正好|恰好|就是|是|在)*(?:今天|今日)(?:呀|啦|呢|哦|啊|哟)?(?:$|[^\u4e00-\u9fff])/);
-            if(!match) continue;
-            let person=match[1];
+            const celebrating=!match&&part.match(/(?:今天|今日)\s*([\u4e00-\u9fffA-Za-z·]{1,16}?)过生日(?:呀|啦|呢|哦|啊|哟)?(?:$|[^\u4e00-\u9fff])/);
+            if(!match&&(!celebrating||!['我','你',names?.user,names?.character].includes(celebrating[1])))continue;
+            let person=(match||celebrating)[1];
             if(person==='我' || person==='你') person=person==='我' ? (message.is_user ? names?.user : names?.character) : (message.is_user ? names?.character : names?.user);
             if(typeof person!=='string' || !person.trim() || /^(?:某人|有人|谁|他|她|他们|她们|我们|大家|角色|玩家)$/.test(person)) continue;
             return person.trim();
@@ -712,9 +735,10 @@ export function deriveTimeline(messages, calibration = null, anchorSource = 'man
         // Dates supplied by local completion are not original evidence: never
         // turn them into anniversaries or birthday proof.
         if(state.estimated)continue;
-        if (!state.date || state.date!==dateBeforeMemory || /回忆|回想|想起|曾经|当年|往事|remembered|recalled|flashback/i.test(m.mes)) continue;
-        for (const [type,title,pattern] of eventPatterns) if(pattern.test(m.mes)) events.push({id:`auto-${type}-${fingerprint(m.send_date || `index:${i}`)}`,title,date:state.date,type,source:'auto'});
-        const birthday=birthdayPerson(m.mes,m,names);
+        if (!state.date || state.date!==dateBeforeMemory) continue;
+        const eventText=sceneText(m.mes);
+        for (const [type,title,pattern] of eventPatterns) if(pattern.test(eventText)&&eventMention(eventText,pattern)) events.push({id:`auto-${type}-${fingerprint(m.send_date || `index:${i}`)}`,title,date:state.date,type,source:'auto'});
+        const birthday=eventText.includes('生日')&&birthdayPerson(eventText,m,names);
         if(birthday) events.push({id:`auto-birthday-${fingerprint(m.send_date || `index:${i}`)}`,title:`${birthday}的生日`,date:state.date,type:'birthday',source:'auto'});
     }
     if (locked && lockAt===messages.length) setAnchor(lockDate,'manual');
@@ -736,8 +760,10 @@ export function smartDateEvidence(messages) {
     for(const message of Array.isArray(messages)?messages:[]) {
         if(!message || message.is_system || typeof message.mes!=='string')continue;
         for(const sentence of sceneDateText(message.mes).split(/[。！？!?\n；;]+/)) {
-            if(!sentence.trim()||SMART_DATE_BLOCKED.test(sentence))continue;
-            for(const part of sceneParts(sentence)) {
+            // “2030-01-10，今天小满过生日”首段是独立日期；生日字段本身不作日期依据。
+            const heading=sentence.match(/^\s*(\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{4}年\d{1,2}月\d{1,2}[日号])\s*[，,｜|]\s*(?:今天|今日)[^，,｜|]*生日/);
+            if(!sentence.trim()||(!heading&&SMART_DATE_BLOCKED.test(sentence)))continue;
+            for(const part of sceneParts(heading?.[1]||sentence)) {
                 const fiction=fictionalDate(part),ordinary=!fiction?parseOrdinaryDate(part,null,true):null;
                 if(fiction?.date||ordinary){kind='exact';value=fiction?.date||ordinary;accepted.push(part);continue;}
                 if(SMART_RELATIVE_DATE.test(part)){if(kind!=='exact'){kind='relative';value=(part.match(SMART_RELATIVE_DATE)?.[0]||'relative').trim().slice(0,32);}accepted.push(part);continue;}
