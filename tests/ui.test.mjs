@@ -2199,12 +2199,12 @@ test('current profile: weather merges people at the same place with the same wea
     t2.ui.destroy();
 });
 
-test('ui.js imports cycle.js, smart.js and weather-context.js with the 0.1.41-beta.15 cache key', async () => {
+test('ui.js imports cycle.js, smart.js and weather-context.js with the 0.1.41 cache key', async () => {
     const { readFile } = await import('node:fs/promises');
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
-    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.41-beta\.15'/);
-    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.41-beta\.15'/);
-    assert.match(src, /from '\.\/smart\.js\?v=0\.1\.41-beta\.15'/);
+    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.41'/);
+    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.41'/);
+    assert.match(src, /from '\.\/smart\.js\?v=0\.1\.41'/);
     assert.doesNotMatch(src, /\?v=0\.1\.(?:[6-9]|1[0123456])'/);
 });
 
@@ -7709,7 +7709,7 @@ test('0.1.27 an opening without a written day reads like the story: no 推算 or
 
 test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newest first, plain words only', async () => {
     const { CHANGELOG } = await import('../ui.js');
-    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.41-beta.15', '0.1.41-beta.14', '0.1.41-beta.13', '0.1.41-beta.12', '0.1.41-beta.11', '0.1.41-beta.10', '0.1.41-beta.9', '0.1.41-beta.8', '0.1.41-beta.7', '0.1.41-beta.6', '0.1.41-beta.5', '0.1.41-beta.4', '0.1.41-beta.3', '0.1.41-beta.2', '0.1.41-beta.1', '0.1.40', '0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
+    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.41', '0.1.40', '0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
     const all = CHANGELOG.flatMap(x => x[1]).join('');
     // 不含私人信息或技术细节：路径、邮箱、网址、账号句柄、模型名
     assert.doesNotMatch(all, /[A-Za-z]:[\\/]|\/(?:home|Users)\/|@[\w-]+\.\w|https?:\/\/|\bwww\.|@\w{2,}|模型|Claude|GPT|聊天记录/);
@@ -7730,62 +7730,28 @@ test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newe
     assert.equal(ov.findAll(n => hasCls(n, 'rc-title'))[0].textContent, '潮汐月信', 'plugin title has no version');
     fold.open = true; fold.dispatch('toggle');
     ov = overlays(t.doc)[0];
-    const [guideLog, thisLog, newLog, latestLog, currentLog, sceneLog, previousLog, ...logs] = ov.findAll(n => hasCls(n, 'rc-log'));
-    assert.equal(guideLog.attributes['data-version'], '0.1.41-beta.15');
-    assert.match(guideLog.textContent, /共同叙事提示/);
-    assert.match(guideLog.textContent, /测试连接/);
-    assert.equal(thisLog.attributes['data-version'], '0.1.41-beta.14');
-    assert.match(thisLog.textContent, /受孕日/);
-    assert.match(thisLog.textContent, /秋雨/);
-    assert.equal(newLog.attributes['data-version'], '0.1.41-beta.13');
-    assert.match(newLog.textContent, /20000 字符/);
-    assert.match(newLog.textContent, /诊断摘要/);
-    assert.equal(latestLog.attributes['data-version'], '0.1.41-beta.12');
-    assert.match(latestLog.textContent, /亲密与判定/);
-    assert.match(latestLog.textContent, /识别参数/);
-    assert.equal(currentLog.attributes['data-version'], '0.1.41-beta.11');
-    assert.match(currentLog.textContent, /明天下雨，后天放晴/);
-    assert.match(currentLog.textContent, /最近 10 轮/);
-    assert.equal(sceneLog.attributes['data-version'], '0.1.41-beta.10');
-    assert.match(sceneLog.textContent, /天候跟随当前场景/);
-    assert.match(sceneLog.textContent, /撤下历史回溯/);
-    assert.equal(previousLog.attributes['data-version'], '0.1.41-beta.9');
-    assert.match(previousLog.textContent, /先看到日历/);
-    assert.match(previousLog.textContent, /回溯以往剧情/);
-    assert.deepEqual(logs.map(n => n.attributes['data-version']), ['0.1.41-beta.8', '0.1.41-beta.7', '0.1.41-beta.6', '0.1.41-beta.5', '0.1.41-beta.4', '0.1.41-beta.3', '0.1.41-beta.2', '0.1.41-beta.1', '0.1.40', '0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
-    assert.match(logs[0].textContent, /开场缺日期时直接显示月日/);
-    assert.match(logs[0].textContent, /最近识别可分项查看/);
-    assert.match(logs[0].textContent, /新手引导重新排版/);
-    assert.match(logs[1].textContent, /普通时长被误认成年号/);
-    assert.match(logs[1].textContent, /首次确定日期时延续原有周期进度/);
-    assert.match(logs[1].textContent, /楼层和室内场所/);
-    assert.match(logs[2].textContent, /酒馆 API 与独立 API 分开展示/);
-    assert.match(logs[2].textContent, /人设生日支持手选月日/);
-    assert.match(logs[2].textContent, /地区名称不显示/);
-    assert.match(logs[3].textContent, /周期只保留规律和不规律/);
-    assert.match(logs[3].textContent, /更新日志旁显示当前版本/);
-    assert.match(logs[4].textContent, /查看判定/);
-    assert.match(logs[4].textContent, /测试连接/);
-    assert.match(logs[5].textContent, /梦境计入亲密记录/);
-    assert.match(logs[5].textContent, /被窝/);
-    assert.match(logs[6].textContent, /补充识别词/);
-    assert.match(logs[6].textContent, /当成省份/);
-    assert.match(logs[7].textContent, /亲密记录/);
-    assert.match(logs[7].textContent, /上帝视角/);
-    assert.match(logs[8].textContent, /对白/);
-    assert.match(logs[9].textContent, /怎么算/);
-    assert.match(logs[10].textContent, /避孕措施/);
-    assert.match(logs[11].textContent, /副 API/);
-    assert.match(logs[12].textContent, /会告诉/);
-    assert.match(logs[13].textContent, /同一轮/);
-    assert.match(logs[14].textContent, /有过亲密/);
-    assert.match(logs[15].textContent, /验孕棒/);
-    assert.match(logs[16].textContent, /我的默认/);
-    assert.match(logs[17].textContent, /雨停/);
-    assert.match(logs[18].textContent, /阴天的写法/);
-    assert.match(logs[19].textContent, /晴雨保持稳定/);
-    assert.match(logs[20].textContent, /室内外温度/);
-    assert.match(logs[21].textContent, /孕几个月（几周几天）/);
+    const [release, ...logs] = ov.findAll(n => hasCls(n, 'rc-log'));
+    assert.equal(release.attributes['data-version'], '0.1.41');
+    assert.deepEqual(logs.map(n => n.attributes['data-version']), CHANGELOG.slice(1).map(([version]) => version));
+    assert.equal(logs[0].attributes['data-version'], '0.1.40');
+    assert.doesNotMatch(fold.textContent, /0\.1\.41-beta/);
+    for (const change of ['生日', '不规律', '明天下雨，后天放晴', '亲密记录', '受孕日', '可能计费', '最近 10 轮', '诊断摘要', '共同叙事提示']) {
+        assert.ok(release.textContent.includes(change), change);
+    }
+    assert.match(logs[0].textContent, /对白/);
+    assert.match(logs[1].textContent, /怎么算/);
+    assert.match(logs[2].textContent, /避孕措施/);
+    assert.match(logs[3].textContent, /副 API/);
+    assert.match(logs[4].textContent, /会告诉/);
+    assert.match(logs[5].textContent, /同一轮/);
+    assert.match(logs[6].textContent, /有过亲密/);
+    assert.match(logs[7].textContent, /验孕棒/);
+    assert.match(logs[8].textContent, /我的默认/);
+    assert.match(logs[9].textContent, /雨停/);
+    assert.match(logs[10].textContent, /阴天的写法/);
+    assert.match(logs[11].textContent, /晴雨保持稳定/);
+    assert.match(logs[12].textContent, /室内外温度/);
+    assert.match(logs[13].textContent, /孕几个月（几周几天）/);
     const css = await (await import('node:fs/promises')).readFile(new URL('../style.css', import.meta.url), 'utf8');
     assert.match(/\.rc-log-list li\s*\{([^}]*)\}/.exec(css)?.[1] || '', /overflow-wrap:\s*anywhere/, 'wraps on narrow screens');
     t.ui.destroy();
@@ -9069,7 +9035,8 @@ test('故障排查：复制摘要只在主动点击时写剪贴板，内容只�
         copyBtn.dispatch('click'); await tick(); await tick();
         assert.equal(writes, 1);
         assert.equal(api.calls.length, before, 'copying writes no settings and sends no request');
-        assert.match(written, /^潮汐月信 v0\.1\.41-beta\.\d+ 诊断摘要/);
+        const { CHANGELOG } = await import('../ui.js');
+        assert.equal(written.split('\n')[0], `潮汐月信 v${CHANGELOG[0][0]} 诊断摘要`);
         assert.match(written, /智能识别：开 · 酒馆 API/);
         assert.match(written, /识别参数：正文 30000 · 输出 2048 · 超时 180 秒/);
         assert.match(written, /最近识别（新→旧）：失败\(上游服务异常\)·截取；成功/);
