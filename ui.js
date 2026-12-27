@@ -1,11 +1,11 @@
 // 潮汐月信 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.42-beta.4';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.42';
 // 命名空间读取可选导出（如 DEFAULT_LACTATION_DESCRIPTION）：周期模块未提供时不影响加载
-import * as cycleModule from './cycle.js?v=0.1.42-beta.4';
+import * as cycleModule from './cycle.js?v=0.1.42';
 // 命名空间导入：主线的 sceneWeatherPeople 只用于显示分组；缺失时按各人原地区分组。
 // hasSeparateOutdoorScenes(people) 判断这一批人是否确认异地；缺失时只按真实地区保守判断
-import * as weatherContext from './weather-context.js?v=0.1.42-beta.4';
-import { CUSTOM_PREFIX, smartLimits } from './smart.js?v=0.1.42-beta.4';
+import * as weatherContext from './weather-context.js?v=0.1.42';
+import { CUSTOM_PREFIX, smartLimits } from './smart.js?v=0.1.42';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -191,21 +191,11 @@ const MODULES = [
 ];
 // 更新日志：随插件内置，离线可看；新版本在最前，每版几句用户能懂的话
 export const CHANGELOG = [
-    ['0.1.42-beta.4', [
-        '长聊天中减少日期、天候和周期的重复计算，加快打开面板、切换候选与编辑回复。',
-        '修复同楼候选正文和发送时间相同时，切回已识别页面可能重复请求的问题。',
-    ]],
-    ['0.1.42-beta.3', [
-        '开启智能识别后，切到尚未识别的候选页、保存当前角色回复的正文改动，会自动补识别当前一轮，可能额外计费。已有有效结果直接复用。',
-        '同一版本的重复通知只处理一次。请求失败不会自动重试。',
-    ]],
-    ['0.1.42-beta.2', [
-        '最近识别同一楼只显示一行，按当前选中的回复显示结果。点楼号查看详情和原因。',
-        '滑出新回复时，等页码和正文对上再识别。来回翻看已有回复不额外请求。',
-    ]],
-    ['0.1.42-beta.1', [
-        '修正回复末尾补上空状态栏占位符时，智能识别结果被误判为正文改写的问题。最近识别在楼号旁直接显示未写入原因。',
-        '避孕开关改为「采取避孕措施」。点旁边的 ⓘ 查看开启、关闭和剧情写明时的判定规则。',
+    ['0.1.42', [
+        '减少长聊天中日期、天气和周期的重复计算，加快切换候选和编辑回复。',
+        '开启智能识别后，切到未识别的候选页或保存当前角色回复的正文改动，会补识别当前一轮，可能额外计费。已有有效结果直接复用，请求失败不会自动重试。',
+        '最近识别每楼只显示当前回复的状态，点楼号查看原因。修复空状态栏占位符导致结果作废、同文候选切换时重复请求的问题。',
+        '避孕开关改为「采取避孕措施」，只在剧情未写明时生效。',
     ]],
     ['0.1.41', [
         '打开面板先看日历。开场只写季节或月日也能接着过；可读取人设生日，单聊还可读取角色卡生日。周期可设规律或不规律。',
