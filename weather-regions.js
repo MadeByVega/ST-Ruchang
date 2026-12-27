@@ -1,5 +1,5 @@
-import {parseDate,parseSceneClock,validDate,fingerprint,addDays} from './timeline.js?v=0.1.43-beta.4';
-import {simulateWeather,smartWeatherFact,noSmartSkyHere,withoutIncidentalSky} from './weather.js?v=0.1.43-beta.4';
+import {parseDate,parseSceneClock,validDate,fingerprint,addDays} from './timeline.js?v=0.1.43-beta.5';
+import {simulateWeather,smartWeatherFact,noSmartSkyHere,withoutIncidentalSky} from './weather.js?v=0.1.43-beta.5';
 
 const safeName=value=>typeof value==='string'?value.trim().slice(0,80):'';
 const regionKey=value=>safeName(value).normalize('NFKC').toLocaleLowerCase();
@@ -53,10 +53,31 @@ function historicalLocation(line){
  if(city.endsWith('府')&&(!district||/王府$|公府$|侯府$|将军府$|相府$|知府$|太守府$/.test(city)))return '';
  return city;
 }
+// Parentheses are often commentary, so retain them only when they contain
+// exclusively explicit indoor/outdoor readings, never unlabelled numbers.
+function labelledTemperatures(value) {
+ const text=String(value||'');
+ const matches=[...text.matchAll(/(室内|室外)\s*(?:温度)?\s*[:：]?\s*(?:零下|[+-])?\d{1,2}(?:\.\d+)?\s*(?:℃|°\s*c|摄氏度|度)/gi)];
+ if(!matches.length||matches.length>2||new Set(matches.map(m=>m[1])).size!==matches.length)return null;
+ const rest=text.replace(/(室内|室外)\s*(?:温度)?\s*[:：]?\s*(?:零下|[+-])?\d{1,2}(?:\.\d+)?\s*(?:℃|°\s*c|摄氏度|度)/gi,'');
+ return /^[\s/、,，;；]*$/.test(rest)?matches.map(m=>m[0].trim()):null;
+}
 export function nowField(raw) {
  const line=raw.trim();
  if(!/^NOW\s*[｜|：:]/i.test(line))return '';
- return line.replace(/[（(][^）)]{0,100}[）)]/g,'').replace(/·(?=(?:\d{1,4}[年/.:-]|[^·]{1,8}历|晴|多云|阴|雨|雪|雾|夜雨|室外))/g,'｜');
+ // A dream location is never a real location. For the explicit compact NOW
+ // layout, keep only its date, clock, sky and separately labelled readings.
+ if(/梦境/.test(line)) {
+  const m=line.match(/^NOW\s*[｜|：:]\s*([^｜|＋+\r\n“”「」]{0,100}梦境(?:·[^｜|＋+\r\n“”「」]{1,80})?)\s*[＋+]\s*(\d{4}\/\d{1,2}\/\d{1,2})\s+([01]?\d|2[0-3]):([0-5]\d)\s*\/\s*([\u4e00-\u9fff]{2,12})\s*\/\s*(多云|晴|阴|雨|雪|雾|小雨|中雨|大雨|暴雨|雷雨|小雪|大雪)?\s*(?:[（(]([^）)]{1,100})[）)])?\s*$/i);
+  if(!m||/计划|准备|预报|预测|未来|明天|后天|引用|示例|回忆|电话/.test(m[1])||/计划|准备|预报|预测|未来|明天|后天|引用|示例|回忆|电话|短信|天气|他|她|别处|另一|外地|其他|别人|异地|对方|旁人|如果|假如|的/.test(m[5]))return line;
+  const readings=m[7]?labelledTemperatures(m[7]):[];
+  if(readings===null||(!m[6]&&!readings.length))return line;
+  return ['NOW',`${m[2]} ${m[3]}:${m[4]}`,m[6],...readings].filter(Boolean).join('｜');
+ }
+ return line.replace(/[（(]([^）)]{0,100})[）)]/g,(_,inside)=>{
+  const readings=labelledTemperatures(inside);return readings?'｜'+readings.join('｜'):'';
+ }).replace(/·(?=(?:\d{1,4}[年/.:-]|[^·]{1,8}历|晴|多云|阴|雨|雪|雾|夜雨|室外))/g,'｜')
+  .replace(/\/(?=(?:晴|阴|雨|雪|雾)(?:｜|\s|$))/g,'｜');
 }
 function sceneClauses(clauses) {
  const now=[],info=[],other=[],locations=new Map();
@@ -84,6 +105,30 @@ function directWeather(clause,region) {
  if(!region)return null;
  const p=String(clause).trim();if(!p.startsWith(region))return null;
  return p.slice(region.length).match(/^(?:的)?(?:天气\s*[:：是为]?)?\s*(暴雨|雷雨|大雨|小雨|下雨|雨|多云|阴天|阴|晴天|晴|大雪|小雪|下雪|雪|大雾|雾)/)?.[1]||null;
+}
+// Only complete, present-tense change statements count; questions, plans and
+// comparisons must not promote an old sky to a current observation.
+export function explicitSkyChange(value) {
+ let s=String(value||'').trim().replace(/^(?:现在|此刻|眼下|今天|今日)\s*/,'')
+  .replace(/^(?:窗外|屋外|室外|户外|外面)\s*/,'')
+  .replace(/^(?:天气|天候|天空|天色)\s*[:：]?\s*/,'')
+  .replace(/^(?:已经|渐渐|逐渐|终于|突然|忽然|又)\s*/,'');
+ if(/^(?:放晴|转晴|雨过天晴)(?:了|啦)?$/.test(s))return '晴';
+ if(/^(?:雨停了?|雨已停|停止下雨)$/.test(s))return '雨停';
+ let m=s.match(/^(?:雨停(?:了)?|雨已停|停止下雨)(?:后)?(?:转(?:为|成)?|变(?:为|成)|放)(晴|阴|多云)(?:了|啦)?$/);
+ if(!m)m=s.match(/^(?:(?:由|从)?(?:晴|阴|多云)(?:天)?)?(?:转(?:为|成)?|变(?:为|成))(多云|小雨|中雨|大雨|细雨|晴|阴|雨)(?:了|啦)?$/);
+ return m?.[1]||null;
+}
+// 只保护这条消息中对眼前场景的直接描述，普通人名、氛围词仍可由智能结果过滤。
+// 地区和日期归属按已有场景选择确定，仅相邻玩家输入与回复按同一轮处理。
+const DIRECT_SKY=/(?:天气|天候)\s*[：:是为]?\s*(?:暴风雪|暴雨|雷阵雨|雷雨|阵雨|小雨|中雨|大雨|细雨|下雨|雨天|雨停(?:了)?|雨|晴朗|晴天|晴|多云|阴天|阴沉|阴|大雪|小雪|下雪|雪天|雪|起雾|大雾|雾|沙尘暴|雨夹雪)|(?:窗外|屋外|室外|户外|外面|天空)\s*(?:(?:正|还|又|忽然|突然|飘着|下着|下起了?|落着|是|的|天气|有|正在|在|下|起了?|一场|一阵|蒙蒙|细细|绵绵|没有|没|不再|并未|着|了|[：:\s]){0,8})(?:暴风雪|暴雨|雷阵雨|雷雨|阵雨|小雨|中雨|大雨|细雨|下雨|雨天|雨停(?:了)?|雨|晴朗|晴天|晴|多云|阴天|阴沉|阴|大雪|小雪|下雪|雪天|雪|起雾|大雾|雾|沙尘暴|雨夹雪)|(?:下着|下起了|正在下)\s*(?:小雨|中雨|大雨|细雨|雨|小雪|大雪|雪)/;
+const STRONG_OUTDOOR=/(?:室外|户外|气温)[^\d+\-零下｜|，,。；;]{0,12}(?:零下|[+-])?\d{1,2}(?:\.\d+)?\s*(?:℃|°\s*c|摄氏度|度|celsius)/i;
+const STRONG_INDOOR=/(?:室内|屋内|房间内|室温)[^\d+\-零下｜|，,。；;]{0,12}(?:零下|[+-])?\d{1,2}(?:\.\d+)?\s*(?:℃|°\s*c|摄氏度|度|celsius)/i;
+function strongObservation(clause,fact,direct=false) {
+ if(!fact.weather&&!fact.noRain&&!Number.isFinite(fact.temperature)&&!Number.isFinite(fact.indoorTemperature))return {};
+ const s=withoutIncidentalSky(String(clause||''));
+ if(/昨天|昨日|那天|上次|去年|以前|当时|回忆|回想|想起|曾经|电话|梦|预报|预测|如果|假如|可能|也许|或许|似乎|好像|仿佛|犹如|就像|担心|希望|听说|据说/.test(s))return {};
+ return {weather:!!(fact.weather||fact.noRain)&&(direct||DIRECT_SKY.test(s)||!!explicitSkyChange(s)),temperature:Number.isFinite(fact.temperature)&&STRONG_OUTDOOR.test(s),indoorTemperature:Number.isFinite(fact.indoorTemperature)&&STRONG_INDOOR.test(s)};
 }
 function effectiveEvent(history,target) {
  if(!Array.isArray(history))return undefined;
@@ -215,10 +260,11 @@ export function deriveRegions(args,tools) {
  for(const hint of Array.isArray(worldClimateHints)?worldClimateHints:[])if(hint?.region && hint?.type)world.set(regionKey(hint.region),hint.type);
  const validSmart=options.weatherAuto===false?[]:(Array.isArray(smart)?smart:[]).filter(x=>Number.isInteger(x.index)&&x.index>=0&&x.index<=messages.length&&(smartValidated||x.prefix===tools.messagesHash(messages.slice(0,x.index))));
  const smartByIndex=new Map();for(const item of validSmart){const list=smartByIndex.get(item.index)||[];list.push(item);smartByIndex.set(item.index,list);}
+ let precedingPlayerFacts=null;
  for(let i=0;i<messages.length;i++) {
   const msg=messages[i];
   if(!msg || msg.is_system || msg.extra?.bbs_omit || typeof msg.mes!=='string'){
-   weatherTextCache.delete(msg);continue;
+   weatherTextCache.delete(msg);precedingPlayerFacts=null;continue;
   }
   const parsed=options.weatherAuto===false?null:weatherText(msg,tools);
   const directions=parsed?.directions;
@@ -245,8 +291,12 @@ export function deriveRegions(args,tools) {
   const nowClock=parsed?.clock||period||((memoryText&&(!bodyDate||bodyDate===memoryDate))?parseSceneClock(memoryText):null);
   if(nowClock)time=nowClock;
   const localSeason=sceneSeason(clauses);if(localSeason)season=localSeason;
-  const mentioned=[],seen=new Map(),mark=id=>{if(!mentioned.includes(id))mentioned.push(id);};let last=null;
-  const note=(id,fact)=>{const fields=seen.get(id)||new Set();for(const k of ['region','place','room','weather','temperature','indoorTemperature'])if(fact[k]!==null&&fact[k]!==undefined&&fact[k]!=='')fields.add(k);if(fact.noRain)fields.add('weather');seen.set(id,fields);};
+  const mentioned=[],seen=new Map(),strong=new Map(),mark=id=>{if(!mentioned.includes(id))mentioned.push(id);};let last=null;
+  const note=(id,fact,evidence)=>{const fields=seen.get(id)||new Set();for(const k of ['region','place','room','weather','temperature','indoorTemperature'])if(fact[k]!==null&&fact[k]!==undefined&&fact[k]!=='')fields.add(k);if(fact.noRain)fields.add('weather');seen.set(id,fields);
+   const protectedFields=strong.get(id)||new Map();for(const k of ['weather','temperature','indoorTemperature']){
+    if(evidence?.[k])protectedFields.set(k,states.get(id)?.[k]);
+    else if((k==='weather'&&fact.noRain)||fact[k]!==null&&fact[k]!==undefined&&fact[k]!=='')protectedFields.delete(k);
+   }strong.set(id,protectedFields);};
   // Preserve region-specific corrections, but choose only one scene per turn. A status
   // field wins over a passing reference, and the player's location wins a split scene.
   const focus=[],metadata=[],elsewhere=new Set();let playerScene=null,arrival=null;
@@ -276,13 +326,14 @@ export function deriveRegions(args,tools) {
     fact.place='';fact.room='';fact.indoorTemperature=null;fact.departure=false;
     sharedCity=true;
    }
-   if(noSky&&!now.includes(clause)&&fact.weather!=='雨停')fact.weather=null;
    const sky=name&&directWeather(withoutIncidentalSky(clause),name);
    if(sky){
-    if(!noSky)fact.weather=sky;
+    fact.weather=sky;
     const degrees=clause.trim().slice(name.length).match(/^(?:的)?(?:天气[：:]?)?[\u4e00-\u9fff]{1,4}\s*([+-]?\d{1,2}(?:\.\d+)?)\s*(?:℃|°|度)/u);
     if(degrees && fact.temperature==null && +degrees[1]>=-80 && +degrees[1]<=60)fact.temperature=+degrees[1];
    }
+   const evidence=strongObservation(clause,fact,!!sky);
+   if(noSky&&!now.includes(clause)&&!evidence.weather&&fact.weather!=='雨停')fact.weather=null;
    if(name){
     last=ensure(name);
     const before=clause.slice(0,Math.max(0,clause.lastIndexOf(name))).trim();
@@ -299,18 +350,18 @@ export function deriveRegions(args,tools) {
      if(fact.temperature==null && provisional.temperatureDate===date)fact.temperature=provisional.temperature;
      const index=mentioned.indexOf('region:scene');if(index>=0)mentioned.splice(index,1);
     }
-    mark(last.id);setFact(last,{...fact,region:name},date);note(last.id,{...fact,region:name});continue;
+    mark(last.id);setFact(last,{...fact,region:name},date);note(last.id,{...fact,region:name},evidence);continue;
    }
    const control=!separateRoom&&localText?.control;if(control)controls.set(last?.id||prior||'region:scene',control);
    if(fact.region || fact.place || fact.room) {
     if(!last && active.length>1)continue;
     const destination=last || (active.length===1?states.get(active[0]):null) || ensure('');
-    setFact(destination,{...fact,region:''},date);note(destination.id,fact);last=destination;mark(destination.id);continue;
+    setFact(destination,{...fact,region:''},date);note(destination.id,fact,evidence);last=destination;mark(destination.id);continue;
    }
    if(fact.weather || fact.noRain || fact.temperature!=null || fact.indoorTemperature!=null) {
     if(!last && active.length>1)continue;
     const destination=last || (active.length===1?states.get(active[0]):null) || ensure('');
-    setFact(destination,fact,date);note(destination.id,fact);last=destination;mark(destination.id);
+    setFact(destination,fact,date);note(destination.id,fact,evidence);last=destination;mark(destination.id);
    }
   }
   const anchor=focus.at(-1)||metadata.at(-1)||playerScene||arrival;
@@ -353,11 +404,33 @@ export function deriveRegions(args,tools) {
    }).filter(choice=>hasFact(choice.item));
    const fixed=active[0]&&active[0]!=='region:scene'&&(anchor||mentioned.length||memoryText);
    const match=choices.find(x=>x.id===active[0]&&x.region);
-   const pick=match||(!fixed?choices[0]:choices.length===1&&!choices[0].region&&mentioned.length<=1&&!elsewhere.size?choices[0]:null);
+   let pick=match||(!fixed?choices[0]:choices.length===1&&!choices[0].region&&mentioned.length<=1&&!elsewhere.size?choices[0]:null);
+   // 老记录未经过新结果的地区核验。未知地区但已读到本轮本地事实时，
+   // 不能凭一条旧记录把它搬到原文没有出现过的城市。
+   const sceneFacts=active[0]==='region:scene'&&(strong.get('region:scene')?.size||
+    (!msg.is_user&&precedingPlayerFacts?.date===date&&precedingPlayerFacts.fields.get('region:scene')?.size));
+   if(pick?.region&&sceneFacts){
+    const recentClauses=[...clauses,...(!msg.is_user&&messages[i-1]?.is_user?tools.currentClauses(messages[i-1].mes):[])];
+    if(!recentClauses.some(line=>line.includes(pick.region)))pick=choices.find(x=>!x.region)||null;
+   }
    if(!pick)continue;
    const {item,region,location}=pick;
    const dest=(!region&&states.get(active[0]))||ensure(region);
    const supplement={...item,region:dest.region,place:location.place||item.place};
+   const fromScene=sceneFacts&&region?states.get('region:scene'):null;
+   const local=strong.get(fromScene?'region:scene':dest.id)||new Map();
+   const previous=!msg.is_user&&precedingPlayerFacts?.date===date?precedingPlayerFacts.fields.get(fromScene?'region:scene':dest.id):null;
+   const here=seen.get(fromScene?'region:scene':dest.id)||new Set();
+   for(const key of ['weather','temperature','indoorTemperature']){
+    const source=fromScene||dest;
+    if((local.has(key)&&local.get(key)===source[key])||(previous?.has(key)&&previous.get(key)===source[key]&&!here.has(key))){
+     delete supplement[key];
+     if(fromScene){
+      if(key==='weather'&&source.noRainDate===date)setFact(dest,{noRain:true},date);
+      else setFact(dest,{[key]:source[key]},date);
+     }
+    }
+   }
    if(sharedCity){delete supplement.indoorTemperature;delete supplement.place;delete supplement.room;}
    // 旧回包也只能补空。显式状态栏不能被模型的另一组数值、场所或空判断抹掉。
    if(fixedNow){
@@ -368,6 +441,7 @@ export function deriveRegions(args,tools) {
    setFact(dest,supplement,date);
    active=[dest.id];
   }
+  precedingPlayerFacts=msg.is_user?{date,fields:strong}:null;
   if(directions&&validDate(date)){
    const source=active[0]&&active[0]!=='region:scene'?active[0]:initialId;
    for(const plan of directions.plans)plans.set(addDays(date,plan.offset),{source,weather:plan.weather});

@@ -29,7 +29,7 @@ test('自动智能识别：每轮有效角色回复一次，串行排队，边�
   .replace("'/script.js'", "'data:text/javascript,export%20function%20isGenerating()%7Breturn%20false%7D'")
   .replace("'/scripts/group-chats.js'", "'data:text/javascript,export%20const%20is_group_generating%3Dfalse'")
   .replace(/'\.\/ui\.js\?v=[^']+'/, "'data:text/javascript,export%20function%20mountUI(api)%7BglobalThis.__smartAutoApi%3Dapi%3Breturn%20%7Brefresh()%7B%7D%7D%7D'");
- for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.43-beta.4'`,`'${new URL('../'+name+'?v=0.1.43-beta.4',import.meta.url).href}'`);
+ for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.43-beta.5'`,`'${new URL('../'+name+'?v=0.1.43-beta.5',import.meta.url).href}'`);
  await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
  const api=globalThis.__smartAutoApi;
  const flush=async()=>{for(let i=0;i<15;i++)await Promise.resolve();await new Promise(r=>setTimeout(r,0));for(let i=0;i<15;i++)await Promise.resolve();};
@@ -287,6 +287,12 @@ test('自动智能识别：每轮有效角色回复一次，串行排队，边�
  assert.equal(smartSaved()[1].prefix,messagesHash(active.chat.slice(0,3)));
  assert.equal(smartSaved()[2].prefix,messagesHash(active.chat.slice(0,4)));
  assert.equal(api.getState().storyDate,'2026-05-22');
+ const serialLog=active.chatMetadata.ruchang.smartRecent;
+ for(const old of serialLog.slice(0,2)){
+  assert.equal(old.effectiveUnavailable,'later-replies');assert.deepEqual(old.effectiveRows,[]);
+  assert.ok(!old.rows.some(row=>['date','region','weather','outdoor','indoor'].includes(row.key)),'不能把后续楼的场景冒充旧楼结果');
+ }
+ assert.equal(serialLog[2].effectiveUnavailable,undefined,'末楼仍可记录实际场景');
  // Queued work is discarded when settings are turned off and on again (no old backlog).
  await reset('queued-off');
  const held=[];
@@ -403,8 +409,9 @@ test('自动智能识别：每轮有效角色回复一次，串行排队，边�
  requestHandler=async()=>{started++;return JSON.stringify({storyDate:'2030-01-05',dateEvidence:{kind:'relative',value:'次日'},events:[{title:'当轮事件',date:'2030-01-05',type:'other'}]});};
  await api.recognizeOnce();assert.equal(smartSaved()[0].storyDate,'2030-01-05');assert.ok(smartSaved()[0].datePrefix);
  fold(active.chat[0]);handlers.chat();assert.equal(api.getState().storyDate,'2030-01-05');
+ assert.notEqual(api.getState().smartStatus.rows.find(row=>row.key==='date').status,'ignored','旧折叠不应让有效日期日志作废');
  active.chat[0]={mes:'2030-02-04。',is_user:false};assert.equal(api.getState().storyDate,'2030-02-05');
- assert.equal(api.getState().smartStatus.kind,'ok');assert.equal(started,1);
+ assert.equal(api.getState().smartStatus.kind,'ok');assert.equal(api.getState().smartStatus.rows.find(row=>row.key==='date').status,'ignored','相对日期的前文依据改变，不能仍说它已采用');assert.equal(started,1);
  // 老格式回放：旧插件每两楼移动一次折叠边界。第 46 楼沿用下一轮边界，且只有旧摘要能核对归属。
  await reset('legacy-window');autoOn();
  const sample=i=>({mes:`合成第${i}楼`,is_user:!!(i%2),...(i%2?{is_system:false}:{}),send_date:`T${i}`});
@@ -457,7 +464,9 @@ test('自动智能识别：每轮有效角色回复一次，串行排队，边�
  answer=await pendingRound();active.chat.at(-2).mes='改写本轮输入';await answer();
  assert.equal(api.smartStatusAt(2).reason,'prefix');assert.equal(smartSaved().length,1);
  answer=await pendingRound();active.chat.at(-1).swipes=['这轮角色的正文','这轮角色的正文'];active.chat.at(-1).swipe_id=1;await answer();
- assert.equal(api.smartStatusAt(3).reason,'swipe');assert.equal(smartSaved().length,1);
+ assert.equal(api.smartStatusAt(3).reason,'unmatched','未请求过的新候选不能继承旧候选的换页原因');
+ active.chat.at(-1).swipe_id=0;assert.equal(api.smartStatusAt(3).reason,'swipe','切回原候选仍保留它自己的作废原因');
+ active.chat.at(-1).swipe_id=1;assert.equal(smartSaved().length,1);
  assert.equal(started,4);assert.doesNotMatch(JSON.stringify([0,1,2,3].map(i=>api.smartStatusAt(i))),/这轮角色|not-json-private|这轮输入/);
  const here=active;active=mk('other-place',[]);handlers.chat();assert.equal(api.smartStatusAt(0),null);
  active=here;handlers.chat();assert.equal(api.smartStatusAt(0).kind,'ok');assert.equal(api.getState().smartStatus.position,3);
@@ -478,7 +487,12 @@ test('自动智能识别：每轮有效角色回复一次，串行排队，边�
   await reset('check-'+kind+'-'+(reason||'body'));autoOn();
   const done=await pendingRound();change(active);await done();
   const status=api.getState().smartStatus;
-  assert.equal(status.kind,kind);assert.equal(status.reason,reason);
+  assert.equal(status.kind,kind);
+  if(reason==='swipe'||reason==='meta'){
+   assert.equal(status.reason,'unmatched','当前候选或消息标识不同，不能借用旧回复的作废原因');
+   if(reason==='swipe')active.chat.at(-1).swipe_id=0;else delete active.chat.at(-1).send_date;
+   assert.equal(api.getState().smartStatus.reason,reason,'回到原回复身份后仍可查看该请求的作废原因');
+  }else assert.equal(status.reason,reason);
   assert.equal(smartSaved().length,kind==='ok'?1:0);
   if(kind==='ok')assert.equal(smartSaved()[0].prefix,messagesHash(active.chat));
   assert.equal(started,1);

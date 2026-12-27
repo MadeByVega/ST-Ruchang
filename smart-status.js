@@ -1,4 +1,4 @@
-import {weatherWord} from './weather.js?v=0.1.43-beta.4';
+import {weatherWord} from './weather.js?v=0.1.43-beta.5';
 const record=value=>value&&typeof value==='object'&&!Array.isArray(value)?value:null;
 const text=value=>typeof value==='string'?value.trim().slice(0,80):'';
 const row=(key,status,value='')=>({key,value:typeof value==='string'?value.slice(0,48):'',status});
@@ -29,8 +29,13 @@ function stateProjection(value) {
  const source=record(value),weather=record(source?.weather),list=Array.isArray(weather?.regions)?weather.regions:null;
  const regions=list&&list.slice(0,12).filter(record).map(item=>({
   region:text(item.region),weather:weatherWord(item.weather),outdoor:temperature(item.temperature),indoor:temperature(item.indoorTemperature),
-  locks:{location:item.locks?.location===true,weather:item.locks?.weather===true,outdoor:item.locks?.temperature===true,indoor:item.locks?.indoorTemperature===true},
-  simulated:{weather:item.simulated?.weather===true,outdoor:item.simulated?.temperature===true,indoor:item.simulated?.indoorTemperature===true},
+  locks:{location:item.locks?.location===true,
+   weather:typeof item.outdoorSources?.weather==='string'?['day','lock'].includes(item.outdoorSources.weather):item.locks?.weather===true,
+   outdoor:typeof item.outdoorSources?.temperature==='string'?['day','lock'].includes(item.outdoorSources.temperature):item.locks?.temperature===true,
+   indoor:item.locks?.indoorTemperature===true},
+  simulated:{weather:item.simulated?.weather===true||item.outdoorSources?.weather==='simulated',
+   outdoor:item.simulated?.temperature===true||item.outdoorSources?.temperature==='simulated',
+   indoor:item.simulated?.indoorTemperature===true},
   dayOverride:item.dayOverride===true,
  }));
  const events=Array.isArray(source?.events)?new Set(source.events.map(event=>typeof event?.id==='string'?event.id:'').filter(Boolean)):null;
@@ -44,10 +49,12 @@ function dateFact(result) {
  if(['exact','month_day','season','relative'].includes(kind))return {given:true,date:'',value:monthDay(evidence.value)};
  return {given:typeof source?.storyDate==='string'&&!!source.storyDate.trim(),date:'',value:''};
 }
-function dateRow(result,before,after,enabled) {
+function dateRow(result,before,after,enabled,rejectedDate) {
  if(!enabled)return row('date','disabled');
- const fact=dateFact(result);if(!fact.given)return row('date','absent');
- if(before.dateMode==='manual'||after.dateMode==='manual')return row('date','locked',fact.value);
+ const fact=dateFact(result);
+ if(before.dateMode==='manual'||after.dateMode==='manual')return fact.given||rejectedDate?row('date','locked',monthDay(rejectedDate)||fact.value):row('date','absent');
+ if(rejectedDate)return row('date','ignored',monthDay(rejectedDate)||fact.value);
+ if(!fact.given)return row('date','absent');
  if(!fact.date)return row('date','received',fact.value);
  if(!after.present)return row('date','received',fact.value);
  if(after.date!==fact.date||after.dateEstimated)return row('date','ignored',fact.value);
@@ -121,11 +128,32 @@ function eventsRow(result,before,after,enabled) {
  if(!before.events)return row('events','received',value);
  return row('events',ids.every(id=>before.events.has(id))?'same':'updated',value);
 }
-function protectionRow(result,intimacy,enabled) {
- const found=record(result?.intimacy);
- if(!enabled||!found||found.happened!==true||!['recorded','exists'].includes(intimacy))return null;
- if(found.protection!==true&&found.protection!==false)return row('protection','absent');
- return row('protection',intimacy==='recorded'?'updated':'received',found.protection?'有措施':'无措施');
+function protectionRow(intimacyDetails,enabled) {
+ if(!enabled||!Array.isArray(intimacyDetails))return null;
+ const detail=intimacyDetails.find(item=>item.actor==='character'&&['recorded','exists'].includes(item.verdict));
+ if(!detail||!Object.hasOwn(detail,'recordedProtection'))return null;
+ if(detail.recordedProtection!==true&&detail.recordedProtection!==false)return row('protection','absent');
+ return row('protection',detail.verdict==='recorded'?'updated':'received',detail.recordedProtection?'有措施':'无措施');
+}
+// Snapshot actual values separately from model output; do not identify a prior
+// value as local when it might have come from an earlier smart result.
+function effectiveRows(before,after,opts,fixed){
+ const out=[];
+ if(opts.enabled!==false&&after.date&&!after.dateEstimated){
+  const source=after.dateMode==='manual'?'manual':fixed?.date===after.date?'fixed':before.date===after.date&&!before.dateEstimated?'existing':'current';
+  out.push({key:'date',value:monthDay(after.date),source});
+ }
+ if(opts.enabled===false||opts.weatherEnabled===false||opts.weatherAuto===false||after.regions?.length!==1)return out;
+ const scene=after.regions[0],prior=before.regions?.length===1?before.regions[0]:null;
+ for(const [key,enabled] of [['weather',opts.weatherCondition!==false],['outdoor',opts.weatherTempEnabled!==false&&opts.weatherTemperature!==false],['indoor',opts.weatherTempEnabled!==false&&opts.weatherIndoor!==false]]){
+  const value=scene[key];if(!enabled||value===null||value==='')continue;
+  const fixedValue=key==='weather'?weatherWord(fixed?.weather):temperature(key==='outdoor'?fixed?.temperature:fixed?.indoorTemperature);
+  // The weather engine explicitly reports simulation, including when an old
+  // indoor lock belongs to a different room and did not actually take effect.
+  const source=scene.simulated[key]?'simulated':scene.locks[key]?'manual':fixedValue!==null&&fixedValue!==''&&fixedValue===value?'fixed':prior&&!prior.simulated[key]&&prior[key]===value?'existing':'current';
+  out.push({key,value:key==='weather'?value:tempText(value),source});
+ }
+ return out;
 }
 /**
  * Integration contract: capture `before = state()` immediately before appending
@@ -135,12 +163,12 @@ function protectionRow(result,intimacy,enabled) {
  * nothing, mutates nothing, and returns fresh rows intended only for the in-memory
  * latest-recognition status.
  */
-export function buildSmartStatusRows({result,before,after,settings,intimacy}={}) {
+export function buildSmartStatusRows({result,before,after,settings,intimacyDetails,rejectedDate}={}) {
  const parsed=record(result)||{},prior=stateProjection(before),current=stateProjection(after),opts=record(settings)||record(record(after)?.settings)||{};
  const weatherOn=opts.enabled!==false&&opts.weatherEnabled!==false&&opts.weatherAuto!==false,entries=resultWeather(parsed);
  const temperatureOn=weatherOn&&opts.weatherTempEnabled!==false;
  const rows=[
-  dateRow(parsed,prior,current,opts.enabled!==false),
+  dateRow(parsed,prior,current,opts.enabled!==false,rejectedDate),
   regionRow(entries,prior,current,weatherOn&&opts.weatherRegion!==false),
   observationRow('weather','weather',entries,prior,current,weatherOn&&opts.weatherCondition!==false),
   observationRow('outdoor','outdoor',entries,prior,current,temperatureOn&&opts.weatherTemperature!==false),
@@ -169,6 +197,7 @@ export function buildSmartStatusRows({result,before,after,settings,intimacy}={})
    if(!scene.simulated[key]&&scene[key]===value){item.status='local';item.value=key==='weather'?value:tempText(value);}
   }
  }
- const protection=protectionRow(parsed,intimacy,opts.enabled!==false&&opts.intimacyRecord!==false);if(protection)rows.push(protection);
+ const protection=protectionRow(intimacyDetails,opts.enabled!==false&&opts.intimacyRecord!==false);if(protection)rows.push(protection);
+ Object.defineProperty(rows,'effectiveRows',{value:effectiveRows(prior,current,opts,fixed),enumerable:false});
  return rows;
 }

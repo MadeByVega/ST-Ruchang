@@ -1,11 +1,11 @@
 // 潮汐月信 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.43-beta.4';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.43-beta.5';
 // 命名空间读取可选导出（如 DEFAULT_LACTATION_DESCRIPTION）：周期模块未提供时不影响加载
-import * as cycleModule from './cycle.js?v=0.1.43-beta.4';
+import * as cycleModule from './cycle.js?v=0.1.43-beta.5';
 // 命名空间导入：主线的 sceneWeatherPeople 只用于显示分组；缺失时按各人原地区分组。
 // hasSeparateOutdoorScenes(people) 判断这一批人是否确认异地；缺失时只按真实地区保守判断
-import * as weatherContext from './weather-context.js?v=0.1.43-beta.4';
-import { CUSTOM_PREFIX, smartLimits } from './smart.js?v=0.1.43-beta.4';
+import * as weatherContext from './weather-context.js?v=0.1.43-beta.5';
+import { CUSTOM_PREFIX, smartLimits } from './smart.js?v=0.1.43-beta.5';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -191,6 +191,12 @@ const MODULES = [
 ];
 // 更新日志：随插件内置，离线可看；新版本在最前，每版几句用户能懂的话
 export const CHANGELOG = [
+    ['0.1.43-beta.5', [
+        '本地识别补上明确相对日、时段前缀和当前双方线索相连的亲密行为；否定、回忆和第三方仍排除。',
+        '正文明确天气和室内外温度优先，智能漏项和冲突回答不会覆盖。',
+        '未闭合思考后有完整 BBS 正文与状态栏时可识别；草稿和引文仍排除。',
+        '最近识别分开显示玩家与角色结果、本地接手、实际记录和措施；日期天候标明当时来源。',
+    ]],
     ['0.1.43-beta.4', [
         '优先从 NOW 状态栏读取日期、天气和温度。支持「雨后」和带场所说明的室内温度，已读到的值不再由智能识别覆盖。',
         '智能识别只补缺项，并按开关判断纪念日和亲密事件。最近识别会标注「状态栏」，全部由本地读取时不发请求。',
@@ -4460,17 +4466,60 @@ export function mountUI(api) {
         chat: '已切换聊天、角色或人设', connection: '连接或模型已变化', settings: '识别设置已变化', changed: '聊天或识别设置已变化',
         unmatched: '当前回复没有可确认的识别结果',
     };
-    const INTIMACY_STATUS = { 'not-asked': '未询问（记录亲密已关）', missing: '没给出', invalid: '读不懂', dream: '特殊场景，未计入', 'no-date': '无日期，未记', 'not-own': '不是当前两人，未记', exists: '已有记录', recorded: '已记录' };
+    const INTIMACY_STATUS = { 'not-asked': '未询问', missing: '没给出', invalid: '读不懂', none: '未发生', dream: '特殊场景未计入', 'no-date': '无日期未记', 'not-own': '不是当前两人', exists: '已有记录', recorded: '已记录', 'not-recorded': '未补回', 'not-written': '未记（本段未写明发生）' };
     const SMART_ROW_LABELS = { date: '日期', region: '地区', weather: '天气', outdoor: '室外温度', indoor: '室内温度', events: '纪念日', protection: '措施' };
     const SMART_ROW_STATUS = { local: '状态栏', updated: '已更新', same: '无变化', absent: '未给出', locked: '手动锁定', disabled: '未启用', received: '已识别' };
+    const EFFECTIVE_ROW_LABELS = { date: '日期', weather: '天气', outdoor: '室外温度', indoor: '室内温度' };
+    const EFFECTIVE_ROW_SOURCES = { fixed: '当时状态栏', manual: '当时手动', existing: '当时保留', current: '当时生效', simulated: '月信推算' };
+    const measureText = value => value === true ? '有措施' : value === false ? '无措施' : '措施未写明';
+    function intimacyDetailText(detail) {
+        const model = { yes: '模型判发生', none: '模型判未发生', missing: '模型漏项', invalid: '模型读不懂' }[detail?.modelVerdict];
+        const actor = detail?.actor === 'player' ? '玩家输入' : '角色回复';
+        if (detail?.source === 'not-asked') {
+            const parts = [actor, '未询问'];
+            if (detail.recordSource) {
+                const origin = detail.recordSource === 'story' ? '本地' : detail.recordSource === 'smart' ? '智能' : '旧';
+                parts.push(`旧${origin}记录保留`, measureText(detail.recordedProtection));
+            }
+            return parts.join(' · ');
+        }
+        const source = detail?.source === 'local'
+            ? `本地接手${detail.modelVerdict === 'missing' ? ' · 模型漏项' : detail.modelVerdict === 'invalid' ? ' · 模型读不懂' : ''}`
+            : detail?.source === 'smart' ? (model || '模型判读') : '未询问';
+        let outcome = INTIMACY_STATUS[detail?.verdict] || '未采用';
+        if (detail?.source === 'local' && detail?.verdict === 'none') outcome = '本地未找到';
+        if (detail?.recordSource) {
+            const origin = detail.recordSource === 'story' ? '本地' : detail.recordSource === 'smart' ? '智能' : '旧';
+            if (detail.verdict === 'none') outcome = `原${origin}记录保留`;
+            else if (detail.verdict === 'exists') outcome = `已有${origin}记录`;
+            else if (detail.verdict === 'not-written') outcome = `原${origin}记录保留`;
+        }
+        const parts = [actor, source, outcome];
+        const hasRecord = Object.hasOwn(detail || {}, 'recordedProtection') && !!detail?.recordSource;
+        if (hasRecord) {
+            const recorded = measureText(detail.recordedProtection);
+            parts.push(recorded);
+            if ((detail.recordedProtection === true || detail.recordedProtection === false)
+                && (detail.modelProtection === true || detail.modelProtection === false)
+                && detail.recordedProtection !== detail.modelProtection) parts.push(`模型${measureText(detail.modelProtection)}`);
+        } else if (detail?.modelVerdict === 'yes' && Object.hasOwn(detail || {}, 'modelProtection')) {
+            parts.push(`模型${detail.modelProtection === null ? '措施未确认' : measureText(detail.modelProtection)}`);
+        }
+        return parts.join(' · ');
+    }
     function smartRoundBrief(st) {
         if (!st) return '暂无结果';
-        if (st.kind === 'ok') return st.localOnly ? '本地读取' : st.partial ? '部分返回' : '识别成功';
-        if (st?.kind === 'failed') return '识别失败';
+        if (st.detailUnavailable === true) return '详情不可用';
+        if (st.kind === 'ok') {
+            const brief = st.localOnly ? '本地读取' : st.partial ? '部分返回' : '识别成功';
+            return st.detailVersion === 1 ? brief : `旧摘要 · ${brief}`;
+        }
+        if (st?.kind === 'failed') return st.detailVersion === 1 ? '识别失败' : '旧摘要 · 识别失败';
         if (st?.kind === 'pending') return '识别中';
         return '当前回复未识别';
     }
     function smartStatusDetail(st) {
+        if (st?.detailUnavailable === true) return '详情不可用（结果仍可复用）。';
         if (st?.kind === 'failed') return `识别失败：${smartErrorText(st.reason)}`;
         if (st?.kind === 'ok' && st.localOnly) return '已从状态栏读取，未请求接口。';
         if (st?.kind === 'ok' && st.partial) return '回复被截断，仅采用已完整返回并能核对的内容。';
@@ -4525,10 +4574,25 @@ export function mountUI(api) {
         body.appendChild(el('small', { class: 'rc-hint rc-smart-outcome' + (st?.kind === 'failed' ? ' rc-warn' : ''), role: 'status', text: smartStatusDetail(st) }));
         // 等待状态可能仍带着宿主上一轮的字段，不能把旧结果误当成当前回复的详情。
         if (st?.kind === 'pending') return;
-        if (st?.kind === 'ok') {
+        if (st?.kind === 'ok' || st?.kind === 'failed') {
+            const effective = st.detailVersion === 1 && Array.isArray(st.effectiveRows) ? st.effectiveRows : [];
+            const shownEffective = new Set();
             for (const row of Array.isArray(st.rows) ? st.rows : []) {
                 if (!Object.hasOwn(SMART_ROW_LABELS, row?.key)) continue;
                 const value = typeof row.value === 'string' ? row.value.trim() : '';
+                const actual = effective.find(item => item?.key === row.key && Object.hasOwn(EFFECTIVE_ROW_SOURCES, item?.source));
+                if (actual) {
+                    shownEffective.add(row.key);
+                    const actualValue = typeof actual.value === 'string' ? actual.value.trim() : '';
+                    const modelNotAdopted = ['ignored', 'locked'].includes(row.status) && value && value !== actualValue;
+                    body.appendChild(el('div', { class: 'rc-smart-result-row', 'data-key': `effective-${actual.key}` },
+                        el('span', { class: 'rc-smart-result-k', text: EFFECTIVE_ROW_LABELS[actual.key] || SMART_ROW_LABELS[actual.key] }),
+                        el('span', { class: 'rc-smart-result-s', text: EFFECTIVE_ROW_SOURCES[actual.source] }),
+                        actualValue || modelNotAdopted
+                            ? el('span', { class: 'rc-smart-result-v', text: `${actualValue}${modelNotAdopted ? `${actualValue ? ' · ' : ''}模型${value}未采用` : ''}` })
+                            : null));
+                    continue;
+                }
                 const status = row.status === 'ignored' ? (value ? '识别值未写入' : '返回值不可用') : SMART_ROW_STATUS[row.status];
                 if (!status) continue;
                 body.appendChild(el('div', { class: 'rc-smart-result-row', 'data-key': row.key },
@@ -4536,15 +4600,34 @@ export function mountUI(api) {
                     el('span', { class: 'rc-smart-result-s', text: status }),
                     value ? el('span', { class: 'rc-smart-result-v', text: value }) : null));
             }
-            if (st.localFallback !== true && st.intimacy === 'none') body.appendChild(el('small', { class: 'rc-hint', 'data-key': 'intimacy', text: '未识别到亲密' }));
-            else if (st.localFallback !== true && typeof st.intimacy === 'string') body.appendChild(el('div', { class: 'rc-smart-result-row', 'data-key': 'intimacy' },
-                el('span', { class: 'rc-smart-result-k', text: '亲密' }),
-                el('span', { class: 'rc-smart-result-s', text: Object.hasOwn(INTIMACY_STATUS, st.intimacy) ? INTIMACY_STATUS[st.intimacy] : '未知' })));
+            for (const item of effective) {
+                if (shownEffective.has(item?.key) || !Object.hasOwn(EFFECTIVE_ROW_LABELS, item?.key)
+                    || !Object.hasOwn(EFFECTIVE_ROW_SOURCES, item?.source)) continue;
+                body.appendChild(el('div', { class: 'rc-smart-result-row', 'data-key': `effective-${item.key}` },
+                    el('span', { class: 'rc-smart-result-k', text: EFFECTIVE_ROW_LABELS[item.key] }),
+                    el('span', { class: 'rc-smart-result-s', text: EFFECTIVE_ROW_SOURCES[item.source] }),
+                    typeof item.value === 'string' && item.value ? el('span', { class: 'rc-smart-result-v', text: item.value }) : null));
+            }
+            if (st.detailVersion === 1 && st.effectiveUnavailable === 'later-replies') {
+                body.appendChild(el('small', { class: 'rc-hint', 'data-key': 'effective-unavailable', text: '后面已有新回复，这轮的日期与天候未能核实。' }));
+            }
         }
-        if (st?.localFallback === true) {
-            // 宿主此时的 intimacy 是本地判读，不是智能的明确否定。
-            const local = st.intimacy === 'none' ? '未找到亲密线索' : Object.hasOwn(INTIMACY_STATUS, st.intimacy) ? INTIMACY_STATUS[st.intimacy] : '';
-            body.appendChild(el('small', { class: 'rc-hint', 'data-key': 'intimacy', text: '亲密由本地接手' + (local ? ` · ${local}` : '') }));
+        if (st?.detailUnavailable === true) {
+            // The saved smart result can still be reused, but its old summary was evicted.
+        } else if (st?.detailVersion === 1 && Array.isArray(st.intimacyDetails)) {
+            for (const detail of st.intimacyDetails) {
+                body.appendChild(el('div', { class: 'rc-smart-result-row', 'data-key': 'intimacy' },
+                    el('span', { class: 'rc-smart-result-k', text: '亲密' }),
+                    el('span', { class: 'rc-smart-result-s', text: intimacyDetailText(detail) })));
+            }
+        } else if (st?.intimacy === 'not-asked') {
+            body.appendChild(el('small', { class: 'rc-hint', 'data-key': 'intimacy', text: '亲密未询问（记录亲密已关）' }));
+        } else if (st?.localFallback === true && typeof st?.intimacy === 'string') {
+            const local = st.intimacy === 'none' ? '本地未找到' : Object.hasOwn(INTIMACY_STATUS, st.intimacy) ? INTIMACY_STATUS[st.intimacy] : '未采用';
+            body.appendChild(el('small', { class: 'rc-hint', 'data-key': 'intimacy', text: `旧摘要 · 亲密由本地接手 · ${local}（反映当时识别）` }));
+        } else if (typeof st?.intimacy === 'string') {
+            const old = st.intimacy === 'none' ? '未识别到亲密' : `亲密${INTIMACY_STATUS[st.intimacy] || '状态未知'}`;
+            body.appendChild(el('small', { class: 'rc-hint', 'data-key': 'intimacy', text: `旧摘要 · ${old}（反映当时识别）` }));
         }
         const chars = Number.isSafeInteger(st?.inputChars) && st.inputChars >= 0 ? `本轮用于识别的正文：${st.inputChars} 字符` : '';
         const truncation = st?.truncated === true ? '本轮内容过长，已截取后段识别。' : '';

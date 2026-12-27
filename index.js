@@ -4,21 +4,21 @@ import * as stScript from '/script.js';
 import * as stGroup from '/scripts/group-chats.js';
 import * as stExtensions from '/scripts/extensions.js';
 import * as stOpenAI from '/scripts/openai.js';
-import * as uiModule from './ui.js?v=0.1.43-beta.4';
-import { getCycleInfo, projectAutomaticCycleDate, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind, intimacyEvent, intimacyOf, intimacyBelongs, smartIntimacyBelongs, cardBirthday } from './cycle.js?v=0.1.43-beta.4';
-import { addDays, deriveTimeline, deriveTimelineWithMessageDates, openingTimeConstraint, fingerprint, messagesHashPrefixes, legacyFoldMatches, validDate } from './timeline.js?v=0.1.43-beta.4';
-import { defaults, settings as storedSettings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.43-beta.4';
-import * as smartModule from './smart.js?v=0.1.43-beta.4';
-import { createCustomConnections } from './custom-connections.js?v=0.1.43-beta.4';
-import { currentPregnancySnapshot, currentPregnancyIdentity, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, judgeIntimacy, tryManualPregnancy, pregnancyDetails, pregnancyOpportunityOwner, pregnancyLossPlan, lossDismissed, dismissLoss, lossAnnounced, announceLoss, messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './pregnancy.js?v=0.1.43-beta.4';
-import { getDatePromptView } from './date-prompt.js?v=0.1.43-beta.4';
-import { createUpdateReloadGuard } from './update-reload.js?v=0.1.43-beta.4';
-import { expectedLines, checkAssembled } from './request-check.js?v=0.1.43-beta.4';
-import { createUpdateChecker } from './update-check.js?v=0.1.43-beta.4';
-import { listModels, getSavedProfile } from './models.js?v=0.1.43-beta.4';
-import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId, cardResidenceRegion } from './weather-context.js?v=0.1.43-beta.4';
-import { readMemoryScene } from './memory-source.js?v=0.1.43-beta.4';
-import { cycleSchemeSnapshot, applyCycleSchemeSnapshot, schemeModeOf, firstStartDayOf, firstStartDate } from './cycle-schemes.js?v=0.1.43-beta.4';
+import * as uiModule from './ui.js?v=0.1.43-beta.5';
+import { getCycleInfo, projectAutomaticCycleDate, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind, intimacyEvent, intimacyOf, intimacyBelongs, smartIntimacyBelongs, cardBirthday } from './cycle.js?v=0.1.43-beta.5';
+import { addDays, deriveTimeline, deriveTimelineWithMessageDates, openingTimeConstraint, fingerprint, messagesHashPrefixes, legacyFoldMatches, validDate } from './timeline.js?v=0.1.43-beta.5';
+import { defaults, settings as storedSettings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.43-beta.5';
+import * as smartModule from './smart.js?v=0.1.43-beta.5';
+import { createCustomConnections } from './custom-connections.js?v=0.1.43-beta.5';
+import { currentPregnancySnapshot, currentPregnancyIdentity, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, judgeIntimacy, tryManualPregnancy, pregnancyDetails, pregnancyOpportunityOwner, pregnancyLossPlan, lossDismissed, dismissLoss, lossAnnounced, announceLoss, messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './pregnancy.js?v=0.1.43-beta.5';
+import { getDatePromptView } from './date-prompt.js?v=0.1.43-beta.5';
+import { createUpdateReloadGuard } from './update-reload.js?v=0.1.43-beta.5';
+import { expectedLines, checkAssembled } from './request-check.js?v=0.1.43-beta.5';
+import { createUpdateChecker } from './update-check.js?v=0.1.43-beta.5';
+import { listModels, getSavedProfile } from './models.js?v=0.1.43-beta.5';
+import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId, cardResidenceRegion, fixedSceneFields } from './weather-context.js?v=0.1.43-beta.5';
+import { readMemoryScene } from './memory-source.js?v=0.1.43-beta.5';
+import { cycleSchemeSnapshot, applyCycleSchemeSnapshot, schemeModeOf, firstStartDayOf, firstStartDate } from './cycle-schemes.js?v=0.1.43-beta.5';
 
 const {recognize,testSmartConnection,buildSmartStatusRows,smartFailureKind,CUSTOM_PREFIX}=smartModule;
 const context = () => SillyTavern.getContext();
@@ -170,10 +170,64 @@ const NOT_APPENDED=['swipe','regenerate','continue','append','appendFinal','firs
 // 按两份档案各自的“算作发生了关系的说法”认；任一份认出就记一次（亲密是两个人的事，只记一条）
 // 本地识别核对是谁：当前玩家名和这张卡的角色名；群聊里说不清是哪位角色，不认写名字的第三人称
 const intimacyNames=(c,s)=>({user:s.cycleProfiles?.user?.name||c.name1||'',character:c.groupId!=null?'':(s.cycleProfiles?.character?.name||c.name2||'')});
+// Only two unambiguous identity declarations from this round may introduce
+// temporary aliases. Do not infer names from generic third-person references.
+function explicitAliasIntroductions(text){
+    if(typeof text!=='string'||text.length>20000||/[“”‘’「」『』"'<>]/u.test(text)
+        ||/(?:不是|并非|不叫|冒充|他人|别人|配角|第三者|假如|如果|假设|假想|设想|假定|假使|倘若|想象|举例|示例|例如|譬如|比如|虚构|也许|可能)/u.test(text))return null;
+    const clauses=text.split(/[，,。；;！？!?\r\n]+/u).map(part=>part.trim()).filter(Boolean),found=[];
+    for(const clause of clauses){
+        const match=/^(我|本人|他|她)(?:的(?:假名|代号|身份))?(?:是|叫|为|化名(?:为)?)(.{1,36})$/u.exec(clause);
+        if(!match)continue;
+        const tail=match[2],alias=tail.includes('的')?tail.slice(tail.lastIndexOf('的')+1):tail;
+        if(!/^(?:[\u4e00-\u9fff]{2,6}|[A-Za-z]{2,20})$/u.test(alias)
+            ||/^(?:本人|自己|对方|角色|玩家|朋友|同伴|陌生人|假名|代号)$/u.test(alias))return null;
+        found.push({side:match[1]==='我'||match[1]==='本人'?'user':'character',alias});
+    }
+    if(found.length!==2||found[0].side===found[1].side||found[0].alias===found[1].alias)return null;
+    return {names:{user:found.find(x=>x.side==='user').alias,character:found.find(x=>x.side==='character').alias},only:clauses.length===2};
+}
+function explicitRoundAliases(c,job){
+    if(c.groupId!=null||!characterIdentity(c)||!Number.isInteger(job?.index))return null;
+    let playerIndex=job.playerIndex;
+    if(playerIndex==null){
+        for(let i=job.index-1;i>=0;i--)if(c.chat[i]?.is_user){playerIndex=i;break;}
+    }
+    const player=c.chat[playerIndex],reply=c.chat[job.index];
+    if(!player?.is_user||player.is_system||player.deleted||player.extra?.bbs_omit||!reply||reply.is_user)return null;
+    const intro=explicitAliasIntroductions(smartModule.cleanForSmart(player.mes));if(!intro)return null;
+    const s=state(),dream=dreamAllowed(c,s.settings),replyText=smartModule.cleanForSmart(reply.mes);
+    // Ignore only a standalone date header when deciding whether the rest is
+    // pure dialogue or identity introductions; never strip a narrative clause.
+    const replyContent=replyText.replace(/^\s*(?:\d{1,4}年\s*\d{1,2}月\s*\d{1,2}[日号]|\d{4}[-/]\d{1,2}[-/]\d{1,2})(?:\s*[。；;]\s*|\s*\r?\n\s*)/u,'');
+    let found=storyIntimacyEvent(s,reply,dream,intro.names);
+    const ownsPair=event=>event?.who?.pairs?.some(([a,b])=>a===intro.names.user&&b===intro.names.character||a===intro.names.character&&b===intro.names.user);
+    let pair=ownsPair(found);
+    if(!pair){
+        // Only discard a self-contained statement that the two people have not
+        // recognized one another. The following clause still passes the normal
+        // local fact, ownership, negation, memory and dream checks.
+        const neutral=/^(?:两人|二人|双方|他们|她们|谁都|谁也)(?:互不认识|互不相识|彼此不认识|互相不认识|彼此不相识|互相不相识|没有认出对方|没有认出彼此|没认出对方|没认出彼此)\s*[，,]\s*([^。！？!?；;\r\n]+)(?:[。！？!?；;\r\n]|$)/u.exec(replyContent);
+        if(neutral&&!/[“”‘’「」『』"'<>]/u.test(neutral[1])){
+            const candidate=storyIntimacyEvent(s,{...reply,mes:neutral[1]},dream,intro.names);
+            if(ownsPair(candidate)){found=candidate;pair=true;}
+        }
+    }
+    const replyIntro=explicitAliasIntroductions(replyContent);
+    const onlyIntroductions=replyIntro?.only&&[replyIntro.names.user,replyIntro.names.character].includes(intro.names.user)
+        &&[replyIntro.names.user,replyIntro.names.character].includes(intro.names.character);
+    const onlyDialogue=/^\s*(?:(?:我|你|他|她)(?:说|问|答|说道|回答)[：:]\s*)?[“「『"][\s\S]*[”」』"]\s*[。！？!?]*\s*$/u.test(replyContent);
+    const explicitNonfact=replyText.split(/[。！？!?；;\r\n]+/u).some(part=>part.includes(intro.names.user)&&part.includes(intro.names.character)
+        &&/(?:发生.{0,4}关系|性行为|做爱|做了爱|交合|圆房|云雨|春宵|缠绵)/u.test(part)
+        &&/(?:没有|并未|未曾|不曾|尚未|假如|如果|假设|可能|也许|想象|回忆|曾经|以前|去年)/u.test(part));
+    const actualOwn=!pair&&explicitNonfact?storyIntimacyEvent(s,reply,dream,intimacyNames(c,s)):null;
+    return {playerIndex,only:intro.only,replyNotWritten:!pair&&(onlyIntroductions||onlyDialogue||explicitNonfact&&!actualOwn),
+        ...(pair?{replyNames:intro.names,replyDream:found.dream===true,replyLocal:found}:{})};
+}
 function storyIntimacyEvent(s,m,dream,names=null) {
     const kinds=[s.cycleProfiles?.user?.cycle?.pregnancy,s.cycleProfiles?.character?.available ? s.cycleProfiles.character.cycle?.pregnancy : null]
         .filter((p,i)=>i===0 || p).map(p=>intimacyOf(p));
-    for(const k of kinds){const found=intimacyEvent(m.mes,k.words,k.builtin,{dream});if(found && (!names || intimacyBelongs(found,names)))return found;}
+    for(const k of kinds){const found=intimacyEvent(m.mes,k.words,k.builtin,{dream,names});if(found && (!names || intimacyBelongs(found,names)))return found;}
     return null;
 }
 function recordStoryIntimacy(c,s,n,m,type,dream) {
@@ -185,7 +239,7 @@ function recordStoryIntimacy(c,s,n,m,type,dream) {
 }
 // Resolve a new role turn only once. Existing records, explicit deletions and actual
 // page changes are never overwritten, even if a later recognition disagrees.
-function applySmartIntimacy(c,result,length,source='smart') {
+function applySmartIntimacy(c,result,length,source='smart',aliases=null,aliasLocal=null) {
     const opts=settings(c),found=result?.intimacy;
     // 返回这次亲密结果的去向（只给“智能识别状态”用的枚举，不存原文）
     if(!intimacyOn(opts))return 'not-asked';
@@ -200,12 +254,13 @@ function applySmartIntimacy(c,result,length,source='smart') {
     const s=state(),date=validDate(s.messageDates?.[n]) ? s.messageDates[n] : s.storyDate;
     if(!validDate(date))return 'no-date';
     // 模型说发生了，也要本地核对是不是当前玩家和角色：写着两个配角名字的不记、不判
-    const names=intimacyNames(c,s);
-    if(source==='smart'&&!smartIntimacyBelongs(m.mes,names))return 'not-own';
+    const names=intimacyNames(c,s),own=source!=='smart'||smartIntimacyBelongs(m.mes,names);
+    const aliasOwn=!own&&aliases&&smartIntimacyBelongs(m.mes,aliases);
+    if(!own&&!aliasOwn)return 'not-own';
     const token=messageToken(m,n),{data,chatId,persona}=intimacyScope(c);
     let protection=found.protection===true || found.protection===false ? found.protection : null;
     if(source==='smart'){
-        const local=storyIntimacyEvent(s,m,dreamAllowed(c,opts),names);
+        const local=aliasOwn&&aliasLocal?aliasLocal:storyIntimacyEvent(s,m,dreamAllowed(c,opts),aliasOwn?aliases:names);
         if(local&&(local.dream===true)===(found.dream===true)&&(local.protection===true||local.protection===false))protection=local.protection;
     }
     if(!recordIntimacy(data,chatId,persona,{date,token,source,protection}))return 'exists';
@@ -244,16 +299,33 @@ function finishUnansweredPlayer(c){
 }
 function resolveIntimacy(c,job,result){
     const targets=job.playerIndex==null?[job.index]:[job.playerIndex,job.index];
-    let localFallback=false,intimacy='none';
+    let localFallback=false,intimacy='none';const intimacyDetails=[],aliases=result&&job.askIntimacy?explicitRoundAliases(c,job):null;
     for(const n of targets){
         const answer=n===job.index?result?.intimacy:result?.playerIntimacy;
         const missing=!answer||answer.missing||answer.invalid;
         const fallback=missing?localIntimacyFallback(c,job,n):null;
-        const verdict=fallback||applySmartIntimacy(c,{intimacy:answer},n+1);
+        const introOnly=answer?.happened===true&&(n===aliases?.playerIndex&&aliases.only||n===job.index&&aliases?.replyNotWritten);
+        const replyAliases=n===job.index&&aliases?.replyNames&&(answer?.dream===true)===aliases.replyDream?aliases.replyNames:null;
+        const verdict=introOnly?'not-written':fallback||applySmartIntimacy(c,{intimacy:answer},n+1,'smart',replyAliases,replyAliases?aliases.replyLocal:null);
+        const replyIncluded=!!smartModule.cleanForSmart(c.chat[job.index]?.mes);
+        const modelAsked=!!result&&job.askIntimacy&&replyIncluded&&!!smartModule.cleanForSmart(c.chat[n]?.mes)
+            &&!(n===job.playerIndex&&result.truncated===true);
+        intimacyDetails.push(intimacyDetail(c,n,answer,verdict,fallback?'local':modelAsked?'smart':'not-asked',modelAsked));
         if(intimacy==='none'||verdict==='recorded'){intimacy=verdict;localFallback=!!fallback;}
     }
     if(job.playerIndex!=null&&job.playerTarget){job.playerTarget.resolved=true;if(pendingPlayer===job.playerTarget)pendingPlayer=null;}
-    return {intimacy,...(localFallback?{localFallback:true}:{})};
+    return {intimacy,intimacyDetails,...(localFallback?{localFallback:true}:{})};
+}
+function intimacyDetail(c,index,answer,verdict,source,modelAsked=false){
+    const m=c.chat[index],detail={actor:m?.is_user?'player':'character',source,verdict};
+    if(modelAsked)detail.modelVerdict=answer?.invalid?'invalid':!answer||answer.missing?'missing':answer.happened===true?'yes':answer.happened===false?'none':'invalid';
+    if(source==='smart'&&answer?.happened===true)detail.modelProtection=answer.protection===true||answer.protection===false?answer.protection:null;
+    if(m){
+        const token=messageToken(m,index),record=currentIntimacy(c).find(item=>item.token===token);
+        if(record){detail.recordedProtection=record.protection;detail.recordSource=record.source;}
+        else if(verdict==='exists')detail.verdict='not-recorded';
+    }
+    return detail;
 }
 // 设置里那一行小字：上次智能识别的亲密结果（没给出、读不懂、梦里没开）和“没认出”分得清
 function smartIntimacyNote(smart,c,opts) {
@@ -477,6 +549,7 @@ const AUTO_SMART_TYPES=new Set(['normal','regenerate','swipe','continue','group_
 const AUTO_REPLY_BLOCKED=new Set(['quiet','first_message','impersonate','command','slash']);
 let smartSyncDepth=0,smartControlEpoch=0,autoSession=0,autoRound=null,autoRoundSeq=0,autoJobSeq=0,autoQueue=[],autoProcessing=false;
 const smartIdleWaiters=[];
+const manualSmartRequests=new Set();
 function autoSettingsEnabled(c) {
     const opts=settings(c);
     return opts.enabled!==false&&opts.smartEnabled===true&&opts.smartAutoEnabled===true;
@@ -492,6 +565,7 @@ function staleSmartError(message,reason='changed') {
 // Per-chat diagnostic summaries are separate from the story's actual smart results.
 // Only display rows and safe categories are retained, never prompts or API replies.
 const SMART_RECENT_LIMIT=10;
+const SMART_SCENE_KEYS=new Set(['date','region','weather','outdoor','indoor']);
 const smartOwner=c=>fingerprint(JSON.stringify([user_avatar??null,c.groupId??null,characterIdentity(c)]));
 function smartLog(data){return Array.isArray(data?.smartRecent)?data.smartRecent.slice(-SMART_RECENT_LIMIT):[];}
 // 保留原有最多十条请求摘要；列表只展示各楼当前选中的回复，不把旧页详情移到新页。
@@ -581,14 +655,14 @@ function smartHistory(c,check=smartPrefixCheck(c)){
     if(!byFloor.has(last)&&last>=0&&data?.smart?.some(x=>x?.binding&&x.index===last+1)){
         const target=replyToken(c.chat[last],last);
         const result=selectedResult(c,last,check,owner);
-        if(result)add(last,{kind:'ok',floor:last,target,partial:result.partial,localOnly:result.localOnly});
+        if(result)add(last,{kind:'ok',floor:last,target,detailUnavailable:true,partial:result.partial,localOnly:result.localOnly});
     }
     for(const job of [activeAutoJob,...autoQueue]){
         if(!job||job.reported||job.session!==autoSession||job.contextKey!==autoContextKey(c))continue;
         add(job.index,{floor:job.index,kind:'pending',target:job.token});
     }
     if(!byFloor.size)return [];
-    const rows=[];
+    const rows=[];let dateHashes;
     for(const [floor,group] of [...byFloor].slice(-SMART_RECENT_LIMIT)){
         const m=c.chat[floor],latest=group[0];
         if(!m||m.deleted||m.is_user){
@@ -605,10 +679,21 @@ function smartHistory(c,check=smartPrefixCheck(c)){
         if(!row){
             const legacy=group.filter(x=>!x.target&&x.kind==='ok');
             const result=saved();
-            if(result)row=legacy.length&&group.length===1?legacy[0]:{floor,kind:'ok',...(result.partial?{partial:true}:{}),...(result.localOnly?{localOnly:true}:{})};
-            else if(!latest.target&&latest.kind==='failed'&&!(m.swipes?.length>1))row=latest;
-            else if(latest.kind==='stale')row=latest.target&&latest.target!==target?{floor,kind:'stale',reason:latest.reason}:latest;
+            if(result)row=legacy.length&&group.length===1?legacy[0]:{floor,kind:'ok',detailUnavailable:true,...(result.partial?{partial:true}:{}),...(result.localOnly?{localOnly:true}:{})};
+            else if(!latest.target&&latest.kind==='failed'&&latest.prefix&&check(latest,floor+1)&&!(m.swipes?.length>1))row=latest;
+            // A stale attempt belongs to the original page, not whichever page is
+            // selected now. Old rows can only be attributed by their exact token.
+            else if(latest.kind==='stale'&&(latest.pageTarget?latest.pageTarget===roundTarget(m,floor):latest.target===target))row=latest;
             else row={floor,kind:'stale',reason:group.some(x=>samePage(x)&&!check(x,floor+1))?'prefix':'unmatched'};
+        }
+        if(row.kind==='ok'&&Array.isArray(row.rows)){
+            const result=saved(),datePrefix=result?.datePrefix||verifiedLegacy.get(result)?.datePrefix;
+            if(datePrefix){
+                dateHashes??=datePrefixes(c.chat,(data?.smart||[]).map(item=>item.index));
+                if(datePrefix!==dateHashes.get(floor+1))row={...row,
+                    rows:row.rows.map(item=>item.key==='date'&&item.status!=='disabled'&&item.status!=='locked'?{...item,status:'ignored'}:item),
+                    ...(Array.isArray(row.effectiveRows)?{effectiveRows:row.effectiveRows.filter(item=>item.key!=='date')}:{})};
+            }
         }
         rows.push(row);
     }
@@ -754,7 +839,7 @@ function enqueueAutoJob(c,candidate) {
         playerTarget=pendingPlayer={...waitingPlayer,session:autoSession,controlEpoch:smartControlEpoch,settingsSig,dateControlSig,resolved:false};
         waitingPlayer=null;
     } else if(['regenerate','swipe','continue','select','edit'].includes(candidate.type)&&pendingPlayerIndex(c)===roundStart)playerTarget=pendingPlayer;
-    const job={playerTarget,playerIndex:playerTarget?.index??null,chat:chatKey(c),persona:user_avatar,contextKey:autoContextKey(c),index:candidate.index,length:messages.length,token:candidate.token,
+    const job={playerTarget,playerIndex:playerTarget?.index??null,chat:chatKey(c),persona:user_avatar,contextKey:autoContextKey(c),index:candidate.index,length:messages.length,token:candidate.token,pageTarget:roundTarget(m,candidate.index),
         page:replyPage(m),body:replyBody(m),sentAt:m.send_date??null,askIntimacy:intimacyOn(settings(c)),
         roundKey:smartRoundKey(messages,messages.length),prefixHash:prefixOf(messages),type:candidate.type,dateContext:smartDateContext(),openingTime:firstAutoOpeningTime(c,messages,candidate.type),dateControlSig,
         settingsSig,controlEpoch:smartControlEpoch,session:autoSession,created:++autoJobSeq};
@@ -772,6 +857,7 @@ function prepareJobPlayer(job,c){
     job.playerIndex=index;
 }
 function autoJobReason(job,c=context()) {
+    if(job.retired)return 'deleted';
     if(!c?.chatId||chatKey(c)!==job.chat||user_avatar!==job.persona||autoContextKey(c)!==job.contextKey||autoSession!==job.session)return 'chat';
     if(!autoSettingsEnabled(c)||smartControlEpoch!==job.controlEpoch||smartSettingsSignature(settings(c))!==job.settingsSig)return 'settings';
     if(smartDateControlSignature(c)!==job.dateControlSig)job.dateChanged=true;
@@ -911,22 +997,30 @@ async function runSmartRecognition(auto, job=null) {
     if(auto&&(!opts.enabled||opts.smartEnabled!==true||opts.smartAutoEnabled!==true))throw staleSmartError('智能识别设置已变化，识别结果未保存');
     if(auto&&job&&!autoJobReady(job,c))throw staleSmartError('聊天或设置已变化，识别结果未保存');
     let prepared=null;
-    const originalToken=job?.token??replyToken(messages.at(-1),length-1);
-    const statusKey=autoContextKey(c),report=(status,snapshot)=>{
+    const originalToken=job?.token??replyToken(messages.at(-1),length-1),pageTarget=job?.pageTarget??roundTarget(messages.at(-1),length-1);
+    const statusKey=autoContextKey(c),manualRequest=auto&&job?null:{contextKey:statusKey,metadata:c.chatMetadata,index:length-1,retired:false};
+    const report=(status,snapshot)=>{
         if(job)job.reported=true;
+        if(job?.retired||manualRequest?.retired)return null;
         const current=context();
         if(!current?.chatId||autoContextKey(current)!==statusKey||current.chatMetadata!==c.chatMetadata)return null;
         const target=status.kind==='stale'?originalToken:roundTarget(current.chat[length-1],length-1);
-        setSmartStatus(current,length-1,{...prepared,...status,roundKey,target,prefix:job?.prefixHash??hash});
+        setSmartStatus(current,length-1,{...prepared,...status,roundKey,target,pageTarget,prefix:job?.prefixHash??hash});
         if(snapshot)attachSmartHistory(current,snapshot);
         else view?.refresh?.();
     };
     const failed=error=>{
+        if(manualRequest?.retired)return null;
         const active=context();
         const reason=auto&&job?autoJobReason(job,active):null;
         if(reason||error?.code==='RUCHANG_SMART_STALE')return report({kind:'stale',reason:reason||error.staleReason||'changed'});
+        if(!active?.chatId||autoContextKey(active)!==statusKey||active.chatMetadata!==c.chatMetadata)return null;
         const fallback=auto&&job?.askIntimacy?resolveIntimacy(active,job,null):{};
-        return report({kind:'failed',reason:smartErrorKind(error),...fallback});
+        const current=state(),fixed=fixedSceneFields(active.chat[length-1]?.mes),rows=buildSmartStatusRows({result:{fixedScene:fixed},before:current,after:current,settings:settings(active),intimacyDetails:fallback.intimacyDetails});
+        const later=active.chat.length>length;
+        return report({kind:'failed',detailVersion:1,reason:smartErrorKind(error),...fallback,
+            rows:rows.filter(row=>(row.status==='local'||row.status==='locked')&&(!later||!SMART_SCENE_KEYS.has(row.key))),
+            effectiveRows:later?[]:rows.effectiveRows,...(later?{effectiveUnavailable:'later-replies'}:{})});
     };
     let custom=null,saved=null;
     try {
@@ -940,6 +1034,7 @@ async function runSmartRecognition(auto, job=null) {
     const connection=smartConnectionSnapshot(opts,custom,saved);
     const character=c.characters?.[c.characterId],names={user:c.name1||c.userName||'玩家',character:c.name2||character?.name||'角色'};
     const dateContext=job?.dateContext||smartDateContext();
+    if(manualRequest)manualSmartRequests.add(manualRequest);
     recognizing++;
     try {
         let request;
@@ -947,6 +1042,7 @@ async function runSmartRecognition(auto, job=null) {
         try { request=recognize(c,opts,messages,custom,stOpenAI,saved,{identity:{user:names.user,character:c.groupId!=null?'':names.character},dateContext,openingTime:job?.openingTime||null,playerTurn:job?.playerIndex!=null,onExcerpt:({inputChars,truncated})=>{prepared={inputChars,...(truncated?{truncated:true}:{})};}}); }
         finally { smartSyncDepth--; }
         const result=await request;
+        if(manualRequest?.retired)throw staleSmartError('原回复已删除，识别结果未保存','deleted');
         const now=context();
         if(auto&&job){
             const reason=autoJobReason(job,now);
@@ -954,6 +1050,7 @@ async function runSmartRecognition(auto, job=null) {
         }
         // A memory refresh alone must not discard the request. Only reject its date when
         // the effective local date basis actually changed; events/weather/intimacy survive.
+        const dateCandidate=result.storyDate;
         if(job?.dateChanged||dateControl!==smartDateControlSignature(now))result.storyDate=null;
         else if(dateContext.memoryRevision!==memoryRevision||job?.historyChanged||(!job&&hashMessages(now)!==hash)) {
             const currentDateContext=smartDateContext();
@@ -981,15 +1078,20 @@ async function runSmartRecognition(auto, job=null) {
         d.smart=(d.smart||[]).filter(x=>x.index!==index||!check(x,index)||
             matchesBinding(x,log,owner,now.chat[index-1])===false);
         d.smart.push({...result,index,prefix,binding,roundKey,...(datePrefix?{datePrefix}:{})});
-        const {intimacy,localFallback}=auto&&job?resolveIntimacy(now,job,result):{intimacy:applySmartIntimacy(now,result,index)};
+        const resolution=auto&&job?resolveIntimacy(now,job,result):(()=>{const intimacy=applySmartIntimacy(now,result,index);return {intimacy,intimacyDetails:[intimacyDetail(now,index-1,result.intimacy,intimacy,intimacyOn(nowOpts)?'smart':'not-asked',intimacyOn(nowOpts)&&!result.localOnly&&!!smartModule.cleanForSmart(now.chat[index-1]?.mes))]};})();
+        const {intimacy,localFallback,intimacyDetails}=resolution;
         const after=state();
-        const rows=buildSmartStatusRows({result,before,after,settings:nowOpts,intimacy});
-        report({kind:'ok',intimacy,rows,...(result.localOnly?{localOnly:true}:{}),...(result.partial?{partial:true}:{}),...(localFallback?{localFallback:true}:{}),...(result.omitted?{omitted:result.omitted}:{})},after);
+        const rows=buildSmartStatusRows({result,before,after,settings:nowOpts,intimacyDetails,rejectedDate:dateCandidate&&!result.storyDate?dateCandidate:null}),later=now.chat.length>length;
+        report({kind:'ok',detailVersion:1,intimacy,intimacyDetails,rows:later?rows.filter(row=>!SMART_SCENE_KEYS.has(row.key)):rows,
+            effectiveRows:later?[]:rows.effectiveRows,...(later?{effectiveUnavailable:'later-replies'}:{}),
+            ...(result.localOnly?{localOnly:true}:{}),...(result.partial?{partial:true}:{}),...(localFallback?{localFallback:true}:{}),...(result.omitted?{omitted:result.omitted}:{})},after);
         publishState(after);return result;
     } catch (error) {
+        if(manualRequest?.retired)throw staleSmartError('原回复已删除，识别结果未保存','deleted');
         failed(error);
         throw error;
     } finally {
+        if(manualRequest)manualSmartRequests.delete(manualRequest);
         recognizing--;
         if(!recognizing){while(smartIdleWaiters.length)smartIdleWaiters.shift()();}
     }
@@ -1923,6 +2025,17 @@ const api={
 };
 
 function onChatChanged() { messageRevision++;const c=context(); timelineVariants.clear();weatherVariants.clear();weatherKey='';climateGeneration=null;resetAutoSmart();observedChat=chatKey(c); observedCount=c.chat.length; requestCheck=null; requestCheckChat=null; activeRequest=null; refresh(); }
+function onMessageDeleted(index){
+    messageRevision++;const now=context(),oldCount=observedCount;
+    const n=typeof index==='number'?index:typeof index==='string'&&/^\d+$/.test(index)?Number(index):null,known=Number.isSafeInteger(n)&&n>=0;
+    const shifted=now.chat.length<oldCount,start=known?n:shifted?now.chat.length:null;
+    if(start!=null&&now.chatId)for(const job of [activeAutoJob,...autoQueue,...manualSmartRequests]){
+        if(job&&job.contextKey===autoContextKey(now)&&(!job.metadata||job.metadata===now.chatMetadata)&&(shifted?job.index>=start:job.index===start))job.retired=true;
+    }
+    observedCount=now.chat.length;
+    if(now.chatId){const d=chatData(now);if(d.dateMode==='manual'&&Number.isInteger(d.manualSince)&&d.manualSince>now.chat.length){d.manualSince=now.chat.length;now.saveMetadataDebounced();}}
+    refresh();
+}
 function expectedFor(s) { return expectedLines(s,(kind,mode,profile)=>kind==='date' ? getDatePromptView(s,mode) : kind==='weather'?getWeatherPromptView(s,mode):getPromptView(withCycleDates(profile ? {...s,...profile,cycleOwner:profile.id,cyclePromptDates:s.cyclePromptDates} : {...s,cyclePromptDates:s.cyclePromptDates}),kind,mode)); }
 function showRequestCheck() { try { view?.refresh(); } catch { /* 核对结果不能影响生成 */ } }
 function onGenerationStarted(type,options,dryRun) {
@@ -2016,7 +2129,7 @@ function init() {
         const smartQueued=sameChat&&maybeAutoTrigger(before,index,'received',type,previousCount);
         onNewMessage(index,type,false,smartQueued);
     });
-    if (c.eventTypes.MESSAGE_DELETED) c.eventSource.on(c.eventTypes.MESSAGE_DELETED,()=>{ messageRevision++;const now=context();observedCount=now.chat.length;if(now.chatId){const d=chatData(now);if(d.dateMode==='manual' && Number.isInteger(d.manualSince) && d.manualSince>now.chat.length){d.manualSince=now.chat.length;now.saveMetadataDebounced();}}refresh(); });
+    if (c.eventTypes.MESSAGE_DELETED) c.eventSource.on(c.eventTypes.MESSAGE_DELETED,onMessageDeleted);
     if (c.eventTypes.PERSONA_CHANGED) c.eventSource.on(c.eventTypes.PERSONA_CHANGED,()=>{messageRevision++;resetAutoSmart();requestCheck=null;requestCheckChat=null;activeRequest=null;refresh();});
     if (c.eventTypes.GENERATION_STARTED) c.eventSource.on(c.eventTypes.GENERATION_STARTED,onGenerationStarted);
     if (c.eventTypes.WORLD_INFO_ACTIVATED) c.eventSource.on(c.eventTypes.WORLD_INFO_ACTIVATED,onWorldInfoActivated);

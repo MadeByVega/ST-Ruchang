@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {DEFAULT_INTIMACY_WORDS,intimacyBelongs,intimacyEvent,intimacyOf,intimacyWordsOf,isPregnancyOpportunity} from '../cycle.js';
+import {DEFAULT_INTIMACY_WORDS,intimacyBelongs,intimacyEvent,intimacyOf,intimacyWordsOf,isPregnancyOpportunity,smartIntimacyBelongs} from '../cycle.js';
 import {recognize,parseSmartResult} from '../smart.js';
 
 test('0.1.41 本地识别：问号、标签、否定都只看那一句；思考、代码、示例、引用块、回忆段落整段不算',()=>{
@@ -351,4 +351,104 @@ test('补充词兼容中英文逗号和换行；旧默认名单与旧清单仍�
   assert.equal(intimacyEvent(text,['射'],false),null,text);
  }
  assert.deepEqual(intimacyEvent('他在我体内射了。',['射'],false),{protection:false});
+});
+
+test('明确的相对日和时段前缀不挡住后面的明确亲密行为；否定、计划和讨论仍不算',()=>{
+ for(const text of [
+  '次日，我们发生了关系。',
+  '翌日清晨，我们做了爱。',
+  '第二天晚上，我们做了爱，全程使用安全套。',
+  '当晚，我们进行了性行为。',
+ ]) {
+  const found=intimacyEvent(text);
+  assert.ok(found,text);
+  assert.equal(intimacyBelongs(found,{user:'玩家甲',character:'角色甲'}),true,text);
+ }
+ assert.deepEqual(intimacyEvent('第二天晚上，我们做了爱，全程使用安全套。'),{protection:true});
+ for(const text of [
+  '次日，我们没有发生关系。',
+  '如果第二天晚上我们发生了关系。',
+  '翌日清晨，我们讨论了是否发生关系。',
+ ]) assert.equal(intimacyEvent(text),null,text);
+});
+
+test('“两人交合的部位”只在邻近当前双方代词且名称无第三方冲突时作本地正例',()=>{
+ const names={user:'玩家甲',character:'角色甲'};
+ const text='你倚在他身侧，两人交合的根部贴合，全程使用安全套。';
+ const found=intimacyEvent(text,[],true,{names});
+ assert.deepEqual(found,{protection:true});
+ assert.equal(intimacyBelongs(found,names),true);
+ assert.equal(smartIntimacyBelongs(text,names),true);
+ assert.equal(intimacyEvent(text),null,'without current card names the new narrow reading is disabled');
+ const direct=intimacyEvent('你倚在他身侧，两人交合了。');
+ assert.deepEqual(direct,{protection:null},'the original explicit action remains recognized');
+ for(const value of [
+  '两人交合的根部贴合。',
+  '如果你倚在他身侧，两人交合的根部贴合。',
+  '回忆里，你倚在他身侧，两人交合的根部贴合。',
+  '你和他讨论两人交合的部位。',
+  '“你倚在他身侧，两人交合的根部贴合。”',
+ ]) assert.equal(intimacyEvent(value,[],true,{names}),null,value);
+ const withThirdParty='你倚在他身侧，两人交合的根部贴合；玩家乙与角色乙发生了关系。';
+ const thirdParty=intimacyEvent(withThirdParty,[],true,{names});
+ assert.ok(thirdParty,'an explicit NPC event can still be recognized as an event');
+ assert.equal(intimacyBelongs(thirdParty,names),false,'the NPC event is never assigned to the current pair');
+ const adjacent=`<thinking>未闭合思考
+<bbs_start>2026-04-14 20:00</bbs_start>
+<content>两人交合的腿根贴合。角色甲看着你，神色温柔。</content>
+<bbs_end>2026-04-14 20:30</bbs_end>
+<mise-en-scene>\nNOW｜2026-04-14｜20:30\n</mise-en-scene>`;
+ assert.ok(intimacyEvent(adjacent,[],true,{names}),'an immediately adjacent current-role gaze completes the pair context');
+ for(const text of [
+  '两人交合的腿根贴合。角色甲看着屏幕。',
+  '两人交合的腿根贴合。角色甲看着你，屏幕里有另一对人在旁边。',
+  '两人交合的腿根贴合。路人看着你。',
+  '两人交合的腿根贴合。角色甲看着玩家乙。',
+ ]) assert.equal(intimacyEvent(text,[],true,{names}),null,text);
+ const dream='<content>你倚在他身侧，两人交合的腿根贴合。</content>\n<mise-en-scene>\nNOW｜梦境·夜色\n</mise-en-scene>';
+ assert.equal(intimacyEvent(dream,[],true,{names}),null,'a NOW-marked special scene is off by default');
+ assert.ok(intimacyEvent(dream,[],true,{dream:true,names}),'the same explicit event counts when special scenes are enabled');
+});
+
+test('smart ownership keeps “确实” in the action manner and still rejects named third parties',()=>{
+ const names={user:'玩家甲',character:'角色甲'};
+ assert.equal(smartIntimacyBelongs('旁白写道，你和他刚刚确实发生了关系。',names),true);
+ assert.equal(smartIntimacyBelongs('旁白写道，玩家乙与角色乙刚刚确实发生了关系。',names),false);
+});
+
+test('未闭合思考后仅从成对 BBS 正文恢复识别；示例块仍排除，当前双方有效、配角仍拦截',()=>{
+ const names={user:'玩家甲',character:'角色甲'};
+ const current=`<thinking>示例中的伪正文：<content>玩家乙与角色乙发生了关系。</content>
+ - 甲乙<bbs_start>2026-04-14 20:00</bbs_start>
+<content>玩家甲与角色甲发生了关系，全程使用安全套。<!-- draft: 玩家乙与角色乙发生了关系。<content>玩家乙与角色乙发生了关系。</content> --></content>
+<bbs_end>2026-04-14 20:30</bbs_end>
+<mise-en-scene>
+NOW｜2026-04-14｜20:30
+<content>玩家乙与角色乙发生了关系。</content>
+</mise-en-scene>`;
+ const found=intimacyEvent(current);
+ assert.deepEqual(found,{protection:true});
+ assert.equal(intimacyBelongs(found,names),true);
+ assert.equal(smartIntimacyBelongs(current,names),true);
+
+ const thirdParty=`<thinking>示例不算正文。
+<bbs_start>2026-04-14 20:00</bbs_start>
+<content>玩家乙与角色乙发生了关系。</content>
+<bbs_end>2026-04-14 20:30</bbs_end>
+<mise-en-scene>
+NOW｜2026-04-14｜20:30
+</mise-en-scene>`;
+ const other=intimacyEvent(thirdParty);
+ assert.ok(other);
+ assert.equal(intimacyBelongs(other,names),false);
+ assert.equal(smartIntimacyBelongs(thirdParty,names),false);
+
+ for(const text of [
+  '<thinking><content>玩家甲与角色甲发生了关系。</content>',
+  '<thinking>示例：\n<examples>\n<bbs_start>2026-04-14</bbs_start>\n<content>玩家甲与角色甲发生了关系。</content>\n<bbs_end>2026-04-14</bbs_end>\n<mise-en-scene>\nNOW｜2026-04-14｜20:30\n</mise-en-scene>\n</examples>',
+  '<thinking>示例：\n```html\n<bbs_start>2026-04-14</bbs_start>\n<content>玩家甲与角色甲发生了关系。</content>\n<bbs_end>2026-04-14</bbs_end>\n```',
+ ]) {
+  assert.equal(intimacyEvent(text),null,text);
+  assert.equal(smartIntimacyBelongs(text,names),false,text);
+ }
 });

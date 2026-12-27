@@ -2202,12 +2202,12 @@ test('current profile: weather merges people at the same place with the same wea
     t2.ui.destroy();
 });
 
-test('ui.js imports cycle.js, smart.js and weather-context.js with the 0.1.43-beta.4 cache key', async () => {
+test('ui.js imports cycle.js, smart.js and weather-context.js with the 0.1.43-beta.5 cache key', async () => {
     const { readFile } = await import('node:fs/promises');
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
-    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.43-beta\.4'/);
-    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.43-beta\.4'/);
-    assert.match(src, /from '\.\/smart\.js\?v=0\.1\.43-beta\.4'/);
+    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.43-beta\.5'/);
+    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.43-beta\.5'/);
+    assert.match(src, /from '\.\/smart\.js\?v=0\.1\.43-beta\.5'/);
     assert.doesNotMatch(src, /\?v=0\.1\.(?:[6-9]|1[0123456])'/);
 });
 
@@ -7713,7 +7713,7 @@ test('0.1.27 an opening without a written day reads like the story: no 推算 or
 
 test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newest first, plain words only', async () => {
     const { CHANGELOG } = await import('../ui.js');
-    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.43-beta.4', '0.1.43-beta.3', '0.1.43-beta.2', '0.1.43-beta.1', '0.1.42', '0.1.41', '0.1.40', '0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
+    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.43-beta.5', '0.1.43-beta.4', '0.1.43-beta.3', '0.1.43-beta.2', '0.1.43-beta.1', '0.1.42', '0.1.41', '0.1.40', '0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
     const all = CHANGELOG.flatMap(x => x[1]).join('');
     // 不含私人信息或技术细节：路径、邮箱、网址、账号句柄、模型名
     assert.doesNotMatch(all, /[A-Za-z]:[\\/]|\/(?:home|Users)\/|@[\w-]+\.\w|https?:\/\/|\bwww\.|@\w{2,}|模型|Claude|GPT|聊天记录/);
@@ -7734,7 +7734,9 @@ test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newe
     assert.equal(ov.findAll(n => hasCls(n, 'rc-title'))[0].textContent, '潮汐月信', 'plugin title has no version');
     fold.open = true; fold.dispatch('toggle');
     ov = overlays(t.doc)[0];
-    const [localLog, roundLog, semanticsLog, weatherLog, latest, release, ...logs] = ov.findAll(n => hasCls(n, 'rc-log'));
+    const [updateLog, localLog, roundLog, semanticsLog, weatherLog, latest, release, ...logs] = ov.findAll(n => hasCls(n, 'rc-log'));
+    assert.equal(updateLog.attributes['data-version'], '0.1.43-beta.5');
+    for (const change of ['相对日、时段前缀', '天气和室内外温度', '未闭合思考', '玩家与角色', '实际记录', '日期天候']) assert.ok(updateLog.textContent.includes(change), change);
     assert.equal(localLog.attributes['data-version'], '0.1.43-beta.4');
     for (const change of ['NOW 状态栏', '雨后', '室内温度', '只补缺项', '本地读取时不发请求']) assert.ok(localLog.textContent.includes(change), change);
     assert.equal(roundLog.attributes['data-version'], '0.1.43-beta.3');
@@ -7748,7 +7750,7 @@ test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newe
         assert.ok(latest.textContent.includes(change), change);
     }
     assert.equal(release.attributes['data-version'], '0.1.41');
-    assert.deepEqual(logs.map(n => n.attributes['data-version']), CHANGELOG.slice(6).map(([version]) => version));
+    assert.deepEqual(logs.map(n => n.attributes['data-version']), CHANGELOG.slice(7).map(([version]) => version));
     assert.equal(logs[0].attributes['data-version'], '0.1.40');
     assert.doesNotMatch(fold.textContent, /0\.1\.4[12]-beta/);
     for (const change of ['生日', '不规律', '明天下雨，后天放晴', '亲密记录', '受孕日', '可能计费', '最近 10 轮', '诊断摘要', '共同叙事提示']) {
@@ -8611,7 +8613,7 @@ test('最近识别竖排列楼号和当前回复结论，点楼号才展开原�
     assert.match(rounds()[0].findAll(n => hasCls(n, 'rc-smart-round-body'))[0].textContent, /原回复已变化.*结果未写入/);
     assert.equal((recent().textContent.match(/原回复已变化/g) || []).length, 1, 'the open round shows its reason once');
     const failRow = rounds()[1].findAll(n => hasCls(n, 'rc-smart-round-s'))[0];
-    assert.equal(failRow.textContent, '识别失败');
+    assert.equal(failRow.textContent, '旧摘要 · 识别失败');
     assert.equal(head('第 20 楼').textContent, '第 20 楼当前回复未识别▸');
     assert.equal(head('第 18 楼').textContent, '第 18 楼当前回复未识别▸');
     assert.equal(head('第 16 楼').textContent, '第 16 楼识别中▸');
@@ -8737,13 +8739,17 @@ test('最近识别区分过期原因、明确否定、真实接手和正文截�
     recent().open = false; recent().dispatch('toggle');
     assert.equal(recent().children[0].textContent, '最近识别 · 识别中');
     recent().open = true; recent().dispatch('toggle');
-    api.raw.smartStatus = { kind: 'failed', reason: 'timeout', localFallback: true, truncated: true, inputChars: 23700 }; ui.refresh();
-    assert.match(recent().textContent, /失败：等待超时.*亲密由本地接手.*本轮用于识别的正文：23700 字符.*已截取/);
+    api.raw.smartStatus = { kind: 'failed', detailVersion: 1, reason: 'timeout', localFallback: true, intimacy: 'none', truncated: true, inputChars: 23700,
+        intimacyDetails: [
+            { actor: 'player', source: 'local', verdict: 'none' },
+            { actor: 'character', source: 'local', verdict: 'none' },
+        ] }; ui.refresh();
+    assert.match(recent().textContent, /失败：等待超时.*玩家输入 · 本地接手 · 本地未找到.*角色回复 · 本地接手 · 本地未找到.*本轮用于识别的正文：23700 字符.*已截取/);
     assert.doesNotMatch(recent().textContent, /未识别到亲密/);
     api.raw.smartStatus = { kind: 'failed', reason: 'auth', localFallback: 'true' }; ui.refresh();
     assert.doesNotMatch(recent().textContent, /本地接手|本轮用于识别的正文|未识别到亲密/);
     api.raw.smartStatus = { kind: 'ok', localFallback: true, intimacy: 'none' }; ui.refresh();
-    assert.match(recent().textContent, /亲密由本地接手 · 未找到亲密线索/);
+    assert.match(recent().textContent, /旧摘要 · 亲密由本地接手 · 本地未找到（反映当时识别）/);
     assert.doesNotMatch(recent().textContent, /未识别到亲密/, '本地没找到线索不是智能否定');
     api.raw.smartStatus = { kind: 'ok', intimacy: 'none', rows: [{ key: 'date', status: 'ignored', value: '5月12日' }] }; ui.refresh();
     assert.match(recent().textContent, /日期识别值未写入5月12日.*未识别到亲密/);
@@ -8755,6 +8761,66 @@ test('最近识别区分过期原因、明确否定、真实接手和正文截�
     assert.match(recent().textContent,/本地读取/);recent().open=true;recent().dispatch('toggle');
     assert.match(recent().textContent,/未请求接口.*天气状态栏雨后.*室内温度状态栏24°/);
     assert.doesNotMatch(recent().textContent,/识别成功|未给出/);
+    ui.destroy();
+});
+
+test('最近识别按亲密细项显示实际记录、模型差异、失败接手和旧摘要', () => {
+    const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; });
+    ui.open('settings');
+    const recent = () => overlays(doc)[0].findAll(n => hasCls(n, 'rc-smart-recent'))[0];
+    recent().open = true; recent().dispatch('toggle');
+    api.raw.smartStatus = {
+        kind: 'ok', detailVersion: 1,
+        intimacyDetails: [
+            { actor: 'player', source: 'smart', verdict: 'recorded', modelVerdict: 'yes', modelProtection: true, recordedProtection: true, recordSource: 'smart' },
+            { actor: 'character', source: 'smart', verdict: 'none', modelVerdict: 'none', recordedProtection: false, recordSource: 'story' },
+        ],
+        rows: [
+            { key: 'date', value: '6月11日', status: 'updated' },
+            { key: 'weather', value: '晴', status: 'ignored' },
+        ],
+        effectiveRows: [
+            { key: 'date', value: '6月11日', source: 'existing' },
+            { key: 'weather', value: '雨后', source: 'fixed' },
+            { key: 'outdoor', value: '18°', source: 'simulated' },
+        ],
+    };
+    ui.refresh();
+    assert.match(recent().textContent, /玩家输入 · 模型判发生 · 已记录 · 有措施/);
+    assert.match(recent().textContent, /角色回复 · 模型判未发生 · 原本地记录保留 · 无措施/);
+    assert.match(recent().textContent, /日期当时保留6月11日/);
+    assert.equal((recent().textContent.match(/6月11日/g) || []).length, 1, 'actual values share one row with their source');
+    assert.match(recent().textContent, /天气当时状态栏雨后 · 模型晴未采用/);
+    assert.match(recent().textContent, /室外温度月信推算18°/);
+    assert.doesNotMatch(recent().textContent, /智能成功/);
+
+    api.raw.smartStatus = { kind: 'ok', detailVersion: 1, intimacyDetails: [
+        { actor: 'player', source: 'smart', verdict: 'not-written', modelVerdict: 'yes' },
+    ] }; ui.refresh();
+    assert.match(recent().textContent, /模型判发生 · 未记（本段未写明发生）/);
+
+    api.raw.smartStatus = {
+        kind: 'failed', reason: 'timeout', detailVersion: 1,
+        intimacyDetails: [{ actor: 'character', source: 'local', verdict: 'recorded', modelVerdict: 'missing', recordedProtection: null, recordSource: 'story' }],
+        rows: [{ key: 'date', value: '6月11日', status: 'local' }],
+        effectiveRows: [{ key: 'date', value: '6月11日', source: 'fixed' }],
+    };
+    ui.refresh();
+    assert.match(recent().textContent, /识别失败：等待超时/);
+    assert.match(recent().textContent, /角色回复 · 本地接手 · 模型漏项 · 已记录 · 措施未写明/);
+    assert.match(recent().textContent, /日期当时状态栏6月11日/);
+
+    api.raw.smartStatus = { kind: 'failed', detailVersion: 1, reason: 'timeout', effectiveUnavailable: 'later-replies' }; ui.refresh();
+    assert.match(recent().textContent, /后面已有新回复，这轮的日期与天候未能核实/);
+
+    api.raw.smartStatus = { kind: 'ok', intimacy: 'recorded' }; ui.refresh();
+    assert.match(recent().textContent, /旧摘要 · 亲密已记录（反映当时识别）/);
+    recent().open = false; recent().dispatch('toggle');
+    api.raw.smartStatus = { kind: 'ok', detailUnavailable: true }; ui.refresh();
+    assert.equal(recent().children[0].textContent, '最近识别 · 详情不可用');
+    recent().open = true; recent().dispatch('toggle');
+    assert.match(recent().textContent, /详情不可用（结果仍可复用）/);
+    assert.doesNotMatch(recent().textContent, /旧摘要|识别成功/);
     ui.destroy();
 });
 
@@ -8772,7 +8838,7 @@ test('最近识别 is separate from connection testing and 故障排查 keeps se
     assert.equal(ov().findAll(n => hasCls(n, 'rc-smart-cost'))[0].textContent, '可能计费');
     assert.match(byAria(ov(), '说明：测试连接').parentNode.textContent, /额外.*很短合成请求.*可能产生费用/);
     const recent = () => ov().findAll(n => hasCls(n, 'rc-smart-recent'))[0];
-    assert.equal(recent().children[0].textContent, '最近识别 · 识别失败');
+    assert.equal(recent().children[0].textContent, '最近识别 · 旧摘要 · 识别失败');
     recent().open = true; recent().dispatch('toggle');
     assert.match(recent().textContent, /识别失败：鉴权失败（密钥或权限）/);
     assert.doesNotMatch(recent().textContent, /HTTP 401|sk-raw/, 'recognition status never shows raw errors');
@@ -8815,7 +8881,7 @@ test('最近识别 is separate from connection testing and 故障排查 keeps se
     ] }; ui.refresh();
     const result = recent();
     assert.equal(result.children[0].textContent, '最近识别');
-    assert.equal(result.findAll(n => hasCls(n, 'rc-smart-outcome'))[0].textContent, '识别成功');
+    assert.equal(result.findAll(n => hasCls(n, 'rc-smart-outcome'))[0].textContent, '旧摘要 · 识别成功');
     for (const text of ['日期已更新5月12日', '地区未给出', '天气无变化多云', '室外温度已识别18°', '室内温度手动锁定', '纪念日未启用', '措施已更新已说明', '亲密已记录', '本轮内容过长，已截取后段识别。']) assert.match(result.textContent.replace(/\s/g, ''), new RegExp(text));
     assert.doesNotMatch(result.textContent, /省略.*轮/);
     result.dispatch('toggle');
@@ -9073,7 +9139,7 @@ test('重要实值保持可见，措施长解释统一收进一个 ⓘ；发送�
     assert.match(overlays(doc)[0].textContent, /可能计费/, 'billing note stays visible');
     // 智能识别失败状态在“最近识别”摘要里直接可见
     const recent = overlays(doc)[0].findAll(n => hasCls(n, 'rc-smart-recent'))[0];
-    assert.equal(recent.children[0].textContent, '最近识别 · 识别失败', 'failure visible in the summary without technical reason');
+    assert.equal(recent.children[0].textContent, '最近识别 · 旧摘要 · 识别失败', 'older failures are visibly marked as old summaries');
     ui.destroy();
 });
 

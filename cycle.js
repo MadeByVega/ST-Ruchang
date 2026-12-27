@@ -1,10 +1,10 @@
-import { discoveryInstruction } from './discovery.js?v=0.1.43-beta.4';
-import { SPECIAL_PRESETS, CHARACTER_TEMPLATES } from './profile-copy.js?v=0.1.43-beta.4';
-import { getAboSettings, getAboProfile, getAboContext, getAboPhase } from './abo-cycle.js?v=0.1.43-beta.4';
-export { getAboSettings, getAboProfile } from './abo-cycle.js?v=0.1.43-beta.4';
-export { SPECIAL_PRESETS, ABO_PRESETS, CHARACTER_TEMPLATES, CHARACTER_DISCOVERY_TEXTS } from './profile-copy.js?v=0.1.43-beta.4';
-export { DEFAULT_DISCOVERY_TEXTS } from './discovery.js?v=0.1.43-beta.4';
-export { cardBirthday } from './card-birthday.js?v=0.1.43-beta.4';
+import { discoveryInstruction } from './discovery.js?v=0.1.43-beta.5';
+import { SPECIAL_PRESETS, CHARACTER_TEMPLATES } from './profile-copy.js?v=0.1.43-beta.5';
+import { getAboSettings, getAboProfile, getAboContext, getAboPhase } from './abo-cycle.js?v=0.1.43-beta.5';
+export { getAboSettings, getAboProfile } from './abo-cycle.js?v=0.1.43-beta.5';
+export { SPECIAL_PRESETS, ABO_PRESETS, CHARACTER_TEMPLATES, CHARACTER_DISCOVERY_TEXTS } from './profile-copy.js?v=0.1.43-beta.5';
+export { DEFAULT_DISCOVERY_TEXTS } from './discovery.js?v=0.1.43-beta.5';
+export { cardBirthday } from './card-birthday.js?v=0.1.43-beta.5';
 
 // Fictional story simulation. All dates are story dates in UTC day units.
 const DAY = 86400000;
@@ -494,8 +494,76 @@ const MEASURE_ACTIONS = {
 const PROTECTION_PHRASES = new RegExp(Object.values(MEASURE_ACTIONS).map(rule => `(?:${rule})`).join('|'), 'g');
 // 先移除整块草稿、代码、引用、状态等，再找正文；不能先拿原楼字数判断。
 const NON_STORY_BLOCK = /<!--[\s\S]*?(?:-->|$)|(`{3,}|~{3,})[\s\S]*?(?:\1|$)|<(think|thinking|reasoning|reason|thought|thoughts|analysis|draft|scratchpad|思考|思维链|推理|分析|草稿|内心草稿|blockquote|status|state|scene|mise-en-scene|bbs_start|bbs_end|calendar|date-card|weather-card|状态栏|状态卡|场景卡|GM变量|GM笔记|GM暗线|GM调度|NEXT|CAL|character_card|character_description|world_info|lorebook|system|developer|examples?)(?:\s[^<>]*?)?(?<!\/)>[\s\S]*?(?:<\/\2\s*>|$)/gi;
+const UNMATCHED_THOUGHT = /<(think|thinking|reasoning|reason|thought|thoughts|analysis|思考|思维链|推理|分析)(?:\s[^<>]*?)?>/gi;
+const RECOVERY_EXCLUDED_TAGS = 'draft|scratchpad|blockquote|status|state|scene|mise-en-scene|calendar|date-card|weather-card|状态栏|状态卡|场景卡|GM变量|GM笔记|GM暗线|GM调度|NEXT|CAL|character_card|character_description|world_info|lorebook|system|developer|examples?';
+const blankMarkup = value => value.replace(/[^\r\n]/g, ' ');
+function maskedRecoveryText(text) {
+    return text
+        .replace(/<!--[\s\S]*?(?:-->|$)|(`{3,}|~{3,})[\s\S]*?(?:\1|$)|“[^“”]*”|‘[^‘’]*’|「[^「」]*」|『[^『』]*』|"[^"\n]*"/g, blankMarkup);
+}
+function recoveryPrefixIsIndependent(prefix) {
+    if (prefix.lastIndexOf('<!--') > prefix.lastIndexOf('-->')) return false;
+    for (const [open, close] of [['“', '”'], ['‘', '’'], ['「', '」'], ['『', '』']]) {
+        if ((prefix.split(open).length - 1) > (prefix.split(close).length - 1)) return false;
+    }
+    const markerPattern = /^\s*(`{3,}|~{3,})/gm;
+    let fence = null, marker;
+    while ((marker = markerPattern.exec(prefix))) {
+        const value = marker[1];
+        if (!fence) fence = { char: value[0], length: value.length };
+        else if (value[0] === fence.char && value.length >= fence.length) fence = null;
+    }
+    if (fence) return false;
+    const tags = new RegExp(`<(${RECOVERY_EXCLUDED_TAGS})(?:\\s[^<>]*?)?>|<\\/(${RECOVERY_EXCLUDED_TAGS})\\s*>`, 'gi');
+    const depth = new Map(); let match;
+    while ((match = tags.exec(prefix))) {
+        const name = (match[1] || match[2]).toLowerCase(), count = depth.get(name) || 0;
+        depth.set(name, match[1] ? count + 1 : Math.max(0, count - 1));
+    }
+    return ![...depth.values()].some(count => count > 0);
+}
+function pairedBbsContentResume(text, masked, afterThought) {
+    const start = /(?:^|\r?\n)[ \t]*(?:-[ \t][\u4e00-\u9fff]{2})?<bbs_start(?:\s[^<>]*?)?>[\s\S]*?<\/bbs_start\s*>[ \t]*(?:\r?\n|$)/gi;
+    start.lastIndex = afterThought;
+    let candidate;
+    while ((candidate = start.exec(masked))) {
+        const markerAt = candidate.index + candidate[0].indexOf('<bbs_start');
+        if (!recoveryPrefixIsIndependent(text.slice(afterThought, markerAt))) continue;
+        const afterStart = start.lastIndex, tail = masked.slice(afterStart);
+        const contentOpen = /^(?:[ \t]*\r?\n)*[ \t]*<content(?:\s[^<>]*?)?>/i.exec(tail);
+        if (!contentOpen) continue;
+        const contentAt = afterStart + contentOpen[0].lastIndexOf('<content');
+        const end = /(?:^|\r?\n)[ \t]*<bbs_end(?:\s[^<>]*?)?>[\s\S]*?<\/bbs_end\s*>[ \t]*(?:\r?\n|$)/gi;
+        end.lastIndex = contentAt + contentOpen[0].length;
+        const closingBbs = end.exec(masked);
+        if (!closingBbs) continue;
+        const closingContentAt = masked.lastIndexOf('</content', closingBbs.index);
+        if (closingContentAt < contentAt + contentOpen[0].length) continue;
+        const closingContentEnd = masked.indexOf('>', closingContentAt);
+        if (closingContentEnd < 0 || /[^\s]/.test(masked.slice(closingContentEnd + 1, closingBbs.index))) continue;
+        const afterBbsEnd = closingBbs.index + closingBbs[0].length;
+        const scene = /^(?:[ \t]*\r?\n)*[ \t]*<mise-en-scene(?:\s[^<>]*?)?>([\s\S]*?)<\/mise-en-scene\s*>[ \t]*(?:\r?\n|$)/i.exec(masked.slice(afterBbsEnd));
+        if (!scene || !/^\s*NOW\s*[|｜:：]/im.test(scene[1])) continue;
+        return afterStart;
+    }
+    return null;
+}
+function recoverBbsAfterUnclosedThought(text) {
+    if (!/<(?:think|thinking|reasoning|reason|thought|thoughts|analysis|思考|思维链|推理|分析)(?:\s|>)/i.test(text)
+        || !/<bbs_start\b/i.test(text) || !/<content\b/i.test(text) || !/<bbs_end\b/i.test(text) || !/<mise-en-scene\b/i.test(text)) return text;
+    const masked = maskedRecoveryText(text);
+    UNMATCHED_THOUGHT.lastIndex = 0;
+    let open;
+    while ((open = UNMATCHED_THOUGHT.exec(masked))) {
+        const close = new RegExp(`<\\/${open[1]}\\s*>`, 'i');
+        if (close.test(masked.slice(open.index + open[0].length))) continue;
+        const resume = pairedBbsContentResume(text, masked, open.index + open[0].length);
+        if (resume != null) return text.slice(0, open.index) + '\n' + text.slice(resume);
+    }
+    return text;
+}
 function intimacyBody(text) {
-    const visible = text.replace(NON_STORY_BLOCK, '\n').replace(/`[^`\n]*`/g, ' ')
+    const visible = recoverBbsAfterUnclosedThought(text).replace(NON_STORY_BLOCK, '\n').replace(/`[^`\n]*`/g, ' ')
         // 先排除引用里的伪正文标签；跳过真正标签的属性引号。
         .replace(/<[^<>\n]*>|“[^“”]*”|‘[^‘’]*’|「[^「」]*」|『[^『』]*』|"[^"\n]*"|'[^'\n]*'/g, part => part.startsWith('<') ? part : part.replace(/[^\r\n]+/g, ' '))
         .split(/\r?\n/).map(line => /^\s*>/.test(line) || META_LINE_RE.test(line) ? '' : line).join('\n');
@@ -507,6 +575,16 @@ const INTIMACY_NAME = '[\\u4e00-\\u9fff·A-Za-z]{1,6}?';
 // 只认明确的场景标题、入场和场内叙述；剧本、副本、异世界本身不代表非现实。
 const SPECIAL_PLACE = '(?:梦境|幻境|全息(?:虚拟)?(?:世界|空间|场景)|虚拟(?:世界|空间)|意识空间|精神空间|精神连接)';
 const SPECIAL_LABEL = `(?:${SPECIAL_PLACE}|梦[里中])`;
+function nowIsSpecialScene(text) {
+    if (typeof text !== 'string' || !/<mise-en-scene\b/i.test(text)) return false;
+    for (const match of text.matchAll(/<mise-en-scene(?:\s[^<>]*?)?>([\s\S]*?)<\/mise-en-scene\s*>/gi)) {
+        for (const line of match[1].replace(/<!--[\s\S]*?(?:-->|$)/g, ' ').split(/\r?\n/)) {
+            const now = /^\s*NOW\s*[|｜:：](.*)$/i.exec(line);
+            if (now && new RegExp(SPECIAL_LABEL, 'i').test(now[1])) return true;
+        }
+    }
+    return false;
+}
 const SECTION_RE = new RegExp(`^\\s*(?:[【\\[（(]\\s*([^】\\]）)]{1,12})\\s*[】\\]）)]|(回忆|闪回|往事|${SPECIAL_LABEL}|现实(?:中)?)\\s*[:：])`);
 const SPECIAL_HEADING = new RegExp(`^${SPECIAL_LABEL}(?:[里中内])?(?:\\s*[:：｜|·—-]|\\s*$)`);
 const REAL_HEADING = /^(?:现实(?:[里中]|世界)?|回到现实|梦醒)(?:\s*[:：｜|·—-]|\s*$)/;
@@ -562,14 +640,43 @@ function* storySentences(line) {
     }
 }
 const INTIMACY_PAIR = `(?:(我们|你们|咱们|我[和与跟][你他她]|你[和与跟][我他她]|[他她][和与跟][我你])|(他们|她们|他俩|她俩|两人|二人|俩人|两个人)|(${INTIMACY_NAME})[和与跟](${INTIMACY_NAME}))`;
-const INTIMACY_LEAD = '(?:刚刚|刚才|此刻|终于|这一夜|那一夜|(?:在)?(?:睡)?梦(?:里|中|境里))';
+const INTIMACY_LEAD = '(?:刚刚|刚才|此刻|终于|这一夜|那一夜|(?:次日|翌日|隔日|隔天|第二天|第二日)(?:清晨|早晨|早上|上午|中午|下午|傍晚|晚上|夜里)?|(?:当日|当天)(?:傍晚|晚上|夜里)?|当晚|当夜|那晚|(?:在)?(?:睡)?梦(?:里|中|境里))';
 const CLASSIC_INTIMACY = new RegExp(`^\\s*(?:${INTIMACY_LEAD}[，,\\s]*)?${INTIMACY_PAIR}(?:刚刚|刚才|刚|已经|终于|此刻|还是|在梦里|在梦中|在床上|在房里|自愿|一起)?(?:发生了(?:性关系|性行为|关系)|进行了性行为|做了爱|做爱了|圆了房|行了房|共度了春宵|共度春宵|云雨了一番|行了云雨之事)(?=[，,]|$)`);
 const BAD_SUBJECT = /想|觉得|以为|看|听|说|梦见|梦到|希望|担心|怕|猜/;
 const BAD_CONTEXT_SUBJECT = /(?:[我你他她]们?(?:没|未|不|把|将|被|让|给|在|用))|(?:把|被|用).+/;
 const NON_INTIMATE_SHOT = /折射|反射|照射|投射|辐射|射击|灯光|光线|光束|枪口|子弹|箭矢|一箭|嘴[里中内]|口[中内里腔]|喉咙/;
 const REPORTED_ACT = /(?:旁观|目睹|看见|看到|看着|望着|注视|听见|听到|说起|写道|记载|传闻)[：:\s]*$/;
 const CONTEXT_LEAD = `\\s*(?:(?:${INTIMACY_LEAD}|这时|随后|接着|然后|最后|最终|紧接着|醒来后)\\s*)?`;
-const MANNER = '\\s*(?:(?:已经|终于|刚刚|此刻|自愿|一起|一同|正(?:在)?|仍在|还在|在(?:梦[里中]|床上|房里)?|又|再次|继续|开始|反复|持续|来回|慢慢|缓缓|用力|一下一下|一次次)地?\\s*){0,4}';
+const MANNER = '\\s*(?:(?:已经|终于|刚刚|此刻|确实|自愿|一起|一同|正(?:在)?|仍在|还在|在(?:梦[里中]|床上|房里)?|又|再次|继续|开始|反复|持续|来回|慢慢|缓缓|用力|一下一下|一次次)地?\\s*){0,4}';
+const TWO_PERSON_BODY_CONTACT = /(?:两人|两个人|二人|俩人)(?:的)?\s*交合的\s*(?:根部|腿根|部位)(?:处)?/g;
+const NAMED_PAIR_ACT = new RegExp(`(${INTIMACY_NAME})[和与跟](${INTIMACY_NAME})${MANNER}(?:发生了(?:性关系|性行为|关系)|进行了性行为|做了?爱|共赴云雨|共度了?春宵|一夜缠绵|缠绵了|交合|圆了房|行了房|内射)`, 'g');
+function explicitTwoPersonBodyContact(sentence, names, neighbors = []) {
+    const user = typeof names?.user === 'string' ? names.user.trim() : '';
+    const character = typeof names?.character === 'string' ? names.character.trim() : '';
+    if (!user || !character) return false;
+    const contacts = [...sentence.matchAll(TWO_PERSON_BODY_CONTACT)];
+    if (!contacts.length) return false;
+    const context = [sentence, ...neighbors.filter(Boolean)];
+    for (const part of context) for (const match of part.matchAll(NAMED_PAIR_ACT)) {
+        const current = (match[1].endsWith(user) && match[2].endsWith(character))
+            || (match[1].endsWith(character) && match[2].endsWith(user));
+        if (!current) return false;
+    }
+    const currentPairContext = part => {
+        const escapedCharacter = character.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const directGazeMatch = new RegExp(`^\\s*(?:随后|接着|然后)?\\s*${escapedCharacter}(?:正(?:在)?|仍在)?(?:看着|看向|望着|望向|注视着?|凝视着?|盯着)(?:你|我)(?=$|[，,。！？!?；;\\s])`).exec(part);
+        const directGaze = !!directGazeMatch;
+        const checkText = directGaze ? part.slice(0, directGazeMatch.index) + part.slice(directGazeMatch.index + directGazeMatch[0].length) : part;
+        if (NOT_HAPPENED.test(checkText) || INLINE_MEMORY.test(checkText) || NOT_CONTEXT_ACT.test(checkText) || SCENE_REPORT.test(checkText)) return false;
+        if (directGaze && /(?:屏幕|画面|录像|影像|投影|旁观|围观|别人|另一个|另一对|配角|第三者)/.test(checkText)) return false;
+        return part.split(/[，,]/).some(clause => {
+            const player = /[我你]/.test(clause) || clause.includes(user);
+            const role = /[他她]/.test(clause) || clause.includes(character);
+            return player && role || directGaze;
+        }) || directGaze;
+    };
+    return context.some(currentPairContext);
+}
 const ACT_END = '(?:了|着|起来)?(?:好?[一二三四五六七八九十几两数\\d]+(?:下|次|回|阵)|一会儿|一整夜|片刻|许久)?\\s*$';
 const MOTION = '(?:抽插|抽送|律动|顶入)';
 const BODY_LOCATION = '(?:体内|身体(?:[里内]|深处))';
@@ -725,6 +832,7 @@ function protectionIn(scene, names) {
 /** 剧情里明写的亲密；归属由 intimacyBelongs 另核。沿用 dream 传递特殊场景。 */
 export function intimacyEvent(text, extraWords = [], builtin = true, options = {}) {
     if (typeof text !== 'string') return null;
+    if (nowIsSpecialScene(text) && options?.dream !== true) return null;
     const body = intimacyBody(text);
     if (!body || body.length > 20000) return null;
     const dream = options?.dream === true;
@@ -733,11 +841,24 @@ export function intimacyEvent(text, extraWords = [], builtin = true, options = {
     const scene = () => ({ parties: newParties(), measures: [], hit: false, owner: null, firstOwner: null, actors: [], encounter: 0 });
     const real = scene(), special = scene();
     let inside = false, memory = false;
-    for (const { line, section, newParagraph } of storyLines(body)) {
+    const lines = [...storyLines(body)]; let paragraph = 0;
+    const sentencesByLine = lines.map((row, lineIndex) => {
+        if (row.newParagraph) paragraph++;
+        return [...storySentences(row.line)].map(text => ({ text, lineIndex, paragraph }));
+    });
+    const sentences = sentencesByLine.flat();
+    for (let i = 0; i < sentences.length; i++) {
+        const row = sentences[i];
+        row.neighbors = [sentences[i - 1], sentences[i + 1]]
+            .filter(item => item && item.paragraph === row.paragraph).map(item => item.text);
+    }
+    for (const [lineIndex, row] of lines.entries()) {
+        const { line, section, newParagraph } = row;
         if (newParagraph) memory = false;
         if (SPECIAL_HEADING.test(section) && !SCENE_REPORT.test(section)) inside = true;
         else if (REAL_HEADING.test(section)) inside = false;
-        for (let sentence of storySentences(line)) {
+        for (const sentenceRow of sentencesByLine[lineIndex]) {
+            let sentence = sentenceRow.text;
             if (!sentence.trim()) continue;
             const back = BACK_TO_NOW.exec(sentence);
             if (back) {
@@ -777,6 +898,8 @@ export function intimacyEvent(text, extraWords = [], builtin = true, options = {
             }
             const context = (builtin || singleShot) && !NOT_CONTEXT_ACT.test(plain)
                 && contextualIntimacy(clauses.map(clause => clause.replace(NO_INNER_RE, ' ').trim()), parties, !builtin, anchors);
+            const twoPersonContact = explicitTwoPersonBodyContact(sentence, options?.names, sentenceRow.neighbors);
+            if (twoPersonContact) parties.first = true;
             let custom = sentence.length <= 100 && words.some(w => w !== '射' && sentence.includes(w));
             if (custom && inside) {
                 const subject = SPECIAL_CUSTOM_SUBJECT.exec(sentence);
@@ -784,7 +907,7 @@ export function intimacyEvent(text, extraWords = [], builtin = true, options = {
                     || sentence.slice(subject[0].length).startsWith(w))) && addIntimacySubject(parties, subject, false);
             }
             if (custom && !inside) parties.custom = true;
-            if (classic || context || custom) current.hit = true;
+            if (classic || context || custom || twoPersonContact) current.hit = true;
             collectMeasures(current, clauses, anchors);
         }
     }

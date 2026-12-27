@@ -1,7 +1,7 @@
-import {deriveRegions,weatherRegionId,nowField} from './weather-regions.js?v=0.1.43-beta.4';
-export {weatherRegionId} from './weather-regions.js?v=0.1.43-beta.4';
-import {parseDate, parseSceneClock, messagesHash, validDate} from './timeline.js?v=0.1.43-beta.4';
-import {simulateWeather,smartWeatherFact,noSmartSkyHere,withoutIncidentalSky} from './weather.js?v=0.1.43-beta.4';
+import {deriveRegions,weatherRegionId,nowField,explicitSkyChange} from './weather-regions.js?v=0.1.43-beta.5';
+export {weatherRegionId} from './weather-regions.js?v=0.1.43-beta.5';
+import {parseDate, parseSceneClock, messagesHash, validDate} from './timeline.js?v=0.1.43-beta.5';
+import {simulateWeather,smartWeatherFact,noSmartSkyHere,withoutIncidentalSky} from './weather.js?v=0.1.43-beta.5';
 
 const clean=v=>typeof v==='string' ? v.trim().slice(0,80) : '';
 const absent=/回忆|回想|想起|曾经|曾在|曾去|曾到|以前|从前|早年|当年|往事|梦见|梦中|做梦|计划|打算|准备(?:去|到|在|前往)|想去|(?:没有|并未|不|未曾|尚未|如果|假如)(?:在|到达|来到|抵达|去|前往)|将来|天气预报|预报|预计|预测|明天(?:去|到|会|要|见)|电话|视频通话|短信|出生|原籍|remembered|recalled|flashback|dream(?:ed|ing)?|planned|want to|born in|next (?:day|week)|tomorrow|phone|called|texted/i;
@@ -12,9 +12,16 @@ function currentClauses(text) {
     const current=String(text).replace(/<!--[\s\S]*?-->/g,'').replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g,'')
         .replace(/<(?:NEXT|CAL)(?:\s[^>]*)?>[\s\S]*?<\/(?:NEXT|CAL)\s*>/gi,'')
         .replace(/<GM变量(?:\s[^>]*)?>[\s\S]*?<\/GM变量\s*>/gi,'')
+        .replace(/<(GM笔记|GM暗线|GM调度|blockquote)(?:\s[^>]*)?>[\s\S]*?(?:<\/\1\s*>|$)/gi,'')
+        .replace(/<(think|thinking|analysis|draft)(?:\s[^>]*)?>[\s\S]*?<\/\1\s*>/gi,'')
+        .replace(/<(?:think|thinking|analysis|draft)(?:\s[^>]*)?>[\s\S]*?(?=<(?:bbs_start|content|bbs_end|mise-en-scene)(?=[\s>])|$)/gi,'')
         .replace(/<\/?(?:bbs_start|bbs_end|content|mise-en-scene)\b[^>]*>/gi,'')
+        .replace(/“[^“”]*”|「[^「」]*」|『[^『』]*』|"[^"\n]*"/g,quoted=>/NOW\s*[｜|：:][\s\S]*?梦境/i.test(quoted)?' ':quoted)
         .split(/\r?\n/).filter(line=>!/^\s*(?:GM笔记|GM调度|暗线(?:更新|信息|笔记)?)\s*[｜|：:]/i.test(line))
-        .map(line=>line.replace(/(?:^|[｜|])\s*(?:NEXT|CAL)\s*[｜|：:].*$/i,'')).join('\n');
+        .map(line=>{
+            const visible=line.replace(/(?:^|[｜|])\s*(?:NEXT|CAL)\s*[｜|：:].*$/i,'');
+            return /^\s*NOW\s*[｜|：:]/i.test(visible)?nowField(visible):visible;
+        }).join('\n');
     // 对白里说的天气（“今天会下雨吗？”“说不定会下雪呢”）不是眼前的天气；只认旁白和状态栏。
     // 中文引号成对有方向，可以跨行；引号里有温度或竖线的是状态栏字段，保留。
     const narration=current.split(/\r?\n/).map(line=>/^\s*(?:NOW|\[?Info)\s*[｜|]/i.test(line)?line:line.replace(/"[^"]*"/g,m=>/[℃°｜|]/.test(m)?m:' ')).join('\n')
@@ -360,13 +367,14 @@ function factOf(s) {
     // 猜测、将要、担心的天气不是眼前的（“看样子快要下雨了”“恐怕要下雪”）
     const sky=s.search(/雨|雪|晴|阴|雾|云|雷|rain|snow/i);
     const guessed=sky>=0&&guessTail(s.slice(0,sky).split(/[。！？；，,\n]/).at(-1));
-    const weather=foreignWeather||guessed?null:/(?:雨停(?:了)?|雨已停|停止下雨)[^。！？；\n]{0,12}(?:转晴|放晴)/i.test(s)?'晴':/(?:雨停(?:了)?|雨已停|停止下雨)[^。！？；\n]{0,12}(?:转阴|转多云|转为阴|转为多云)/i.test(s)?(/多云/.test(s)?'多云':'阴'):/雨过天晴|转晴|放晴/i.test(s)?'晴':stoppedRain?'雨停':noRain?null:/下起了?雨|下雨了|突如其来的雨|(?:雨点|雨滴).{0,12}(?:砸|落|打|拍|敲)/.test(s)?'雨':observedSky(s)||shortWeather?.[1]||null;
+    const weather=foreignWeather||guessed?null:explicitSkyChange(s)||(/(?:雨停(?:了)?|雨已停|停止下雨)[^。！？；\n]{0,12}(?:转晴|放晴)/i.test(s)?'晴':/(?:雨停(?:了)?|雨已停|停止下雨)[^。！？；\n]{0,12}(?:转阴|转多云|转为阴|转为多云)/i.test(s)?(/多云/.test(s)?'多云':'阴'):/雨过天晴|转晴|放晴/i.test(s)?'晴':stoppedRain?'雨停':noRain?null:/下起了?雨|下雨了|突如其来的雨|(?:雨点|雨滴).{0,12}(?:砸|落|打|拍|敲)/.test(s)?'雨':observedSky(s)||shortWeather?.[1]||null);
     const regionalClimate=regionClimateOf(s);
     const fixed=/^\s*NOW\s*[｜|：:]/i.test(s);
     // 只在状态栏的温度字段内认室内场所，不能把日期斜线、高低温、人体温度当成室内外。
     const readings=fixed?s.replace(/((?:℃|°\s*c|摄氏度)\s*[/／]\s*|[｜|·]\s*)(?:车内|车厢内|舱内|屋内|房内|室温|花房|温室|客厅|卧室|书房|房间)(?=(?:恒温|半敞|半开|内|温度|约|[:：\s])*(?:零下|[+\-\d]))/gi,'$1室内'):s;
+    const afterRainClear=fixed&&!foreignWeather&&!guessed&&/(?:[｜|·]|天气[:：]?|室外)\s*雨后初晴/.test(s);
     const afterRain=fixed&&!foreignWeather&&!guessed&&/(?:[｜|·]|天气[:：]?|室外)\s*雨后(?=夜色|清晨|傍晚|微凉|潮湿|室外|[\s｜|·\d+\-]|$)/.test(s);
-    return {region:city,place:roomPattern.test(place)?'':place,room,leaveRoom,departure,weather:weather||(afterRain?'雨后':null),noRain,temperature:foreignWeather?null:tempOf(readings),indoorTemperature:indoorOf(readings),climateHint:regionalClimate?.type||climateHintOf(s),climateRegion:regionalClimate?.region||''};
+    return {region:city,place:roomPattern.test(place)?'':place,room,leaveRoom,departure,weather:weather||(afterRainClear?'晴':afterRain?'雨后':null),noRain,temperature:foreignWeather?null:tempOf(readings),indoorTemperature:indoorOf(readings),climateHint:regionalClimate?.type||climateHintOf(s),climateRegion:regionalClimate?.region||''};
 }
 const RESIDENCE_FORBIDDEN=/(?:出生|故乡|家乡|老家|原籍|籍贯|祖籍|学校|学院|大学|工作|公司|任职|上班|曾住|住过|曾经|曾在|以前|过去|原先|未来|将来|计划|准备|即将|打算|想去|配角|玩家|用户|示例|例如|比如|不再|并非|不是|尚未|没有)/i;
 const RESIDENCE_FIELD=/(?:目前|现在|当前)?\s*(常住地区|常住城市|常住地|现居地区|现居城市|现居地|居住地|现居(?:于)?|现住(?:在|于)?|常住(?:在|于)?|居住于|住在)\s*(?:[：:是为]|在|于)?\s*(.+)$/i;
