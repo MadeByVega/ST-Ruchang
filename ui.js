@@ -1,11 +1,11 @@
 // 潮汐月信 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.43-beta.5';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.43';
 // 命名空间读取可选导出（如 DEFAULT_LACTATION_DESCRIPTION）：周期模块未提供时不影响加载
-import * as cycleModule from './cycle.js?v=0.1.43-beta.5';
+import * as cycleModule from './cycle.js?v=0.1.43';
 // 命名空间导入：主线的 sceneWeatherPeople 只用于显示分组；缺失时按各人原地区分组。
 // hasSeparateOutdoorScenes(people) 判断这一批人是否确认异地；缺失时只按真实地区保守判断
-import * as weatherContext from './weather-context.js?v=0.1.43-beta.5';
-import { CUSTOM_PREFIX, smartLimits } from './smart.js?v=0.1.43-beta.5';
+import * as weatherContext from './weather-context.js?v=0.1.43';
+import { CUSTOM_PREFIX, smartLimits } from './smart.js?v=0.1.43';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -191,29 +191,11 @@ const MODULES = [
 ];
 // 更新日志：随插件内置，离线可看；新版本在最前，每版几句用户能懂的话
 export const CHANGELOG = [
-    ['0.1.43-beta.5', [
-        '本地识别补上明确相对日、时段前缀和当前双方线索相连的亲密行为；否定、回忆和第三方仍排除。',
-        '正文明确天气和室内外温度优先，智能漏项和冲突回答不会覆盖。',
-        '未闭合思考后有完整 BBS 正文与状态栏时可识别；草稿和引文仍排除。',
-        '最近识别分开显示玩家与角色结果、本地接手、实际记录和措施；日期天候标明当时来源。',
-    ]],
-    ['0.1.43-beta.4', [
-        '优先从 NOW 状态栏读取日期、天气和温度。支持「雨后」和带场所说明的室内温度，已读到的值不再由智能识别覆盖。',
-        '智能识别只补缺项，并按开关判断纪念日和亲密事件。最近识别会标注「状态栏」，全部由本地读取时不发请求。',
-    ]],
-    ['0.1.43-beta.3', [
-        '新识别结果按本轮核对。自动折叠旧楼、改动无关前文或补上空状态栏，不再让后面的结果一起失效。能核实的旧结果会继续使用，不批量重发。',
-        '改进天气和日期识别。回复被截断时，能核实的完整内容仍可采用，并标明「部分返回」。',
-        '不再只取前 10 个有效事件。识别或编辑纪念日时，名称不再自动截短。',
-    ]],
-    ['0.1.43-beta.2', [
-        '智能识别会核对天气的原文依据。没有新天气时沿用当天记录，减少把人名、物品当作晴雨的情况。',
-        '修复否定的日期、约会或交往被记下的问题，改进生日识别。区分第三人称叙述和其他人物的事件。',
-        '仍然每轮只发一次识别请求，不重新扫描旧聊天。',
-    ]],
-    ['0.1.43-beta.1', [
-        '天候只保留天气事实，如「细雨蒙蒙」记为细雨，「大雪纷飞」记为大雪。时段、光照和氛围不再覆盖当天的天气。',
-        '读取旧识别结果时也会过滤，不用重新识别，手动校正不变。',
+    ['0.1.43', [
+        '状态栏优先读取日期、天气和室内外温度；正文明确天气与双温不被智能漏答或冲突回答覆盖。',
+        '智能识别按当前轮和候选页复用；最近识别分开显示玩家输入与角色回复、本地接手、实际记录和措施。',
+        '补上明确相对日/时段和当前双方亲密场景的本地漏记，并修复未闭合思考吞掉后续有效正文。',
+        '天气详情标明当时来源；后续回复到达后无法核实本轮日期天候时会说明。',
     ]],
     ['0.1.42', [
         '减少长聊天中日期、天气和周期的重复计算，加快切换候选和编辑回复。',
