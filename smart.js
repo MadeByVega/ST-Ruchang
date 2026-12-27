@@ -1,23 +1,18 @@
-import { validDate, fingerprint, smartDateEvidence, hasBirthdayEvidence } from './timeline.js?v=0.1.41-beta.12';
-export { buildSmartStatusRows } from './smart-status.js?v=0.1.41-beta.12';
+import { validDate, fingerprint, smartDateEvidence, hasBirthdayEvidence } from './timeline.js?v=0.1.41-beta.13';
+export { buildSmartStatusRows } from './smart-status.js?v=0.1.41-beta.13';
 export const CUSTOM_PREFIX = 'ruchang-custom:';
 const OFFICIAL_FLASH_MODELS=new Set(['deepseek-flash']);
 const OVERRIDE_CHAT_SOURCES=new Set(['openai','openrouter','custom','mistralai','groq','deepseek','xai','chutes','electronhub','nanogpt','aimlapi','moonshot','claude','makersuite']);
 const OVERRIDE_TEXT_TYPES=new Set(['generic','vllm','ollama','openrouter','featherless','togetherai','infermaticai','aphrodite','huggingface','dreamgen','mancer']);
 const SMART_DEFAULTS={inputChars:20_000,maxTokens:2048,timeoutSeconds:180};
 const SMART_TEST_MAX_TOKENS=1024, MAX_TIMEOUT_SECONDS=2_147_483;
-export const SMART_BUDGET = 16_000;
 const positiveInteger=value=>Number.isSafeInteger(value)&&value>0;
 export function smartLimits(settings = {}) {
-    const {smartInputChars,smartMaxTokens,smartTimeoutSeconds,smartEnabled,smartRounds}=settings;
-    // A missing new setting on an enabled installation keeps the previous authorization.
-    const legacy=smartInputChars===undefined&&smartEnabled===true;
-    const oldRange=positiveInteger(smartRounds)&&smartRounds<=20;
+    const {smartInputChars,smartMaxTokens,smartTimeoutSeconds}=settings;
     return {
-        inputChars:legacy?(oldRange?SMART_BUDGET:6000):positiveInteger(smartInputChars)?smartInputChars:SMART_DEFAULTS.inputChars,
+        inputChars:positiveInteger(smartInputChars)?smartInputChars:SMART_DEFAULTS.inputChars,
         maxTokens:positiveInteger(smartMaxTokens)?smartMaxTokens:SMART_DEFAULTS.maxTokens,
         timeoutSeconds:positiveInteger(smartTimeoutSeconds)?Math.min(smartTimeoutSeconds,MAX_TIMEOUT_SECONDS):SMART_DEFAULTS.timeoutSeconds,
-        legacy,
     };
 }
 const FAILURE_KINDS=new Set(['auth','notfound','rate','server','http','busy','empty','emptyReply','truncated','network','timeout','format','setup','other']);
@@ -364,7 +359,6 @@ export function parseSmartResult(raw) {
     return parsed;
 }
 let pending=false;
-const LEGACY_DATE_PROMPT_LENGTH='只从以下当前一轮剧情提取明确的当前剧情日期；玩家输入和同轮较早回复只作背景，events 只写最后一条角色回复中新发生且明确写出的初见、初次约会、交往、生日等事件。忽略回忆和猜测。不足则填 null 或空数组。只返回 JSON：{"storyDate":"YYYY-MM-DD或null","events":[{"title":"名称","date":"YYYY-MM-DD","type":"first_meet|first_date|relationship|birthday|anniversary|other"}]}。'.length;
 // 固定只读当前一轮：一条玩家输入及其后的角色回复；开场白和连续角色回复按同一实际轮处理。
 // 先剔除思考、草稿、注释、审查和计划类的块，保留正文和日期、地点、天气；不整条去标签。
 const PRIVATE_TAGS='think|thinking|reasoning|reason|thought|thoughts|analysis|draft|scratchpad|review|critique|plan|planning|思考|思维链|推理|分析|草稿|内心草稿|审查|自检|计划|GM笔记|GM暗线|GM调度|NEXT|CAL';
@@ -404,14 +398,10 @@ function currentSmartRound(messages) {
     return {current,latestReply,hasRoleReply};
 }
 const SMART_SEPARATOR='\n---\n', SMART_TRUNCATION_NOTE='（当前一轮太长，只保留了后面部分）\n';
-function limitSmartRound({current,latestReply},{inputChars,legacy},reserve) {
-    // Only legacy windows reserve space for added instructions, separators and the truncation notice.
-    const budget=legacy?Math.max(0,inputChars-reserve):inputChars;
-    const overhead=legacy?SMART_SEPARATOR.length:0;
-    const truncated=current.reduce((total,m)=>total+m.mes.length+overhead,0)>budget;
+function limitSmartRound({current,latestReply},{inputChars}) {
+    const truncated=current.reduce((total,m)=>total+m.mes.length,0)>inputChars;
     const recent=[];
-    let inputSent=0,hasLatestReply=false;
-    let left=budget-(truncated&&legacy?SMART_TRUNCATION_NOTE.length:0);
+    let inputSent=0,hasLatestReply=false,left=inputChars;
     for (let i=current.length-1;i>=0&&left>0;i--) {
         const message=current[i],offset=Math.max(0,message.mes.length-left);
         // Don't send a dangling low surrogate when cutting through a supplementary character.
@@ -421,14 +411,14 @@ function limitSmartRound({current,latestReply},{inputChars,legacy},reserve) {
             if(message===latestReply)hasLatestReply=true;
         }
         if(offset)break;
-        left-=text.length+overhead;
+        left-=text.length;
     }
     recent.reverse();
     return { recent, excerpt: (truncated ? SMART_TRUNCATION_NOTE : '') + recent.map(m=>m.mes).join(SMART_SEPARATOR),
-        budget, legacy, omitted:0, truncated, rounds:1, inputChars:inputSent, hasLatestReply };
+        budget:inputChars, omitted:0, truncated, rounds:1, inputChars:inputSent, hasLatestReply };
 }
-export function smartExcerpt(messages, settings = {}, reserve = 0) {
-    return limitSmartRound(currentSmartRound(messages),smartLimits(settings),reserve);
+export function smartExcerpt(messages, settings = {}) {
+    return limitSmartRound(currentSmartRound(messages),smartLimits(settings));
 }
 function openingYear(value){return value&&Number.isInteger(value.year)&&value.year>=1&&value.year<=9999?value.year:null;}
 function openingExactDate(value) {
@@ -540,15 +530,13 @@ export async function recognize(context, settings, messages, customConnection = 
     const dateInstruction='只从以下当前一轮剧情的主时间线提取时间事实：明确完整年月日可填 storyDate；只写月日、季节或“次日/几天后”等实际推进时，在 dateEvidence 写类别和值，无法由本轮证据可靠得到完整日期就令 storyDate 为 null。旧信、日记内的日期及“次日”等进展，以及生日、回忆、计划、梦境、示例和年龄学段，都不能作为今天或相对推进的证据。无当前时间证据时填 dateEvidence.kind=none；不得猜年份或把相对推进重复计算。玩家输入和同轮较早回复只作背景，events 只写最后一条角色回复中新发生且明确写出的初见、初次约会、交往、生日等事件。无证据返回空。只返回一个JSON对象，不要解释、代码框、思考过程或第二份JSON：{"storyDate":"YYYY-MM-DD或null","dateEvidence":{"kind":"exact|month_day|season|relative|none","value":"不超过32字的短值或null"},"events":[{"title":"名称","date":"YYYY-MM-DD","type":"first_meet|first_date|relationship|birthday|anniversary|other"}]}。';
     const checkPlayer=intimacyOn&&weatherScope?.playerTurn===true&&round.current[0]?.is_user===true&&!!round.latestReply;
     const playerInstruction=checkPlayer?' 本轮以独立一行 --- 分隔。第一段是刚发送的玩家输入，另用 playerIntimacy 按相同三字段判其明确写出的当下事件。最后一段角色回复仍用 intimacy。若只是复述同一次，只算最先写出的一段，另一段填未发生。':'';
-    const addedInstruction=Math.max(0,dateInstruction.length-LEGACY_DATE_PROMPT_LENGTH),baseReserve=intimacyInstruction.length+noReplyInstruction.length+playerInstruction.length+addedInstruction;
-    let win=limitSmartRound(round,limits,baseReserve);
+    const win=limitSmartRound(round,limits);
     const currentEvidence=smartDateEvidence(win.recent);
     const opening=weatherScope?.openingTime,openingYearValue=openingYear(opening),contextYear=validDate(weatherScope?.dateContext?.date)?+weatherScope.dateContext.date.slice(0,4):null;
     const compatibleOpening=!openingYearValue||!contextYear||weatherScope?.dateContext?.reliable!==true||openingYearValue===contextYear;
     const useOpening=!!opening&&compatibleOpening&&currentEvidence.kind!=='exact'
         && (weatherScope?.dateContext?.reliable!==true||currentEvidence.kind==='relative'||currentEvidence.kind==='month_day');
     const openingInstruction=useOpening?` 开场时间约束（只用于校准，不是新事件）：${JSON.stringify(opening)}。`:'';
-    if(openingInstruction&&limits.legacy)win=limitSmartRound(round,limits,baseReserve+openingInstruction.length);
     const {recent,excerpt,inputChars,hasLatestReply}=win;
     if (!inputChars) throw new Error('没有可识别的聊天内容');
     const scopedNames=Array.isArray(weatherScope?.names)?weatherScope.names.filter(x=>typeof x==='string'&&x.trim()).slice(0,12):[];
@@ -572,11 +560,10 @@ export async function recognize(context, settings, messages, customConnection = 
         if(!intimacyOn)delete parsed.intimacy;
         else if(!hasLatestReply&&!playerOnly)parsed.intimacy={happened:false,protection:null,dream:false};
         else if(!parsed.intimacy)parsed.intimacy={missing:true};
-        // 外发字数、截断与旧上限只给状态用，不写进存档。
+        // 外发字数与截断只给状态用，不写进存档。
         Object.defineProperty(parsed,'omitted',{value:win.omitted||0,enumerable:false});
         Object.defineProperty(parsed,'inputChars',{value:inputChars,enumerable:false});
         Object.defineProperty(parsed,'truncated',{value:win.truncated===true,enumerable:false});
-        Object.defineProperty(parsed,'legacyWindow',{value:win.legacy===true,enumerable:false});
         return parsed;
     } finally { pending=false; }
 }

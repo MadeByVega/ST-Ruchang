@@ -4,21 +4,21 @@ import * as stScript from '/script.js';
 import * as stGroup from '/scripts/group-chats.js';
 import * as stExtensions from '/scripts/extensions.js';
 import * as stOpenAI from '/scripts/openai.js';
-import * as uiModule from './ui.js?v=0.1.41-beta.12';
-import { getCycleInfo, projectAutomaticCycleDate, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind, intimacyEvent, intimacyOf, intimacyBelongs, smartIntimacyBelongs, cardBirthday } from './cycle.js?v=0.1.41-beta.12';
-import { addDays, deriveTimeline, deriveTimelineWithMessageDates, openingTimeConstraint, fingerprint, messagesHash, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.41-beta.12';
-import { defaults, settings as storedSettings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.41-beta.12';
-import * as smartModule from './smart.js?v=0.1.41-beta.12';
-import { createCustomConnections } from './custom-connections.js?v=0.1.41-beta.12';
-import { currentPregnancySnapshot, currentPregnancyIdentity, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, judgeIntimacy, tryManualPregnancy, pregnancyDetails, pregnancyOpportunityOwner, pregnancyLossPlan, lossDismissed, dismissLoss, lossAnnounced, announceLoss, messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './pregnancy.js?v=0.1.41-beta.12';
-import { getDatePromptView } from './date-prompt.js?v=0.1.41-beta.12';
-import { createUpdateReloadGuard } from './update-reload.js?v=0.1.41-beta.12';
-import { expectedLines, checkAssembled } from './request-check.js?v=0.1.41-beta.12';
-import { createUpdateChecker } from './update-check.js?v=0.1.41-beta.12';
-import { listModels, getSavedProfile } from './models.js?v=0.1.41-beta.12';
-import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId, cardResidenceRegion } from './weather-context.js?v=0.1.41-beta.12';
-import { readMemoryScene } from './memory-source.js?v=0.1.41-beta.12';
-import { cycleSchemeSnapshot, applyCycleSchemeSnapshot, schemeModeOf, firstStartDayOf, firstStartDate } from './cycle-schemes.js?v=0.1.41-beta.12';
+import * as uiModule from './ui.js?v=0.1.41-beta.13';
+import { getCycleInfo, projectAutomaticCycleDate, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind, intimacyEvent, intimacyOf, intimacyBelongs, smartIntimacyBelongs, cardBirthday } from './cycle.js?v=0.1.41-beta.13';
+import { addDays, deriveTimeline, deriveTimelineWithMessageDates, openingTimeConstraint, fingerprint, messagesHash, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.41-beta.13';
+import { defaults, settings as storedSettings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.41-beta.13';
+import * as smartModule from './smart.js?v=0.1.41-beta.13';
+import { createCustomConnections } from './custom-connections.js?v=0.1.41-beta.13';
+import { currentPregnancySnapshot, currentPregnancyIdentity, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, judgeIntimacy, tryManualPregnancy, pregnancyDetails, pregnancyOpportunityOwner, pregnancyLossPlan, lossDismissed, dismissLoss, lossAnnounced, announceLoss, messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './pregnancy.js?v=0.1.41-beta.13';
+import { getDatePromptView } from './date-prompt.js?v=0.1.41-beta.13';
+import { createUpdateReloadGuard } from './update-reload.js?v=0.1.41-beta.13';
+import { expectedLines, checkAssembled } from './request-check.js?v=0.1.41-beta.13';
+import { createUpdateChecker } from './update-check.js?v=0.1.41-beta.13';
+import { listModels, getSavedProfile } from './models.js?v=0.1.41-beta.13';
+import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId, cardResidenceRegion } from './weather-context.js?v=0.1.41-beta.13';
+import { readMemoryScene } from './memory-source.js?v=0.1.41-beta.13';
+import { cycleSchemeSnapshot, applyCycleSchemeSnapshot, schemeModeOf, firstStartDayOf, firstStartDate } from './cycle-schemes.js?v=0.1.41-beta.13';
 
 const {recognize,testSmartConnection,buildSmartStatusRows,smartFailureKind,CUSTOM_PREFIX}=smartModule;
 const context = () => SillyTavern.getContext();
@@ -767,7 +767,7 @@ async function runSmartRecognition(auto, job=null) {
         const {intimacy,localFallback}=auto&&job?resolveIntimacy(now,job,result):{intimacy:applySmartIntimacy(now,result,index)};
         const after=state();
         const rows=buildSmartStatusRows({result,before,after,settings:nowOpts,intimacy});
-        after.smartStatus=report({kind:'ok',intimacy,rows,...(localFallback?{localFallback:true}:{}),...(result.omitted?{omitted:result.omitted}:{}),...(result.legacyWindow?{legacy:true}:{})});
+        after.smartStatus=report({kind:'ok',intimacy,rows,...(localFallback?{localFallback:true}:{}),...(result.omitted?{omitted:result.omitted}:{})});
         publishState(after);return result;
     } catch (error) {
         failed(error);
@@ -1432,7 +1432,7 @@ const api={
     },
     updateSettings(patch) {
         const c=context(),g=globalData(c),previous=g.settings.backgroundGuidance;
-        // 读取范围已固定为当前一轮；旧 smartRounds 只保留作既有外发上限授权，不再接受修改或迁移。
+        // 读取范围已固定为当前一轮；旧 smartRounds 保留在原存档但不再影响额度，也不接受修改或迁移。
         if(patch && Object.hasOwn(patch,'smartRounds')) {const {smartRounds:ignored,...rest}=patch;patch=rest;}
         // While a scheme is in use the cycle mode belongs to that scheme; other settings stay global.
         const bound=cycleBinding(c).scheme;
@@ -1452,7 +1452,6 @@ const api={
             if(!Object.keys(patch).length){refresh();return;}
         }
         const next={...g.settings,...patch};
-        if(patch.smartEnabled===true&&!Object.hasOwn(g.settings,'smartEnabled')&&!Object.hasOwn(g.settings,'smartRounds')&&!Object.hasOwn(next,'smartInputChars'))next.smartInputChars=smartModule.smartLimits({}).inputChars;
         const prior=settings(c);
         if(smartSettingsSignature(prior)!==smartSettingsSignature({...prior,...patch,weatherAuto:true}))smartControlEpoch++;
         // Distinguish explicit new choices from 0.1.24's saved mixed profiles.

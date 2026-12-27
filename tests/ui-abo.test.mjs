@@ -881,7 +881,8 @@ test('ABO pregnancy card: opt-in with a fixed probability only', async () => {
     assert.equal(writes(api).at(-1)[2].pregnancy.enabled, true);
     assert.match(ovOf(doc).findAll(n => hasCls(n, 'rc-preg-now'))[0].textContent, /固定/);
     assert.equal(byAria(ovOf(doc), '判定方式'), undefined);
-    assert.ok(pregFold(ovOf(doc), '验孕棒'));
+    assert.ok(ovOf(doc).findAll(n => hasCls(n, 'rc-preg-peek'))[0], 'the 验孕棒 row is there');
+    assert.equal(pregFold(ovOf(doc), '验孕棒'), undefined, 'not a fold');
     ui.destroy();
 });
 

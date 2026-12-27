@@ -25,18 +25,19 @@ function fakeClock(t){
  }};
 }
 
-test('识别限制只接受正安全整数，未设置的新用户与已启用旧用户分开',()=>{
- const defaults={inputChars:20_000,maxTokens:2048,timeoutSeconds:180,legacy:false};
- assert.deepEqual(smartLimits({}),defaults);
- assert.deepEqual(smartLimits({smartEnabled:false,smartRounds:4}),defaults);
- assert.deepEqual(smartLimits(opts),{...defaults,inputChars:6000,legacy:true});
- for(const smartRounds of [1,4,20])assert.deepEqual(smartLimits({...opts,smartRounds}),{...defaults,inputChars:16_000,legacy:true});
- for(const smartRounds of [0,21,1.5,'4'])assert.deepEqual(smartLimits({...opts,smartRounds}),{...defaults,inputChars:6000,legacy:true});
+test('识别限制只接受正安全整数，新旧用户缺参同默认且显式手填逐字段生效',()=>{
+ const defaults={inputChars:20_000,maxTokens:2048,timeoutSeconds:180};
+ for(const saved of [{},opts,{smartEnabled:false,smartRounds:4},{...opts,smartRounds:1},{...opts,smartRounds:20},{...opts,smartRounds:0}]){
+  assert.deepEqual(smartLimits(saved),defaults);
+ }
  for(const bad of [undefined,null,0,-1,1.5,'8',NaN,Infinity,Number.MAX_SAFE_INTEGER+1]){
   assert.deepEqual(smartLimits({smartInputChars:bad,smartMaxTokens:bad,smartTimeoutSeconds:bad}),defaults);
  }
+ assert.deepEqual(smartLimits({...opts,smartRounds:4,smartInputChars:12}),{...defaults,inputChars:12});
+ assert.deepEqual(smartLimits({...opts,smartMaxTokens:13}),{...defaults,maxTokens:13});
+ assert.deepEqual(smartLimits({...opts,smartTimeoutSeconds:14}),{...defaults,timeoutSeconds:14});
  assert.deepEqual(smartLimits({...opts,smartRounds:4,smartInputChars:12,smartMaxTokens:13,smartTimeoutSeconds:14}),
-  {inputChars:12,maxTokens:13,timeoutSeconds:14,legacy:false});
+  {inputChars:12,maxTokens:13,timeoutSeconds:14});
  assert.deepEqual(smartLimits({smartTimeoutSeconds:Number.MAX_SAFE_INTEGER}),{...defaults,timeoutSeconds:2_147_483});
 });
 

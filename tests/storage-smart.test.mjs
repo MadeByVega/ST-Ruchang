@@ -27,10 +27,13 @@ test('默认不请求模型，主动启用并发只允许一次',async()=>{
  await assert.rejects(recognize(c,{enabled:true,smartEnabled:true},messages)); assert.equal(calls,1);
  finish('{"storyDate":"2026-01-01","events":[]}'); assert.equal((await first).storyDate,'2026-01-01');
 });
-test('连接配置直接调用并限制输入范围',async()=>{
+test('连接配置直接调用，缺参默认发送后 20000 字正文并保留截尾提示',async()=>{
  let args; const c={ConnectionManagerRequestService:{sendRequest:async (...a)=>{args=a;return {content:'{"storyDate":null,"events":[]}'};}}};
  await recognize(c,{enabled:true,smartEnabled:true,smartProfileId:'profile'},Array.from({length:8},(_,i)=>({mes:String(i).repeat(3000)})),null,null,{profile:{}});
- assert.equal(args[0],'profile'); assert.equal(args[2],2048); assert.ok(args[1].length<6500); assert.equal(args[1].includes('00000'),false);
+ const note='（当前一轮太长，只保留了后面部分）\n',excerpt=args[1].split('剧情：\n')[1];
+ assert.equal(args[0],'profile');assert.equal(args[2],2048);assert.ok(excerpt.startsWith(note));
+ assert.equal(excerpt.slice(note.length).split('\n---\n').reduce((sum,text)=>sum+text.length,0),20_000);
+ assert.equal(excerpt.includes('00000'),false);
 });
 test('显式额度只计清理后外发的本轮正文，不扣指令、分隔符或截断标记',async()=>{
  const prompts=[],ctx={generateRaw:async({prompt})=>{prompts.push(prompt);return '{"storyDate":null,"events":[]}';}};
@@ -41,7 +44,7 @@ test('显式额度只计清理后外发的本轮正文，不扣指令、分隔�
  let result=await recognize(ctx,opts,messages,null,null,null,scope);
  assert.match(prompts[0],/开场时间约束/);
  assert.equal(prompts[0].split('剧情：\n')[1],'甲乙\n---\n丙丁戊');
- assert.equal(result.inputChars,5);assert.equal(result.truncated,false);assert.equal(result.legacyWindow,false);
+ assert.equal(result.inputChars,5);assert.equal(result.truncated,false);assert.equal(Object.hasOwn(result,'legacyWindow'),false);
  result=await recognize(ctx,{...opts,smartInputChars:4,intimacyRecord:false},messages);
  assert.equal(prompts[1].split('剧情：\n')[1],'（当前一轮太长，只保留了后面部分）\n乙\n---\n丙丁戊');
  assert.equal(result.inputChars,4);assert.equal(result.truncated,true);

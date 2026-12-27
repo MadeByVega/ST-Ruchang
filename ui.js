@@ -1,11 +1,11 @@
 // 潮汐月信 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.41-beta.12';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.41-beta.13';
 // 命名空间读取可选导出（如 DEFAULT_LACTATION_DESCRIPTION）：周期模块未提供时不影响加载
-import * as cycleModule from './cycle.js?v=0.1.41-beta.12';
+import * as cycleModule from './cycle.js?v=0.1.41-beta.13';
 // 命名空间导入：主线的 sceneWeatherPeople 只用于显示分组；缺失时按各人原地区分组。
 // hasSeparateOutdoorScenes(people) 判断这一批人是否确认异地；缺失时只按真实地区保守判断
-import * as weatherContext from './weather-context.js?v=0.1.41-beta.12';
-import { CUSTOM_PREFIX, smartLimits } from './smart.js?v=0.1.41-beta.12';
+import * as weatherContext from './weather-context.js?v=0.1.41-beta.13';
+import { CUSTOM_PREFIX, smartLimits } from './smart.js?v=0.1.41-beta.13';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -191,6 +191,11 @@ const MODULES = [
 ];
 // 更新日志：随插件内置，离线可看；新版本在最前，每版几句用户能懂的话
 export const CHANGELOG = [
+    ['0.1.41-beta.13', [
+        '周期模式的说明直接显示。验孕棒点「测一下」即可查看，结果只给你看。',
+        '识别参数统一默认正文 20000 字符、输出 2048 Token、超时 180 秒。手动保存的值保留。长剧情可能比升级前发送更多内容，费用也可能增加。',
+        '最近识别改为上下浏览，最新一轮排在最前。故障排查说明了亲密补充识别词的用途，还能复制不含聊天正文的诊断摘要。',
+    ]],
     ['0.1.41-beta.12', [
         '点月历上的爱心日，就能看当天的措施和判定依据。周期页的「亲密与判定」也能跳回月历。',
         '验孕棒和已有孕情登记各收成一行。点「测一下」才揭晓，不会重新判定，也不告诉角色。点 ⓘ 查看规则。',
@@ -2786,8 +2791,10 @@ export function mountUI(api) {
         };
         const note = cur === 'abo' ? 'ABO：玩家和当前角色各自选身份，分别记录。'
             : cur === 'advanced' ? '进阶：可为当前角色卡单独记录周期，并自定义阶段。' : '只记录玩家的常规周期。';
+        // 三种模式的区别直接写在下面，不用点 ⓘ
         return el('div', { class: (inline ? 'rc-plan-mode ' : 'rc-card ') + 'rc-cycle-mode', 'data-mode': cur },
-            explained(optRow('周期模式', cur, labels, pickMode, 'rc-mode-opt'), '周期模式', note, inline ? 'onboard' : 'cycle-mode'));
+            optRow('周期模式', cur, labels, pickMode, 'rc-mode-opt'),
+            el('small', { class: 'rc-hint rc-mode-note', text: note }));
     }
     // 共享周期与我的方案：双人档案时共享只管玩家，方案跟随正在编辑的档案
     function shareCard() {
@@ -3063,9 +3070,9 @@ export function mountUI(api) {
         return out;
     }
     // 怀孕：关闭时只有开关；开启后当前概率与避孕措施常显，
-    // 验孕、查看判定与登记收成三个互斥的一行折叠（每行约 36px，键盘可用，窄屏不裁切）。
+    // 验孕棒一行直接点“测一下”（不折叠、不自动显示）；查看判定与登记是两个互斥的一行折叠。
     // 特殊周期只用固定概率（不按经期阶段），不改动保存的判定方式，切回常规时原样都在
-    const PREG_FOLDS = ['preg-intimacy', 'preg-test', 'preg-reg'];
+    const PREG_FOLDS = ['preg-intimacy', 'preg-reg'];
     function pregDetailsSafe() {
         if (typeof api.pregnancyDetails !== 'function') return null;
         try { return api.pregnancyDetails(); } catch { return null; }
@@ -3076,7 +3083,7 @@ export function mountUI(api) {
         r.init = { src: r.src, mo: r.mo, w: r.w, d: r.d };
         ui.pregReg = r;
     }
-    // 三个折叠互斥：点开一个就收起另外两个；展开/收起时按需初始化草稿或清理临时结果
+    // 两个折叠互斥：点开一个就收起另一个；展开/收起时按需初始化草稿。验孕结果是独立的一行，不受折叠影响
     function pregAccordion(key, label, value, lit, body, handlers = {}) {
         const open = ui.folds.has(key);
         const d = el('details', { class: 'rc-fold rc-tell-fold rc-preg-tell', open, 'data-tell': key },
@@ -3085,7 +3092,6 @@ export function mountUI(api) {
         d.addEventListener('toggle', () => {
             if (d.open === open) return; // 重建时浏览器补发的 toggle 不重复处理
             if (d.open) {
-                if (key !== 'preg-test') ui.pregResult = null;
                 for (const k of PREG_FOLDS) if (k !== key) ui.folds.delete(k);
                 ui.folds.add(key);
                 handlers.onOpen?.();
@@ -3124,17 +3130,20 @@ export function mountUI(api) {
             : pregModeBlock(preg, setPreg, pProb);
         const pd = pregDetailsSafe();
         const intimacyOpen = ui.folds.has('preg-intimacy');
-        const testOpen = ui.folds.has('preg-test');
         const regOpen = ui.folds.has('preg-reg');
         if (regOpen && !ui.pregReg && (weeksApi() || monthsApi())) startPregRegDraft();
         const fIntimacy = pd ? pregAccordion('preg-intimacy', '亲密与判定', pregIntimacyValue(pd), false,
             intimacyOpen ? pregJudgements(pd) : null) : null;
-        const fTest = pregAccordion('preg-test', '验孕棒', '偷看结果', false, [
+        // 验孕棒是给玩家的一眼偷看：不再折叠，点一次“测一下”就出结果；不点不显示，“收起”即清掉
+        const peek = el('div', { class: 'rc-preg-peek' },
             el('div', { class: 'rc-row rc-center rc-preg-try' },
+                el('span', { class: 'rc-preg-peek-k', text: '验孕棒' }),
+                el('small', { class: 'rc-hint rc-preg-peek-note', text: '只给你看' }),
+                el('span', { class: 'rc-grow' }),
+                pr ? btn('收起', () => { ui.pregResult = null; refresh(); }, 'rc-link rc-preg-peek-hide', '收起验孕结果') : null,
                 btn('测一下', () => tryPreg(), 'rc-ghost rc-preg-testone'),
                 infoDot('验孕棒怎么算', () => pregRules(), 'preg')),
-            testOpen ? pregOutcome(pr, story) : null,
-        ], { onClose: () => { ui.pregResult = null; } });
+            pregOutcome(pr, story));
         const fReg = (weeksApi() || monthsApi()) ? pregAccordion('preg-reg', '已经怀孕？', '直接登记', false,
             regOpen ? pregRegBlock(story, '已经怀孕') : null,
             { onOpen: () => { if (!ui.pregReg) startPregRegDraft(); }, onClose: () => { ui.pregReg = null; } }) : null;
@@ -3147,9 +3156,11 @@ export function mountUI(api) {
                 el('div', { class: 'rc-protection' },
                     explained(toggle('做了避孕措施', preg.protection === true, v => setPreg({ protection: v })), '避孕措施', '戴套、体外射精都算。', 'preg'),
                     el('small', { class: 'rc-hint rc-protection-live', text: `开着时，未写明措施的那次按原概率的 ${pct1(protRate(preg))}% 计算；剧情明写的以剧情为准。` })),
-                // 三个互斥的一行折叠：亲密与判定、验孕棒、直接登记
-                el('div', { class: 'rc-preg-tells' }, fIntimacy, fTest, fReg),
-                // 不常改的各收成一行：谁先发现、概率、算作发生了关系的说法、孕期意外
+                // 常用：验孕棒一点即看；亲密与判定、直接登记两个互斥折叠
+                peek,
+                el('div', { class: 'rc-preg-tells' }, fIntimacy, fReg),
+                // 不常改的设定压低一级：小标题“细调”下各收成一行
+                el('div', { class: 'rc-sub rc-preg-fine-head', role: 'heading', 'aria-level': '4', text: '细调' }),
                 el('div', { class: 'rc-preg-folds' },
                     rowFold('preg-disc', '谁先发现', discLabels()[discoveryOf(c)] || '', false, discoveryBlock(c, true)),
                     pregTune([tune, protRateField(preg, setPreg)], special ? `${toPct(pProb)}%` : PREG_MODE_LABELS[preg.mode === 'phase' ? 'phase' : 'fixed']),
@@ -3231,7 +3242,9 @@ export function mountUI(api) {
     function intimacyWordsAdvanced() {
         const c = C(), preg = c.pregnancy && typeof c.pregnancy === 'object' ? c.pregnancy : {};
         const setPreg = patch => setC({ pregnancy: { ...preg, ...patch } });
-        return [el('div', { class: 'rc-sub', text: '漏认时补充识别词' }), intimacyWordsBox(preg, setPreg)];
+        return [el('div', { class: 'rc-sub rc-words-head', text: '亲密补充识别词' }),
+            el('small', { class: 'rc-hint rc-words-help', text: '只给本地识别补漏：没开智能识别，或这一轮智能识别失败、没给出亲密结果时，本地规则才会用到它。智能识别已经判定“没有发生”的，填了也不会改。常见写法已内置，留空即可；某张卡的说法总是漏记时，再把那个词填进来。' }),
+            intimacyWordsBox(preg, setPreg)];
     }
     // 孕期意外：默认关；打开后每一胎在孕早期判一次，抽中就定好日子，剧情到那天才发生
     function lossBlock(preg, setPreg) {
@@ -4328,10 +4341,71 @@ export function mountUI(api) {
     // 补充词跟随正在编辑的周期档案。
     function advancedBody(rows) {
         return [
+            copyDiagBlock(rows),
             el('div', { class: 'rc-sub rc-adv-head', role: 'heading', 'aria-level': '4', text: '发送内容核对' }),
             diagnostics(rows),
             state?.cycle && typeof api.updateCycle === 'function' ? intimacyWordsAdvanced() : null,
         ];
+    }
+    // 诊断摘要：只用白名单里的版本、开关、数值和枚举状态逐行拼出，不读页面文字、正文、名字、连接、日期地点或亲密孕情
+    const onOff = v => (v ? '开' : '关');
+    function diagSummary(rows) {
+        const s = S(), lines = [`潮汐月信 v${CHANGELOG[0][0]} 诊断摘要`];
+        lines.push(`启用：${onOff(s.enabled !== false)} · 发给角色：${onOff(s.injectEnabled !== false)}`);
+        lines.push('功能：' + MODULES.map(([k, t]) => `${t} ${onOff(s[k] !== false)}`).join(' · '));
+        lines.push(`显示：细栏 ${onOff(s.barEnabled !== false)} · 剧情状态栏 ${onOff(s.storyCardEnabled === true)}`);
+        lines.push(`周期模式：${CYCLE_MODE_LABELS[aboOnly() ? 'abo' : adv() ? 'advanced' : 'regular']}`);
+        lines.push(`读取记忆插件：${onOff(s.readMemoryPlugins === true)}`);
+        const smartOn = s.smartEnabled === true && s.smartAutoEnabled === true;
+        let src = '';
+        if (smartOn) { try { src = smartParts(s).source === 'custom' ? '独立 API' : '酒馆 API'; } catch { src = '未知'; } }
+        lines.push(`智能识别：${onOff(smartOn)}${src ? ` · ${src}` : ''}`);
+        const lim = smartLimits(s);
+        lines.push(`识别参数：正文 ${lim.inputChars} · 输出 ${lim.maxTokens} · 超时 ${lim.timeoutSeconds} 秒`);
+        const check = state?.requestCheck && typeof state.requestCheck === 'object' ? state.requestCheck : null;
+        const owners = { user: '玩家', char: '角色' };
+        lines.push('发送：' + (rows.length ? rows.map(r => {
+            const who = owners[r.owner] ? `（${owners[r.owner]}）` : '';
+            const key = check ? (CHECK_LABELS[check[r.kind]] ? check[r.kind] : 'unknown') : null;
+            return `${KIND_LABELS[r.kind] || '其他'}${who} ${r.sent ? '发送' : r.stale ? '待刷新' : '不发送'}${key ? `/组装${CHECK_LABELS[key]}` : ''}`;
+        }).join(' · ') : '无'));
+        // 最近识别只取类别：成功、失败原因、未写入原因、是否截取；不含楼层、识别值和亲密结果
+        const latest = state?.smartStatus;
+        const rounds = [];
+        if (latest) {
+            const many = Number.isInteger(latest.position) && typeof api.smartStatusAt === 'function';
+            for (let p = many ? latest.position : 0, n = 0; p >= 0 && n < 10; p--, n++) {
+                const st = !many || p === latest.position ? latest : api.smartStatusAt(p);
+                if (!st) continue;
+                const t = st.kind === 'ok' ? '成功' : st.kind === 'failed' ? `失败(${smartErrorText(st.reason)})`
+                    : `未写入(${Object.hasOwn(STALE_LABELS, st.reason) ? STALE_LABELS[st.reason] : STALE_LABELS.changed})`;
+                rounds.push(t + (st.truncated === true ? '·截取' : ''));
+                if (!many) break;
+            }
+        }
+        lines.push('最近识别（新→旧）：' + (rounds.length ? rounds.join('；') : '暂无'));
+        return lines.join('\n');
+    }
+    function copyDiagBlock(rows) {
+        const note = el('small', { class: 'rc-hint rc-diag-copy-note', role: 'status', text: '只含版本、开关、数值和识别状态，不含聊天内容、名字、连接或密钥。' });
+        const box = el('div', { class: 'rc-diag-copy-fallback' });
+        box.hidden = true;
+        const copy = async () => {
+            const text = diagSummary(rows);
+            let ok = false;
+            try { if (globalThis.navigator?.clipboard?.writeText) { await globalThis.navigator.clipboard.writeText(text); ok = true; } } catch { ok = false; }
+            note.textContent = ok ? '已复制诊断摘要。' : '没能写入剪贴板，请长按下面的文字手动复制。';
+            note.className = 'rc-hint rc-diag-copy-note' + (ok ? ' rc-on' : ' rc-warn');
+            box.textContent = '';
+            if (!ok) box.appendChild(el('textarea', { class: 'rc-input rc-desc-input rc-diag-copy-text', readonly: true, rows: '6', 'aria-label': '诊断摘要', value: text }));
+            box.hidden = ok;
+        };
+        return el('div', { class: 'rc-diag-copy' },
+            el('div', { class: 'rc-row rc-center rc-diag-copy-row' },
+                el('button', { type: 'button', class: 'rc-btn rc-link rc-diag-copy-btn', 'aria-label': '复制诊断摘要', title: '复制诊断摘要', onclick: () => { copy(); } },
+                    el('span', { class: 'rc-diag-copy-ico', 'aria-hidden': 'true', text: '⧉' }), el('span', { text: '复制摘要' })),
+                note),
+            box);
     }
     const SMART_LIMIT_FIELDS = [
         ['inputChars', 'smartInputChars', '正文上限（字符）'],
@@ -4375,17 +4449,16 @@ export function mountUI(api) {
             else if (ui.smartLimitDraft) { ui.smartLimitDraft = undefined; refresh(); }
         };
         return rowFold('smart-limits', '识别参数', `正文 ${limits.inputChars} 字 · 输出 ${limits.maxTokens} Token · ${limits.timeoutSeconds} 秒`, false,
-            el('div', { class: 'rc-row rc-center rc-smart-limit-head' },
-                el('span', { class: 'rc-sub', text: '每轮正文、输出与超时' }),
-                infoDot('识别参数', () => el('div', { class: 'rc-info-body-inner' },
-                    el('small', { class: 'rc-hint', text: '只调整当前一轮，不增加读取的历史。' }),
-                    limits.legacy ? el('small', { class: 'rc-hint', text: '沿用旧版正文上限。' }) : null), 'smart')),
+            el('div', { class: 'rc-smart-limit-help' },
+                el('small', { class: 'rc-hint', text: '正文上限：每次最多读多少字的本轮剧情，太长时只读后面部分。调大读得更全，费用也会多一点。' }),
+                el('small', { class: 'rc-hint', text: '输出上限：识别结果最多能写多长，不影响角色回复。结果常被截断时再调大。' }),
+                el('small', { class: 'rc-hint', text: '超时：等这么久没回应就放弃，这一轮由本地识别接手。' })),
             el('div', { class: 'rc-row rc-smart-limit-fields' }, SMART_LIMIT_FIELDS.map(([key, , label]) =>
                 field(label, el('input', { class: 'rc-input', type: 'text', inputmode: 'numeric', 'aria-label': label, autocomplete: 'off', value: value(key),
                     oninput: e => { ui.smartLimitDraft = { ...ui.smartLimitDraft, [key]: e.target.value }; error.hidden = true; } })))),
             error,
             el('div', { class: 'rc-row rc-end' },
-                btn(limits.legacy ? '改用新默认' : '恢复默认', () => write({ ...SMART_LIMIT_DEFAULTS }, '已恢复默认识别参数'), 'rc-ghost'),
+                btn('恢复默认', () => write({ ...SMART_LIMIT_DEFAULTS }, '已恢复默认识别参数'), 'rc-ghost'),
                 btn('保存', save, 'rc-primary')));
     }
     // 按需翻看当前聊天各轮摘要，测试连接不写入。
@@ -4417,14 +4490,35 @@ export function mountUI(api) {
         if (!open) return d;
         const body = el('div', { class: 'rc-fold-body rc-smart-recent-body' });
         const hasHistory = Number.isInteger(latest?.position) && typeof api.smartStatusAt === 'function';
-        const st = hasHistory && ui.smartCursor != null ? api.smartStatusAt(ui.smartCursor) || latest : latest;
-        const floor = Number.isInteger(st?.floor) && st.floor >= 0 ? `第 ${st.floor} 楼` : '';
-        const go = position => { ui.smartCursor = position === latest.position ? null : position; refresh(); };
-        if (floor || (hasHistory && latest.position > 0)) body.appendChild(el('div', { class: 'rc-row rc-center rc-between' },
-            floor ? el('span', { class: 'rc-sub', text: floor }) : null,
-            hasHistory && latest.position > 0 ? el('div', { class: 'rc-row rc-center' },
-                btn('上一轮', () => go(st.position - 1), 'rc-link', '', st.position <= 0),
-                btn('下一轮', () => go(st.position + 1), 'rc-link', '', st.position >= latest.position)) : null));
+        // 竖着列最近十轮，最新在最上面并默认展开；点哪一轮就展开哪一轮，再点收起。只读本地摘要，不发请求
+        if (!hasHistory) { smartRoundDetail(latest, body); d.appendChild(body); return d; }
+        const openPos = ui.smartCursor === 'none' ? null : ui.smartCursor ?? latest.position;
+        const list = el('div', { class: 'rc-smart-rounds', role: 'list' });
+        for (let p = latest.position; p >= 0 && p > latest.position - 10; p--) {
+            const st = p === latest.position ? latest : api.smartStatusAt(p);
+            if (!st) continue;
+            const on = p === openPos;
+            const floor = Number.isInteger(st.floor) && st.floor >= 0 ? `第 ${st.floor} 楼` : '楼层未知';
+            const item = el('div', { class: 'rc-smart-round' + (on ? ' rc-cur' : ''), role: 'listitem', 'data-position': String(p) },
+                el('button', { type: 'button', class: 'rc-btn rc-smart-round-head', 'aria-expanded': String(on), 'aria-label': `${floor}：${smartStatusText(st)}`,
+                    onclick: () => { ui.smartCursor = on ? 'none' : p; refresh(); } },
+                    el('span', { class: 'rc-smart-round-floor', text: floor }),
+                    el('span', { class: 'rc-smart-round-s' + (st.kind === 'failed' ? ' rc-warn' : st.kind === 'ok' ? '' : ' rc-muted'), text: smartRoundBrief(st) }),
+                    el('span', { class: 'rc-smart-round-go', 'aria-hidden': 'true', text: on ? '▾' : '▸' })));
+            if (on) { const detail = el('div', { class: 'rc-smart-round-body' }); smartRoundDetail(st, detail); item.appendChild(detail); }
+            list.appendChild(item);
+        }
+        body.appendChild(list);
+        d.appendChild(body);
+        return d;
+    }
+    // 列表里一行的短状态：成功 / 失败：原因类别 / 未写入
+    function smartRoundBrief(st) {
+        if (st?.kind === 'ok' || st?.kind === 'failed') return smartStatusText(st);
+        return '未写入';
+    }
+    // 一轮的详情：结论、各项结果、亲密、正文字数与截取
+    function smartRoundDetail(st, body) {
         body.appendChild(el('small', { class: 'rc-hint rc-smart-outcome' + (st?.kind === 'failed' ? ' rc-warn' : ''), role: 'status', text: smartStatusText(st) }));
         if (st?.kind === 'ok') {
             for (const row of Array.isArray(st.rows) ? st.rows : []) {
@@ -4450,8 +4544,6 @@ export function mountUI(api) {
         const chars = Number.isSafeInteger(st?.inputChars) && st.inputChars >= 0 ? `本轮用于识别的正文：${st.inputChars} 字符` : '';
         const truncation = st?.truncated === true ? '本轮内容过长，已截取后段识别。' : '';
         if (chars || truncation) body.appendChild(el('small', { class: 'rc-hint' + (truncation ? ' rc-warn' : ''), text: [chars, truncation].filter(Boolean).join(' · ') }));
-        d.appendChild(body);
-        return d;
     }
     // 我的方案：宿主 state.cycleSchemes=[{id,name}]；列表只读名字，套用/更新/删除都先就地确认
     function schemesOf() { return Array.isArray(state?.cycleSchemes) ? state.cycleSchemes.filter(x => x && (typeof x.id === 'string' || typeof x.id === 'number')) : []; }

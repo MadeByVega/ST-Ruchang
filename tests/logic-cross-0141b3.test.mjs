@@ -120,7 +120,7 @@ async function finishAuto(c,handlers,flush,type,text) {
 test('自动智能先判角色回复，等待期间不提前掷骰，明确否定不让关键词翻案，失败才接手',async t=>{
  const {api,mk,go,handlers,flush}=await host(t);
  api.updateSettings({smartEnabled:true,smartAutoEnabled:true});
- assert.equal(api.getState().settings.smartInputChars,20000);
+ assert.equal(Object.hasOwn(api.getState().settings,'smartInputChars'),false,'开启时不把运行时默认值写进存档');
  for(const [id,text,result,source,protectedValue] of [
   ['body-no','我们发生了关系，没有采取避孕措施。',{intimacy:{happened:true,protection:'yes',dream:false}},'smart',false],
   ['body-used','我们发生了关系。全程戴套，内射在套里。',{intimacy:{happened:true,protection:'no',dream:false}},'smart',true],

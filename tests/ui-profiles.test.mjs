@@ -207,11 +207,11 @@ function expandPreg(doc, label) {
     d.open = true; d.dispatch('toggle');
     return ovOf(doc);
 }
+// 验孕棒一行不折叠：直接点“测一下”
 async function tapPregTest(doc) {
-    const d = pregFold(ovOf(doc), '验孕棒');
-    assert.ok(d, 'preg fold: 验孕棒');
-    if (!('open' in d.attributes)) { d.open = true; d.dispatch('toggle'); }
-    const one = byText(ovOf(doc), '测一下');
+    const row = ovOf(doc).findAll(n => hasCls(n, 'rc-preg-peek'))[0];
+    assert.ok(row, 'preg peek row: 验孕棒');
+    const one = byText(row, '测一下');
     assert.ok(one, '测一下 button');
     one.dispatch('click');
     await settle();
@@ -263,7 +263,7 @@ test('specialOf: custom only, normalized copy with summed length', () => {
 test('ui.js imports cycle/weather plus the canonical smart connection prefix', async () => {
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
     const imports = [...src.matchAll(/^import[^;]*from\s+'([^']+)'/gm)].map(m => m[1]);
-    assert.deepEqual([...new Set(imports)].sort(), ['./cycle.js?v=0.1.41-beta.12', './smart.js?v=0.1.41-beta.12', './weather-context.js?v=0.1.41-beta.12']);
+    assert.deepEqual([...new Set(imports)].sort(), ['./cycle.js?v=0.1.41-beta.13', './smart.js?v=0.1.41-beta.13', './weather-context.js?v=0.1.41-beta.13']);
     assert.doesNotMatch(src, /profile-copy/);
 });
 

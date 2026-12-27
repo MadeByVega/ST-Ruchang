@@ -99,10 +99,14 @@ test('0.1.41 智能识别：只在原请求里加 intimacy 字段；亲密记录
  assert.doesNotMatch(prompts.at(-1),/intimacy/,'recording off: not asked');assert.equal(Object.hasOwn(r,'intimacy'),false,'and not accepted');
  assert.equal(prompts.length,4);
  assert.deepEqual(parseSmartResult('{"storyDate":null,"events":[],"intimacy":{"happened":false,"protection":"unknown"}}').intimacy,{happened:false,protection:null,dream:false});
- // 多问的这一句从剧情摘录里扣，整次请求不比原来长
+ // 识别指令不挤占正文；开关两侧都只发同一轮最后 20000 字符。
  const long=Array.from({length:8},(_,i)=>({mes:String(i).repeat(3000)}));
- await recognize(c,{enabled:true,smartEnabled:true,intimacyRecord:false},long);const off=prompts.at(-1).length;
- await recognize(c,{enabled:true,smartEnabled:true},long);assert.ok(prompts.at(-1).length<=off,`${prompts.at(-1).length} <= ${off}`);
+ const off=await recognize(c,{enabled:true,smartEnabled:true,intimacyRecord:false},long);
+ const on=await recognize(c,{enabled:true,smartEnabled:true},long);
+ assert.equal(prompts.length,6);
+ assert.equal(off.inputChars,20000);assert.equal(on.inputChars,20000);
+ assert.equal(prompts.at(-1).split('剧情：\n')[1],prompts.at(-2).split('剧情：\n')[1]);
+ assert.equal(prompts.at(-1).split('剧情：\n')[1].replace(/\D/g,''),long.map(m=>m.mes).join('').slice(-20000));
 });
 
 const PERSONA="data:text/javascript,export%20let%20user_avatar%3D%22alice%22";

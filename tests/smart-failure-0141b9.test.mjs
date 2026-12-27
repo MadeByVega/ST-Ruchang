@@ -83,7 +83,7 @@ test('仅官方独立 DeepSeek Flash 为识别和测试禁用思考，保留各�
 test('智能特殊场景仍只用原调用和 dream 字段，不扩大当前轮读取或输出额度',async()=>{
  const calls=[];
  const context={generateRaw:async request=>{calls.push(request);return {events:[],intimacy:{happened:true,protection:'no',dream:true}};}};
- const messages=[{mes:'合成旧轮玩家',is_user:true},{mes:'合成旧轮角色'},{mes:'合成当前玩家',is_user:true},{mes:'窗'.repeat(7000)+'在精神连接中，我们做了爱。'}];
+ const messages=[{mes:'合成旧轮玩家',is_user:true},{mes:'合成旧轮角色'},{mes:'合成当前玩家',is_user:true},{mes:'窗'.repeat(21000)+'在精神连接中，我们做了爱。'}];
  const result=await recognize(context,opts,messages);
  assert.equal(calls.length,1);
  assert.deepEqual(result.intimacy,{happened:true,protection:false,dream:true});
@@ -101,7 +101,9 @@ test('智能特殊场景仍只用原调用和 dream 字段，不扩大当前轮�
  assert.doesNotMatch(story,/合成旧轮|合成当前玩家/);
  await recognize(context,{...opts,intimacyRecord:false},messages);
  assert.equal(calls.length,2);
- assert.ok(prompt.length<=calls[1].prompt.length,'新增说明从原上限扣除');
+ assert.equal(result.inputChars,20000);
+ assert.equal(story.slice(-20000),messages.at(-1).mes.slice(-20000));
+ assert.equal(story,calls[1].prompt.split('剧情：\n')[1],'额外说明不挤占正文上限');
  assert.doesNotMatch(calls[1].prompt,/"intimacy"/);
 });
 
