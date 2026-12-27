@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {messagesHash} from '../timeline.js';
+import {messagesHash,fingerprint} from '../timeline.js';
 
 test('自动智能识别：每轮有效角色回复一次，串行排队，边界与失败安全',async()=>{
  const handlers={},listeners={},shared={},notices=[];let active,requestHandler=null,started=0,activeRequests=0,maxActive=0;
@@ -29,7 +29,7 @@ test('自动智能识别：每轮有效角色回复一次，串行排队，边�
   .replace("'/script.js'", "'data:text/javascript,export%20function%20isGenerating()%7Breturn%20false%7D'")
   .replace("'/scripts/group-chats.js'", "'data:text/javascript,export%20const%20is_group_generating%3Dfalse'")
   .replace(/'\.\/ui\.js\?v=[^']+'/, "'data:text/javascript,export%20function%20mountUI(api)%7BglobalThis.__smartAutoApi%3Dapi%3Breturn%20%7Brefresh()%7B%7D%7D%7D'");
- for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.43-beta.2'`,`'${new URL('../'+name+'?v=0.1.43-beta.2',import.meta.url).href}'`);
+ for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.43-beta.3'`,`'${new URL('../'+name+'?v=0.1.43-beta.3',import.meta.url).href}'`);
  await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
  const api=globalThis.__smartAutoApi;
  const flush=async()=>{for(let i=0;i<15;i++)await Promise.resolve();await new Promise(r=>setTimeout(r,0));for(let i=0;i<15;i++)await Promise.resolve();};
@@ -299,9 +299,10 @@ test('自动智能识别：每轮有效角色回复一次，串行排队，边�
  assert.equal(started,1);assert.equal(held.length,0);assert.equal(smartSaved().length,0);
  // A manual date change while a request is in flight invalidates its captured date evidence context.
  await reset('queued-date-lock');
- requestHandler=({prompt})=>{started++;return new Promise(resolve=>held.push(()=>resolve(JSON.stringify({storyDate:'2026-05-23',events:[]}))));};
+ requestHandler=({prompt})=>{started++;return new Promise(resolve=>held.push(()=>resolve(JSON.stringify({storyDate:'2026-05-23',events:[{type:'other',title:'保留事件',date:'2026-05-23'}]}))));};
  handlers.generating('normal',{},false);active.chat.push({mes:'2026-05-23 处理中',is_user:false});handlers.received(1,'normal');handlers.rendered(1);await flush();
- assert.equal(started,1);api.setStoryDate('2030-01-02');held.shift()();await flush();assert.equal(smartSaved().length,0);
+ assert.equal(started,1);api.setStoryDate('2030-01-02');held.shift()();await flush();assert.equal(smartSaved().length,1);
+ assert.equal(smartSaved()[0].storyDate,null);assert.equal(api.getState().storyDate,'2030-01-02');assert.equal(smartSaved()[0].events[0].title,'保留事件');
  // A no-op late memory notification does not invalidate the request or its unrelated fields.
  await reset('queued-memory-refresh');api.updateSettings({readMemoryPlugins:true,weatherEnabled:true,weatherAuto:true});
  requestHandler=()=>{started++;return new Promise(resolve=>held.push(()=>resolve(JSON.stringify({storyDate:'2026-05-23',dateEvidence:{kind:'exact',value:'2026-05-23'},events:[{title:'途中确认',date:'2026-05-23',type:'other'}],weatherRegions:[{region:'楼兰',weather:'雪'}],intimacy:{happened:true,protection:'unknown',dream:false}}))));};
@@ -368,6 +369,69 @@ test('自动智能识别：每轮有效角色回复一次，串行排队，边�
  completeEdit('{"events":[]}');await flush();assert.equal(api.getState().smartStatus.kind,'ok');assert.equal(smartSaved().length,1);
  active.chat[1].mes+='\n\n<StatusPlaceHolderImpl/>';handlers.updated(1);await flush();assert.equal(started,2);
 
+ assert.equal(api.getState().smartStatus.kind,'ok','成功后补空占位符也不丢结果');
+ active.chat[1].mes+='<draft>后补草稿</draft>';handlers.updated(1);await flush();
+ assert.equal(api.getState().smartStatus.kind,'ok');assert.equal(started,2);
+ // 旧轮变化不影响本轮；本轮改写仍会使旧结果失效。
+ await reset('saved-fold');autoOn();
+ active.chat.push({mes:'本轮输入',is_user:true,is_system:false},{mes:'本轮回复',is_user:false,send_date:'stamp',swipe_id:0,swipes:['本轮回复','另一页']});
+ handlers.chat();
+ requestHandler=async()=>{started++;return JSON.stringify({events:[{title:'折叠后仍在',date:'2026-05-22',type:'other'}]});};
+ await api.recognizeOnce();
+ const foldedHit=()=>api.getState().events.some(e=>e.title==='折叠后仍在');
+ const fold=m=>{m.is_system=true;m.extra={bbs_hidden:true};};
+ const snapshotBefore=JSON.stringify(smartSaved());
+ fold(active.chat[0]);handlers.chat();await flush();
+ assert.equal(api.getState().smartStatus.kind,'ok');assert.ok(api.getState().smartStatus.rows.length);
+ assert.equal(foldedHit(),true);assert.equal(JSON.stringify(smartSaved()),snapshotBefore);
+ const initial=structuredClone(active.chat);
+ for(const change of [m=>{m.mes+='改写';},m=>{m.send_date=12;},m=>{m.is_user=true;},m=>{m.extra.bbs_hidden=false;},m=>{m.extra.bbs_omit=true;},m=>{m.deleted=true;},m=>{m.swipe_id=1;}]){
+  change(active.chat[0]);assert.equal(foldedHit(),true);assert.equal(api.getState().smartStatus.kind,'ok');
+  active.chat[0]=structuredClone(initial[0]);assert.equal(foldedHit(),true);
+ }
+ active.chat[1].mes+='改动';assert.equal(foldedHit(),false);assert.equal(api.getState().smartStatus.kind,'stale');
+ active.chat[1].mes=initial[1].mes;assert.equal(foldedHit(),true);
+ fold(active.chat[1]);assert.equal(foldedHit(),true);active.chat[1]=structuredClone(initial[1]);
+ active.chat[2].swipe_id=1;active.chat[2].mes='另一页';handlers.swiped(2);
+ active.chat[2].swipe_id=0;active.chat[2].mes='本轮回复';handlers.swiped(2);await flush();
+ assert.equal(started,1,'回到折叠前已经成功的页不再计费');
+ active.chat[0].is_system=false;active.chat[0].extra={};assert.equal(foldedHit(),true);
+ fold(active.chat[0]);await api.recognizeOnce();assert.equal(smartSaved().length,1,'主动重新识别只替换同一结果');
+ assert.equal(started,2);
+ await reset('relative-fold');autoOn();
+ active.chat=[{mes:'2030-01-04。清晨。',is_user:false},{mes:'继续。',is_user:true},{mes:'次日。',is_user:false}];handlers.chat();
+ requestHandler=async()=>{started++;return JSON.stringify({storyDate:'2030-01-05',dateEvidence:{kind:'relative',value:'次日'},events:[{title:'当轮事件',date:'2030-01-05',type:'other'}]});};
+ await api.recognizeOnce();assert.equal(smartSaved()[0].storyDate,'2030-01-05');assert.ok(smartSaved()[0].datePrefix);
+ fold(active.chat[0]);handlers.chat();assert.equal(api.getState().storyDate,'2030-01-05');
+ active.chat[0]={mes:'2030-02-04。',is_user:false};assert.equal(api.getState().storyDate,'2030-02-05');
+ assert.equal(api.getState().smartStatus.kind,'ok');assert.equal(started,1);
+ // 老格式回放：旧插件每两楼移动一次折叠边界。第 46 楼沿用下一轮边界，且只有旧摘要能核对归属。
+ await reset('legacy-window');autoOn();
+ const sample=i=>({mes:`合成第${i}楼`,is_user:!!(i%2),...(i%2?{is_system:false}:{}),send_date:`T${i}`});
+ active.chat=Array.from({length:47},(_,i)=>sample(i));handlers.chat();
+ for(let floor=46;floor<=58;floor+=2){
+  if(floor>46)active.chat.push(sample(floor-1),sample(floor));
+  for(let i=0;i<Math.max(32,floor-16);i++)fold(active.chat[i]);
+  requestHandler=async()=>{started++;return JSON.stringify({events:[{title:`保留${floor}`,date:'2026-05-22',type:'other'}]});};
+  await api.recognizeOnce();delete smartSaved().at(-1).roundKey;delete active.chatMetadata.ruchang.smartRecent.at(-1).roundKey;
+  const row=active.chatMetadata.ruchang.smartRecent.at(-1),m=active.chat[floor];
+  row.target=fingerprint(JSON.stringify([m.mes,m.is_user,0,m.send_date,floor]));
+  smartSaved().at(-1).binding=fingerprint(JSON.stringify([row.owner,row.target]));
+  if(floor===46)delete smartSaved()[0].binding;
+ }
+ active.chat.push(sample(59),sample(60),sample(61),sample(62));for(let i=0;i<46;i++)fold(active.chat[i]);
+ active.chatMetadata.ruchang=structuredClone(active.chatMetadata.ruchang);
+ const legacyBefore=JSON.stringify([smartSaved(),active.chatMetadata.ruchang.smartRecent]);
+ handlers.chat();await flush();
+ const kept=()=>api.getState().events.filter(e=>e.title.startsWith('保留')).length;
+ assert.equal(kept(),7);const savedState=api.getState();
+ for(let i=0;i<7;i++){const row=api.smartStatusAt(i,savedState);assert.equal(row.kind,'ok');assert.ok(row.rows.length);}
+ assert.equal(started,7);assert.equal(JSON.stringify([smartSaved(),active.chatMetadata.ruchang.smartRecent]),legacyBefore);
+ active.chat[30].mes+='真正修改';assert.equal(kept(),6,'已核实绑定的六条可在当前会话按轮复用');
+ active.chatMetadata.ruchang=JSON.parse(JSON.stringify(active.chatMetadata.ruchang));assert.equal(kept(),0,'旧档未经核实不能猜测绑定');
+ active.chat[30].mes=sample(30).mes;assert.equal(kept(),7);
+ active.chat[58].swipe_id=1;assert.equal(kept(),6);assert.equal(api.getState().smartStatus.kind,'stale');
+ active.chat[58].swipe_id=0;assert.equal(kept(),7);
  // An old fold can change the persisted prefix but not the round an in-flight call received.
  await reset('old-fold');autoOn();
  const pendingRound=async()=>{
@@ -378,6 +442,10 @@ test('自动智能识别：每轮有效角色回复一次，串行排队，边�
   handlers.received(active.chat.length-1,'normal');handlers.ended(active.chat.length);await flush();
   assert.equal(typeof release,'function');return async(raw='{"storyDate":null,"events":[]}')=>{release(raw);await flush();};
  };
+ const early=await pendingRound();active.chat[0].mes='改了上一轮';
+ await early(JSON.stringify({events:[{title:'仍然有效',date:'2026-05-23',type:'other'}]}));
+ assert.equal(api.getState().smartStatus.kind,'ok');assert.equal(started,1);assert.equal(smartSaved()[0].events[0].title,'仍然有效');
+ await reset('old-fold-after-edit');autoOn();
  let answer=await pendingRound();
  active.chat[0].is_system=true;active.chat[0].extra={bbs_hidden:true};
  active.chat.at(-1).swipe_id=0;active.chat.at(-1).swipes=['这轮角色的正文'];

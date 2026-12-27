@@ -64,7 +64,11 @@ test('窗外不是地区：保留证据支持的天候，不把它换成新城�
     const fromApi=await simulate(messages,[{region:'窗外',weather:'多云',weatherEvidence:'窗外乌云密布',temperature:null,indoorTemperature:null}]);
     assert.equal(fromApi.data.weatherRegions[0].weather,'多云');
     assert.equal(read(messages,fromApi.data,{storyDate:'2032-04-06'}).simulated.weather,false);
-    const other=await simulate(messages,[{...item,region:'东京'}]);assert.deepEqual(other.data.weatherRegions,[]);
+    const other=await simulate(messages,[{...item,region:'东京'}]);
+    assert.equal(other.data.weatherRegions[0].region,'');assert.equal(other.data.weatherRegions[0].weather,'阴');
+    assert.equal(read(messages,other.data,{storyDate:'2032-04-06'}).region,'上海');
+    const remote=await simulate([prior,{is_user:true,mes:'继续。'},{mes:'电话里说，东京那边窗外乌云密布。'}],[{...item,region:'东京'}]);
+    assert.deepEqual(remote.data.weatherRegions,[]);
 });
 
 test('明确无天气只阻止本轮关键词改写，温度、手动校正与未来安排保留，历史回放同样生效',async()=>{

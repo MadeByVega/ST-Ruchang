@@ -4,21 +4,21 @@ import * as stScript from '/script.js';
 import * as stGroup from '/scripts/group-chats.js';
 import * as stExtensions from '/scripts/extensions.js';
 import * as stOpenAI from '/scripts/openai.js';
-import * as uiModule from './ui.js?v=0.1.43-beta.2';
-import { getCycleInfo, projectAutomaticCycleDate, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind, intimacyEvent, intimacyOf, intimacyBelongs, smartIntimacyBelongs, cardBirthday } from './cycle.js?v=0.1.43-beta.2';
-import { addDays, deriveTimeline, deriveTimelineWithMessageDates, openingTimeConstraint, fingerprint, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.43-beta.2';
-import { defaults, settings as storedSettings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.43-beta.2';
-import * as smartModule from './smart.js?v=0.1.43-beta.2';
-import { createCustomConnections } from './custom-connections.js?v=0.1.43-beta.2';
-import { currentPregnancySnapshot, currentPregnancyIdentity, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, judgeIntimacy, tryManualPregnancy, pregnancyDetails, pregnancyOpportunityOwner, pregnancyLossPlan, lossDismissed, dismissLoss, lossAnnounced, announceLoss, messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './pregnancy.js?v=0.1.43-beta.2';
-import { getDatePromptView } from './date-prompt.js?v=0.1.43-beta.2';
-import { createUpdateReloadGuard } from './update-reload.js?v=0.1.43-beta.2';
-import { expectedLines, checkAssembled } from './request-check.js?v=0.1.43-beta.2';
-import { createUpdateChecker } from './update-check.js?v=0.1.43-beta.2';
-import { listModels, getSavedProfile } from './models.js?v=0.1.43-beta.2';
-import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId, cardResidenceRegion } from './weather-context.js?v=0.1.43-beta.2';
-import { readMemoryScene } from './memory-source.js?v=0.1.43-beta.2';
-import { cycleSchemeSnapshot, applyCycleSchemeSnapshot, schemeModeOf, firstStartDayOf, firstStartDate } from './cycle-schemes.js?v=0.1.43-beta.2';
+import * as uiModule from './ui.js?v=0.1.43-beta.3';
+import { getCycleInfo, projectAutomaticCycleDate, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind, intimacyEvent, intimacyOf, intimacyBelongs, smartIntimacyBelongs, cardBirthday } from './cycle.js?v=0.1.43-beta.3';
+import { addDays, deriveTimeline, deriveTimelineWithMessageDates, openingTimeConstraint, fingerprint, messagesHashPrefixes, legacyFoldMatches, validDate } from './timeline.js?v=0.1.43-beta.3';
+import { defaults, settings as storedSettings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.43-beta.3';
+import * as smartModule from './smart.js?v=0.1.43-beta.3';
+import { createCustomConnections } from './custom-connections.js?v=0.1.43-beta.3';
+import { currentPregnancySnapshot, currentPregnancyIdentity, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, judgeIntimacy, tryManualPregnancy, pregnancyDetails, pregnancyOpportunityOwner, pregnancyLossPlan, lossDismissed, dismissLoss, lossAnnounced, announceLoss, messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './pregnancy.js?v=0.1.43-beta.3';
+import { getDatePromptView } from './date-prompt.js?v=0.1.43-beta.3';
+import { createUpdateReloadGuard } from './update-reload.js?v=0.1.43-beta.3';
+import { expectedLines, checkAssembled } from './request-check.js?v=0.1.43-beta.3';
+import { createUpdateChecker } from './update-check.js?v=0.1.43-beta.3';
+import { listModels, getSavedProfile } from './models.js?v=0.1.43-beta.3';
+import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId, cardResidenceRegion } from './weather-context.js?v=0.1.43-beta.3';
+import { readMemoryScene } from './memory-source.js?v=0.1.43-beta.3';
+import { cycleSchemeSnapshot, applyCycleSchemeSnapshot, schemeModeOf, firstStartDayOf, firstStartDate } from './cycle-schemes.js?v=0.1.43-beta.3';
 
 const {recognize,testSmartConnection,buildSmartStatusRows,smartFailureKind,CUSTOM_PREFIX}=smartModule;
 const context = () => SillyTavern.getContext();
@@ -498,23 +498,78 @@ function smartLog(data){return Array.isArray(data?.smartRecent)?data.smartRecent
 let activeAutoJob=null;
 // 结果可比十条诊断摘要保留得更久。只保存人设及候选的组合标识，不存正文。
 const resultBinding=(owner,target)=>fingerprint(JSON.stringify([owner,target]));
+// 新记录的正文已由本轮核对，不再用未经清理的正文做第二次否决。旧记录保留原签名。
+const roundTarget=(m,index)=>fingerprint(JSON.stringify([m?.is_user??null,replyPage(m),m?.send_date??null,index]));
+const resultTarget=(item,m,index)=>item.roundKey?roundTarget(m,index):replyToken(m,index);
 // 旧结果只有部分版本能从摘要核对归属。null 表示无确切依据，保留旧聊天事实但不据此宣称该页识别成功。
-function matchesBinding(item,recent,owner,target){
-    if(item.binding)return item.binding===resultBinding(owner,target);
-    const source=recent.findLast(r=>r?.kind==='ok'&&r.floor===item.index-1&&r.prefix===item.prefix&&r.target&&r.owner);
-    return source?source.owner===owner&&source.target===target:null;
+function matchesBinding(item,recent,owner,message){
+    const floor=item.index-1;
+    if(item.binding)return item.binding===resultBinding(owner,resultTarget(item,message,floor));
+    const source=recent.findLast(r=>r?.kind==='ok'&&r.floor===floor&&r.prefix===item.prefix&&r.target&&r.owner);
+    // 旧结果可能只有新格式摘要可供核对，按摘要自身的格式读页签名。
+    return source?source.owner===owner&&source.target===resultTarget(source,message,floor):null;
 }
-function selectedResult(c,floor,prefix,owner,target){
+// 只比较从玩家输入到这条回复的内容和页码。人设、角色和目标回复另由 binding 核对。
+// BBS 折叠不会改写这轮曾经收到的文本；普通隐藏仍按识别时的可见性处理。
+const roundBodies=new WeakMap();
+function smartRoundKey(messages,end){
+    const parts=[];
+    for(let i=end-1;i>=0;i--){
+        const m=messages[i];
+        if(!m||m.deleted||m.extra?.bbs_omit||(m.is_system&&!m.extra?.bbs_hidden))continue;
+        let cached=roundBodies.get(m);
+        if(!cached||cached.mes!==m.mes){
+            cached={mes:m.mes,body:replyBody(m)};
+            roundBodies.set(m,cached);
+        }
+        parts.push([!!m.is_user,replyPage(m),cached.body]);
+        if(m.is_user)break;
+    }
+    return fingerprint(JSON.stringify(parts));
+}
+// 状态、历史和补识别共用判据；仅无本轮标识的旧档需要回放折叠边界。
+const legacyFoldChecks=new WeakMap();
+// 已精确核对归属和旧前缀的结果只在内存中记住本轮，绝不在读取时改写旧档。
+const verifiedLegacy=new WeakMap();
+function datePrefixes(messages,indices){return messagesHashPrefixes(messages,indices,messages.length);}
+function smartPrefixCheck(c,hashes){
+    const messages=c.chat,rows=smartLog(c.chatMetadata?.ruchang),items=c.chatMetadata?.ruchang?.smart||[];
+    const indices=[messages.length,...items.map(x=>x.index),...rows.map(r=>r.floor+1)];
+    hashes??=messagesHashPrefixes(messages,indices);
+    const rounds=new Map();let foldEnd;
+    return (item,index)=>{
+        if(!Number.isInteger(index)||index<0||index>messages.length)return false;
+        const prior=verifiedLegacy.get(item);
+        const round=item.roundKey||(prior?.prefix===item.prefix&&prior?.binding===item.binding&&prior?.roundKey);
+        if(round){
+            if(!rounds.has(index))rounds.set(index,smartRoundKey(messages,index));
+            return round===rounds.get(index);
+        }
+        if(item.prefix===hashes.get(index))return true;
+        if(!item.prefix||!index)return false;
+        // 旧格式需有同页、同人设的绑定或可核对的摘要，不凭楼号猜测归属。
+        if(!item.binding&&!item.target&&!rows.some(r=>r.kind==='ok'&&r.floor===index-1&&r.prefix===item.prefix&&r.target&&r.owner))return false;
+        foldEnd??=messages.findIndex(m=>!(m?.is_system&&m.extra?.bbs_hidden===true&&!m.extra?.bbs_omit&&!m.deleted));
+        if(foldEnd<=0)return false;
+        const key=[index,item.prefix,hashes.get(index),foldEnd,messages.length].join(':');
+        const cached=legacyFoldChecks.get(item);
+        if(cached?.key===key)return cached.ok;
+        const ok=legacyFoldMatches(messages,index,item.prefix,foldEnd);
+        legacyFoldChecks.set(item,{key,ok});
+        return ok;
+    };
+}
+function selectedResult(c,floor,check,owner){
     const data=c.chatMetadata?.ruchang,log=smartLog(data),m=c.chat[floor];
-    return !!data?.smart?.some(x=>{
-        if(x?.index!==floor+1||x.prefix!==prefix)return false;
-        const match=matchesBinding(x,log,owner,target);
+    return data?.smart?.findLast(x=>{
+        if(x?.index!==floor+1||!check(x,floor+1))return false;
+        const match=matchesBinding(x,log,owner,m);
         if(match!=null)return match;
-        return log.some(r=>r?.owner===owner&&r.floor===floor&&r.kind==='ok'&&!r.target&&(!r.prefix||r.prefix===prefix))
+        return log.some(r=>r?.owner===owner&&r.floor===floor&&r.kind==='ok'&&!r.target&&(!r.prefix||check(r,floor+1)))
             &&!(Array.isArray(m?.swipes)&&m.swipes.filter(s=>s===m.mes).length>1);
     });
 }
-function smartHistory(c,hashes){
+function smartHistory(c,check=smartPrefixCheck(c)){
     const data=c.chatMetadata?.ruchang,owner=smartOwner(c),byFloor=new Map();
     const add=(floor,item)=>{
         if(!Number.isSafeInteger(floor)||floor<0)return;
@@ -524,16 +579,15 @@ function smartHistory(c,hashes){
     for(const row of smartLog(data))if(row?.owner===owner&&['ok','failed','stale'].includes(row.kind))add(row.floor,row);
     const last=c.chat.length-1;
     if(!byFloor.has(last)&&last>=0&&data?.smart?.some(x=>x?.binding&&x.index===last+1)){
-        hashes??=messagesHashPrefixes(c.chat,[...byFloor.keys(),last].map(i=>i+1));
         const target=replyToken(c.chat[last],last);
-        if(selectedResult(c,last,hashes.get(last+1),owner,target))add(last,{kind:'ok',floor:last,target});
+        const result=selectedResult(c,last,check,owner);
+        if(result)add(last,{kind:'ok',floor:last,target,partial:result.partial});
     }
     for(const job of [activeAutoJob,...autoQueue]){
         if(!job||job.reported||job.session!==autoSession||job.contextKey!==autoContextKey(c))continue;
         add(job.index,{floor:job.index,kind:'pending',target:job.token});
     }
     if(!byFloor.size)return [];
-    hashes??=messagesHashPrefixes(c.chat,[...byFloor.keys()].map(i=>i+1));
     const rows=[];
     for(const [floor,group] of [...byFloor].slice(-SMART_RECENT_LIMIT)){
         const m=c.chat[floor],latest=group[0];
@@ -541,18 +595,20 @@ function smartHistory(c,hashes){
             if(latest.reason==='deleted')rows.push({floor,kind:'stale',reason:'deleted'});
             continue;
         }
-        const target=replyToken(m,floor),prefix=hashes.get(floor+1);
-        const bound=group.find(x=>x.target===target&&x.kind!=='stale'&&(!x.prefix||x.prefix===prefix));
+        const target=replyToken(m,floor);
+        const samePage=x=>x.target===resultTarget(x,m,floor);
+        const bound=group.find(x=>samePage(x)&&x.kind!=='stale'&&(!x.prefix||check(x,floor+1)));
         // 旧版本没有页签名。只有对应楼层的实际识别结果仍与当前聊天前缀一致，才承认旧成功。
-        const saved=()=>prefix!=null&&selectedResult(c,floor,prefix,owner,target);
+        const saved=()=>selectedResult(c,floor,check,owner);
         let row=bound;
         if(row?.kind==='ok'&&!saved())row=null;
         if(!row){
             const legacy=group.filter(x=>!x.target&&x.kind==='ok');
-            if(saved())row=legacy.length&&group.length===1?legacy[0]:{floor,kind:'ok'};
+            const result=saved();
+            if(result)row=legacy.length&&group.length===1?legacy[0]:{floor,kind:'ok',...(result.partial?{partial:true}:{})};
             else if(!latest.target&&latest.kind==='failed'&&!(m.swipes?.length>1))row=latest;
             else if(latest.kind==='stale')row=latest.target&&latest.target!==target?{floor,kind:'stale',reason:latest.reason}:latest;
-            else row={floor,kind:'stale',reason:group.some(x=>x.target===target&&x.prefix!==prefix)?'prefix':'unmatched'};
+            else row={floor,kind:'stale',reason:group.some(x=>samePage(x)&&!check(x,floor+1))?'prefix':'unmatched'};
         }
         rows.push(row);
     }
@@ -561,7 +617,7 @@ function smartHistory(c,hashes){
 function attachSmartHistory(c,model){
     const input=model[STATE_INPUT];
     input.smartOwner=smartOwner(c);
-    input.history=smartHistory(c,input.hashes);
+    input.history=smartHistory(c,input.check);
     model.smartStatus=input.history.at(-1)??null;
 }
 let smartTesting=0;
@@ -689,11 +745,6 @@ function firstAutoOpeningTime(c,messages,type) {
     if(lastUser<=0)return null;
     return openingTimeConstraint(messages[0]);
 }
-// Only ignore a confirmed memory-plugin fold before the sent round. The stored
-// timeline hashes retain their original contract, including all visibility bits.
-function foldStableHash(messages,roundStart){
-    return messagesHashPrefixes(messages,[messages.length],roundStart).get(messages.length);
-}
 function enqueueAutoJob(c,candidate) {
     const messages=c.chat.slice(0,candidate.index+1);
     const roundStart=Math.max(0,messages.findLastIndex(m=>m?.is_user&&!m.is_system&&typeof m.mes==='string'));
@@ -705,12 +756,12 @@ function enqueueAutoJob(c,candidate) {
     } else if(['regenerate','swipe','continue','select','edit'].includes(candidate.type)&&pendingPlayerIndex(c)===roundStart)playerTarget=pendingPlayer;
     const job={playerTarget,playerIndex:playerTarget?.index??null,chat:chatKey(c),persona:user_avatar,contextKey:autoContextKey(c),index:candidate.index,length:messages.length,token:candidate.token,
         page:replyPage(m),body:replyBody(m),sentAt:m.send_date??null,askIntimacy:intimacyOn(settings(c)),
-        roundStart,foldHash:foldStableHash(messages.slice(0,-1),roundStart),prefixHash:prefixOf(messages),prefixRoles:hashRolesOf(messages),type:candidate.type,dateContext:smartDateContext(),openingTime:firstAutoOpeningTime(c,messages,candidate.type),dateControlSig,
+        roundKey:smartRoundKey(messages,messages.length),prefixHash:prefixOf(messages),type:candidate.type,dateContext:smartDateContext(),openingTime:firstAutoOpeningTime(c,messages,candidate.type),dateControlSig,
         settingsSig,controlEpoch:smartControlEpoch,session:autoSession,created:++autoJobSeq};
     // 同一保存/切页可能有多个事件；已在队列或请求中的同一版本不能重复排队。
     if([activeAutoJob,...autoQueue].some(x=>x&&!x.reported&&x.session===job.session&&x.contextKey===job.contextKey
         &&x.index===job.index&&x.page===job.page&&x.body===job.body&&x.sentAt===job.sentAt&&x.controlEpoch===job.controlEpoch
-        &&x.dateControlSig===job.dateControlSig&&x.foldHash===job.foldHash&&x.prefixRoles===job.prefixRoles))return;
+        &&x.roundKey===job.roundKey))return;
     autoQueue.push(job);
     kickAutoQueue();
 }
@@ -723,7 +774,7 @@ function prepareJobPlayer(job,c){
 function autoJobReason(job,c=context()) {
     if(!c?.chatId||chatKey(c)!==job.chat||user_avatar!==job.persona||autoContextKey(c)!==job.contextKey||autoSession!==job.session)return 'chat';
     if(!autoSettingsEnabled(c)||smartControlEpoch!==job.controlEpoch||smartSettingsSignature(settings(c))!==job.settingsSig)return 'settings';
-    if(smartDateControlSignature(c)!==job.dateControlSig)return 'date';
+    if(smartDateControlSignature(c)!==job.dateControlSig)job.dateChanged=true;
     if(!Array.isArray(c.chat)||c.chat.length<job.length||!c.chat[job.index]||c.chat[job.index].deleted)return 'deleted';
     const target=c.chat[job.index];
     if(!isAutoCharacterReply(c,job.index))return 'hidden';
@@ -731,12 +782,11 @@ function autoJobReason(job,c=context()) {
     if((target.send_date??null)!==job.sentAt)return 'meta';
     if(replyToken(target,job.index)!==job.token&&replyBody(target)!==job.body)return 'edited';
     const messages=c.chat.slice(0,job.length);
-    if(hashRolesOf(messages)!==job.prefixRoles)return 'prefix';
+    if(smartRoundKey(messages,job.length)!==job.roundKey)return 'prefix';
     const currentHash=prefixOf(messages);
     if(currentHash!==job.prefixHash){
-        if(foldStableHash(messages.slice(0,-1),job.roundStart)!==job.foldHash)return 'prefix';
-        if(job.openingTime&&JSON.stringify(openingTimeConstraint(messages[0]))!==JSON.stringify(job.openingTime))return 'date';
-        job.foldChanged=true;job.prefixHash=currentHash;
+        if(job.openingTime&&JSON.stringify(openingTimeConstraint(messages[0]))!==JSON.stringify(job.openingTime))job.dateChanged=true;
+        job.historyChanged=true;job.prefixHash=currentHash;
     }
     return null;
 }
@@ -776,18 +826,18 @@ function onSelectedReplyChange(index,type){
     if(type==='select'&&(!Array.isArray(m.swipes)||m.swipes.length<2||typeof m.swipes[page]!=='string'
         ||replyBody({mes:m.swipes[page]})!==body))return;
     const token=replyToken(m,n),owner=smartOwner(c),prefix=snapshot[STATE_INPUT]?.hash;
-    if(!prefix||selectedResult(c,n,prefix,owner,token))return;
+    if(!prefix||selectedResult(c,n,snapshot[STATE_INPUT].check,owner))return;
     const session=autoSession,epoch=smartControlEpoch,key=autoContextKey(c);
     // 同页请求还在返回途中时切走又切回，继续等它；不要在它失败的瞬间再次发出。
     if([activeAutoJob,...autoQueue].some(job=>job&&!job.reported&&job.session===session&&job.contextKey===key
-        &&job.token===token&&job.prefixHash===prefix&&job.controlEpoch===epoch))return;
+        &&job.token===token&&job.roundKey===smartRoundKey(c.chat,n+1)&&job.controlEpoch===epoch))return;
     // 一次保存常连发 EDITED 和 UPDATED；等事件处理完再核对，快速切页只认最终停留的正文。
     selectionTimer=setTimeout(()=>{
         selectionTimer=null;
         const now=context();
         if(sequence!==autoJobSeq||session!==autoSession||epoch!==smartControlEpoch||!now?.chatId||autoContextKey(now)!==key||!autoSettingsEnabled(now)
             ||now.chat.length!==n+1||!isAutoCharacterReply(now,n)||now.chat[n].extra?.bbs_omit
-            ||replyToken(now.chat[n],n)!==token||selectedResult(now,n,prefix,owner,token))return;
+            ||replyToken(now.chat[n],n)!==token||selectedResult(now,n,smartPrefixCheck(now),owner))return;
         enqueueAutoJob(now,{index:n,type,token});
         view?.refresh?.();
     },0);
@@ -856,7 +906,8 @@ async function runSmartRecognition(auto, job=null) {
     if(auto&&job)prepareJobPlayer(job,c);
     const length=job?job.length:c.chat.length;
     const messages=c.chat.slice(0,length);
-    const id=chatKey(c),persona=user_avatar,hash=job?job.prefixHash:prefixOf(messages),roles=job?job.prefixRoles:hashRolesOf(messages),index=length,opts=settings(c),controlEpoch=smartControlEpoch;
+    const id=chatKey(c),persona=user_avatar,hash=job?job.prefixHash:prefixOf(messages),index=length,opts=settings(c),controlEpoch=smartControlEpoch;
+    const roundKey=job?.roundKey??smartRoundKey(messages,length),dateControl=smartDateControlSignature(c);
     if(auto&&(!opts.enabled||opts.smartEnabled!==true||opts.smartAutoEnabled!==true))throw staleSmartError('智能识别设置已变化，识别结果未保存');
     if(auto&&job&&!autoJobReady(job,c))throw staleSmartError('聊天或设置已变化，识别结果未保存');
     let prepared=null;
@@ -865,8 +916,8 @@ async function runSmartRecognition(auto, job=null) {
         if(job)job.reported=true;
         const current=context();
         if(!current?.chatId||autoContextKey(current)!==statusKey||current.chatMetadata!==c.chatMetadata)return null;
-        const target=status.kind==='stale'?originalToken:replyToken(current.chat[length-1],length-1);
-        setSmartStatus(current,length-1,{...prepared,...status,target,prefix:job?.prefixHash??hash});
+        const target=status.kind==='stale'?originalToken:roundTarget(current.chat[length-1],length-1);
+        setSmartStatus(current,length-1,{...prepared,...status,roundKey,target,prefix:job?.prefixHash??hash});
         if(snapshot)attachSmartHistory(current,snapshot);
         else view?.refresh?.();
     };
@@ -903,12 +954,13 @@ async function runSmartRecognition(auto, job=null) {
         }
         // A memory refresh alone must not discard the request. Only reject its date when
         // the effective local date basis actually changed; events/weather/intimacy survive.
-        if(dateContext.memoryRevision!==memoryRevision||job?.foldChanged) {
+        if(job?.dateChanged||dateControl!==smartDateControlSignature(now))result.storyDate=null;
+        else if(dateContext.memoryRevision!==memoryRevision||job?.historyChanged||(!job&&hashMessages(now)!==hash)) {
             const currentDateContext=smartDateContext();
             if(currentDateContext.date!==dateContext.date||currentDateContext.reliable!==dateContext.reliable||currentDateContext.locked!==dateContext.locked)result.storyDate=null;
         }
         if(!auto||!job) {
-            if(chatKey(now)!==id||hashMessages(now)!==hash||hashRoles(now)!==roles)throw staleSmartError('聊天已变化，识别结果未保存');
+            if(chatKey(now)!==id||now.chat.length!==length||smartRoundKey(now.chat,length)!==roundKey||replyToken(now.chat[length-1],length-1)!==originalToken)throw staleSmartError('聊天已变化，识别结果未保存');
             const nowCharacter=now.characters?.[now.characterId],nowNames={user:now.name1||now.userName||'玩家',character:now.name2||nowCharacter?.name||'角色'};
             if(user_avatar!==persona||nowNames.user!==names.user||nowNames.character!==names.character)throw staleSmartError('玩家或角色已变化，识别结果未保存');
         }
@@ -921,15 +973,18 @@ async function runSmartRecognition(auto, job=null) {
         } catch { throw staleSmartError('智能识别连接已变化，识别结果未保存','connection'); }
         if(smartConnectionSnapshot(nowOpts,nowCustom,nowSaved)!==connection)throw staleSmartError('智能识别连接已变化，识别结果未保存','connection');
         const before=state();
-        const prefix=job?.prefixHash??hash;
-        const d=chatData(now),binding=resultBinding(smartOwner(now),replyToken(now.chat[index-1],index-1));
-        // 同文候选的前缀可能相同，不能覆盖另一页或另一人设已成功的结果。
-        d.smart??=[];d.smart=d.smart.filter(x=>x.prefix!==prefix||(x.binding&&x.binding!==binding));
-        d.smart.push({...result,index,prefix,binding});
+        const prefix=job?.prefixHash??hashMessages(now);
+        const d=chatData(now),owner=smartOwner(now),binding=resultBinding(owner,roundTarget(now.chat[index-1],index-1));
+        const datePrefix=result.storyDate&&!result.absoluteDate?datePrefixes(now.chat,[index]).get(index):null;
+        // 重识别只替换已核实的同一轮结果，包含同一页被还原的旧记录。
+        const check=before[STATE_INPUT].check,log=smartLog(d);
+        d.smart=(d.smart||[]).filter(x=>x.index!==index||!check(x,index)||
+            matchesBinding(x,log,owner,now.chat[index-1])===false);
+        d.smart.push({...result,index,prefix,binding,roundKey,...(datePrefix?{datePrefix}:{})});
         const {intimacy,localFallback}=auto&&job?resolveIntimacy(now,job,result):{intimacy:applySmartIntimacy(now,result,index)};
         const after=state();
         const rows=buildSmartStatusRows({result,before,after,settings:nowOpts,intimacy});
-        report({kind:'ok',intimacy,rows,...(localFallback?{localFallback:true}:{}),...(result.omitted?{omitted:result.omitted}:{})},after);
+        report({kind:'ok',intimacy,rows,...(result.partial?{partial:true}:{}),...(localFallback?{localFallback:true}:{}),...(result.omitted?{omitted:result.omitted}:{})},after);
         publishState(after);return result;
     } catch (error) {
         failed(error);
@@ -1101,11 +1156,20 @@ function state(previous=null) {
     const residenceFields=[character?.description,character?.personality,character?.data?.description,character?.data?.personality];
     const initialWeatherRegion=c.groupId==null&&characterIdentity(c)?cardResidenceRegion(residenceFields,names):'';
     const birthdayNames={user:names.user,character:c.groupId!=null?'':names.character};
-    const ownerKey=smartOwner(c),recent=smartLog(data);
+    const ownerKey=smartOwner(c),recent=smartLog(data),check=smartPrefixCheck(c,hashes);
+    let dates;
+    const dateKey=index=>(dates??=datePrefixes(c.chat,(data.smart||[]).map(x=>x.index))).get(index);
     const smart=(data.smart || []).filter(x=>{
-        if(!Number.isInteger(x.index)||x.index<0||x.index>c.chat.length||x.prefix!==hashes.get(x.index))return false;
+        if(!check(x,x.index))return false;
         const floor=x.index-1;
-        return matchesBinding(x,recent,ownerKey,replyToken(c.chat[floor],floor))!==false;
+        const bound=matchesBinding(x,recent,ownerKey,c.chat[floor]);
+        if(bound===true&&x.binding&&!x.roundKey&&!verifiedLegacy.has(x)){
+            verifiedLegacy.set(x,{prefix:x.prefix,binding:x.binding,roundKey:smartRoundKey(c.chat,x.index),datePrefix:x.storyDate?dateKey(x.index):null});
+        }
+        return bound!==false;
+    }).map(x=>{
+        const key=x.datePrefix||verifiedLegacy.get(x)?.datePrefix;
+        return key&&key!==dateKey(x.index)?{...x,storyDate:null}:x;
     });
     const smartDates=smart.filter(x=>validDate(x.storyDate)),lastDate=smartDates.at(-1),firstSmartDate=[...smartDates].sort((a,b)=>a.index-b.index)[0]||null;
     const validCal=cal && Number.isInteger(cal.index) && cal.index>=0 && cal.index<=c.chat.length && cal.prefix===hashes.get(cal.index) && validDate(cal.date) ? cal : null;
@@ -1361,7 +1425,7 @@ function state(previous=null) {
     model.requestCheck=requestCheckChat===chatKey(c) ? requestCheck : null;
     model.updateStatus=reloadGuard?.getStatus() ?? null;
     model.smartStatus=null;
-    Object.defineProperty(model,STATE_INPUT,{value:{chat:c.chat,metadata:c.chatMetadata,length:c.chat.length,scope:dateScope,hashes,hash,roles}});
+    Object.defineProperty(model,STATE_INPUT,{value:{chat:c.chat,metadata:c.chatMetadata,length:c.chat.length,scope:dateScope,hashes,hash,roles,check}});
     if(opts.smartEnabled===true)attachSmartHistory(c,model);
     return model;
 }

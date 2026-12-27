@@ -504,7 +504,11 @@ export function parseDate(text, base = null) {
     for(const part of parts) {if(anchoredNarrativeRelative(part,leadingAnchor))continue;const holiday=fixedHolidayClue(part),allowHoliday=!hasFullDate&&(!holiday||holidayKeys.has(`${holiday.month}-${holiday.day}`));state=advanceScene(state,part,allowHoliday);}
     return (crossDayEndState(text,initial) || state).date;
 }
-export function fingerprint(text) { let h=2166136261; for(const c of String(text)) { h^=c.charCodeAt(0); h=Math.imul(h,16777619); } return (h>>>0).toString(36); }
+function feedHash(h,text) {
+    for(const c of text)h=Math.imul(h^c.charCodeAt(0),16777619);
+    return h;
+}
+export function fingerprint(text) { return (feedHash(2166136261,String(text))>>>0).toString(36); }
 export function messagesHash(messages) { return fingerprint(JSON.stringify(messages.map(m=>[m.mes,m.is_system,m.send_date]))); }
 // 仍逐楼核对原始字段和前文。前文或本楼变化才重新序列化；切卡后不强留聊天对象。
 // 普通存档与识别期间的旧楼折叠检查使用不同的中间值，互不替换。
@@ -514,7 +518,7 @@ export function messagesHashPrefixes(messages, indices, foldBefore = 0) {
     const wanted=new Set(indices.filter(i=>Number.isInteger(i)&&i>=0&&i<=messages.length)), result=new Map();
     const steps=foldBefore>0?foldedSteps:prefixSteps;
     let h=2166136261;
-    const feed=text=>{for(const c of text){h^=c.charCodeAt(0);h=Math.imul(h,16777619);}};
+    const feed=text=>{h=feedHash(h,text);};
     const record=i=>{if(wanted.has(i)){const end=Math.imul(h^']'.charCodeAt(0),16777619);result.set(i,(end>>>0).toString(36));}};
     feed('[');record(0);
     for(let i=0;i<messages.length;i++){
@@ -532,6 +536,31 @@ export function messagesHashPrefixes(messages, indices, foldBefore = 0) {
         record(i+1);
     }
     return result;
+}
+
+// 老存档没有折叠无关标识。按当前连续折叠窗口回放本轮和下一轮边界，必须精确重现旧前缀。
+// 复用刚刚计算的原始前缀，只重新读窗口内的几楼；不改楼层、时间或存档。
+export function legacyFoldMatches(messages,index,prefix,foldEnd) {
+    if(foldEnd<=0||foldEnd>=messages.length||index<1||index>messages.length)return false;
+    const last=messages.length-(messages.at(-1)?.is_user?1:0);
+    const start=Math.max(0,index-(last-foldEnd));
+    const next=index+(messages[index]?.is_user?2:1);
+    for(const from of new Set([start,Math.max(0,next-(last-foldEnd))])){
+        if(from>=foldEnd||from>=index)continue;
+        const step=prefixSteps.get(messages[from]);
+        if(!step)continue;
+        for(const roleFlag of [undefined,false]){
+            let h=step.before;
+            for(let i=from;i<index;i++){
+                const m=messages[i];
+                const system=i<foldEnd?(m.is_user?false:roleFlag):m.is_system;
+                if(i!==from)h=feedHash(h,',');
+                h=feedHash(h,JSON.stringify([m.mes,system,m.send_date]));
+            }
+            if((feedHash(h,']')>>>0).toString(36)===prefix)return true;
+        }
+    }
+    return false;
 }
 const eventPatterns = [ ['first_meet','初见',/初次见面|第一次见面|初遇|first met|met for the first time/i], ['first_date','第一次约会',/第一次约会|首次约会|first date/i], ['relationship','开始交往',/开始交往|正式交往|确定关系|成为恋人|became a couple|started dating/i] ];
 // 同一楼中可有回忆、否定和当下事实。只排除对应句，不用整楼的一个词否决其他事件。
@@ -754,6 +783,19 @@ export function deriveTimeline(messages, calibration = null, anchorSource = 'man
 
 const SMART_DATE_BLOCKED=/(?:生日|纪念日|周年|出生|预产期|截止|到期|期限|回忆|回想|想起|曾经|当年|往事|计划|打算|将来|未来|预计|预期|梦里|梦中|梦境|梦见|梦到|做梦|示例|例如|假设|假如|如果)/i;
 const SMART_RELATIVE_DATE=/(?:今天|今日|当日|当天|次日|翌日|第二天|the next day|the following day|[\d一二两三四五六七八九十半]+\s*(?:天|日|周|星期|个月|月)(?:后|过去了|过去)|\b\d+\s+(?:days?|weeks?|months?)\s+(?:later|passed)\b)/i;
+// 模型能认出本地格式表之外的写法时，核对原句和年月日；只写月日时须有可靠年份。
+export function verifiedDateQuote(messages,candidate,quote,knownYear) {
+    if(!validDate(candidate)||typeof quote!=='string'||!quote.trim())return false;
+    const normalize=s=>s.normalize('NFKC').replace(/\s+/g,'');
+    const snippet=normalize(quote).replace(/[。！？!?；;]+$/,'');
+    const parts=snippet.match(/^(?:(\d{4})[年/.\-])?(\d{1,2})[月/.\-](\d{1,2})[日号]?$/);
+    if(!parts||(!parts[1]&&!knownYear)||dateOf(+(parts[1]||knownYear),+parts[2],+parts[3])!==candidate)return false;
+    return messages.some(m=>!m.is_system&&sceneDateText(m.mes).split(/[。！？!?；;\n]/).some(sentence=>{
+        if(SMART_DATE_BLOCKED.test(sentence)||ignored.test(sentence)||/不是|并非|假设|旧信|日记|档案|出生/.test(sentence))return false;
+        const line=normalize(sentence),at=line.indexOf(snippet);
+        return at!==-1&&!/[\d年/.\-]$/.test(line.slice(0,at))&&!/^\d/.test(line.slice(at+snippet.length));
+    }));
+}
 /** Compact local evidence from the already-authorized round; never returns source prose. */
 export function smartDateEvidence(messages) {
     const accepted=[];let kind='none',value=null;

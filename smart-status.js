@@ -1,4 +1,4 @@
-import {weatherWord} from './weather.js?v=0.1.43-beta.2';
+import {weatherWord} from './weather.js?v=0.1.43-beta.3';
 const record=value=>value&&typeof value==='object'&&!Array.isArray(value)?value:null;
 const text=value=>typeof value==='string'?value.trim().slice(0,80):'';
 const row=(key,status,value='')=>({key,value:typeof value==='string'?value.slice(0,48):'',status});
@@ -114,7 +114,7 @@ function observationRow(key,field,entries,before,after,enabled) {
 }
 function eventsRow(result,before,after,enabled) {
  if(!enabled)return row('events','disabled');
- const events=(Array.isArray(result?.events)?result.events:[]).slice(0,10).filter(record),ids=[...new Set(events.map(event=>typeof event.id==='string'?event.id:'').filter(Boolean))];
+ const events=(Array.isArray(result?.events)?result.events:[]).filter(record),ids=[...new Set(events.map(event=>typeof event.id==='string'?event.id:'').filter(Boolean))];
  const count=ids.length+events.filter(event=>typeof event.id!=='string'||!event.id).length;if(!count)return row('events','absent');
  const value=`${count}项`;if(ids.length!==count||!after.events)return row('events','received',value);
  if(!ids.every(id=>after.events.has(id)))return row('events','ignored',value);

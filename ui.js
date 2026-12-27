@@ -1,11 +1,11 @@
 // 潮汐月信 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.43-beta.2';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.43-beta.3';
 // 命名空间读取可选导出（如 DEFAULT_LACTATION_DESCRIPTION）：周期模块未提供时不影响加载
-import * as cycleModule from './cycle.js?v=0.1.43-beta.2';
+import * as cycleModule from './cycle.js?v=0.1.43-beta.3';
 // 命名空间导入：主线的 sceneWeatherPeople 只用于显示分组；缺失时按各人原地区分组。
 // hasSeparateOutdoorScenes(people) 判断这一批人是否确认异地；缺失时只按真实地区保守判断
-import * as weatherContext from './weather-context.js?v=0.1.43-beta.2';
-import { CUSTOM_PREFIX, smartLimits } from './smart.js?v=0.1.43-beta.2';
+import * as weatherContext from './weather-context.js?v=0.1.43-beta.3';
+import { CUSTOM_PREFIX, smartLimits } from './smart.js?v=0.1.43-beta.3';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -191,6 +191,11 @@ const MODULES = [
 ];
 // 更新日志：随插件内置，离线可看；新版本在最前，每版几句用户能懂的话
 export const CHANGELOG = [
+    ['0.1.43-beta.3', [
+        '新识别结果按本轮核对。自动折叠旧楼、改动无关前文或补上空状态栏，不再让后面的结果一起失效。能核实的旧结果会继续使用，不批量重发。',
+        '改进天气和日期识别。回复被截断时，能核实的完整内容仍可采用，并标明「部分返回」。',
+        '不再只取前 10 个有效事件。识别或编辑纪念日时，名称不再自动截短。',
+    ]],
     ['0.1.43-beta.2', [
         '智能识别会核对天气的原文依据。没有新天气时沿用当天记录，减少把人名、物品当作晴雨的情况。',
         '修复否定的日期、约会或交往被记下的问题，改进生日识别。区分第三人称叙述和其他人物的事件。',
@@ -1793,7 +1798,7 @@ export function mountUI(api) {
         // 直接编辑 ui.editing，外部刷新重建面板时保留已输入内容；日期用紧凑年月日，类型用内嵌选择
         const p = draft.ymd ??= ymdParts(draft.date, defaultStoryYear(state));
         return el('div', { class: 'rc-card rc-edit' },
-            field('名称', el('input', { class: 'rc-input', type: 'text', maxlength: '40', value: draft.title || '', placeholder: '纪念日名称', oninput: e => { draft.title = e.target.value; } })),
+            field('名称', el('input', { class: 'rc-input', type: 'text', value: draft.title || '', placeholder: '纪念日名称', oninput: e => { draft.title = e.target.value; } })),
             el('div', { class: 'rc-field' }, el('span', { class: 'rc-field-label', text: '日期' }),
                 ymdInputs(p, () => { draft.date = ymdDate(p) || (ymdEmpty(p) ? '' : '?'); }, '纪念日日期')),
             optRow('类型', TYPE_LABELS[draft.type] ? draft.type : 'anniversary', TYPE_LABELS, v => { draft.type = v; refresh(); }),
@@ -1803,7 +1808,7 @@ export function mountUI(api) {
                     const title = String(draft.title || '').trim();
                     if (!title || toDays(draft.date) == null) { ui.msg = '请填写名称和有效日期'; refresh(); return; }
                     act(async () => {
-                        await api.saveEvent({ id: draft.id || newId(), title: title.slice(0, 40), date: draft.date, type: TYPE_LABELS[draft.type] ? draft.type : 'other', source: 'manual' });
+                        await api.saveEvent({ id: draft.id || newId(), title, date: draft.date, type: TYPE_LABELS[draft.type] ? draft.type : 'other', source: 'manual' });
                         ui.editing = null;
                     }, '已保存');
                 }, 'rc-primary')));
@@ -4361,7 +4366,7 @@ export function mountUI(api) {
             for (let p = many ? latest.position : 0, n = 0; p >= 0 && n < 10; p--, n++) {
                 const st = !many || p === latest.position ? latest : api.smartStatusAt(p, state);
                 if (!st) continue;
-                const t = st.kind === 'ok' ? '成功' : st.kind === 'failed' ? `失败(${smartErrorText(st.reason)})`
+                const t = st.kind === 'ok' ? (st.partial ? '部分返回' : '成功') : st.kind === 'failed' ? `失败(${smartErrorText(st.reason)})`
                     : st.kind === 'pending' ? '识别中'
                         : `未写入(${Object.hasOwn(STALE_LABELS, st.reason) ? STALE_LABELS[st.reason] : STALE_LABELS.changed})`;
                 rounds.push(t + (st.kind !== 'pending' && st.truncated === true ? '·截取' : ''));
@@ -4447,7 +4452,7 @@ export function mountUI(api) {
     // 按需翻看当前聊天各轮摘要，测试连接不写入。
     const STALE_LABELS = {
         reply: '原回复已变化（旧记录未区分原因）', edited: '原回复正文已改写', deleted: '原回复已删除', swipe: '原回复已换页',
-        hidden: '原回复已隐藏', meta: '原回复的楼层标识已变化', prefix: '本轮或前面的剧情已变化', date: '日期设置或开场时间已变化',
+        hidden: '原回复已隐藏', meta: '原回复的楼层标识已变化', prefix: '本轮或旧记录的依据已变化', date: '日期设置或开场时间已变化',
         chat: '已切换聊天、角色或人设', connection: '连接或模型已变化', settings: '识别设置已变化', changed: '聊天或识别设置已变化',
         unmatched: '当前回复没有可确认的识别结果',
     };
@@ -4456,13 +4461,14 @@ export function mountUI(api) {
     const SMART_ROW_STATUS = { updated: '已更新', same: '无变化', absent: '未给出', locked: '手动锁定', disabled: '未启用', received: '已识别' };
     function smartRoundBrief(st) {
         if (!st) return '暂无结果';
-        if (st.kind === 'ok') return '识别成功';
+        if (st.kind === 'ok') return st.partial ? '部分返回' : '识别成功';
         if (st?.kind === 'failed') return '识别失败';
         if (st?.kind === 'pending') return '识别中';
         return '当前回复未识别';
     }
     function smartStatusDetail(st) {
         if (st?.kind === 'failed') return `识别失败：${smartErrorText(st.reason)}`;
+        if (st?.kind === 'ok' && st.partial) return '回复被截断，仅采用已完整返回并能核对的内容。';
         if (st?.kind === 'stale') {
             const reason = Object.hasOwn(STALE_LABELS, st.reason) ? STALE_LABELS[st.reason] : STALE_LABELS.changed;
             return `${reason}，这次结果未写入。`;
