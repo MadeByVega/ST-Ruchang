@@ -1,11 +1,11 @@
 // 潮汐月信 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.43-beta.3';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.43-beta.4';
 // 命名空间读取可选导出（如 DEFAULT_LACTATION_DESCRIPTION）：周期模块未提供时不影响加载
-import * as cycleModule from './cycle.js?v=0.1.43-beta.3';
+import * as cycleModule from './cycle.js?v=0.1.43-beta.4';
 // 命名空间导入：主线的 sceneWeatherPeople 只用于显示分组；缺失时按各人原地区分组。
 // hasSeparateOutdoorScenes(people) 判断这一批人是否确认异地；缺失时只按真实地区保守判断
-import * as weatherContext from './weather-context.js?v=0.1.43-beta.3';
-import { CUSTOM_PREFIX, smartLimits } from './smart.js?v=0.1.43-beta.3';
+import * as weatherContext from './weather-context.js?v=0.1.43-beta.4';
+import { CUSTOM_PREFIX, smartLimits } from './smart.js?v=0.1.43-beta.4';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -191,6 +191,10 @@ const MODULES = [
 ];
 // 更新日志：随插件内置，离线可看；新版本在最前，每版几句用户能懂的话
 export const CHANGELOG = [
+    ['0.1.43-beta.4', [
+        '优先从 NOW 状态栏读取日期、天气和温度。支持「雨后」和带场所说明的室内温度，已读到的值不再由智能识别覆盖。',
+        '智能识别只补缺项，并按开关判断纪念日和亲密事件。最近识别会标注「状态栏」，全部由本地读取时不发请求。',
+    ]],
     ['0.1.43-beta.3', [
         '新识别结果按本轮核对。自动折叠旧楼、改动无关前文或补上空状态栏，不再让后面的结果一起失效。能核实的旧结果会继续使用，不批量重发。',
         '改进天气和日期识别。回复被截断时，能核实的完整内容仍可采用，并标明「部分返回」。',
@@ -315,7 +319,7 @@ const CLIMATE_LABELS = { auto: '自动', temperate: '温和', hot: '炎热', col
 const CLIMATE_WEATHER = { clear: '晴', cloudy: '多云', overcast: '阴', rain: '雨', snow: '雪', storm: '雷雨', fog: '雾' };
 // 月历小图标：单色文字符号（\uFE0E 取文字样式），颜色跟随主题。
 // 类别写在 data-wx 上，样式表用不依赖字体的单色遮罩图形画出；浏览器不支持遮罩时仍显示文字符号
-const WX_ICONS = [[/^雨停$/, '☁', 'cloud'], [/雷|storm|thunder/i, '⚡', 'storm'], [/雪|snow|sleet/i, '❄', 'snow'], [/雨|rain|shower/i, '☂', 'rain'], [/雾|霾|沙|fog|haze/i, '≋', 'fog'], [/晴|sun|clear/i, '☀', 'clear'], [/云|阴|cloud|overcast/i, '☁', 'cloud']];
+const WX_ICONS = [[/^雨(?:停|后)$/, '☁', 'cloud'], [/雷|storm|thunder/i, '⚡', 'storm'], [/雪|snow|sleet/i, '❄', 'snow'], [/雨|rain|shower/i, '☂', 'rain'], [/雾|霾|沙|fog|haze/i, '≋', 'fog'], [/晴|sun|clear/i, '☀', 'clear'], [/云|阴|cloud|overcast/i, '☁', 'cloud']];
 const wxHit = text => {
     const s = typeof text === 'string' ? text.trim() : '';
     return s ? WX_ICONS.find(([re]) => re.test(s)) || [null, '•', 'other'] : null;
@@ -4366,7 +4370,7 @@ export function mountUI(api) {
             for (let p = many ? latest.position : 0, n = 0; p >= 0 && n < 10; p--, n++) {
                 const st = !many || p === latest.position ? latest : api.smartStatusAt(p, state);
                 if (!st) continue;
-                const t = st.kind === 'ok' ? (st.partial ? '部分返回' : '成功') : st.kind === 'failed' ? `失败(${smartErrorText(st.reason)})`
+                const t = st.kind === 'ok' ? (st.localOnly ? '本地读取' : st.partial ? '部分返回' : '成功') : st.kind === 'failed' ? `失败(${smartErrorText(st.reason)})`
                     : st.kind === 'pending' ? '识别中'
                         : `未写入(${Object.hasOwn(STALE_LABELS, st.reason) ? STALE_LABELS[st.reason] : STALE_LABELS.changed})`;
                 rounds.push(t + (st.kind !== 'pending' && st.truncated === true ? '·截取' : ''));
@@ -4458,16 +4462,17 @@ export function mountUI(api) {
     };
     const INTIMACY_STATUS = { 'not-asked': '未询问（记录亲密已关）', missing: '没给出', invalid: '读不懂', dream: '特殊场景，未计入', 'no-date': '无日期，未记', 'not-own': '不是当前两人，未记', exists: '已有记录', recorded: '已记录' };
     const SMART_ROW_LABELS = { date: '日期', region: '地区', weather: '天气', outdoor: '室外温度', indoor: '室内温度', events: '纪念日', protection: '措施' };
-    const SMART_ROW_STATUS = { updated: '已更新', same: '无变化', absent: '未给出', locked: '手动锁定', disabled: '未启用', received: '已识别' };
+    const SMART_ROW_STATUS = { local: '状态栏', updated: '已更新', same: '无变化', absent: '未给出', locked: '手动锁定', disabled: '未启用', received: '已识别' };
     function smartRoundBrief(st) {
         if (!st) return '暂无结果';
-        if (st.kind === 'ok') return st.partial ? '部分返回' : '识别成功';
+        if (st.kind === 'ok') return st.localOnly ? '本地读取' : st.partial ? '部分返回' : '识别成功';
         if (st?.kind === 'failed') return '识别失败';
         if (st?.kind === 'pending') return '识别中';
         return '当前回复未识别';
     }
     function smartStatusDetail(st) {
         if (st?.kind === 'failed') return `识别失败：${smartErrorText(st.reason)}`;
+        if (st?.kind === 'ok' && st.localOnly) return '已从状态栏读取，未请求接口。';
         if (st?.kind === 'ok' && st.partial) return '回复被截断，仅采用已完整返回并能核对的内容。';
         if (st?.kind === 'stale') {
             const reason = Object.hasOwn(STALE_LABELS, st.reason) ? STALE_LABELS[st.reason] : STALE_LABELS.changed;

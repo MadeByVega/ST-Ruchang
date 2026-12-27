@@ -4,21 +4,21 @@ import * as stScript from '/script.js';
 import * as stGroup from '/scripts/group-chats.js';
 import * as stExtensions from '/scripts/extensions.js';
 import * as stOpenAI from '/scripts/openai.js';
-import * as uiModule from './ui.js?v=0.1.43-beta.3';
-import { getCycleInfo, projectAutomaticCycleDate, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind, intimacyEvent, intimacyOf, intimacyBelongs, smartIntimacyBelongs, cardBirthday } from './cycle.js?v=0.1.43-beta.3';
-import { addDays, deriveTimeline, deriveTimelineWithMessageDates, openingTimeConstraint, fingerprint, messagesHashPrefixes, legacyFoldMatches, validDate } from './timeline.js?v=0.1.43-beta.3';
-import { defaults, settings as storedSettings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.43-beta.3';
-import * as smartModule from './smart.js?v=0.1.43-beta.3';
-import { createCustomConnections } from './custom-connections.js?v=0.1.43-beta.3';
-import { currentPregnancySnapshot, currentPregnancyIdentity, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, judgeIntimacy, tryManualPregnancy, pregnancyDetails, pregnancyOpportunityOwner, pregnancyLossPlan, lossDismissed, dismissLoss, lossAnnounced, announceLoss, messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './pregnancy.js?v=0.1.43-beta.3';
-import { getDatePromptView } from './date-prompt.js?v=0.1.43-beta.3';
-import { createUpdateReloadGuard } from './update-reload.js?v=0.1.43-beta.3';
-import { expectedLines, checkAssembled } from './request-check.js?v=0.1.43-beta.3';
-import { createUpdateChecker } from './update-check.js?v=0.1.43-beta.3';
-import { listModels, getSavedProfile } from './models.js?v=0.1.43-beta.3';
-import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId, cardResidenceRegion } from './weather-context.js?v=0.1.43-beta.3';
-import { readMemoryScene } from './memory-source.js?v=0.1.43-beta.3';
-import { cycleSchemeSnapshot, applyCycleSchemeSnapshot, schemeModeOf, firstStartDayOf, firstStartDate } from './cycle-schemes.js?v=0.1.43-beta.3';
+import * as uiModule from './ui.js?v=0.1.43-beta.4';
+import { getCycleInfo, projectAutomaticCycleDate, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind, intimacyEvent, intimacyOf, intimacyBelongs, smartIntimacyBelongs, cardBirthday } from './cycle.js?v=0.1.43-beta.4';
+import { addDays, deriveTimeline, deriveTimelineWithMessageDates, openingTimeConstraint, fingerprint, messagesHashPrefixes, legacyFoldMatches, validDate } from './timeline.js?v=0.1.43-beta.4';
+import { defaults, settings as storedSettings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.43-beta.4';
+import * as smartModule from './smart.js?v=0.1.43-beta.4';
+import { createCustomConnections } from './custom-connections.js?v=0.1.43-beta.4';
+import { currentPregnancySnapshot, currentPregnancyIdentity, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, judgeIntimacy, tryManualPregnancy, pregnancyDetails, pregnancyOpportunityOwner, pregnancyLossPlan, lossDismissed, dismissLoss, lossAnnounced, announceLoss, messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './pregnancy.js?v=0.1.43-beta.4';
+import { getDatePromptView } from './date-prompt.js?v=0.1.43-beta.4';
+import { createUpdateReloadGuard } from './update-reload.js?v=0.1.43-beta.4';
+import { expectedLines, checkAssembled } from './request-check.js?v=0.1.43-beta.4';
+import { createUpdateChecker } from './update-check.js?v=0.1.43-beta.4';
+import { listModels, getSavedProfile } from './models.js?v=0.1.43-beta.4';
+import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId, cardResidenceRegion } from './weather-context.js?v=0.1.43-beta.4';
+import { readMemoryScene } from './memory-source.js?v=0.1.43-beta.4';
+import { cycleSchemeSnapshot, applyCycleSchemeSnapshot, schemeModeOf, firstStartDayOf, firstStartDate } from './cycle-schemes.js?v=0.1.43-beta.4';
 
 const {recognize,testSmartConnection,buildSmartStatusRows,smartFailureKind,CUSTOM_PREFIX}=smartModule;
 const context = () => SillyTavern.getContext();
@@ -581,7 +581,7 @@ function smartHistory(c,check=smartPrefixCheck(c)){
     if(!byFloor.has(last)&&last>=0&&data?.smart?.some(x=>x?.binding&&x.index===last+1)){
         const target=replyToken(c.chat[last],last);
         const result=selectedResult(c,last,check,owner);
-        if(result)add(last,{kind:'ok',floor:last,target,partial:result.partial});
+        if(result)add(last,{kind:'ok',floor:last,target,partial:result.partial,localOnly:result.localOnly});
     }
     for(const job of [activeAutoJob,...autoQueue]){
         if(!job||job.reported||job.session!==autoSession||job.contextKey!==autoContextKey(c))continue;
@@ -605,7 +605,7 @@ function smartHistory(c,check=smartPrefixCheck(c)){
         if(!row){
             const legacy=group.filter(x=>!x.target&&x.kind==='ok');
             const result=saved();
-            if(result)row=legacy.length&&group.length===1?legacy[0]:{floor,kind:'ok',...(result.partial?{partial:true}:{})};
+            if(result)row=legacy.length&&group.length===1?legacy[0]:{floor,kind:'ok',...(result.partial?{partial:true}:{}),...(result.localOnly?{localOnly:true}:{})};
             else if(!latest.target&&latest.kind==='failed'&&!(m.swipes?.length>1))row=latest;
             else if(latest.kind==='stale')row=latest.target&&latest.target!==target?{floor,kind:'stale',reason:latest.reason}:latest;
             else row={floor,kind:'stale',reason:group.some(x=>samePage(x)&&!check(x,floor+1))?'prefix':'unmatched'};
@@ -984,7 +984,7 @@ async function runSmartRecognition(auto, job=null) {
         const {intimacy,localFallback}=auto&&job?resolveIntimacy(now,job,result):{intimacy:applySmartIntimacy(now,result,index)};
         const after=state();
         const rows=buildSmartStatusRows({result,before,after,settings:nowOpts,intimacy});
-        report({kind:'ok',intimacy,rows,...(result.partial?{partial:true}:{}),...(localFallback?{localFallback:true}:{}),...(result.omitted?{omitted:result.omitted}:{})},after);
+        report({kind:'ok',intimacy,rows,...(result.localOnly?{localOnly:true}:{}),...(result.partial?{partial:true}:{}),...(localFallback?{localFallback:true}:{}),...(result.omitted?{omitted:result.omitted}:{})},after);
         publishState(after);return result;
     } catch (error) {
         failed(error);

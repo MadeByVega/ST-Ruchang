@@ -2202,12 +2202,12 @@ test('current profile: weather merges people at the same place with the same wea
     t2.ui.destroy();
 });
 
-test('ui.js imports cycle.js, smart.js and weather-context.js with the 0.1.43-beta.3 cache key', async () => {
+test('ui.js imports cycle.js, smart.js and weather-context.js with the 0.1.43-beta.4 cache key', async () => {
     const { readFile } = await import('node:fs/promises');
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
-    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.43-beta\.3'/);
-    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.43-beta\.3'/);
-    assert.match(src, /from '\.\/smart\.js\?v=0\.1\.43-beta\.3'/);
+    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.43-beta\.4'/);
+    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.43-beta\.4'/);
+    assert.match(src, /from '\.\/smart\.js\?v=0\.1\.43-beta\.4'/);
     assert.doesNotMatch(src, /\?v=0\.1\.(?:[6-9]|1[0123456])'/);
 });
 
@@ -7133,6 +7133,7 @@ function calSetup(months, { story = '2025-06-15', today, settings = {}, mut } = 
 async function checkCells(t, dates) {
     const { weatherKind, weatherIcon } = await import('../ui.js');
     assert.equal(weatherKind('雨停'),'cloud');assert.notEqual(weatherIcon('雨停'),weatherIcon('雨'));
+    assert.equal(weatherKind('雨后'),'cloud');assert.notEqual(weatherIcon('雨后'),weatherIcon('雨'));
     const out = {};
     for (const d of dates) {
         const cell = cellOf(t.doc, d);
@@ -7712,7 +7713,7 @@ test('0.1.27 an opening without a written day reads like the story: no 推算 or
 
 test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newest first, plain words only', async () => {
     const { CHANGELOG } = await import('../ui.js');
-    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.43-beta.3', '0.1.43-beta.2', '0.1.43-beta.1', '0.1.42', '0.1.41', '0.1.40', '0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
+    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.43-beta.4', '0.1.43-beta.3', '0.1.43-beta.2', '0.1.43-beta.1', '0.1.42', '0.1.41', '0.1.40', '0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
     const all = CHANGELOG.flatMap(x => x[1]).join('');
     // 不含私人信息或技术细节：路径、邮箱、网址、账号句柄、模型名
     assert.doesNotMatch(all, /[A-Za-z]:[\\/]|\/(?:home|Users)\/|@[\w-]+\.\w|https?:\/\/|\bwww\.|@\w{2,}|模型|Claude|GPT|聊天记录/);
@@ -7733,7 +7734,9 @@ test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newe
     assert.equal(ov.findAll(n => hasCls(n, 'rc-title'))[0].textContent, '潮汐月信', 'plugin title has no version');
     fold.open = true; fold.dispatch('toggle');
     ov = overlays(t.doc)[0];
-    const [roundLog, semanticsLog, weatherLog, latest, release, ...logs] = ov.findAll(n => hasCls(n, 'rc-log'));
+    const [localLog, roundLog, semanticsLog, weatherLog, latest, release, ...logs] = ov.findAll(n => hasCls(n, 'rc-log'));
+    assert.equal(localLog.attributes['data-version'], '0.1.43-beta.4');
+    for (const change of ['NOW 状态栏', '雨后', '室内温度', '只补缺项', '本地读取时不发请求']) assert.ok(localLog.textContent.includes(change), change);
     assert.equal(roundLog.attributes['data-version'], '0.1.43-beta.3');
     for (const change of ['本轮核对', '折叠旧楼', '空状态栏', '不批量重发', '部分返回', '名称不再自动截短']) assert.ok(roundLog.textContent.includes(change), change);
     assert.equal(semanticsLog.attributes['data-version'], '0.1.43-beta.2');
@@ -7745,7 +7748,7 @@ test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newe
         assert.ok(latest.textContent.includes(change), change);
     }
     assert.equal(release.attributes['data-version'], '0.1.41');
-    assert.deepEqual(logs.map(n => n.attributes['data-version']), CHANGELOG.slice(5).map(([version]) => version));
+    assert.deepEqual(logs.map(n => n.attributes['data-version']), CHANGELOG.slice(6).map(([version]) => version));
     assert.equal(logs[0].attributes['data-version'], '0.1.40');
     assert.doesNotMatch(fold.textContent, /0\.1\.4[12]-beta/);
     for (const change of ['生日', '不规律', '明天下雨，后天放晴', '亲密记录', '受孕日', '可能计费', '最近 10 轮', '诊断摘要', '共同叙事提示']) {
@@ -8748,6 +8751,10 @@ test('最近识别区分过期原因、明确否定、真实接手和正文截�
     api.raw.smartStatus = {kind:'ok',partial:true,rows:[{key:'weather',status:'updated',value:'晴'}]}; ui.refresh();
     assert.match(recent().textContent,/回复被截断.*天气已更新晴/);
     recent().open=false;recent().dispatch('toggle');assert.match(recent().textContent,/部分返回/);
+    api.raw.smartStatus={kind:'ok',localOnly:true,rows:[{key:'weather',status:'local',value:'雨后'},{key:'indoor',status:'local',value:'24°'}]};ui.refresh();
+    assert.match(recent().textContent,/本地读取/);recent().open=true;recent().dispatch('toggle');
+    assert.match(recent().textContent,/未请求接口.*天气状态栏雨后.*室内温度状态栏24°/);
+    assert.doesNotMatch(recent().textContent,/识别成功|未给出/);
     ui.destroy();
 });
 

@@ -1,6 +1,7 @@
-import { validDate, fingerprint, smartDateEvidence, verifiedDateQuote, hasBirthdayEvidence, contradictedEvent } from './timeline.js?v=0.1.43-beta.3';
-import { smartWeatherFact, withoutIncidentalSky } from './weather.js?v=0.1.43-beta.3';
-export { buildSmartStatusRows } from './smart-status.js?v=0.1.43-beta.3';
+import { validDate, fingerprint, smartDateEvidence, verifiedDateQuote, hasBirthdayEvidence, contradictedEvent } from './timeline.js?v=0.1.43-beta.4';
+import { smartWeatherFact, withoutIncidentalSky } from './weather.js?v=0.1.43-beta.4';
+import { fixedSceneFields } from './weather-context.js?v=0.1.43-beta.4';
+export { buildSmartStatusRows } from './smart-status.js?v=0.1.43-beta.4';
 export const CUSTOM_PREFIX = 'ruchang-custom:';
 const OFFICIAL_FLASH_MODELS=new Set(['deepseek-flash']);
 const OVERRIDE_CHAT_SOURCES=new Set(['openai','openrouter','custom','mistralai','groq','deepseek','xai','chutes','electronhub','nanogpt','aimlapi','moonshot','claude','makersuite']);
@@ -596,10 +597,12 @@ export async function recognize(context, settings, messages, customConnection = 
     // 没收到过角色回复时保留手动识别本条玩家输入；有末条回复但只剩草稿时不回退。
     const playerOnly=!round.hasRoleReply&&round.current[0]?.is_user;
     const intimacyTarget=round.latestReply?'最后一条角色回复':playerOnly?'当前玩家输入（不是角色回复）':'';
-    const noReplyInstruction=round.latestReply?'':' 当前一轮最后没有可用的角色回复，events 必须为空；不要把玩家输入或同轮较早的回复当成最后一条角色回复。';
+    const eventsOn=settings.calendarEnabled!==false&&settings.anniversaries?.enabled!==false;
+    const noReplyInstruction=round.latestReply||!eventsOn?'':' 当前一轮最后没有可用的角色回复，events 必须为空；不要把玩家输入或同轮较早的回复当成最后一条角色回复。';
     const askIntimacy=intimacyOn&&!!intimacyTarget;
     const intimacyInstruction=askIntimacy?`只判断${intimacyTarget}的 "intimacy"。当前玩家与角色在梦内明确发生性关系填 happened=true,dream=true；幻境、全息虚拟世界、意识空间或精神连接中明确发生也同样填。醒来或退出不抹掉场内已发生的事。现实明确发生填 happened=true,dream=false；同条也有现实中双方的新事件时优先填现实。普通剧本、副本或异世界不自动算特殊场景。第三人称的“他们、两人”指当前双方时照常判断。回忆、对白、计划、假设、示例、其他人物的事件、仅暗示或体液痕迹不算；旧事、仅谈论、只看设备或仅醒来回归也不算。protection 只按该次场景（梦内按梦内）判断：全程戴套、射在套内且套未破，填 yes；明确没有使用措施或套破损，填 no；避孕用品在场、买了或拿了不等于用了，未写明是否使用或未发生，填 unknown。是否计入由插件判。`:'';
-    const dateInstruction='主时间线：storyDate 只填明确的 YYYY-MM-DD，否则 null。dateEvidence.kind 选 exact/month_day/season/relative/none，value 摘录本轮原文中的日期或时间线索，无则 null。旧信、日记内的日期及“次日”等进展，以及生日、回忆、计划、梦境、示例和年龄学段，都不能作为今天或相对推进的证据。无当前时间证据时填 dateEvidence.kind=none；不得猜年份或把相对推进重复计算。\nevents 只写最后一条角色回复中新发生且明确写出的事件，否定、回忆、计划不算。每项填 title、date(YYYY-MM-DD)、type(first_meet/first_date/relationship/birthday/anniversary/other)，生日标题写“姓名的生日”。普通动作不作纪念日，无则 []。';
+    const dateInstruction='主时间线：storyDate 只填明确的 YYYY-MM-DD，否则 null。dateEvidence.kind 选 exact/month_day/season/relative/none，value 摘录本轮原文中的日期或时间线索，无则 null。旧信、日记内的日期及“次日”等进展，以及生日、回忆、计划、梦境、示例和年龄学段，都不能作为今天或相对推进的证据。无当前时间证据时填 dateEvidence.kind=none；不得猜年份或把相对推进重复计算。';
+    const eventInstruction='events 只写最后一条角色回复中新发生且明确写出的事件，否定、回忆、计划不算。每项填 title、date(YYYY-MM-DD)、type(first_meet/first_date/relationship/birthday/anniversary/other)，生日标题写“姓名的生日”。普通动作不作纪念日，无则 []。';
     const checkPlayer=intimacyOn&&weatherScope?.playerTurn===true&&round.current[0]?.is_user===true&&!!round.latestReply;
     const playerInstruction=checkPlayer?' 本轮以独立一行 --- 分隔。第一段是刚发送的玩家输入，另用 playerIntimacy 按相同三字段判其明确写出的当下事件。最后一段角色回复仍用 intimacy。若只是复述同一次，只算最先写出的一段，另一段填未发生。':'';
     const win=limitSmartRound(round,limits);
@@ -613,25 +616,46 @@ export async function recognize(context, settings, messages, customConnection = 
     if (!inputChars) throw new Error('没有可识别的聊天内容');
     const scopedNames=Array.isArray(weatherScope?.names)?weatherScope.names.filter(x=>typeof x==='string'&&x.trim()).slice(0,12):[];
     const weatherOn=settings.weatherEnabled!==false&&settings.weatherAuto!==false;
-    const weatherInstruction=weatherOn?'weatherRegions 只取玩家当前场景的一条天候。明确状态栏优先，地区不含人物和建筑，未写地名填空串；只取玩家这边的室温，温度填摄氏数值。忽略异地、电话、回忆、梦、计划和预报。weather 填客观气象词，weatherEvidence 摘录原文依据，如万里无云→晴、细雨蒙蒙→细雨。时段、光照、氛围、人名、物品不算天气。只有暮色等描写时两项均填 null，仍保留地区和温度。':'';
+    const fixed=fixedSceneFields(round.latestReply?.mes);
+    const askDate=!fixed?.date;
+    const missing={};
+    if(weatherOn){
+        if(!fixed?.region&&(!fixed||settings.weatherRegion!==false))missing.region='';
+        if(!fixed?.weather)Object.assign(missing,{weather:null,weatherEvidence:null});
+        if(fixed?.temperature==null)missing.temperature=null;
+        if(fixed?.indoorTemperature==null)missing.indoorTemperature=null;
+    }
+    const askWeather=Object.keys(missing).length>0;
+    const weatherInstruction=askWeather?[
+        'weatherRegions 只取玩家当前场景的一条天候，只补模板中的字段。忽略异地、电话、回忆、梦、计划和预报。',
+        'region' in missing?'地区不含人物和建筑，未写地名填空串。':'',
+        'weather' in missing?'weather 填客观气象词，weatherEvidence 摘录原文依据，如万里无云→晴、细雨蒙蒙→细雨。时段、光照、氛围、人名、物品不算天气。没有天气事实时两项均填 null。':'',
+        'temperature' in missing?'temperature 填当前室外摄氏数值，不明填 null。':'',
+        'indoorTemperature' in missing?'indoorTemperature 只填玩家这边室内摄氏数值，不明填 null。':''
+    ].join(''):'';
     const includePlayer=checkPlayer&&recent[0]===round.current[0];
-    const shape={storyDate:null,dateEvidence:{kind:'none',value:null},events:[]};
-    if(weatherOn)shape.weatherRegions=[{region:'',weather:null,weatherEvidence:null,temperature:null,indoorTemperature:null}];
+    const shape={};
+    if(askDate)Object.assign(shape,{storyDate:null,dateEvidence:{kind:'none',value:null}});
+    if(eventsOn)shape.events=[];
+    if(askWeather)shape.weatherRegions=[missing];
     if(askIntimacy)shape.intimacy={happened:false,protection:'unknown',dream:false};
     if(includePlayer)shape.playerIntimacy=shape.intimacy;
-    const prompt=[dateInstruction,openingInstruction,weatherInstruction,intimacyInstruction,noReplyInstruction,includePlayer?playerInstruction:'',
+    const prompt=[askDate?dateInstruction:'',askDate?openingInstruction:'',eventsOn?eventInstruction:'',weatherInstruction,intimacyInstruction,noReplyInstruction,includePlayer?playerInstruction:'',
         `只返回一个JSON对象，逐项填写，保留全部键，不加解释：${JSON.stringify(shape)}`,'剧情：\n'+excerpt].filter(Boolean).join('\n');
-    weatherScope?.onExcerpt?.({inputChars,truncated:win.truncated});
+    const localOnly=!Object.keys(shape).length;
+    if(!localOnly)weatherScope?.onExcerpt?.({inputChars,truncated:win.truncated});
     pending=true;
     try {
-        const result=await sendSmartPrompt(context,settings,prompt,customConnection,openai,saved,limits);
         const checks={proofs:new Map()};
-        const parsed=parseSmartResult(result,checks);
+        const parsed=localOnly?{localOnly:true,storyDate:null,events:[],weatherRegions:[],weatherPeople:[]}
+            :parseSmartResult(await sendSmartPrompt(context,settings,prompt,customConnection,openai,saved,limits),checks);
+        // 本地状态栏只用于本轮结果说明，不另存一套天气，也不把它当作模型的日期锚点。
+        if(fixed)Object.defineProperty(parsed,'fixedScene',{value:fixed,enumerable:false});
         if(!includePlayer)delete parsed.playerIntimacy;
-        parsed.storyDate=validatedStoryDate(parsed.storyDate,recent,weatherScope?.dateContext||{},useOpening?opening:null,parsed.dateEvidence,currentEvidence);
+        parsed.storyDate=askDate?validatedStoryDate(parsed.storyDate,recent,weatherScope?.dateContext||{},useOpening?opening:null,parsed.dateEvidence,currentEvidence):null;
         if(parsed.storyDate&&(currentEvidence.kind==='exact'||verifiedDateQuote(recent,parsed.storyDate,parsed.dateEvidence.value,null)))parsed.absoluteDate=true;
         // The model may summarize event titles, but needs a latest reply; birthdays still need local owner/date evidence.
-        parsed.events=hasLatestReply?parsed.events.filter(event=>event.type==='birthday'
+        parsed.events=eventsOn&&hasLatestReply?parsed.events.filter(event=>event.type==='birthday'
             ?hasBirthdayEvidence(recent,event,weatherScope?.identity || {})
             :!contradictedEvent(recent.at(-1).mes,event.type)):[];
         // 同一次生日已经确认，单独报出的切蛋糕、吹蜡烛等环节不再生成第二条纪念日。
@@ -639,12 +663,21 @@ export async function recognize(context, settings, messages, customConnection = 
         if(birthdays.length)parsed.events=parsed.events.filter(e=>e.type!=='other'
             ||!birthdays.some(b=>b.date===e.date)
             ||!/^(?:两人|二人|他们|她们|双方)?(?:一起|共同)?(?:切(?:开|了)?(?:生日)?蛋糕|吹(?:灭|了)?(?:生日)?蜡烛|唱(?:了)?生日歌)[。！!]?$/u.test(e.title.trim()));
-        if(!weatherOn) {parsed.weatherRegions=[];parsed.weatherPeople=[];}
+        if(fixed)parsed.weatherPeople=[];
+        if(!askWeather) {parsed.weatherRegions=[];parsed.weatherPeople=[];}
         else if(parsed.weatherRegions){
+            if(fixed){
+                for(const r of parsed.weatherRegions){
+                    if(!('region' in missing))r.region='';
+                    if(!('weather' in missing))r.weather=null;
+                    if(!('temperature' in missing))r.temperature=null;
+                    if(!('indoorTemperature' in missing))delete r.indoorTemperature;
+                }
+            }
             parsed.weatherRegions=supportedRegions(parsed.weatherRegions,recent,weatherScope?.identity?.user,checks.proofs);
             // 只记录明确的空判断。字段缺失、无效、证据不符、截断或未发送的消息仍交本地处理。
             const absent=checks.absent;
-            if(absent&&!win.truncated&&(hasLatestReply||playerOnly)&&!messages.at(-1)?.is_system
+            if('weather' in missing&&absent&&!win.truncated&&(hasLatestReply||playerOnly)&&!messages.at(-1)?.is_system
                 &&(!(absent.region||absent.place||absent.room)||parsed.weatherRegions.length)){
                 parsed.weatherAbsent=recent.length===2&&recent[0].is_user&&messages.at(-2)?.is_user&&!messages.at(-2)?.is_system?2:1;
             }
@@ -656,8 +689,8 @@ export async function recognize(context, settings, messages, customConnection = 
         else if(!parsed.intimacy)parsed.intimacy={missing:true};
         // 外发字数与截断只给状态用，不写进存档。
         Object.defineProperty(parsed,'omitted',{value:win.omitted||0,enumerable:false});
-        Object.defineProperty(parsed,'inputChars',{value:inputChars,enumerable:false});
-        Object.defineProperty(parsed,'truncated',{value:win.truncated===true,enumerable:false});
+        Object.defineProperty(parsed,'inputChars',{value:localOnly?0:inputChars,enumerable:false});
+        Object.defineProperty(parsed,'truncated',{value:!localOnly&&win.truncated===true,enumerable:false});
         return parsed;
     } finally { pending=false; }
 }

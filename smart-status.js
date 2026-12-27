@@ -1,4 +1,4 @@
-import {weatherWord} from './weather.js?v=0.1.43-beta.3';
+import {weatherWord} from './weather.js?v=0.1.43-beta.4';
 const record=value=>value&&typeof value==='object'&&!Array.isArray(value)?value:null;
 const text=value=>typeof value==='string'?value.trim().slice(0,80):'';
 const row=(key,status,value='')=>({key,value:typeof value==='string'?value.slice(0,48):'',status});
@@ -147,6 +147,28 @@ export function buildSmartStatusRows({result,before,after,settings,intimacy}={})
   observationRow('indoor','indoor',entries,prior,current,temperatureOn&&opts.weatherIndoor!==false),
   eventsRow(parsed,prior,current,opts.enabled!==false&&opts.calendarEnabled!==false&&opts.anniversaries?.enabled!==false),
  ];
+ // 固定状态栏在请求之前就已生效。只把确实进入当前场景的值标作本地读取，手动值仍优先。
+ const fixed=parsed.fixedScene;
+ if(fixed){
+  const scene=current.regions?.[0];
+  for(const item of rows){
+   if(item.status==='disabled'||item.status==='locked')continue;
+   if(item.key==='date'&&fixed.date){
+    if(prior.dateMode==='manual'||current.dateMode==='manual')item.status='locked';
+    else if(current.date===fixed.date&&!current.dateEstimated)item.status='local';
+    else item.status='ignored';
+    item.value=monthDay(fixed.date);continue;
+   }
+   if(!scene)continue;
+   if(item.key==='region'&&fixed.region&&scene.region===fixed.region&&!scene.locks.location){item.status='local';item.value='1处';continue;}
+   if(!['weather','outdoor','indoor'].includes(item.key))continue;
+   const key=item.key;
+   const value=key==='weather'?weatherWord(fixed.weather):temperature(key==='outdoor'?fixed.temperature:fixed.indoorTemperature);
+   if(value===''||value===null)continue;
+   if(scene.locks[key]){item.status='locked';continue;}
+   if(!scene.simulated[key]&&scene[key]===value){item.status='local';item.value=key==='weather'?value:tempText(value);}
+  }
+ }
  const protection=protectionRow(parsed,intimacy,opts.enabled!==false&&opts.intimacyRecord!==false);if(protection)rows.push(protection);
  return rows;
 }

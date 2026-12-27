@@ -1,7 +1,7 @@
-import {deriveRegions,weatherRegionId} from './weather-regions.js?v=0.1.43-beta.3';
-export {weatherRegionId} from './weather-regions.js?v=0.1.43-beta.3';
-import {parseDate, parseSceneClock, messagesHash, validDate} from './timeline.js?v=0.1.43-beta.3';
-import {simulateWeather,smartWeatherFact,noSmartSkyHere,withoutIncidentalSky} from './weather.js?v=0.1.43-beta.3';
+import {deriveRegions,weatherRegionId,nowField} from './weather-regions.js?v=0.1.43-beta.4';
+export {weatherRegionId} from './weather-regions.js?v=0.1.43-beta.4';
+import {parseDate, parseSceneClock, messagesHash, validDate} from './timeline.js?v=0.1.43-beta.4';
+import {simulateWeather,smartWeatherFact,noSmartSkyHere,withoutIncidentalSky} from './weather.js?v=0.1.43-beta.4';
 
 const clean=v=>typeof v==='string' ? v.trim().slice(0,80) : '';
 const absent=/回忆|回想|想起|曾经|曾在|曾去|曾到|以前|从前|早年|当年|往事|梦见|梦中|做梦|计划|打算|准备(?:去|到|在|前往)|想去|(?:没有|并未|不|未曾|尚未|如果|假如)(?:在|到达|来到|抵达|去|前往)|将来|天气预报|预报|预计|预测|明天(?:去|到|会|要|见)|电话|视频通话|短信|出生|原籍|remembered|recalled|flashback|dream(?:ed|ing)?|planned|want to|born in|next (?:day|week)|tomorrow|phone|called|texted/i;
@@ -320,6 +320,14 @@ const bareRegion=new RegExp(`在(${PROVINCES}|${NOT_DE}{2,4}(?:自治区|市|城
 function fictionalRegion(s) {
     return s.match(strongRegion)||s.match(homeRegion)||s.match(bareRegion);
 }
+// 识别前和本地推演共用同一份 NOW 解析。只返回字段，不保存或额外发送状态栏原文。
+export function fixedSceneFields(text) {
+    if(!/NOW\s*[｜|：:]/i.test(text||''))return null;
+    const line=currentClauses(text).map(nowField).filter(Boolean).at(-1);
+    if(!line)return null;
+    const {region,weather,temperature,indoorTemperature}=factOf(line);
+    return {date:parseDate(line,null),region:outdoorRegion(region),weather,temperature,indoorTemperature};
+}
 function factOf(s) {
     const cities=[...s.matchAll(cityPattern)].filter(m=>{
         const name=m[0],i=m.index,before=s.slice(0,i),after=s.slice(i+name.length);
@@ -354,7 +362,11 @@ function factOf(s) {
     const guessed=sky>=0&&guessTail(s.slice(0,sky).split(/[。！？；，,\n]/).at(-1));
     const weather=foreignWeather||guessed?null:/(?:雨停(?:了)?|雨已停|停止下雨)[^。！？；\n]{0,12}(?:转晴|放晴)/i.test(s)?'晴':/(?:雨停(?:了)?|雨已停|停止下雨)[^。！？；\n]{0,12}(?:转阴|转多云|转为阴|转为多云)/i.test(s)?(/多云/.test(s)?'多云':'阴'):/雨过天晴|转晴|放晴/i.test(s)?'晴':stoppedRain?'雨停':noRain?null:/下起了?雨|下雨了|突如其来的雨|(?:雨点|雨滴).{0,12}(?:砸|落|打|拍|敲)/.test(s)?'雨':observedSky(s)||shortWeather?.[1]||null;
     const regionalClimate=regionClimateOf(s);
-    return {region:city,place:roomPattern.test(place)?'':place,room,leaveRoom,departure,weather,noRain,temperature:foreignWeather?null:tempOf(s),indoorTemperature:indoorOf(s),climateHint:regionalClimate?.type||climateHintOf(s),climateRegion:regionalClimate?.region||''};
+    const fixed=/^\s*NOW\s*[｜|：:]/i.test(s);
+    // 只在状态栏的温度字段内认室内场所，不能把日期斜线、高低温、人体温度当成室内外。
+    const readings=fixed?s.replace(/((?:℃|°\s*c|摄氏度)\s*[/／]\s*|[｜|·]\s*)(?:车内|车厢内|舱内|屋内|房内|室温|花房|温室|客厅|卧室|书房|房间)(?=(?:恒温|半敞|半开|内|温度|约|[:：\s])*(?:零下|[+\-\d]))/gi,'$1室内'):s;
+    const afterRain=fixed&&!foreignWeather&&!guessed&&/(?:[｜|·]|天气[:：]?|室外)\s*雨后(?=夜色|清晨|傍晚|微凉|潮湿|室外|[\s｜|·\d+\-]|$)/.test(s);
+    return {region:city,place:roomPattern.test(place)?'':place,room,leaveRoom,departure,weather:weather||(afterRain?'雨后':null),noRain,temperature:foreignWeather?null:tempOf(readings),indoorTemperature:indoorOf(readings),climateHint:regionalClimate?.type||climateHintOf(s),climateRegion:regionalClimate?.region||''};
 }
 const RESIDENCE_FORBIDDEN=/(?:出生|故乡|家乡|老家|原籍|籍贯|祖籍|学校|学院|大学|工作|公司|任职|上班|曾住|住过|曾经|曾在|以前|过去|原先|未来|将来|计划|准备|即将|打算|想去|配角|玩家|用户|示例|例如|比如|不再|并非|不是|尚未|没有)/i;
 const RESIDENCE_FIELD=/(?:目前|现在|当前)?\s*(常住地区|常住城市|常住地|现居地区|现居城市|现居地|居住地|现居(?:于)?|现住(?:在|于)?|常住(?:在|于)?|居住于|住在)\s*(?:[：:是为]|在|于)?\s*(.+)$/i;
@@ -590,7 +602,7 @@ function deriveLegacyWeatherEngine({messages=[],storyDate=null,storyTime=null, n
             let ids=[];
             if(otherWeatherSubject(clause,idFor)){activeIds=[];sceneAnchor=null;continue;}
             const fact=factOf(clause),speaker=msg.is_user?'user':speakerId,listener=msg.is_user?'character':'user';
-            if(noSky&&fact.weather!=='雨停')fact.weather=null;
+            if(noSky&&!nowField(clause)&&fact.weather!=='雨停')fact.weather=null;
             if(sceneMarker&&!multiCard){
                 const namedScene=[user,character].some(name=>{
                     const escaped=name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');

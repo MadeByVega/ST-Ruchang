@@ -158,7 +158,7 @@ const WEATHER_WORDS=new Map([
  ['多云','多云'],['cloudy','多云'],['阴','阴'],['阴天','阴'],['阴沉','阴'],['overcast','阴'],
  ['雨','雨'],['下雨','雨'],['雨天','雨'],['raining','雨'],['rain','雨'],['细雨','细雨'],['小雨','小雨'],['light rain','小雨'],
  ['中雨','中雨'],['大雨','大雨'],['heavy rain','大雨'],['暴雨','暴雨'],['阵雨','阵雨'],['showers','阵雨'],
- ['雷雨','雷雨'],['雷阵雨','雷阵雨'],['thunderstorm','雷雨'],['thunderstorms','雷雨'],['雨夹雪','雨夹雪'],['sleet','雨夹雪'],['雨停','雨停'],
+ ['雷雨','雷雨'],['雷阵雨','雷阵雨'],['thunderstorm','雷雨'],['thunderstorms','雷雨'],['雨夹雪','雨夹雪'],['sleet','雨夹雪'],['雨停','雨停'],['雨后','雨后'],
  ['雪','雪'],['下雪','雪'],['雪天','雪'],['snow','雪'],['snowing','雪'],['小雪','小雪'],['中雪','中雪'],['大雪','大雪'],['暴雪','暴雪'],['暴风雪','暴风雪'],
  ['雾','雾'],['雾天','雾'],['起雾','雾'],['fog','雾'],['foggy','雾'],['大雾','大雾'],['沙尘暴','沙尘暴'],['风','风'],['大风','大风'],['冰雹','冰雹'],
  ['rainy','雨'],['drizzle','细雨'],['snowy','雪'],['mist','雾'],['partly cloudy','多云'],['windy','风'],['hail','冰雹'],['storm','风暴'],
@@ -200,7 +200,7 @@ const presets = {
 function weatherType(value) {
     if (typeof value !== 'string') return null;
     const s = value.trim().toLowerCase();
-    if (s === '雨停') return null; // Stopped rain does not impose a rainy temperature range.
+    if (s === '雨停' || s === '雨后') return null; // Stopped rain does not impose a rainy temperature range.
     if (s in labels) return s;
     if (/雷|thunder|storm/.test(s)) return 'storm';
     if (/雪|snow/.test(s)) return 'snow';

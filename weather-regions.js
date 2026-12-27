@@ -1,5 +1,5 @@
-import {parseDate,parseSceneClock,validDate,fingerprint,addDays} from './timeline.js?v=0.1.43-beta.3';
-import {simulateWeather,smartWeatherFact,noSmartSkyHere,withoutIncidentalSky} from './weather.js?v=0.1.43-beta.3';
+import {parseDate,parseSceneClock,validDate,fingerprint,addDays} from './timeline.js?v=0.1.43-beta.4';
+import {simulateWeather,smartWeatherFact,noSmartSkyHere,withoutIncidentalSky} from './weather.js?v=0.1.43-beta.4';
 
 const safeName=value=>typeof value==='string'?value.trim().slice(0,80):'';
 const regionKey=value=>safeName(value).normalize('NFKC').toLocaleLowerCase();
@@ -53,16 +53,19 @@ function historicalLocation(line){
  if(city.endsWith('府')&&(!district||/王府$|公府$|侯府$|将军府$|相府$|知府$|太守府$/.test(city)))return '';
  return city;
 }
+export function nowField(raw) {
+ const line=raw.trim();
+ if(!/^NOW\s*[｜|：:]/i.test(line))return '';
+ return line.replace(/[（(][^）)]{0,100}[）)]/g,'').replace(/·(?=(?:\d{1,4}[年/.:-]|[^·]{1,8}历|晴|多云|阴|雨|雪|雾|夜雨|室外))/g,'｜');
+}
 function sceneClauses(clauses) {
  const now=[],info=[],other=[],locations=new Map();
  for(const raw of clauses) {
   const line=raw.trim();
   const city=historicalLocation(line);
   if(city){locations.set(line,city);info.push(line);continue;}
-  if(/^NOW\s*[｜|：:]/i.test(line)) {
-   now.push(line.replace(/[（(][^）)]{0,100}[）)]/g,'').replace(/·(?=(?:\d{1,4}[年/.:-]|[^·]{1,8}历|晴|多云|阴|雨|雪|雾|夜雨|室外))/g,'｜'));
-   continue;
-  }
+  const fixed=nowField(line);
+  if(fixed){now.push(fixed);continue;}
   const row=line.match(/^\[Info[|｜][^|｜]*[|｜][^|｜]*[|｜]([^|｜]+)[|｜]([^|｜\]]*)(?:[|｜]|\])/i);
   if(row) {info.push('地点：'+row[1]+'｜'+row[2]);continue;}
   if(/^\[(?:Tweets|Search|Diary|Info|对方消息|我方消息)[|｜-]/i.test(line))continue;
@@ -236,6 +239,7 @@ export function deriveRegions(args,tools) {
    } else {time=null;season=null;}
    date=next;
   }
+  const fixedNow=now.length?parsed.facts.get(now.at(-1))?.fact:null;
   const noSky=noSmartSkyHere(smartByIndex,i+1);
   const period=[...clauses].reverse().map(clause=>clause.match(TIME_WORD)?.[0]).find(Boolean);
   const nowClock=parsed?.clock||period||((memoryText&&(!bodyDate||bodyDate===memoryDate))?parseSceneClock(memoryText):null);
@@ -272,7 +276,7 @@ export function deriveRegions(args,tools) {
     fact.place='';fact.room='';fact.indoorTemperature=null;fact.departure=false;
     sharedCity=true;
    }
-   if(noSky&&fact.weather!=='雨停')fact.weather=null;
+   if(noSky&&!now.includes(clause)&&fact.weather!=='雨停')fact.weather=null;
    const sky=name&&directWeather(withoutIncidentalSky(clause),name);
    if(sky){
     if(!noSky)fact.weather=sky;
@@ -355,6 +359,12 @@ export function deriveRegions(args,tools) {
    const dest=(!region&&states.get(active[0]))||ensure(region);
    const supplement={...item,region:dest.region,place:location.place||item.place};
    if(sharedCity){delete supplement.indoorTemperature;delete supplement.place;delete supplement.room;}
+   // 旧回包也只能补空。显式状态栏不能被模型的另一组数值、场所或空判断抹掉。
+   if(fixedNow){
+    if(fixedNow.weather||fixedNow.noRain)delete supplement.weather;
+    if(fixedNow.temperature!=null)delete supplement.temperature;
+    if(fixedNow.indoorTemperature!=null){delete supplement.indoorTemperature;delete supplement.place;delete supplement.room;}
+   }
    setFact(dest,supplement,date);
    active=[dest.id];
   }
