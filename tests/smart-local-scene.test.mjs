@@ -51,7 +51,7 @@ test('状态栏完整时不问固定字段；保留纪念日、两人亲密判�
     assert.equal(result.storyDate,null);assert.deepEqual(result.weatherRegions,[]);
     assert.equal(result.intimacy.happened,true);assert.equal(result.intimacy.protection,true);assert.equal(result.playerIntimacy.happened,false);
     assert.equal(result.events[0].type,'first_date');assert.equal(after.weather.regions[0].weather,'雨后');
-    assert.deepEqual(rows.filter(r=>r.status==='local').map(r=>[r.key,r.value]),[['date','6月11日'],['weather','雨后'],['outdoor','17°'],['indoor','24°']]);
+    assert.deepEqual(rows.filter(r=>r.status==='local').map(r=>[r.key,r.value]),[['date','6月11日'],['region','1处'],['weather','雨后'],['outdoor','17°'],['indoor','24°']]);
     assert.equal(JSON.stringify(result).includes('fixedScene'),false);
 });
 

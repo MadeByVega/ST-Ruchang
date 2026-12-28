@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {deriveWeatherEngine} from '../weather-context.js';
+import {deriveWeatherEngine,getWeatherPromptView} from '../weather-context.js';
 
 const names={user:'小满',character:'丁紫棠'};
 const make=(messages,extra={})=>deriveWeatherEngine({messages:messages.map(m=>typeof m==='string'?{mes:m}:m),names,seed:'continuity',...extra});
@@ -72,6 +72,9 @@ test('隐私开关和关闭自动识别仍生效',()=>{
  const text='2026-06-15。NOW｜楼兰·王宫。';
  const e=make([text],{options:{weatherPlace:false,weatherRegion:false,weatherTemperature:false,weatherCondition:false}}),v=p(e);
  assert.equal(v.region,'');assert.equal(v.place,'');assert.equal(v.weather,null);assert.equal(v.temperature,null);assert.equal(v.hasHiddenPlace,true);
- assert.doesNotMatch(JSON.stringify(e.current),/楼兰|王宫/);
+ assert.equal(e.current.regions[0].region,'楼兰');assert.equal(e.current.regions[0].weather,null);assert.equal(e.current.regions[0].temperature,null);
+ assert.doesNotMatch(JSON.stringify(e.current.regions),/王宫/);
+ assert.doesNotMatch(JSON.stringify(e.current.people),/楼兰|王宫/);
+ assert.doesNotMatch(getWeatherPromptView({weather:e.current,settings:{weatherMode:'notice',weatherCondition:false,weatherTemperature:false,weatherIndoor:false}},'notice').actual,/楼兰|王宫/);
  const disabled=make([text],{options:{weatherAuto:false}});assert.equal(p(disabled).temperature,null);assert.equal(p(disabled).region,'');
 });

@@ -405,18 +405,20 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 /* 周期页与日历页的“怎么告诉角色” */
 .rc-tell { gap: 6px; }
 .rc-ann-tell { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid var(--rc-line); }
-/* 天候卡底部的显示开关：第一行“地区｜天气”两列 */
-.rc-wx-settings > .rc-wx-toggles { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 12px; row-gap: 2px; }
-.rc-wx-settings > .rc-wx-toggles > .rc-switch { min-width: 0; }
-.rc-wx-settings > .rc-wx-toggles .rc-switch-text { min-width: 0; overflow-wrap: anywhere; }
-/* 温度：与上一行同两列。左列“温度”在右侧两行之间垂直居中；右列上“室外温度”下“室内温度”，略缩进表示从属。
-   上级关闭时两项置灰不可点，勾选保留 */
-.rc-wx-temp-group { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 12px; align-items: center; }
-.rc-wx-temp-group > .rc-switch { grid-column: 1; grid-row: 1 / span 2; align-self: center; min-width: 0; }
-.rc-wx-temp-kids { grid-column: 2; grid-row: 1 / span 2; display: flex; flex-direction: column; gap: 2px; padding-left: .6em; min-width: 0; }
-.rc-wx-temp-kids > .rc-switch { min-width: 0; }
-/* 温度与“地区｜天气”同两列 */
-.rc-wx-temp-kids .rc-switch-text { min-width: 0; overflow-wrap: anywhere; }
+/* 天候卡底部“显示”：一列往下排，天气一行，温度一行；室外温度｜室内温度在温度下方缩进并排，左侧细线表示从属。
+   上级关闭时两项置灰不可点，勾选保留。窄屏（≤360px）两项改为上下排 */
+.rc-root .rc-tell-fold > .rc-fold-body.rc-wx-show-body { gap: 2px; }
+.rc-wx-show-body > .rc-wx-toggles { grid-template-columns: minmax(0, 1fr); row-gap: 2px; }
+.rc-wx-show-body .rc-switch { min-height: 32px; min-width: 0; }
+.rc-wx-show-body .rc-switch-text { min-width: 0; overflow-wrap: anywhere; }
+.rc-wx-temp-group { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.rc-wx-temp-kids {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 12px; row-gap: 2px;
+    margin-left: 16px; padding-left: 10px; border-left: 1px solid var(--rc-line); min-width: 0;
+}
+@media (max-width: 360px) {
+    .rc-wx-temp-kids { grid-template-columns: minmax(0, 1fr); }
+}
 .rc-root .rc-switch.rc-disabled { opacity: .5; cursor: not-allowed; }
 .rc-root .rc-switch.rc-disabled input { pointer-events: none; }
 /* 校正：室内 → 室外两个读数同一行，各自标注 */
@@ -916,8 +918,6 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 /* 气候：类型按钮较多，压缩内边距；自定义温度范围一行两格 */
 .rc-root .rc-wx-climate .rc-seg .rc-btn { padding: 3px 6px; }
 .rc-wx-range { gap: 12px; }
-/* 天候设置：分项开关在窄屏两列 */
-.rc-wx-toggles { grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); }
 @media (max-width: 380px) {
     .rc-root .rc-chip.rc-sky { max-width: 11em; }
     .rc-wx-edit .rc-row > .rc-field, .rc-wx-day .rc-row > .rc-field { flex-basis: 76px; }

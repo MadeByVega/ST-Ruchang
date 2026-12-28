@@ -1,5 +1,5 @@
-export { parseAboCard } from './abo-card.js?v=0.1.45-beta.1';
-export { detectAboStory, detectProfileScent, extractAboTableSchema } from './abo-story.js?v=0.1.45-beta.1';
+export { parseAboCard } from './abo-card.js?v=0.1.45-beta.2';
+export { detectAboStory, detectProfileScent, extractAboTableSchema } from './abo-story.js?v=0.1.45-beta.2';
 export const defaults = { enabled:true,advancedMode:false,timeEnabled:true,dateMode:'notice',dateTemplate:'当前剧情日期：{内容}。',calendarEnabled:true,cycleEnabled:true,barEnabled:true,storyCardEnabled:false,remindersEnabled:true,injectEnabled:true,smartEnabled:false,smartAutoEnabled:false,smartProfileId:'',smartModels:{},readMemoryPlugins:false,personaSharing:false,onboardingDone:false,weatherEnabled:true,weatherAuto:true,weatherRegion:true,weatherPlace:false,weatherCondition:true,weatherTempEnabled:true,weatherTemperature:true,weatherIndoor:true,weatherInject:true,weatherMode:'notice',weatherTemplate:'',intimacyRecord:true,cardBirthday:true,personaBirthday:true,anniversaries:{enabled:true,mode:'notice',customInstruction:''} };
 export function globalData(context) {
     const root=context.extensionSettings;
@@ -7,7 +7,7 @@ export function globalData(context) {
     root.ruchang.settings ??= {}; root.ruchang.personas ??= {};
     return root.ruchang;
 }
-export function settings(context) { const saved=globalData(context).settings; return {...defaults,...saved,weatherPlace:false,weatherAuto:true,anniversaries:{...defaults.anniversaries,...saved.anniversaries}}; }
+export function settings(context) { const saved=globalData(context).settings; return {...defaults,...saved,weatherRegion:true,weatherPlace:false,weatherAuto:true,anniversaries:{...defaults.anniversaries,...saved.anniversaries}}; }
 export function chatData(context) {
     const meta=context.chatMetadata;
     meta.ruchang ??= { calibration:null, cycle:{}, events:[], overrides:{}, tombstones:[] };

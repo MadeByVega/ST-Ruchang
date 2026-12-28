@@ -72,7 +72,7 @@ test('窗外不是地区：保留证据支持的天候，不把它换成新城�
 });
 
 test('明确无天气只阻止本轮关键词改写，温度、手动校正与未来安排保留，历史回放同样生效',async()=>{
-    const messages=[prior,{is_user:true,mes:'（明天下雨）她的代号是大雪。'},scene('助理的代号是小雨')];
+    const messages=[prior,{is_user:true,mes:'（明天下雨）她的代号是大雪。'},scene('小雨')];
     const {data}=await simulate(messages,[{region:'上海',weather:null,temperature:2}]);
     assert.equal(data.weatherAbsent,2);
     const current=read(messages,data);assert.equal(current.weather,'多云');assert.equal(current.temperature,2);

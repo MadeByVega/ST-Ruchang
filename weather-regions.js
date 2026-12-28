@@ -1,5 +1,5 @@
-import {parseDate,parseSceneClock,validDate,fingerprint,addDays} from './timeline.js?v=0.1.45-beta.1';
-import {simulateWeather,smartWeatherFact,noSmartSkyHere,withoutIncidentalSky} from './weather.js?v=0.1.45-beta.1';
+import {parseDate,parseSceneClock,validDate,fingerprint,addDays} from './timeline.js?v=0.1.45-beta.2';
+import {simulateWeather,smartWeatherFact,noSmartSkyHere,withoutIncidentalSky} from './weather.js?v=0.1.45-beta.2';
 
 const safeName=value=>typeof value==='string'?value.trim().slice(0,80):'';
 const regionKey=value=>safeName(value).normalize('NFKC').toLocaleLowerCase();
@@ -75,8 +75,12 @@ export function nowField(raw) {
   return ['NOW',`${m[2]} ${m[3]}:${m[4]}`,m[6],...readings].filter(Boolean).join('｜');
  }
  return line.replace(/[（(]([^）)]{0,100})[）)]/g,(_,inside)=>{
-  const readings=labelledTemperatures(inside);return readings?'｜'+readings.join('｜'):'';
- }).replace(/·(?=(?:\d{1,4}[年/.:-]|[^·]{1,8}历|晴|多云|阴|雨|雪|雾|夜雨|室外))/g,'｜')
+  const readings=labelledTemperatures(inside);if(readings)return '｜'+readings.join('｜');
+  const temps=inside.match(/(?:零下|[+-])?\d{1,2}(?:\.\d+)?\s*(?:℃|°\s*c|摄氏度|度|celsius)/gi)||[];
+  // 单个带单位的温度（如室外晨雾（18.1℃））保留给温度解析；其余括号标注（星期、人数、人物）不参与城市/天气。
+  return temps.length===1?inside.trim():'';
+ }).replace(/[，,]\s*/g,'｜').replace(/｜{2,}/g,'｜')
+  .replace(/·(?=(?:\d{1,4}[年/.:-]|[^·]{1,8}历|晴|多云|阴|雨|雪|雾|夜雨|室外))/g,'｜')
   .replace(/\/(?=(?:晴|阴|雨|雪|雾)(?:｜|\s|$))/g,'｜');
 }
 function sceneClauses(clauses) {
@@ -96,7 +100,7 @@ function sceneClauses(clauses) {
 }
 function directRegion(clause) {
  const line=String(clause||'').trim();
- const named=rolelessCities.find(city=>line.startsWith(city) && /^(?:的)?(?:天气|气温|温度|晴|阴|雨|雪|雾|多云|下雨|下雪|雷雨|暴雨|气候|[：:])/.test(line.slice(city.length)));
+ const named=rolelessCities.find(city=>line.startsWith(city) && /^(?:的)?(?:天气|气温|温度|晴|阴|雨|雪|雾|多云|小雨|中雨|大雨|细雨|大雪|小雪|阵雨|雷阵雨|下雨|下雪|雷雨|暴雨|气候|[：:])/.test(line.slice(city.length)));
  if(named)return named;
  return line.match(/^([\u4e00-\u9fff]{2,10}?(?:星|城|市|州|郡|镇|村|岛))(?=(?:的)?(?:天气|气温|温度|晴|阴|雨|雪|雾|多云|下雨|下雪|雷雨|暴雨|气候|[：:]))/)?.[1]
   || line.match(/(?:在|位于|来到|抵达|到达)\s*([\u4e00-\u9fff]{2,8}星)(?=$|[\s，,。；;｜|])/u)?.[1] || '';
@@ -501,7 +505,8 @@ export function deriveRegions(args,tools) {
    const simulated=simulateWeather({date:target,time:selectedTime,location:{region,climateReference},seed,weather,temperature,climate,fallbackClimate:world.get(regionKey(region))||original.climateHint||geography.climates.get(region)||null,
     estimate:options.weatherAuto!==false && (!!(region||place||room||original.hasScene) || validDate(target)),observedRange:options.weatherAuto!==false && manualTemperature==null});
    if(!weather && original.noRainDate!==null && original.noRainDate===observed && /雨|rain|storm/i.test(simulated.weather||'')){simulated.weather='阴';simulated.simulated.weather=false;}
-   const hasRegion=options.weatherRegion!==false,visibleRegion=hasRegion?region:'',visiblePlace=options.weatherPlace===false?'':place,visibleRoom=options.weatherPlace===false?'':room;
+   // weatherRegion 是已退役的显示开关；地区始终留在引擎供面板、日历与校正使用，角色提示不再自带地名。
+   const hasRegion=true,visibleRegion=region,visiblePlace=options.weatherPlace===false?'':place,visibleRoom=options.weatherPlace===false?'':room;
    const hideRegion=value=>hasRegion||!region?value:String(value||'').split(region).join('');
    const hiddenName='当前场景';
    const indoorLock=saved.indoorTemperature?.scene===JSON.stringify([id,region,place,room]) && (!validDate(saved.indoorTemperature.startDate) || saved.indoorTemperature.startDate===target) && Number.isFinite(saved.indoorTemperature.value);

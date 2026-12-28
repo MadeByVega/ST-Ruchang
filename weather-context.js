@@ -1,7 +1,7 @@
-import {deriveRegions,weatherRegionId,nowField,explicitSkyChange} from './weather-regions.js?v=0.1.45-beta.1';
-export {weatherRegionId} from './weather-regions.js?v=0.1.45-beta.1';
-import {parseDate, parseSceneClock, messagesHash, validDate} from './timeline.js?v=0.1.45-beta.1';
-import {simulateWeather,smartWeatherFact,noSmartSkyHere,withoutIncidentalSky} from './weather.js?v=0.1.45-beta.1';
+import {deriveRegions,weatherRegionId,nowField,explicitSkyChange} from './weather-regions.js?v=0.1.45-beta.2';
+export {weatherRegionId} from './weather-regions.js?v=0.1.45-beta.2';
+import {parseDate, parseSceneClock, messagesHash, validDate} from './timeline.js?v=0.1.45-beta.2';
+import {simulateWeather,smartWeatherFact,noSmartSkyHere,withoutIncidentalSky} from './weather.js?v=0.1.45-beta.2';
 
 const clean=v=>typeof v==='string' ? v.trim().slice(0,80) : '';
 const absent=/回忆|回想|想起|曾经|曾在|曾去|曾到|以前|从前|早年|当年|往事|梦见|梦中|做梦|计划|打算|准备(?:去|到|在|前往)|想去|(?:没有|并未|不|未曾|尚未|如果|假如)(?:在|到达|来到|抵达|去|前往)|将来|天气预报|预报|预计|预测|明天(?:去|到|会|要|见)|电话|视频通话|短信|出生|原籍|remembered|recalled|flashback|dream(?:ed|ing)?|planned|want to|born in|next (?:day|week)|tomorrow|phone|called|texted/i;
@@ -19,8 +19,11 @@ function currentClauses(text) {
         .replace(/“[^“”]*”|「[^「」]*」|『[^『』]*』|"[^"\n]*"/g,quoted=>/NOW\s*[｜|：:][\s\S]*?梦境/i.test(quoted)?' ':quoted)
         .split(/\r?\n/).filter(line=>!/^\s*(?:GM笔记|GM调度|暗线(?:更新|信息|笔记)?)\s*[｜|：:]/i.test(line))
         .map(line=>{
-            const visible=line.replace(/(?:^|[｜|])\s*(?:NEXT|CAL)\s*[｜|：:].*$/i,'');
-            return /^\s*NOW\s*[｜|：:]/i.test(visible)?nowField(visible):visible;
+            const fixedNow=/^\s*NOW\s*[｜|：:]/i.test(line);
+            let visible=line.replace(/(?:^|[｜|])\s*(?:NEXT|CAL)\s*[｜|：:].*$/i,'');
+            // 逗号分隔的 NOW 状态栏内嵌 NEXT/CAL 时，同样在状态字段边界截断。
+            if(fixedNow)visible=visible.replace(/[，,]\s*(?:NEXT|CAL)\s*[｜|：:].*$/i,'');
+            return fixedNow?nowField(visible):visible;
         }).join('\n');
     // 对白里说的天气（“今天会下雨吗？”“说不定会下雪呢”）不是眼前的天气；只认旁白和状态栏。
     // 中文引号成对有方向，可以跨行；引号里有温度或竖线的是状态栏字段，保留。
@@ -41,12 +44,18 @@ function currentClauses(text) {
         if(forecast&&/(?:现在|此刻|目前|今天|当下|次日|翌日|第二天|the next day)/i.test(part))forecast=false;
         if(forecast)continue;
         const at=part.search(futureMarker);const current=at<0?part:part.slice(0,at);
+        // 呼语“小雪，等我一下”后面的逗号不能把孤立人名切成一独立天气字段。
+        if(at<0&&/^(?:小雪|小雨)$/.test(current.trim())&&/^[，,]$/.test(parts[i+1]||'')){
+            let following=false;
+            for(let j=i+2;j<parts.length;j++){const nextPart=parts[j];if(/^[。！？!?\n；;]$/.test(nextPart))break;if(nextPart.trim()){following=true;break;}}
+            if(following)continue;
+        }
         if(current.trim()&&!absent.test(current))output.push(current);
         if(at>=0)forecast=true;
     }
     return output;
 }
-const weatherPattern=/暴风雪|暴雨|雷阵雨|雷雨|阵雨|小雨|中雨|大雨|细雨|下雨|雨天|晴朗|晴天|多云|阴天|阴沉|大雪|小雪|下起了?雪|下雪|雪天|雾天|起雾|大雾|沙尘暴|雨夹雪|(?:thunderstorms?|heavy rain|light rain|showers?|rain(?:y|ing)?|sunny|clear skies|cloudy|overcast|snow(?:y|ing)?|fog(?:gy)?|sleet)\b/i;
+const weatherPattern=/暴风雪|暴雨|雷阵雨|雷雨|阵雨|小雨|中雨|大雨|细雨|下雨|雨天|春雨|秋雨|晴朗|晴天|多云|阴天|阴沉|大雪|小雪|下起了?雪|下雪|雪天|雾天|起雾|大雾|晨雾|薄雾|浓雾|沙尘暴|雨夹雪|(?:thunderstorms?|heavy rain|light rain|showers?|rain(?:y|ing)?|sunny|clear skies|cloudy|overcast|snow(?:y|ing)?|fog(?:gy)?|sleet)\b/i;
 const cityPattern=/(北京|上海|广州|深圳|杭州|南京|苏州|成都|重庆|武汉|西安|天津|长沙|青岛|厦门|哈尔滨|香港|澳门|台北|东京|京都|大阪|首尔|曼谷|伦敦|巴黎|纽约|洛杉矶|悉尼|新加坡|Singapore|Beijing|Shanghai|Guangzhou|Shenzhen|Hangzhou|Chengdu|Chongqing|Tokyo|Kyoto|Osaka|Seoul|Bangkok|London|Paris|New York|Los Angeles|Sydney)/gi;
 const placePattern=/(?:在|住在|现居(?:于)?|居住于|到了|来到|进入|走进|走入|身处|位于|抵达|at|in|inside|arrived at)\s*(?:了|the\s+)?([\u4e00-\u9fa5A-Za-z0-9·' -]{0,22}?(?:咖啡馆|咖啡店|商场|购物中心|百货商店|商店|餐厅|饭店|客栈|酒馆|茶馆|书店|医院|学校|学院|皇宫|王宫|宫殿|府邸|庭院|花园|公园|街道|车站|机场|旅馆|酒店|公寓|房子|家中|家里|公司|办公室|图书馆|森林|山庄|客厅|卧室|厨房|书房|房间|寝殿|寝宫|厢房|大殿|cafe|restaurant|hotel|apartment|house|home|office|park|school|palace|library|forest|bedroom|kitchen|living room|room))(?:里|内)?(?=$|[\s，,。；;！!、]|醒来|醒着)/i;
 // Automatic place values must be locations, not fragments of movement or expulsion.
@@ -110,7 +119,7 @@ const REGION_SUFFIX='(?:特别行政区|自治区|自治州|省|市|城|州|郡|
 const NOT_DE='(?:(?!的)[\\u4e00-\\u9fa5])';
 const attachedRegion=new RegExp(`^(${NOT_DE}{2,8}?(?:${REGION_SUFFIX}|区)|${PROVINCES})(?=.)`);
 const administrativeEnd=new RegExp(`${REGION_SUFFIX}$`);
-const venueEnd=/(?:府邸|宫|殿|府|宅|厅|房|室|院|馆|店|寺|庙|楼|阁|斋|舍|堂|公寓|办公室|公园|车站|街道|港口|码头|广场|露台|山庄|客栈|书院|旅馆|宾馆|别墅|大厦|商场|餐厅|医院|学校|机场|会所|会展中心|\b(?:hotel|apartment|restaurant|office|room|hall))$/i;
+const venueEnd=/(?:府邸|宫|殿|府|宅|厅|房|室|院|馆|店|寺|庙|楼|阁|斋|舍|堂|公寓|办公室|公园|车站|街道|港口|码头|广场|露台|山庄|客栈|书院|旅馆|宾馆|别墅|大厦|商场|餐厅|医院|学校|机场|会所|会展中心|避雨廊|走廊|长廊|\b(?:hotel|apartment|restaurant|office|room|hall))$/i;
 const floorToken=/(?:地下|地上|负|第)?[0-9零〇一二两三四五六七八九十百]+(?:层|楼)|(?:[BL]\d+|\d+F)(?![A-Za-z\d])/i;
 const functionZone=/(?:候场|等候|候车|候机|寄存|接待|签到|检票|安检|休息|服务|用餐|取餐|更衣|办公|排队)区(?:域)?$/;
 function venueDetail(value) {
@@ -121,6 +130,12 @@ function venueDetail(value) {
         ||(floor.index===0&&!administrativeEnd.test(text)));
 }
 const venueLike=value=>venueEnd.test(value)||venueDetail(value)||indoorLike(value);
+// 已知城市后的多层建筑/街巷/方位复合地址按“城市 + 场所”拆分，但不截断正常行政/古风地区名。
+const placeAdminTail=/^(?:特别行政区|自治区|自治州|省|市|城|都|州|郡|县|镇|村|岛|区|旗|盟|星)/;
+const placeWeatherTail=/^(?:的|天气|气温|温度|气候|晴|雨|雪|雾|阴|多云)/;
+const addressVenue=/(?:写字楼|办公楼|商场|广场|戏院|影院|剧院|电影院|大厦|大楼|公寓|酒店|旅馆|客栈|餐厅|饭店|医院|学校|大学|学院|车站|机场|码头|港口|银行|公司|机构|图书馆|博物馆|超市|商店|公园|公馆|别墅|街|路|道|巷|弄)/;
+const addressPart=/(?:楼|层|院|馆|廊|门|口|入口|出口|门前|门口|廊下|下|外|旁|边|内|中|区|乡|镇|村|站|场|桥|塔|寺|庙|室|厅|房|店)/;
+const compoundAddress=value=>value.length>=4&&addressVenue.test(value)&&addressPart.test(value);
 // Split only automatic location evidence. A venue remains a room-temperature
 // anchor, but only a separate or address-shaped region prefix can label it.
 function splitAutoLocation(value) {
@@ -131,7 +146,7 @@ function splitAutoLocation(value) {
     const [head,...rest]=text.split(separators);
     const explicit=head.match(attachedRegion)?.[1];
     const known=[...head.matchAll(cityPattern)].find(m=>m.index===0&&(!/^[a-z]/i.test(m[0])||!/[a-z]/i.test(head[m[0].length]||'')))?.[0];
-    for(const prefix of [explicit,known]) {
+    for(const prefix of [known,explicit]) {
         if(!prefix||venueLike(prefix))continue;
         const after=head.slice(prefix.length),tail=after.replace(/^的/,'').trim();
         const address=tail.match(/^[\u4e00-\u9fa5]{1,8}?(?:区|路|街|苑)/)?.[0];
@@ -139,8 +154,10 @@ function splitAutoLocation(value) {
         // An unseparated fictional suffix can be part of the venue name itself.
         if(prefix!==known&&/[星城]$/.test(prefix)&&!/^(?:的|\s)/.test(after)&&!hasAddress)continue;
         if(tail&&(venueLike(tail)||(/市$/.test(prefix)&&/(?:区|路|街|宅|楼|房|厅|店|苑|室|院|公寓|卧|别墅|大厦|站)/.test(tail))))return {region:prefix,place:[tail,...rest].join('·')};
+        const fullTail=[tail,...rest].join('');
+        if(prefix===known&&fullTail&&!placeAdminTail.test(tail)&&!placeWeatherTail.test(tail)&&compoundAddress(fullTail))return {region:prefix,place:[tail,...rest].join('·')};
     }
-    return venueLike(head)?{region:'',place:text}:{region:head,place:rest.join('·')};
+    return venueLike(head)||(!known&&head===text&&compoundAddress(head))?{region:'',place:text}:{region:head,place:rest.join('·')};
 }
 function markedLocation(s) {
     const labelled=s.match(/(?:地点|位置|所在地)\s*[：:]\s*([^｜|\s，,。；;！!\]】]+)/)||s.match(/(?:^|[\s｜|>】])(?:地点|位置|所在地|所在|当前位置|当前地点)\s*[｜|]\s*([^｜|\s，,。；;！!\]】<]+)/);
@@ -295,26 +312,43 @@ function guessTail(before) {
 }
 function observedSky(s) {
     s=withoutIncidentalSky(s);
-    const match=s.match(weatherPattern) || s.match(/秋雨/);
-    if (!match) {
-        // Compact status lines may put the sky directly between two temperatures.
-        return /(?:天气|天色|天空|窗外|室外|户外|外面|天候|℃|°C|[｜|])\s*[：:]?\s*(?:有些|有点|很)?阴闷|^\s*阴闷\s*$/i.test(s) ? '阴' : null;
+    const pattern=new RegExp(weatherPattern.source, weatherPattern.flags.includes('g')?weatherPattern.flags:weatherPattern.flags+'g');
+    let sky=null;
+    for(const match of s.matchAll(pattern)){
+        const before=s.slice(0,match.index).split(/[。！？；\n]/).at(-1), after=s.slice(match.index+match[0].length);
+        const special=match[0]==='春雨'||match[0]==='秋雨'||/^(?:晨|薄|浓)雾$/.test(match[0]);
+        // 猜测、担心、比喻里的天气不算眼前的天气（“说不定会下雪”“恐怕要下雨”）
+        if (guessTail(before)) { if(special)continue; return null; }
+        if (/(?:那天|那年|上次|去年|昨天|昨日|当初|那场|那次|那个|还记得|记不记得|记得当时|喜欢|讨厌|害怕|盼着|要是|如果|假如|仿佛|如同|犹如|就像|像是)[^。！？；，,｜|]{0,10}$/.test(before)
+            && !/(?:此刻|现在|眼下|今天|如今)[^。！？；，,｜|]{0,6}$/.test(before)) { if(special)continue; return null; }
+        if (/^(?:雨天|雪天|雾天|晴天|阴天)$/.test(match[0]) && !/(?:今天|今日|现在|此刻|眼下|这会儿|窗外|外面|屋外|天气|天候|室外|户外|[｜|]|℃|°C)\s*(?:[:：]|又是|还是|依然是|仍是|正是|是|转为|变成了)?\s*$/i.test(before)
+            && !(before.trim()==='' && /^(?:$|[\s。！”」】\]｜|·]|\d)/.test(after))) return null;
+        if (match[0]==='春雨') {
+            // “春雨”也偶作人名，只采信明确的降雨叙述或室外/天气字段。
+            if (/(?:没|没有|不再|并未|未曾|不会|将会|将要|可能|快要|会)下(?:起了?|着|了)?(?:一场|一阵)?$/.test(before)) continue;
+            const raining=/(?:下(?:起了?|着|了)?|飘起了?|落下了?)(?:一场|一阵)?$/.test(before) || /^(?:绵绵|淅淅沥沥|微寒|薄雾|纷飞)/.test(after);
+            const status=/(?:^|[｜|]|天气|天候|窗外|屋外|外面|外头|室外|户外)\s*[:：]?\s*$/.test(before) && /^(?:$|[\s。｜|·】\]\]]|\d|微寒|薄雾)/.test(after);
+            if(raining||status){sky='雨';break;}continue;
+        }
+        if (match[0]==='秋雨') {
+            // “秋雨”也可能是人名。只接受明确的降雨叙述或天气字段。
+            if (/(?:没|没有|不再|并未|未曾|不会|将会|将要|可能|快要|会)下(?:起了?|着|了)?(?:一场|一阵)?$/.test(before)) continue;
+            const raining=/(?:下(?:起了?|着|了)?|飘起了?|落下了?)(?:一场|一阵)?$/.test(before) || /^(?:绵绵|淅淅沥沥|正?敲打着?窗|正?打在窗)/.test(after);
+            const status=/(?:^|[｜|]|天气|天候|窗外|屋外|外面|外头)\s*[:：]?\s*$/.test(before) && /^(?:$|[\s。｜|·】\]]|\d)/.test(after);
+            if(raining||status){sky='雨';break;}continue;
+        }
+        if(/^(?:晨|薄|浓)雾$/.test(match[0])){
+            const describing=/^(?:弥漫|笼罩|缭绕|散去|渐散|沉沉|重重|蒙蒙)/.test(after);
+            const status=/(?:^|[｜|]|天气|天候|窗外|屋外|外面|外头|室外|户外|清晨|早晨|早上|傍晚|夜里|夜间|凌晨|此时)\s*[:：]?\s*$/.test(before)
+                && /^(?:$|[\s。｜|·】\]\]]|\d|℃|°|弥漫|笼罩|缭绕|散去|渐散|中)/.test(after);
+            if(describing||status){sky='雾';break;}continue;
+        }
+        sky=/^下起了?雪$/.test(match[0]) ? '雪' : match[0];
+        break;
     }
-    const before=s.slice(0,match.index).split(/[。！？；\n]/).at(-1), after=s.slice(match.index+match[0].length);
-    // 猜测、担心、比喻里的天气不算眼前的天气（“说不定会下雪”“恐怕要下雨”）
-    if (guessTail(before)) return null;
-    if (/(?:那天|那年|上次|去年|昨天|昨日|当初|那场|那次|那个|还记得|记不记得|记得当时|喜欢|讨厌|害怕|盼着|要是|如果|假如|仿佛|如同|犹如|就像|像是)[^。！？；，,｜|]{0,10}$/.test(before)
-        && !/(?:此刻|现在|眼下|今天|如今)[^。！？；，,｜|]{0,6}$/.test(before)) return null;
-    if (/^(?:雨天|雪天|雾天|晴天|阴天)$/.test(match[0]) && !/(?:今天|今日|现在|此刻|眼下|这会儿|窗外|外面|屋外|天气|天候|室外|户外|[｜|]|℃|°C)\s*(?:[:：]|又是|还是|依然是|仍是|正是|是|转为|变成了)?\s*$/i.test(before)
-        && !(before.trim()==='' && /^(?:$|[\s。！”」】\]｜|·]|\d)/.test(after))) return null;
-    if (match[0]==='秋雨') {
-        // “秋雨”也可能是人名。只接受明确的降雨叙述或天气字段。
-        if (/(?:没|没有|不再|并未|未曾|不会|将会|将要|可能|快要|会)下(?:起了?|着|了)?(?:一场|一阵)?$/.test(before)) return null;
-        const raining=/(?:下(?:起了?|着|了)?|飘起了?|落下了?)(?:一场|一阵)?$/.test(before) || /^(?:绵绵|淅淅沥沥|正?敲打着?窗|正?打在窗)/.test(after);
-        const status=/(?:^|[｜|]|天气|天候|窗外|屋外|外面|外头)\s*[:：]?\s*$/.test(before) && /^(?:$|[\s。｜|·】\]]|\d)/.test(after);
-        return raining || status ? '雨' : null;
-    }
-    return /^下起了?雪$/.test(match[0]) ? '雪' : match[0];
+    if(sky)return sky;
+    // Compact status lines may put the sky directly between two temperatures.
+    return /(?:天气|天色|天空|窗外|室外|户外|外面|天候|℃|°C|[｜|])\s*[：:]?\s*(?:有些|有点|很)?阴闷|^\s*阴闷\s*$/i.test(s) ? '阴' : null;
 }
 // 正文里没见过的地区名，只从明确表示“人在哪儿”的说法里取，不靠禁词：
 // 抵达/来到/回到/位于/身处/住在/现居/居住于/地点：后面紧跟的地名（最多 8 个字加地区后缀）；
@@ -960,13 +994,12 @@ export function getWeatherPromptView(state,mode) {
     const render=value=>!value||!template?'':(template.includes('{内容}')?template.replaceAll('{内容}',value):`${value} ${template}`)+(mode==='care'?' 可结合天候自然参与剧情。':'');
     if(Array.isArray(state?.weather?.regions)) {
         const facts=weatherPromptRegions(state.weather,s).map(region=>{
-            const label=s.weatherRegion===false?'':cleanAutoLocation(region.region);
             const temperature=[
                 s.weatherIndoor!==false && Number.isFinite(region.indoorTemperature)?`室内${region.indoorTemperature}℃`:'',
                 s.weatherTemperature!==false && Number.isFinite(region.temperature)?`室外${region.temperature}℃`:'',
             ].filter(Boolean).join(' ');
             const items=[s.weatherCondition===false?'':sceneWeatherLabel(region.weather),temperature].filter(Boolean);
-            return items.length ? `${label||'当前场景'}：${items.join('，')}` : label;
+            return items.length ? `当前场景：${items.join('，')}` : '';
         }).filter(Boolean).join('；');
         const enabled=s.enabled!==false&&s.injectEnabled!==false&&s.weatherEnabled!==false&&s.weatherInject!==false&&(s.weatherMode||'notice')===mode&&mode!=='player';
         return {template,defaultTemplate:fallback,actual:enabled?render(facts):'',example:mode==='player'?'仅玩家查看，不发送提示词。':render('当前场景：晴，室内22℃ 室外16℃')};

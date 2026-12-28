@@ -80,7 +80,8 @@ test('各天候开关和纪念日开关产生未启用，不把隐藏结果说�
  const result={storyDate:null,events:[{id:'smart-event-1',title:'示例纪念名称'}],weatherRegions:[{region:'示例城',weather:'晴',temperature:18,indoorTemperature:22}]};
  const off={...settings,weatherRegion:false,weatherCondition:false,weatherTempEnabled:false,calendarEnabled:false,anniversaries:{enabled:false},intimacyRecord:false};
  const list=buildSmartStatusRows({result,before:state(),after:state(),settings:off,intimacy:'not-asked'});
- for(const key of ['region','weather','outdoor','indoor','events'])assert.equal(get(list,key).status,'disabled',key);
+ for(const key of ['weather','outdoor','indoor','events'])assert.equal(get(list,key).status,'disabled',key);
+ assert.notEqual(get(list,'region').status,'disabled','旧地区显示开关不能让地区行误报未启用');
  assert.equal(get(list,'protection'),undefined,'protection is absent when it was not asked or attributable');
  assert.doesNotMatch(JSON.stringify(list),/示例城|示例纪念名称/);
 });

@@ -51,10 +51,10 @@ test('天候默认说明可见、可改可删；不在自定义模板外暗加�
     const base=view({});
     assert.equal(base.template,DEFAULT_WEATHER_TEMPLATE);
     assert.match(base.template,/同城.*室温.*异地时.*合理途径/);
-    assert.equal(base.actual,base.template.replace('{内容}','杭州：晴，室外19℃'));
-    assert.doesNotMatch(base.actual,/上海|大雨/);
-    const edited='我这里：{内容}。';assert.equal(view({weatherTemplate:edited}).actual,'我这里：杭州：晴，室外19℃。');
-    assert.equal(view({weatherTemplate:'当前天候：{内容}。'}).actual,'当前天候：杭州：晴，室外19℃。');
+    assert.equal(base.actual,base.template.replace('{内容}','当前场景：晴，室外19℃'));
+    assert.doesNotMatch(base.actual,/杭州|上海|大雨/);
+    const edited='我这里：{内容}。';assert.equal(view({weatherTemplate:edited}).actual,'我这里：当前场景：晴，室外19℃。');
+    assert.equal(view({weatherTemplate:'当前天候：{内容}。'}).actual,'当前天候：当前场景：晴，室外19℃。');
     assert.equal(view({weatherTemplate:''}).actual,base.actual);
     assert.equal(view({weatherInject:false}).actual,'');
     weather.regions[0].hasFacts=false;
@@ -93,7 +93,7 @@ test('地区显示开关不改变跨月天气，正常四季与生理周期都�
     const cycle={enabled:true,kind:'regular',anchorDate:date,seed,length:28,regularity:'regular',periodLength:5};
     for(let n=0;n<62;n++){
         const day=addDays(date,n),r=a.forDate(day).regions[0],hidden=b.forDate(day).regions[0];
-        assert.equal(hidden.region,'');assert.equal(r.region,'沐河城');assert.ok(r.weather);
+        assert.equal(hidden.region,'沐河城');assert.equal(r.region,'沐河城');assert.ok(r.weather);
         for(const k of ['weather','temperature','temperatureMin','temperatureMax'])assert.equal(r[k],hidden[k]);
         assert.equal(getCycleInfo(cycle,day).day,n%28+1);
     }

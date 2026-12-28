@@ -1,7 +1,7 @@
-import { validDate, fingerprint, smartDateEvidence, verifiedDateQuote, hasBirthdayEvidence, contradictedEvent } from './timeline.js?v=0.1.45-beta.1';
-import { smartWeatherFact, withoutIncidentalSky } from './weather.js?v=0.1.45-beta.1';
-import { fixedSceneFields } from './weather-context.js?v=0.1.45-beta.1';
-export { buildSmartStatusRows } from './smart-status.js?v=0.1.45-beta.1';
+import { validDate, fingerprint, smartDateEvidence, verifiedDateQuote, hasBirthdayEvidence, contradictedEvent } from './timeline.js?v=0.1.45-beta.2';
+import { smartWeatherFact, withoutIncidentalSky } from './weather.js?v=0.1.45-beta.2';
+import { fixedSceneFields } from './weather-context.js?v=0.1.45-beta.2';
+export { buildSmartStatusRows } from './smart-status.js?v=0.1.45-beta.2';
 export const CUSTOM_PREFIX = 'ruchang-custom:';
 const OFFICIAL_FLASH_MODELS=new Set(['deepseek-flash']);
 const OVERRIDE_CHAT_SOURCES=new Set(['openai','openrouter','custom','mistralai','groq','deepseek','xai','chutes','electronhub','nanogpt','aimlapi','moonshot','claude','makersuite']);
@@ -655,12 +655,19 @@ export async function recognize(context, settings, messages, customConnection = 
     const weatherOn=settings.weatherEnabled!==false&&settings.weatherAuto!==false;
     const fixed=fixedSceneFields(round.latestReply?.mes);
     const askDate=!fixed?.date;
+    const weatherMissing={};
+    if(weatherOn){
+        if(!fixed?.weather)Object.assign(weatherMissing,{weather:null,weatherEvidence:null});
+        if(fixed?.temperature==null)weatherMissing.temperature=null;
+        if(fixed?.indoorTemperature==null)weatherMissing.indoorTemperature=null;
+    }
+    const includePlayer=checkPlayer&&recent[0]===round.current[0];
+    // 固定 NOW 天气与温度齐全且本轮没有其他判断时，不单为缺失地区多发请求；已有请求时地区照常补足。
+    const needRequest=askDate||eventsOn||askIntimacy||includePlayer||Object.keys(weatherMissing).length>0;
     const missing={};
     if(weatherOn){
-        if(!fixed?.region&&(!fixed||settings.weatherRegion!==false))missing.region='';
-        if(!fixed?.weather)Object.assign(missing,{weather:null,weatherEvidence:null});
-        if(fixed?.temperature==null)missing.temperature=null;
-        if(fixed?.indoorTemperature==null)missing.indoorTemperature=null;
+        if(!fixed?.region&&(!fixed||needRequest))missing.region='';
+        Object.assign(missing,weatherMissing);
     }
     const askWeather=Object.keys(missing).length>0;
     const weatherInstruction=askWeather?[
@@ -670,7 +677,6 @@ export async function recognize(context, settings, messages, customConnection = 
         'temperature' in missing?'temperature 填当前室外摄氏数值，不明填 null。':'',
         'indoorTemperature' in missing?'indoorTemperature 只填玩家这边室内摄氏数值，不明填 null。':''
     ].join(''):'';
-    const includePlayer=checkPlayer&&recent[0]===round.current[0];
     const shape={};
     if(askDate)Object.assign(shape,{storyDate:null,dateEvidence:{kind:'none',value:null}});
     if(eventsOn)shape.events=[];

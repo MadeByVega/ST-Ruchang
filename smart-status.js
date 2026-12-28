@@ -1,4 +1,4 @@
-import {weatherWord} from './weather.js?v=0.1.45-beta.1';
+import {weatherWord} from './weather.js?v=0.1.45-beta.2';
 const record=value=>value&&typeof value==='object'&&!Array.isArray(value)?value:null;
 const text=value=>typeof value==='string'?value.trim().slice(0,80):'';
 const row=(key,status,value='')=>({key,value:typeof value==='string'?value.slice(0,48):'',status});
@@ -169,7 +169,7 @@ export function buildSmartStatusRows({result,before,after,settings,intimacyDetai
  const temperatureOn=weatherOn&&opts.weatherTempEnabled!==false;
  const rows=[
   dateRow(parsed,prior,current,opts.enabled!==false,rejectedDate),
-  regionRow(entries,prior,current,weatherOn&&opts.weatherRegion!==false),
+  regionRow(entries,prior,current,weatherOn),
   observationRow('weather','weather',entries,prior,current,weatherOn&&opts.weatherCondition!==false),
   observationRow('outdoor','outdoor',entries,prior,current,temperatureOn&&opts.weatherTemperature!==false),
   observationRow('indoor','indoor',entries,prior,current,temperatureOn&&opts.weatherIndoor!==false),

@@ -189,9 +189,10 @@ test('来源专属选项读取及状态响应 models 包装不串连接',async()
 });
 
 
-test('场所停用，旧开关不生效也不覆盖原始记录',()=>{
+test('场所和地区显示旧开关运行时退役，不生效也不覆盖原始记录',()=>{
  const c=makeContext();assert.equal(settings(c).weatherRegion,true);assert.equal(settings(c).weatherPlace,false);assert.equal(settings(c).weatherCondition,true);assert.equal(settings(c).weatherTemperature,true);
  globalData(c).settings.weatherPlace=true;assert.equal(settings(c).weatherPlace,false);assert.equal(globalData(c).settings.weatherPlace,true);globalData(c).settings.weatherPlace=false;assert.equal(settings(c).weatherPlace,false);
+ globalData(c).settings.weatherRegion=false;assert.equal(settings(c).weatherRegion,true);assert.equal(globalData(c).settings.weatherRegion,false,'旧值不主动改写');assert.equal(settings(c).weatherPlace,false);
 });
 
 

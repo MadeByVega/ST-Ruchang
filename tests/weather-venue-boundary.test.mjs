@@ -41,7 +41,8 @@ test('可分辨的城市、架空和行政地区前缀保留，换场所不覆�
  ]) {
   const weather=make([`${day}。${text}。室内温度21℃。`]).current;
   assert.deepEqual(names(weather),[region],text);
-  assert.match(prompt(weather),new RegExp(region),text);
+  assert.match(prompt(weather),/当前场景/,text);
+  assert.doesNotMatch(prompt(weather),new RegExp(region),text);
   assert.doesNotMatch(prompt(weather),/示例旅馆|示例酒店|候场区|寄存区/,text);
  }
  const e=make([`${day}。地点：样本市。`,`${nextDay}。地点：${zone}。室内温度23℃。`],{storyDate:nextDay});

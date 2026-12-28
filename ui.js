@@ -1,11 +1,11 @@
 // 潮汐月信 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.45-beta.1';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.45-beta.2';
 // 命名空间读取可选导出（如 DEFAULT_LACTATION_DESCRIPTION）：周期模块未提供时不影响加载
-import * as cycleModule from './cycle.js?v=0.1.45-beta.1';
+import * as cycleModule from './cycle.js?v=0.1.45-beta.2';
 // 命名空间导入：主线的 sceneWeatherPeople 只用于显示分组；缺失时按各人原地区分组。
 // hasSeparateOutdoorScenes(people) 判断这一批人是否确认异地；缺失时只按真实地区保守判断
-import * as weatherContext from './weather-context.js?v=0.1.45-beta.1';
-import { CUSTOM_PREFIX, smartLimits, smartRetryCount } from './smart.js?v=0.1.45-beta.1';
+import * as weatherContext from './weather-context.js?v=0.1.45-beta.2';
+import { CUSTOM_PREFIX, smartLimits, smartRetryCount } from './smart.js?v=0.1.45-beta.2';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -191,6 +191,10 @@ const MODULES = [
 ];
 // 更新日志：随插件内置，离线可看；新版本在最前，每版几句用户能懂的话
 export const CHANGELOG = [
+    ['0.1.45-beta.2', [
+        '地区始终可在天候面板查看和校正；“显示”里不再单列地区开关。细栏、剧情状态栏和告诉角色的天候只写天气和温度，不附地区名，自己写的模板不受影响。',
+        '修复“小雪”“小雨”这类也可能是人名的词被误当成天气，以及部分 NOW 场景里地区、天气和温度漏读的问题。',
+    ]],
     ['0.1.45-beta.1', [
         '最近识别在楼号下显示所选回复是第几版（有多版时）和本机生成时间；点开可再查识别时间和当时的插件版本，旧记录缺的信息写“未记录”。',
         '修复重新生成时保留旧回复，导致当前回复被误判为切换候选而未写入的兼容性问题。',
@@ -304,9 +308,9 @@ export const CHANGELOG = [
 ];
 // 天候：注入方式沿用四种模式，“主动关心”在天候里叫“参与剧情”
 const WEATHER_MODE_LABELS = { player: '不告诉', notice: '仅告知', care: '参与剧情', custom: '自定义' };
-// 天候各项显示/识别开关（宿主 settings 字段，默认开）；温度（室内和室外）合成一个开关另列，场所与房间已撤掉
+// 天候各项显示开关（宿主 settings 字段，默认开）；温度（室内和室外）合成一个开关另列，场所与房间已撤掉。
+// 地区不再设显示开关：天候面板始终显示地区名并可校正，细栏和剧情状态栏本来就不写地区
 const WEATHER_SWITCHES = [
-    ['weatherRegion', '地区'],
     ['weatherCondition', '天气'],
 ];
 // 周期模式：常规（只有玩家常规周期）/ 进阶 / ABO，平级单选
@@ -772,14 +776,14 @@ export function regionRows(w) {
     const r = regionMode(w) ? w.regions[0] : null;
     return r && typeof r === 'object' && typeof r.id === 'string' && r.id && r.hasFacts !== false ? [r] : [];
 }
-/** 真实地区名：地区开关关闭或未知地区时为空串，不露出地区。 */
-export function regionRealName(r, settings = {}) {
-    if (settings.weatherRegion === false || !r || r.id === UNKNOWN_REGION) return '';
+/** 真实地区名：未知地区时为空串。天候面板始终显示地区名，供查看和校正。 */
+export function regionRealName(r) {
+    if (!r || r.id === UNKNOWN_REGION) return '';
     return str(r.name) || str(r.region);
 }
-/** 当前场景没有明确地区或玩家隐藏地名时，仍能查看并校正天气。 */
-export function regionLabel(r, _i = 0, _n = 1, settings = {}) {
-    return regionRealName(r, settings) || '当前场景';
+/** 当前场景没有明确地区时，仍能查看并校正天气。 */
+export function regionLabel(r) {
+    return regionRealName(r) || '当前场景';
 }
 /** 地区读数：天气、室外温度、室温各按有效开关取（温度总开关关闭时都不取），关掉的不露出。 */
 export function regionSky(r, settings = {}) {
@@ -1390,7 +1394,8 @@ export function mountUI(api) {
             const [r] = regionRows(w);
             if (!r) return [];
             const s = S();
-            const text = [regionRealName(r, s), skyTempText(regionSky(r, s))].filter(Boolean).join(' · ');
+            // 主聊天只补天气和温度，地名只在内部计算和天候面板里用，不进“会发给角色”；没有天气温度时不留空项
+            const text = skyTempText(regionSky(r, s));
             return text ? [text] : [];
         }
         const groups = outdoorGroups(factPeople(w), w?.people);
@@ -2040,9 +2045,8 @@ export function mountUI(api) {
     // region：按地区校正时的地区名（不用人名）；p.id 原样传给宿主，校正后宿主可能换新 id，下次按新快照的 id
     function weatherEditor(p, region = null) {
         const s = S(), d = ui.wEdit;
-        // 只有地区（场所与房间已撤掉，不显示也不提交，旧数据留在宿主）
-        const regionOk = s.weatherRegion !== false;
-        const locKeys = regionOk ? ['region'] : [];
+        // 只有地区（场所与房间已撤掉，不显示也不提交，旧数据留在宿主）；地区始终可校正
+        const locKeys = ['region'];
         const wxOk = s.weatherCondition !== false, tOk = outdoorTempOn(s), inOk = indoorOn();
         const unlock = field => (p.locks?.[field] && (field !== 'indoorTemperature' || inOk)
             ? lockIcon(field, typeof api.unlockWeatherPerson === 'function' ? () => act(async () => { await api.unlockWeatherPerson(p.id, field); ui.wEdit = null; }, `${LOCK_NAMES[field]}已恢复自动`) : null) : null);
@@ -2079,9 +2083,9 @@ export function mountUI(api) {
         const locLock = unlock('location');
         // 第一行地区与天气；第二行室内和室外两个读数，各有标注、各自的锁，互不覆盖
         return el('div', { class: 'rc-card rc-edit rc-wx-edit', 'data-person': region == null ? p.id : null, 'data-region': region == null ? null : p.id, role: 'group', 'aria-label': `校正${region ?? personName(p)}的天候` },
-            regionOk || wxOk ? el('div', { class: 'rc-row' },
-                regionOk ? input('region', '地区', {}, locLock) : null,
-                wxOk ? input('weather', '天气', { maxlength: '20', placeholder: '如 小雨' }, unlock('weather')) : null) : null,
+            el('div', { class: 'rc-row' },
+                input('region', '地区', {}, locLock),
+                wxOk ? input('weather', '天气', { maxlength: '20', placeholder: '如 小雨' }, unlock('weather')) : null),
             tOk || inOk ? el('div', { class: 'rc-row rc-wx-temps' },
                 inOk ? input('indoorTemperature', '室内°C', { ...numAttrs, placeholder: '仅当前场景' }, unlock('indoorTemperature')) : null,
                 inOk && tOk ? el('span', { class: 'rc-wx-arrow', 'aria-hidden': 'true', text: '→' }) : null,
@@ -2245,9 +2249,8 @@ export function mountUI(api) {
         const head = date ? `所选日期 · ${when}` : when ? `今天 · ${when}` : '今天';
         const empty = !note && !facts.length;
         const hidden = empty && regionMode(data) && data.regions[0]?.hasHiddenPlace === true;
-        const locOn = s.weatherRegion !== false;
         const skyOn = s.weatherCondition !== false || outdoorTempOn(s) || indoorTempOn(s);
-        const unseen = `还没识别到${!locOn ? '天候' : skyOn ? '天候和地点' : '地点'}。`;
+        const unseen = `还没识别到${skyOn ? '天候和地点' : '地点'}。`;
         const emptyText = hidden ? '' : date ? '这天没有可靠记录。' : unseen;
         d.appendChild(el('div', { class: 'rc-wx-body' },
             el('div', { class: 'rc-row rc-center rc-between rc-wx-head' },
@@ -2279,11 +2282,11 @@ export function mountUI(api) {
         const sws = WEATHER_SWITCHES.map(([k, t]) => { const n = toggle(t, s[k] !== false, v => setS({ [k]: v })); n.setAttribute('data-k', k); return n; });
         // 告诉角色：旧的“不告诉”（weatherMode:'player'）显示为关；打开时一并改为“仅告知”，关闭只写 weatherInject，原发送方式保留
         const tellOn = s.weatherInject !== false && mode !== 'player';
-        // 显示哪些：摘要列出现在显示的项，点开才是开关；常用的“校正”留在上面各地区行里
+        // 显示哪些：摘要列出现在显示的项，点开才是开关；地区不设开关，常用的“校正”留在上面地区行里
         const shown = [...WEATHER_SWITCHES.filter(([k]) => s[k] !== false).map(([, t]) => t), master ? '温度' : ''].filter(Boolean);
         const show = el('details', { class: 'rc-fold rc-tell-fold rc-wx-show', open: ui.folds.has('wx-show') },
             el('summary', { class: 'rc-tell-sum' }, el('span', { class: 'rc-tell-k', text: '显示' }), el('span', { class: 'rc-tell-v', text: shown.join(' · ') || '都不显示' })),
-            el('div', { class: 'rc-fold-body' }, el('div', { class: 'rc-toggles rc-wx-toggles' }, sws), temps));
+            el('div', { class: 'rc-fold-body rc-wx-show-body' }, el('div', { class: 'rc-toggles rc-wx-toggles' }, sws), temps));
         show.addEventListener('toggle', () => { if (show.open) ui.folds.add('wx-show'); else ui.folds.delete('wx-show'); });
         return el('div', { class: 'rc-tell-block rc-wx-settings', role: 'group', 'aria-label': '天候设置' },
             show,
@@ -2316,10 +2319,9 @@ export function mountUI(api) {
         const empty = !note && !people.some(has);
         // 完全空但有场所被开关隐藏（只读 hasHiddenPlace）：不说“没识别到”，也不露出场所
         const hidden = empty && (Array.isArray(data?.people) ? data.people : []).some(p => p?.hasHiddenPlace === true);
-        // 地区关闭时不提“地点”，天气与温度都关闭时不提“天候”
-        const locOn = S().weatherRegion !== false;
+        // 地区始终显示；天气与温度都关闭时只提“地点”
         const skyOn = S().weatherCondition !== false || outdoorTempOn(S()) || indoorTempOn(S());
-        const unseen = `还没识别到${!locOn ? '天候' : skyOn ? '天候和地点' : '地点'}。`;
+        const unseen = `还没识别到${skyOn ? '天候和地点' : '地点'}。`;
         const emptyText = hidden ? '' : date ? '这天没有可靠记录。' : unseen;
         const groups = outdoorGroups(people.filter(has), data?.people);
         // 只放一份室外天气：只有一组（含另一人没有记录），或多组但没有确认异地（取玩家的读数）。

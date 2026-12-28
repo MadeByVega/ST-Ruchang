@@ -139,7 +139,10 @@ test('共同 NOW 中一方仅有城市、一方仅有场所仍同场，私密地
   'NOW｜明月宫寝殿外间议事厅｜阴｜室外9℃。']);
  const a=by(e,'user'),b=by(e,'character');assert.equal(a.outdoorGroupId,b.outdoorGroupId);assert.equal(b.sharedOutdoor,true);
  const v=sceneWeatherPeople(e.current.people);assert.deepEqual(v.map(x=>[x.weather,x.temperature]),[['晴',7],['晴',7]]);
- assert.doesNotMatch(JSON.stringify(e.current),/首尔|明月宫|议事厅/);
+ assert.equal(e.current.regions[0].region,'首尔');
+ assert.doesNotMatch(JSON.stringify(e.current.people),/首尔|明月宫|议事厅/);
+ assert.doesNotMatch(JSON.stringify(e.current.regions),/明月宫|议事厅/);
+ assert.doesNotMatch(getWeatherPromptView({weather:e.current,settings:{weatherMode:'notice'}},'notice').actual,/首尔|明月宫|议事厅/);
 });
 
 test('多组明确地区与未知人物不能通过缺失地点桥接',()=>{

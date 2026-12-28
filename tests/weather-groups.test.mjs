@@ -13,7 +13,9 @@ test('地点关闭时同城给同一短编号，提示不重复且不泄露地�
  const a=by(e,'user'),b=by(e,'character'),text=prompt(e);
  assert.match(a.outdoorGroupId,/^g\d+$/);assert.equal(a.outdoorGroupId,b.outdoorGroupId);
  assert.deepEqual([a.region,a.place,b.region,b.place],['','','','']);
- assert.doesNotMatch(JSON.stringify(e.current),/首尔|办公室|公寓/);
+ assert.equal(e.current.regions[0].region,'首尔');assert.equal(e.current.regions[0].place,'');
+ assert.doesNotMatch(JSON.stringify(e.current.people),/首尔|办公室|公寓/);
+ assert.doesNotMatch(JSON.stringify(e.current.regions),/办公室|公寓/);
  assert.equal((text.match(/室外8℃/g)||[]).length,1);assert.doesNotMatch(text,/室外信息相同|小满|丁紫棠/);
  assert.doesNotMatch(text,/首尔|办公室|公寓|g\d+/);
 });
@@ -26,7 +28,8 @@ test('旧异地同温校正仍可读，主场景只发玩家这一份',()=>{
  assert.notEqual(a.outdoorGroupId,b.outdoorGroupId);assert.equal(e.current.regions.length,1);
  assert.equal((text.match(/室外8℃/g)||[]).length,1);
  const named=make(['2026-01-10。小满在首尔。丁紫棠在东京。'],{manual,regionManual,options:{weatherRegion:true,weatherPlace:false}});
- assert.equal((prompt(named).match(/室外8℃/g)||[]).length,1);assert.match(prompt(named),/首尔/);assert.doesNotMatch(prompt(named),/东京/);
+ assert.equal((prompt(named).match(/室外8℃/g)||[]).length,1);assert.equal(named.current.regions[0].region,'首尔');
+ assert.match(prompt(named),/当前场景/);assert.doesNotMatch(prompt(named),/首尔|东京/);
  assert.doesNotMatch(text,/室外信息相同|首尔|东京|g\d+/);
 });
 
@@ -55,7 +58,8 @@ test('手动位置校正参与实际分组，不沿用自动识别的旧城市',
  const manual={character:{location:{region:'东京',place:'',room:''}}};
  const e=make(['2026-01-10。小满在首尔。丁紫棠在首尔。'],{manual});
  assert.notEqual(by(e,'user').outdoorGroupId,by(e,'character').outdoorGroupId);
- assert.doesNotMatch(JSON.stringify(e.current),/首尔|东京/);
+ assert.equal(e.current.regions[0].region,'首尔');
+ assert.doesNotMatch(JSON.stringify(e.current.people),/首尔|东京/);
 });
 
 test('无地区时只按明确的具体场所分组，通用房间不猜',()=>{

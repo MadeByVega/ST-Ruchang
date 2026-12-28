@@ -30,7 +30,7 @@ test('同句多天、跨月、临时改口、原楼改写和撤回都按当前�
  a.mes='（明天起雾）';assert.equal(play([a]).on(tomorrow).weather,'雾');
  assert.equal(play([]).on(tomorrow).simulated.weather,true);
  const advanced=play([a,story('次日清晨，他收起了书。')]);
- assert.equal(advanced.date,tomorrow);assert.equal(advanced.now.weather,'雾');assert.match(advanced.prompt,/杭州：雾/);
+ assert.equal(advanced.date,tomorrow);assert.equal(advanced.now.weather,'雾');assert.match(advanced.prompt,/当前场景：雾/);assert.doesNotMatch(advanced.prompt,/杭州/);
  assert.equal(advanced.on(after).simulated.weather,true);
 });
 

@@ -169,8 +169,88 @@ function skyWord(word) {
     return WEATHER_WORDS.get(word.toLowerCase()) || (extraSky.test(word)?word:'');
 }
 // 同一处文字可能是物品、人名或比喻，不能只凭一个“雨”字给场景改天气。
+// “小雪/小雨”也可能是人物名：只在天气结构或明确天气语境里保留，其余当人物/无关词移除。
+const INCIDENTAL_SKY=/雨[伞衣鞋靴具棚披]|阴[影凉]|树阴|雪白|雪糕|雾气腾腾|(?:晴朗|阴沉)的?(?:笑容|微笑|脸色|面色|表情|嗓音|声音|性格|心情)/g;
+const SKY_BOUNDARY='。！？；，,｜|、\n';
+const SKY_BOUNDARY_SET=new Set([...SKY_BOUNDARY]);
+const SKY_TIME_PREFIX=/(?:傍晚|黄昏|清晨|早晨|早上|上午|中午|午后|下午|凌晨|深夜|夜晚|夜里|夜间|今晚|今夜|今天|今日|明天|明日|后天|此时|此刻|现在|暮色中?|入夜)(?:有|是|下|飘|落|转为|转成|变成)?$/;
+const SKY_WEATHER_PREFIX=/(?:(?:天气|天候|气候|气象)\s*[：:是为]?|(?:蒙蒙|濛濛|绵绵|细细|淅淅沥沥|鹅毛|漫天|倾盆|瓢泼)的?|(?:一|这|那|整)(?:场|阵)|(?:转|变)(?:为|成)?)$/;
+const SKY_WEATHER_SUFFIX=/^(?:纷飞|纷纷|飘飘|飘落|飘洒|落在|飘在|洒在|打在|绵绵|蒙蒙|霏霏|淅淅沥沥|淅沥|交加|如注|倾盆|转(?:为|成)?(?:晴|阴|多云|暴雨|暴雪|小雨|中雨|大雨|小雪|中雪|大雪|雨|雪)|天(?=$|[，,。；;｜|\s])|下个不停)/;
+// 停/住的字面词根只有落到天气句尾才算天气，避免“停了下来”“停了脚步”等人物动作。
+const SKY_WEATHER_STOP_SUFFIX=/^(?:还没停|没停|未停|停了|渐停|不断|不止)(?:$|[又再])?$/;
+const SKY_PERSON_BEFORE=/(?:我的|我|你|他|她|我们|你们|他们|她们)?(?:朋友|同学|同事|闺蜜|室友|邻居|姐姐|妹妹|哥哥|弟弟|先生|女士|小姐|老师|医生|护士|秘书|老板|经理|女儿|儿子|妈妈|爸爸|母亲|父亲|女友|男友|女朋友|男朋友|妻子|丈夫|老婆|老公|未婚妻|未婚夫|恋人|搭档|伙伴|队长|班长|学妹|学姐|学长|学弟|表妹|表姐|表哥|表弟|堂妹|堂姐|阿姨|叔叔|伯伯|爷爷|奶奶|外婆|外公)(?:是|叫|名叫|叫做?)?$/;
+const SKY_PERSON_AFTER=/^\s*[，,]?\s*(?:她|他|它|她们|他们|我们|你们|我|你|的|也|还|正|已经|刚刚|会|要|便|就|小姐|先生|女士|同学|老师|说|道|笑|点头|摇头|转身|走来|走过|走进|站|坐|跑)/;
+const SKY_VISIBLE_PREFIX=/(?:窗外|屋外|室外|户外|外面|外头|天空|天上|空中|远处)的?$/;
+const SKY_WEATHER_HAVE=/(?:^|(?:天气|天候|气候|气象|窗外|屋外|室外|户外|外面|外头|天空|天上|空中|远处|夜里|夜间|夜晚|今晚|今夜|今天|今日|明天|明日|后天|傍晚|黄昏|清晨|早晨|早上|上午|中午|午后|下午|凌晨))\s*有$/;
+const SKY_WEATHER_CONTINUATION=/^(?:暮色|夜色|天气|天候|气温|室外|室内|天空|窗外|零下|[+-]?\d{1,2}(?:\.\d+)?\s*(?:℃|°|摄氏度)|纷飞|纷纷|飘飘|绵绵|蒙蒙|淅淅沥沥)/;
+const SKY_PLACE_NAMES=[...aliases.keys()].filter(name=>name.length>=2).sort((a,b)=>b.length-a.length);
+function skyWeatherAfter(right){
+    const raw=right.trim(),tail=right.trimStart();
+    if(/^\s*(?:零下|[+-])?\d{1,2}(?:\.\d+)?\s*(?:℃|°\s*c|摄氏度)/i.test(right))return true;
+    return SKY_WEATHER_SUFFIX.test(tail)||SKY_WEATHER_STOP_SUFFIX.test(raw);
+}
+function skyWeatherExplicit(left,right,fullBefore){
+    if(SKY_WEATHER_PREFIX.test(left))return true;
+    // “有”只接天气词尾或句末，不能把“今天有小雪陪我去看电影”当成降雪。
+    if(SKY_WEATHER_HAVE.test(left)&&(!right.trim()||skyWeatherAfter(right)))return true;
+    if(/[｜|·]\s*$/.test(fullBefore))return true;
+    if(/(?:下|飘|落|降|洒|冒|迎)(?:着|了|起|起了|起了一?阵|起了一?场|一?阵|一?场)?$/.test(left)){
+        const verb=left.match(/(?:下|飘|落|降|洒|冒|迎)(?:着|了|起|起了|起了一?阵|起了一?场|一?阵|一?场)?$/)[0];
+        const head=left.slice(0,left.length-verb.length);
+        if(!/^下/.test(verb)||!/(?:楼|地|底|眼|以|剩|留|写|记|台|桌|手|脚|伞|属|一|等)$/.test(head))return true;
+    }
+    if(skyWeatherAfter(right))return true;
+    if(!right.trim()&&SKY_PLACE_NAMES.some(name=>left.endsWith(name)))return true;
+    return false;
+}
+function ambiguousSkyIsWeather(word,source,offset,lastBoundary,nextBoundary){
+    const start=offset+word.length;
+    const right=source.slice(start,Math.min(nextBoundary,start+80));
+    const fullStart=Math.max(lastBoundary+1,offset-120);
+    const fullBefore=source.slice(fullStart,offset),left=fullBefore.trim();
+    // 明确的人物称谓优先于“有/停了”等歧义字面词根。
+    if(SKY_PERSON_BEFORE.test(left))return false;
+    if(skyWeatherExplicit(left,right,fullBefore))return true;
+    // 独立成句/独立字段的天气词；排除逗号后紧跟人物续写或前面是“我的同学，小雪”这类称谓。
+    const standalone=(!left||lastBoundary>=0&&!fullBefore.trim())&&!right.trim();
+    if(standalone){
+        if(SKY_PERSON_AFTER.test(source.slice(start,start+16)))return false;
+        if(/^[，,]/.test(source.slice(start))){
+            const look=source.slice(start+1,Math.min(source.length,start+41));
+            const stop=look.search(/[。！？!?；;\n]/);
+            const following=(stop<0?look:look.slice(0,stop)).trim();
+            if(following&&!SKY_WEATHER_CONTINUATION.test(following))return false;
+        }
+        if(lastBoundary>=0&&/[，,]/.test(source[lastBoundary])){
+            const beforeClause=source.slice(Math.max(0,lastBoundary-40),lastBoundary).split(/[。！？；\n]/).at(-1).trim();
+            if(SKY_PERSON_BEFORE.test(beforeClause))return false;
+        }
+        return true;
+    }
+    // “窗外小雨/秋雨望着窗外的小雨”这类景物短语，只有后面不再是人物动作时才算天气。
+    if(SKY_VISIBLE_PREFIX.test(left)&&(!right.trim()||SKY_WEATHER_SUFFIX.test(right.trimStart())))return true;
+    // 时段开头且后面没有人物动作时才当作天气（傍晚小雨、夜间有小雪）。
+    if(SKY_TIME_PREFIX.test(left)){
+        if(!right.trim())return !SKY_PERSON_AFTER.test(source.slice(start,start+16));
+        if(SKY_WEATHER_SUFFIX.test(right.trimStart()))return true;
+    }
+    return false;
+}
 export function withoutIncidentalSky(text) {
-    return text.replace(/雨[伞衣鞋靴具棚披]|阴[影凉]|树阴|雪白|雪糕|雾气腾腾|(?:晴朗|阴沉)的?(?:笑容|微笑|脸色|面色|表情|嗓音|声音|性格|心情)|(?:名叫|叫做?|名为|名字是|姓名[:：])(?:小雨|小雪)|(?:小雨|小雪)(?=走进|走出|走来|走过来|跑来|跑过来|挥手|眨眼|推门|说[道着：:]?|笑了|点头|摇头|抬头|开口|转身|看着|同学|小姐|姑娘|姐姐|妹妹)/g,' ');
+    const source=String(text??'').replace(INCIDENTAL_SKY,' ');
+    if(!/小雨|小雪/.test(source))return source;
+    const boundaries=[];
+    for(let i=0;i<source.length;i++)if(SKY_BOUNDARY_SET.has(source[i]))boundaries.push(i);
+    const locate=(positions,value,findLast)=>{
+        let lo=0,hi=positions.length;
+        while(lo<hi){const mid=(lo+hi)>>1;if(findLast?positions[mid]<=value:positions[mid]<value)lo=mid+1;else hi=mid;}
+        return findLast?(lo?positions[lo-1]:-1):(lo<positions.length?positions[lo]:source.length);
+    };
+    return source.replace(/小雨|小雪/g,(word,offset)=>{
+        const lastBoundary=locate(boundaries,offset-1,true);
+        const nextBoundary=locate(boundaries,offset+word.length,false);
+        return ambiguousSkyIsWeather(word,source,offset,lastBoundary,nextBoundary)?word:' '.repeat(word.length);
+    });
 }
 // 只屏蔽实际完整送去判断的本条或相邻玩家输入，不改前轮、手动校正和未来安排。
 export function noSmartSkyHere(byIndex,index) {
