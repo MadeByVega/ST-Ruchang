@@ -56,6 +56,13 @@ test('首次起点找不晚于剧情今天的最近指定日，小月用月底�
  assert.equal(firstStartDate('2026-07-15',31),'2026-06-30');
  assert.equal(firstStartDate('2024-03-10',30),'2024-02-29');
  assert.equal(firstStartDate('2023-03-10',30),'2023-02-28');
+ for(const day of [29,30,31]){
+  assert.equal(firstStartDate('2026-03-10',day),'2026-02-28',`2026-02 day ${day}`);
+  assert.equal(firstStartDate('2024-03-10',day),'2024-02-29',`2024-02 day ${day}`);
+  assert.equal(firstStartDate('2026-05-10',day),day===29?'2026-04-29':'2026-04-30',`2026-04 day ${day}`);
+ }
+ assert.equal(firstStartDate('2026-04-30',31),'2026-04-30');
+ assert.equal(firstStartDate('2026-04-29',31),'2026-03-31');
  assert.equal(firstStartDate('2026-02-31',22),null);assert.equal(firstStartDate(null,22),null);assert.equal(firstStartDate('2026-07-13',0),null);
 });
 

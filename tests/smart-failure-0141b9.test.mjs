@@ -90,12 +90,12 @@ test('智能特殊场景仍只用原调用和 dream 字段，不扩大当前轮�
  const [{prompt,responseLength}]=calls;
  assert.equal(responseLength,2048);
  const [rules,story]=prompt.split('剧情：\n');
- assert.match(rules,/幻境、全息虚拟世界、意识空间或精神连接中明确发生也同样填/);
- assert.match(rules,/普通剧本、副本或异世界不自动算特殊场景/);
- assert.match(rules,/旧事、仅谈论、只看设备或仅醒来回归也不算/);
- assert.match(rules,/全程戴套、射在套内且套未破，填 yes/);
- assert.match(rules,/明确没有使用措施或套破损，填 no/);
- assert.match(rules,/避孕用品在场、买了或拿了不等于用了，未写明是否使用或未发生，填 unknown/);
+ assert.match(rules,/dream 仅在本段计入的性行为明确发生于梦境、幻境、虚拟或精神场景时为 true/);
+ assert.match(rules,/普通虚构题材不算梦/);
+ assert.match(rules,/旁人、猜测、回忆、回顾、事后痕迹均不算/);
+ assert.match(rules,/protection 仅在原文明确本次实际使用且有效时为 yes/);
+ assert.match(rules,/明确未用或失效为 no/);
+ assert.match(rules,/未写、只有用品在场、仅非性交行为或无性行为均为 unknown/);
  assert.match(story,/^（当前一轮太长，只保留了后面部分）/);
  assert.match(story,/在精神连接中，我们做了爱。$/);
  assert.doesNotMatch(story,/合成旧轮|合成当前玩家/);

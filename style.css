@@ -1036,6 +1036,7 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 .rc-bind-new { flex-wrap: nowrap; }
 .rc-bind-new > .rc-input { min-width: 0; }
 .rc-first-start { display: flex; flex-direction: column; gap: 2px; }
+.rc-plan-start { display: flex; flex-direction: column; gap: 2px; padding: 4px 2px 2px; }
 .rc-onboard .rc-ob-cycle { display: flex; flex-direction: column; gap: 10px; padding-top: 10px; border-top: 1px solid var(--rc-line); }
 .rc-onboard .rc-ob-cycle[hidden] { display: none; }
 .rc-ob-head { display: flex; flex-direction: column; gap: 2px; }

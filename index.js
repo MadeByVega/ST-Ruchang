@@ -4,25 +4,25 @@ import * as stScript from '/script.js';
 import * as stGroup from '/scripts/group-chats.js';
 import * as stExtensions from '/scripts/extensions.js';
 import * as stOpenAI from '/scripts/openai.js';
-import * as uiModule from './ui.js?v=0.1.45-beta.4';
-import { getCycleInfo, projectAutomaticCycleDate, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind, intimacyEvent, pregnancyOpportunityEvent, intimacyOf, intimacyBelongs, smartIntimacyBelongs, cardBirthday } from './cycle.js?v=0.1.45-beta.4';
-import { addDays, deriveTimeline, deriveTimelineWithMessageDates, openingTimeConstraint, openingFirstDate, memoryFirstDate, recentFirstDate, fingerprint, messagesHashPrefixes, legacyFoldMatches, validDate } from './timeline.js?v=0.1.45-beta.4';
-import { defaults, settings as storedSettings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.45-beta.4';
-import * as smartModule from './smart.js?v=0.1.45-beta.4';
-import { createCustomConnections } from './custom-connections.js?v=0.1.45-beta.4';
-import { currentPregnancySnapshot, currentPregnancyIdentity, changePregnancyNotice, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, judgeIntimacy, tryManualPregnancy, pregnancyDetails, pregnancyOpportunityOwner, pregnancyLossPlan, lossDismissed, dismissLoss, lossAnnounced, announceLoss, messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './pregnancy.js?v=0.1.45-beta.4';
-import { getDatePromptView } from './date-prompt.js?v=0.1.45-beta.4';
-import { createUpdateReloadGuard } from './update-reload.js?v=0.1.45-beta.4';
-import { expectedLines, checkAssembled } from './request-check.js?v=0.1.45-beta.4';
-import { createUpdateChecker } from './update-check.js?v=0.1.45-beta.4';
-import { listModels, getSavedProfile } from './models.js?v=0.1.45-beta.4';
-import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId, cardResidenceRegion, fixedSceneFields } from './weather-context.js?v=0.1.45-beta.4';
-import { readMemoryScene } from './memory-source.js?v=0.1.45-beta.4';
-import { cycleSchemeSnapshot, applyCycleSchemeSnapshot, schemeModeOf, firstStartDayOf, firstStartDate } from './cycle-schemes.js?v=0.1.45-beta.4';
+import * as uiModule from './ui.js?v=0.1.45-beta.5';
+import { getCycleInfo, projectAutomaticCycleDate, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind, intimacyEvent, pregnancyOpportunityEvent, intimacyOf, intimacyBelongs, smartIntimacyBelongs, cardBirthday } from './cycle.js?v=0.1.45-beta.5';
+import { addDays, deriveTimeline, deriveTimelineWithMessageDates, openingTimeConstraint, openingFirstDate, memoryFirstDate, recentFirstDate, fingerprint, messagesHashPrefixes, legacyFoldMatches, validDate } from './timeline.js?v=0.1.45-beta.5';
+import { defaults, settings as storedSettings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.45-beta.5';
+import * as smartModule from './smart.js?v=0.1.45-beta.5';
+import { createCustomConnections } from './custom-connections.js?v=0.1.45-beta.5';
+import { currentPregnancySnapshot, currentPregnancyIdentity, changePregnancyNotice, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, judgeIntimacy, tryManualPregnancy, pregnancyDetails, pregnancyOpportunityOwner, pregnancyLossPlan, lossDismissed, dismissLoss, lossAnnounced, announceLoss, messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './pregnancy.js?v=0.1.45-beta.5';
+import { getDatePromptView } from './date-prompt.js?v=0.1.45-beta.5';
+import { createUpdateReloadGuard } from './update-reload.js?v=0.1.45-beta.5';
+import { expectedLines, checkAssembled } from './request-check.js?v=0.1.45-beta.5';
+import { createUpdateChecker } from './update-check.js?v=0.1.45-beta.5';
+import { listModels, getSavedProfile } from './models.js?v=0.1.45-beta.5';
+import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId, cardResidenceRegion, fixedSceneFields } from './weather-context.js?v=0.1.45-beta.5';
+import { readMemoryScene } from './memory-source.js?v=0.1.45-beta.5';
+import { cycleSchemeSnapshot, applyCycleSchemeSnapshot, schemeModeOf, firstStartDayOf, firstStartDate } from './cycle-schemes.js?v=0.1.45-beta.5';
 
 const {recognize,testSmartConnection,buildSmartStatusRows,smartFailureKind,CUSTOM_PREFIX}=smartModule;
 // The version belongs to the running code, not to the currently selected reply.
-const PLUGIN_VERSION='0.1.45-beta.4';
+const PLUGIN_VERSION='0.1.45-beta.5';
 // One stable account-scoped id for the "smart recognition is now either/or" notice.
 // It intentionally contains no version, chat, card or persona identity.
 const RECOGNITION_UPDATE_SEEN='smart-exclusive-choice-v1';
@@ -255,6 +255,7 @@ function recordStoryIntimacy(c,s,n,m,type,dream) {
     const {data,chatId,persona}=intimacyScope(c);
     return recordIntimacy(data,chatId,persona,{date:s.storyDate,token:messageToken(m,n),source:'story',protection:found.protection ?? null});
 }
+const emptyContinuePlayer=text=>/^\s*继续[\s。．.!！?？…~～,，、]*$/.test(String(text??''));
 // Resolve a new role turn only once. Existing records, explicit deletions and actual
 // page changes are never overwritten, even if a later recognition disagrees.
 function applySmartIntimacy(c,result,length,source='smart',aliases=null,aliasLocal=null) {
@@ -268,6 +269,9 @@ function applySmartIntimacy(c,result,length,source='smart',aliases=null,aliasLoc
     if(!Number.isInteger(length) || length<1)return 'none';
     const n=length-1,m=c.chat[n];
     if(!m || m.is_system || typeof m.mes!=='string')return 'none';
+    // A whole player turn that is only an empty “继续” cannot itself establish a new act;
+    // keep the model's own judgment and detail but route the mistaken affirmative to not-written.
+    if(m.is_user && emptyContinuePlayer(m.mes))return 'not-written';
     if(found.dream===true && !dreamAllowed(c,opts))return 'dream';
     const s=state(),date=validDate(s.messageDates?.[n]) ? s.messageDates[n] : s.storyDate;
     if(!validDate(date))return 'no-date';
@@ -1678,6 +1682,7 @@ function stateForRender() {
 function state(previous=null) {
     const c=context(),opts=settings(c),owner=selectedOwner(c),birthdayOverride=readPersonaBirthdayOverride(c);
     const cycleMode=cycleModeOf(opts),dual=cycleMode!=='regular',allowsCustom=dual && cycleMode!=='abo';
+    const boundScheme=cycleBinding(c).scheme;
     const smartExclusive=autoSettingsEnabled(c);
     const dateScope=JSON.stringify([chatKey(c),user_avatar ?? null,characterIdentity(c)]);
     if(dateScope!==pregnancyDateScope){pregnancyDateScope=dateScope;pregnancyDateCache={user:null,character:null};}
@@ -1814,7 +1819,31 @@ function state(previous=null) {
         // First-start day: without a period date of its own, the player's cycle starts on the latest
         // such day not after the story date. It is fixed once and does not move with later days.
         const startDay=id==='user' ? firstStartDayOf(baseCycle.firstStartDay) : null;
-        if(startDay && !validDate(baseCycle.anchorDate)) {
+        // Ordinary regular player pages use only the scheme/plan day-of-month entry. Project away a
+        // legacy manual month-day date for calculation without deleting what the save still holds.
+        // Character, pregnancy, postpartum, ABO and custom flows keep their own date pickers.
+        const regularPlanPlayer=(!!boundScheme || !!startDay) && id==='user' && effectiveCycleKind(cycleMode,storedKind)==='regular'
+            && !(baseCycle.pregnancy?.enabled===true && !!(baseCycle.pregnancy.conceivedDate || baseCycle.pregnancy.registration || baseCycle.pregnancy.story
+                || pregnancySnapshot.identity || registration || story))
+            && lactationRecord(profileData,c,persona)?.postpartum!==true;
+        if(regularPlanPlayer) {
+            cycle={...cycle,anchorDate:null};
+            delete cycle.initialAnchorDate;
+            delete cycle.initialAnchor;
+            if(startDay) {
+                const savedStart=baseCycle.initialAnchor;
+                if(savedStart && savedStart.day===startDay && validDate(savedStart.date))cycle.initialAnchorDate=savedStart.date;
+                else {
+                    const date=firstStartDate(result.storyDate,startDay);
+                    // An automatically filled story date is only used for now; the start is fixed on a real date.
+                    if(date && result.dateEstimated)cycle.initialAnchorDate=date;
+                    else if(date) {
+                        baseCycle.initialAnchor={day:startDay,date};cycle.initialAnchorDate=date;
+                        access.shared ? c.saveSettingsDebounced() : c.saveMetadataDebounced();
+                    }
+                }
+            }
+        } else if(startDay && !validDate(baseCycle.anchorDate)) {
             const savedStart=baseCycle.initialAnchor;
             if(savedStart && savedStart.day===startDay && validDate(savedStart.date))cycle.initialAnchorDate=savedStart.date;
             else {

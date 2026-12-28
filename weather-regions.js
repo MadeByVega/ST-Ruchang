@@ -1,5 +1,5 @@
-import {parseDate,parseSceneClock,validDate,fingerprint,addDays} from './timeline.js?v=0.1.45-beta.4';
-import {simulateWeather,smartWeatherFact,noSmartSkyHere,withoutIncidentalSky} from './weather.js?v=0.1.45-beta.4';
+import {parseDate,parseSceneClock,validDate,fingerprint,addDays} from './timeline.js?v=0.1.45-beta.5';
+import {simulateWeather,smartWeatherFact,noSmartSkyHere,withoutIncidentalSky} from './weather.js?v=0.1.45-beta.5';
 
 const safeName=value=>typeof value==='string'?value.trim().slice(0,80):'';
 const regionKey=value=>safeName(value).normalize('NFKC').toLocaleLowerCase();
@@ -453,7 +453,9 @@ export function deriveRegions(args,tools) {
    if(!pick)continue;
    const {item,region,location}=pick;
    const dest=(!region&&states.get(active[0]))||ensure(region);
-   const supplement={...item,region:dest.region,place:location.place||item.place};
+   const nextPlace=location.place||item.place;
+   const keepLocalPlace=dest.place&&nextPlace&&dest.place!==nextPlace&&dest.place.endsWith(nextPlace);
+   const supplement={...item,region:dest.region,...(keepLocalPlace?{place:dest.place}:{place:nextPlace})};
    const fromScene=sceneFacts&&region?states.get('region:scene'):null;
    const local=strong.get(fromScene?'region:scene':dest.id)||new Map();
    const previous=!msg.is_user&&precedingPlayerFacts?.date===date?precedingPlayerFacts.fields.get(fromScene?'region:scene':dest.id):null;

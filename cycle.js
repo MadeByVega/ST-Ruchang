@@ -1,10 +1,10 @@
-import { discoveryInstruction } from './discovery.js?v=0.1.45-beta.4';
-import { SPECIAL_PRESETS, CHARACTER_TEMPLATES } from './profile-copy.js?v=0.1.45-beta.4';
-import { getAboSettings, getAboProfile, getAboContext, getAboPhase } from './abo-cycle.js?v=0.1.45-beta.4';
-export { getAboSettings, getAboProfile } from './abo-cycle.js?v=0.1.45-beta.4';
-export { SPECIAL_PRESETS, ABO_PRESETS, CHARACTER_TEMPLATES, CHARACTER_DISCOVERY_TEXTS } from './profile-copy.js?v=0.1.45-beta.4';
-export { DEFAULT_DISCOVERY_TEXTS } from './discovery.js?v=0.1.45-beta.4';
-export { cardBirthday } from './card-birthday.js?v=0.1.45-beta.4';
+import { discoveryInstruction } from './discovery.js?v=0.1.45-beta.5';
+import { SPECIAL_PRESETS, CHARACTER_TEMPLATES } from './profile-copy.js?v=0.1.45-beta.5';
+import { getAboSettings, getAboProfile, getAboContext, getAboPhase } from './abo-cycle.js?v=0.1.45-beta.5';
+export { getAboSettings, getAboProfile } from './abo-cycle.js?v=0.1.45-beta.5';
+export { SPECIAL_PRESETS, ABO_PRESETS, CHARACTER_TEMPLATES, CHARACTER_DISCOVERY_TEXTS } from './profile-copy.js?v=0.1.45-beta.5';
+export { DEFAULT_DISCOVERY_TEXTS } from './discovery.js?v=0.1.45-beta.5';
+export { cardBirthday } from './card-birthday.js?v=0.1.45-beta.5';
 
 // Fictional story simulation. All dates are story dates in UTC day units.
 const DAY = 86400000;
@@ -482,7 +482,7 @@ const WEAR_CONDOM = `(?:戴(?:了|上了?|好了?|着)?|(?:使)?用(?:了|上了
 const PRECAUTION = '(?:避孕(?:措施)?|安全措施|防护措施)';
 const CONDOM_SHOT = `(?:内射了?(?:都|只)?(?:在|进|入|到)|(?:把精液)?射(?:在|进|入|到)了?)${CONDOM}(?:里[面头]?|中|内)|(?:在${CONDOM}(?:里[面头]?|中|内)|隔着${CONDOM})(?:内射|射精|射了)`;
 const FAILED_CONDOM = `${CONDOM}(?:不慎|突然)?(?:破(?:了|裂|掉|损|(?=\\s*$))|滑(?:脱|落|掉|出)|脱落|掉(?:了|下来))`;
-const NO_CONDOM = `(?:并未|没(?:有)?|未|不|忘了|忘记)(?:有)?(?:${WEAR_CONDOM}|(?:采取|做了?|用|使用)?(?:任何)?${PRECAUTION})|(?:没做|没有|无)(?:任何)?保护(?:措施)?|无套(?=做爱|发生|进行|交合|来了一次|又来)`;
+const NO_CONDOM = `(?:双方|两人|二人|彼此)?(?:都|均)?(?:并未|没(?:有)?|未|不|忘了|忘记)(?:有)?(?:${WEAR_CONDOM}|(?:采取|做了?|用|使用)?(?:任何)?${PRECAUTION})|(?:没做|没有|无)(?:任何)?保护(?:措施)?|无套(?=做爱|发生|进行|交合|来了一次|又来)`;
 // “不内射”同一次里仍算措施；套破、明确射进体内或另一次明确没有措施优先。
 const NO_INNER_RE = /(?:并没有|并未|没有|没|未|不)(?:有)?(?:内射|射精|射进去|射(?:在|进|入)(?:了)?(?:里面|里头|体内|深处|里))/g;
 const INNER_SHOT = '射(?:在|进|入|到)了?(?:里面|里头|体内|深处)|在体内(?:内射|射精|射了)';
@@ -572,6 +572,8 @@ function intimacyBody(text) {
 }
 const META_LINE_RE = /^\s*(?:\b(?:system|assistant|developer|prompt|instructions?|example)\s*[:：]|(?:NOW|NEXT|CAL|日期|时间|地点|位置|天气|气温|草稿|内心草稿|思考|状态(?:栏|卡)?|场景(?:卡)?|GM(?:变量|笔记|暗线|调度))\s*[|｜:：]|(?:系统提示|提示词|系统指令|角色设定|示例|举例|例如|输出格式|格式要求|注意事项)\s*[:：]?)/i;
 const INTIMACY_NAME = '[\\u4e00-\\u9fff·A-Za-z]{1,6}?';
+// 配对与动作之间常见的短暂时间和语气位置，只放在固定句式里，不改角色名本体。
+const INTIMACY_WHEN = '(?:(?:今天|今日|今早|今晚|当天|当日|当晚|当夜|那晚|在当晚|在那晚|刚刚|刚才|刚|此刻|还是|其实|确实|已经|终于)\\s*){0,2}';
 // 只认明确的场景标题、入场和场内叙述；剧本、副本、异世界本身不代表非现实。
 const SPECIAL_PLACE = '(?:梦境|幻境|全息(?:虚拟)?(?:世界|空间|场景)|虚拟(?:世界|空间)|意识空间|精神空间|精神连接)';
 const SPECIAL_LABEL = `(?:${SPECIAL_PLACE}|梦[里中])`;
@@ -589,7 +591,7 @@ const SECTION_RE = new RegExp(`^\\s*(?:[【\\[（(]\\s*([^】\\]）)]{1,12})\\s*
 const SPECIAL_HEADING = new RegExp(`^${SPECIAL_LABEL}(?:[里中内])?(?:\\s*[:：｜|·—-]|\\s*$)`);
 const REAL_HEADING = /^(?:现实(?:[里中]|世界)?|回到现实|梦醒)(?:\s*[:：｜|·—-]|\s*$)/;
 const MEMORY_WORD = /回忆|闪回|往事|过去|从前|前世|番外|假设|假如|如果|IF线|if线|设想|计划|预告|回放/;
-const NOT_HAPPENED = /回忆|回想|想起|曾经|以前|那一晚|那晚|假设|假如|如果|倘若|可能|也许|似乎|好像|仿佛|大概|或许|以为|怀疑|将会|以后|明天|将来|打算|准备|想要|没有|并未|还没|未曾|不曾|并非|否认|不会|不能|不要|不想|没发生|讨论|提到|听说|询问|怀孕|受孕|是否|是不是|谎言|假的/;
+const NOT_HAPPENED = /回忆|回想|想起|曾经|以前|那一晚|那晚|假设|假如|如果|倘若|要是|可能|也许|似乎|好像|仿佛|大概|或许|以为|怀疑|将会|以后|明天|将来|打算|准备|想要|没有|并未|还没|未曾|不曾|并非|否认|不会|不能|不要|不想|没发生|讨论|提到|听说|询问|怀孕|受孕|是否|是不是|谎言|假的/;
 const NOT_CONTEXT_ACT = /当年|从前|往事|要是|幻想|想象|尚未|差点|险些|并不是/;
 const SCENE_ACTOR = `(?:[我你他她咱](?:们|俩)?|两(?:个)?人|二人|俩人|${INTIMACY_NAME}(?:[和与跟]${INTIMACY_NAME})?)`;
 const SCENE_LEAD = '(?:这时|随后|接着|然后|此刻|刚刚|现在)';
@@ -640,8 +642,8 @@ function* storySentences(line) {
     }
 }
 const INTIMACY_PAIR = `(?:(我们|你们|咱们|我[和与跟][你他她]|你[和与跟][我他她]|[他她][和与跟][我你])|(他们|她们|他俩|她俩|两人|二人|俩人|两个人)|(${INTIMACY_NAME})[和与跟](${INTIMACY_NAME}))`;
-const INTIMACY_LEAD = '(?:刚刚|刚才|此刻|终于|这一夜|那一夜|(?:次日|翌日|隔日|隔天|第二天|第二日)(?:清晨|早晨|早上|上午|中午|下午|傍晚|晚上|夜里)?|(?:当日|当天)(?:傍晚|晚上|夜里)?|当晚|当夜|那晚|(?:在)?(?:睡)?梦(?:里|中|境里))';
-const CLASSIC_INTIMACY = new RegExp(`^\\s*(?:${INTIMACY_LEAD}[，,\\s]*)?${INTIMACY_PAIR}(?:刚刚|刚才|刚|已经|终于|此刻|还是|在梦里|在梦中|在床上|在房里|自愿|一起)?(?:发生了(?:性关系|性行为|关系)|进行了性行为|做了爱|做爱了|圆了房|行了房|共度了春宵|共度春宵|云雨了一番|行了云雨之事)(?=[，,]|$)`);
+const INTIMACY_LEAD = '(?:刚刚|刚才|此刻|终于|(?:在)?(?:当晚|当夜|那晚|当天|当日)|(?:在)?(?:今天|今日|今早|今晚|昨天|昨日|昨晚|昨夜)|这一夜|那一夜|(?:次日|翌日|隔日|隔天|第二天|第二日)(?:清晨|早晨|早上|上午|中午|下午|傍晚|晚上|夜里)?|(?:当日|当天)(?:傍晚|晚上|夜里)?|当晚|当夜|那晚|(?:在)?(?:睡)?梦(?:里|中|境里))';
+const CLASSIC_INTIMACY = new RegExp(`^\\s*(?:${INTIMACY_LEAD}[，,\\s]*)?${INTIMACY_PAIR}${INTIMACY_WHEN}(?:(?:在梦里|在梦中|在床上|在房里|自愿|一起)\\s*){0,2}(?:发生了(?:性关系|性行为|关系)|进行了性行为|做了爱|做爱了|圆了房|行了房|共度了春宵|共度春宵|云雨了一番|行了云雨之事)(?=[，,]|$)`);
 const BAD_SUBJECT = /想|觉得|以为|看|听|说|梦见|梦到|希望|担心|怕|猜/;
 const BAD_CONTEXT_SUBJECT = /(?:[我你他她]们?(?:没|未|不|把|将|被|让|给|在|用))|(?:把|被|用).+/;
 const NON_INTIMATE_SHOT = /折射|反射|照射|投射|辐射|射击|灯光|光线|光束|枪口|子弹|箭矢|一箭|嘴[里中内]|口[中内里腔]|喉咙/;
@@ -649,7 +651,7 @@ const REPORTED_ACT = /(?:旁观|目睹|看见|看到|看着|望着|注视|听见
 const CONTEXT_LEAD = `\\s*(?:(?:${INTIMACY_LEAD}|这时|随后|接着|然后|最后|最终|紧接着|醒来后)\\s*)?`;
 const MANNER = '\\s*(?:(?:已经|终于|刚刚|此刻|确实|自愿|一起|一同|正(?:在)?|仍在|还在|在(?:梦[里中]|床上|房里)?|又|再次|继续|开始|反复|持续|来回|慢慢|缓缓|用力|一下一下|一次次)地?\\s*){0,4}';
 const TWO_PERSON_BODY_CONTACT = /(?:两人|两个人|二人|俩人)(?:的)?\s*交合的\s*(?:根部|腿根|部位)(?:处)?/g;
-const NAMED_PAIR_ACT = new RegExp(`(${INTIMACY_NAME})[和与跟](${INTIMACY_NAME})${MANNER}(?:发生了(?:性关系|性行为|关系)|进行了性行为|做了?爱|共赴云雨|共度了?春宵|一夜缠绵|缠绵了|交合|圆了房|行了房|内射)`, 'g');
+const NAMED_PAIR_ACT = new RegExp(`(${INTIMACY_NAME})[和与跟](${INTIMACY_NAME})${INTIMACY_WHEN}${MANNER}(?:发生了(?:性关系|性行为|关系)|进行了性行为|做了?爱|共赴云雨|共度了?春宵|一夜缠绵|缠绵了|交合|圆了房|行了房|内射)`, 'g');
 function explicitTwoPersonBodyContact(sentence, names, neighbors = []) {
     const user = typeof names?.user === 'string' ? names.user.trim() : '';
     const character = typeof names?.character === 'string' ? names.character.trim() : '';
@@ -680,7 +682,7 @@ function explicitTwoPersonBodyContact(sentence, names, neighbors = []) {
 const ACT_END = '(?:了|着|起来)?(?:好?[一二三四五六七八九十几两数\\d]+(?:下|次|回|阵)|一会儿|一整夜|片刻|许久)?\\s*$';
 const MOTION = '(?:抽插|抽送|律动|顶入)';
 const BODY_LOCATION = '(?:体内|身体(?:[里内]|深处))';
-const PAIRED_ACT = new RegExp(`^${CONTEXT_LEAD}${INTIMACY_PAIR}${MANNER}(?:交合|内射)${ACT_END}`);
+const PAIRED_ACT = new RegExp(`^${CONTEXT_LEAD}${INTIMACY_PAIR}${INTIMACY_WHEN}${MANNER}(?:交合|内射)${ACT_END}`);
 const SPECIAL_CUSTOM_SUBJECT = new RegExp(`^${CONTEXT_LEAD}${INTIMACY_PAIR}${MANNER}`);
 const CONTACT = new RegExp(`^${CONTEXT_LEAD}${INTIMACY_PAIR}的?交合处(.*)$`);
 const BARE_CONTACT = /^\s*交合处(.*)$/;
@@ -695,7 +697,7 @@ const INTO_BODY = new RegExp(`^${CONTEXT_LEAD}(${INTIMACY_NAME})${MANNER}(顶[�
 const TOWARD_INNER = new RegExp(`^${CONTEXT_LEAD}(${INTIMACY_NAME})${MANNER}[对向](${INTIMACY_NAME})${MANNER}内射${ACT_END}`);
 // 不要求旧亲密词表命中：明确的插入式行为可单独核验。
 const EXPLICIT_PENETRATION = new RegExp(`^${CONTEXT_LEAD}(${INTIMACY_NAME})${MANNER}(?:把|将)?(?:自己(?:的)?)?(?:性器|阴茎|生殖器)?(?:插入|进入|贯穿)了?(${INTIMACY_NAME})(?:的?(?:体内|身体|阴道|身体深处|深处))${ACT_END}`);
-const EXPLICIT_PAIRED_SEX = new RegExp(`^${CONTEXT_LEAD}${INTIMACY_PAIR}${MANNER}(?:进行了?|发生了?)(?:插入式性交|性交|交媾)${ACT_END}`);
+const EXPLICIT_PAIRED_SEX = new RegExp(`^${CONTEXT_LEAD}${INTIMACY_PAIR}${INTIMACY_WHEN}${MANNER}(?:进行了?|发生了?)(?:插入式性交|性交|交媾)${ACT_END}`);
 const MEASURE_LEAD = '(?:但(?:是)?|却|而且|并且|而后|不过|后来|之后|随后|接着|然后|紧接着|最后|当时|第[一二]次|下一次|另一次|这一次|这次|再次|又|再|也|还是|始终|一直|全程|已经|确实|特意|认真地|都)';
 const MEASURE_ACTOR = `(?:我们俩|你们俩|咱们俩|我们|你们|咱们|他们|她们|他俩|她俩|两个人|两人|二人|俩人|${INTIMACY_NAME})`;
 const ACTION_AT = `(?:${Object.entries(MEASURE_ACTIONS).map(([kind, rule]) => `(?<${kind}>${rule})`).join('|')})`;
@@ -964,25 +966,30 @@ export function smartIntimacyBelongs(text, names = {}) {
     const user = typeof names.user === 'string' ? names.user.trim() : '', character = typeof names.character === 'string' ? names.character.trim() : '';
     // A conjunction anywhere in a long story is not evidence of another couple.
     // Only reject an explicit third-party pairing tied to the act or its scene heading.
-    const direct = new RegExp(`${INTIMACY_PAIR}${MANNER}(?:发生了?(?:性关系|性行为|关系)|进行了性行为|做了?爱|共赴云雨|共度了?春宵|一夜缠绵|缠绵了|交合|圆了房|行了房|内射)`);
+    const direct = new RegExp(`${INTIMACY_PAIR}${INTIMACY_WHEN}${MANNER}(?:发生了?(?:性关系|性行为|关系)|进行了性行为|做了?爱|共赴云雨|共度了?春宵|一夜缠绵|缠绵了|交合|圆了房|行了房|内射)`);
     const heading = new RegExp(`^${INTIMACY_PAIR}$`);
-    let visible = false, other = false;
+    const action = /发生过?(?:性关系|性行为|关系)|进行了性行为|做过了?爱|做爱了|圆了房|行了房|共度了?春宵|共赴云雨|一夜缠绵|缠绵了|交合|内射/;
+    const nonfactual = s => NOT_HAPPENED.test(s) || NOT_CONTEXT_ACT.test(s) || MEMORY_WORD.test(s) || /希望|愿意|渴望|计划/.test(s);
+    let visible = false, other = false, factual = false, denied = false;
     for (const {line,section} of storyLines(intimacyBody(text))) {
         if (!line.trim()) continue;
         visible = true;
-        const pairs = [heading.exec(section), ...line.split(/[。！？!?；;，,：:]/).map(part => direct.exec(part))];
-        for (const m of pairs) {
-            if (!m) continue;
-            if (m[1]) return true;
+        const parts = line.split(/[。！？!?；;，,：:]/);
+        const pairs = [heading.exec(section) && { m: heading.exec(section), part: section }, ...parts.map(part => ({ m: direct.exec(part), part }))].filter(x => x && x.m);
+        for (const { m, part } of pairs) {
+            if (nonfactual(part) || NOT_HAPPENED.test(part)) { denied = true; continue; }
+            if (m[1] || m[2]) { factual = true; if (m[1]) return true; continue; }
             if (!m[3] || !m[4]) continue;
             // 没有标点的叙述前缀可能被算进左侧姓名；右侧仍须完整匹配。
             const left = m[3], right = m[4];
             const leftOwn = [user, character, '我', '你'].some(name => name && left.endsWith(name));
-            if (leftOwn && [user, character, '我', '你'].includes(right)) return true;
-            if ((/[我你]$/.test(left) && /^[他她]$/.test(right)) || (/[他她]$/.test(left) && /^[我你]$/.test(right))) return true;
+            if (leftOwn && [user, character, '我', '你'].includes(right)) { factual = true; return true; }
+            if ((/[我你]$/.test(left) && /^[他她]$/.test(right)) || (/[他她]$/.test(left) && /^[我你]$/.test(right))) { factual = true; return true; }
             if (!/[他她]$/.test(left) || !/^[他她]$/.test(right)) other = true;
         }
+        for (const part of parts) if (action.test(part) && nonfactual(part)) denied = true;
     }
+    if (denied && !factual) return false;
     return visible && !other;
 }
 function ownsIntimacy(who, { user, character }) {

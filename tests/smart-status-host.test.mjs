@@ -66,6 +66,34 @@ test('玩家输入和角色回复分别记录判断来源，不把本地回退�
  assert.doesNotMatch(JSON.stringify(meta(c).smartRecent),/合成输入|一起散步/,'诊断只保存枚举，不保存原文');
 });
 
+test('整段玩家输入只是继续时，模型错给的玩家肯定走未记且保留原判断和纪要，长句里的继续与真实行为照常记录',async t=>{
+ const h=await host(t);
+ const answer=flag=>({happened:flag,protection:'no',dream:false,conceptionOpportunity:flag});
+ const run=async(id,playerText,playerYes,roleYes=true)=>{
+  const c=h.mk(id);h.go(c);h.api.updateSettings({enabled:true,smartEnabled:true,smartAutoEnabled:true,intimacyRecord:true});
+  h.api.updateCycle({enabled:true,anchorDate:'2031-06-01',length:28,periodLength:5,pregnancy:{enabled:true,mode:'fixed',probability:1}});
+  h.setHandler(async()=>JSON.stringify({storyDate:'2031-06-11',dateEvidence:{kind:'exact',value:'2031-06-11'},events:[],playerIntimacy:answer(playerYes),intimacy:answer(roleYes)}));
+  c.chat.push({mes:playerText,is_user:true,send_date:'input'});h.handlers.sent(1);
+  const longReply='2031-06-11。'+'窗外的风安静地吹过。'.repeat(80)+'我们发生了关系，没有采取避孕措施。';
+  await h.finish(longReply);
+  return {c,details:h.api.getState().smartStatus.intimacyDetails};
+ };
+ for(const [i,text] of ['继续。',' 继续 ','继续！！','继续……'].entries()){
+  const {c,details}=await run('continue-only-'+i,text,true);
+  const records=meta(c).intimacyRecords||[];
+  assert.equal(records.length,1,text);assert.match(records[0].token,/^character:/,text);
+  assert.deepEqual([details[0].actor,details[0].modelVerdict,details[0].verdict,details[0].modelProtection],['player','yes','not-written',false],text);
+  assert.deepEqual([details[1].actor,details[1].verdict],['character','recorded'],text);
+  assert.equal((meta(c).pregnancyAttempts||[]).length,1,text);assert.match(meta(c).pregnancyAttempts[0].token,/^character:/,text);
+ }
+ for(const [i,text] of ['继续深入，我们发生了关系。','别停，继续。','继续。我们发生了关系。'].entries()){
+  const {c,details}=await run('continue-inside-'+i,text,true,false);
+  const records=meta(c).intimacyRecords||[];
+  assert.equal(records.length,1,text);assert.match(records[0].token,/^user:/,text);
+  assert.ok(details[0].verdict.startsWith('recorded'),text);
+ }
+});
+
 test('同轮双方显式假名只绑定当前实际发生的角色段，不把身份介绍误记到前一天',async t=>{
  const h=await host(t),intro='我是假面舞会上的白鸽，他是用假名到场的灰狼。';
  const reply='2032年6月11日。谁都没有认出对方。白鸽与灰狼发生了关系。清晨面具掉了，你才发现，原来昨晚的人就是他。';

@@ -1,11 +1,11 @@
 // 潮汐月信 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.45-beta.4';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.45-beta.5';
 // 命名空间读取可选导出（如 DEFAULT_LACTATION_DESCRIPTION）：周期模块未提供时不影响加载
-import * as cycleModule from './cycle.js?v=0.1.45-beta.4';
+import * as cycleModule from './cycle.js?v=0.1.45-beta.5';
 // 命名空间导入：主线的 sceneWeatherPeople 只用于显示分组；缺失时按各人原地区分组。
 // hasSeparateOutdoorScenes(people) 判断这一批人是否确认异地；缺失时只按真实地区保守判断
-import * as weatherContext from './weather-context.js?v=0.1.45-beta.4';
-import { CUSTOM_PREFIX, smartLimits, smartRetryCount } from './smart.js?v=0.1.45-beta.4';
+import * as weatherContext from './weather-context.js?v=0.1.45-beta.5';
+import { CUSTOM_PREFIX, smartLimits, smartRetryCount } from './smart.js?v=0.1.45-beta.5';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -189,8 +189,14 @@ const MODULES = [
     ['calendarEnabled', '纪念日'],
     ['cycleEnabled', '周期'],
 ];
+// 默认起算日（方案偏好 firstStartDay）的详细说明：周期页与新手引导共用
+const FIRST_START_INFO = '只填几号，月份由月信按剧情日期自己选。第一次从剧情今天往前最近的这一天起算，当月没有这一天，就用当月最后一天起算。之后按设定的周期天数推算。留空自动安排。';
 // 更新日志：随插件内置，离线可看；新版本在最前，每版几句用户能懂的话
 export const CHANGELOG = [
+    ['0.1.45-beta.5', [
+        '常规周期的起算日只在“方案”里设一处，叫“默认起算日（选填）”，填每月几号即可，月份由月信按剧情日期选，之后按周期天数推算。留空自动安排。方案那一行会显示“几号起算”或“自动起算”。',
+        '最近识别里同一轮的亲密分玩家输入和角色回复两行，现在写明每段单独判断，是否记入看各行结果。也修复了角色名后面紧跟“今天”等时间词时，亲密可能漏记的问题。智能识别也做了调整，普通照护、缓解经期不适的揉按和拥抱亲吻不算作亲密，说“继续”不会重复记一次。',
+    ]],
     ['0.1.45-beta.4', [
         '开启智能识别后，如果还没有保存过剧情日期，会先参考开场白或旧聊天近期写明的日期。允许读取记忆插件时，也可用其中的日期补上首次日期。不用先发消息，也不额外发请求。',
         '只有月份或季节时，补上的是参考日期。没有任何线索时不乱猜，等剧情写明再定。',
@@ -2666,15 +2672,38 @@ export function mountUI(api) {
                 story ? btn('今天', () => save(story), 'rc-ghost', '使用今天的日期') : btn('去设日期', goStory, 'rc-ghost'),
                 btn('取消', () => { ui.anchor = null; refresh(); }, 'rc-ghost')));
     }
-    // 首次起点：留空自动；填几号时，没填经期日的聊天从剧情今天往前最近的那天算起，定下后不随日子挪动。旧宿主不支持时不显示
-    function firstStartField(c) {
-        if (!planReady() || isChar()) return null;
-        const day = Number.isInteger(c.firstStartDay) && c.firstStartDay >= 1 && c.firstStartDay <= 31 ? c.firstStartDay : null;
-        const input = el('input', { class: 'rc-input rc-num', type: 'number', min: '1', max: '31', step: '1', inputmode: 'numeric', placeholder: '自动', 'aria-label': '首次起点（每月几号）', value: day ?? '',
-            onchange: e => { const raw = String(e.target.value ?? '').trim(); const v = raw === '' ? null : clampNum(raw, 1, 31, null); e.target.value = v ?? ''; if (v !== day) setC({ firstStartDay: v }); } });
-        return explained(field('首次起点（每月几号）', input, 'rc-preg-prob'), '首次起点',
-            day ? `没填经期日时，从今天往前最近的 ${day} 号算起，之后照周期推算。` : '留空就自动安排。', 'cycle-basics', 'rc-first-start');
+    // 默认起算日（原“首次起点”，字段仍是 firstStartDay）：留空自动；填几号时，没填经期日的聊天从剧情今天往前最近的那天算起，定下后不随日子挪动。
+    // 属于方案偏好，放在“方案”展开区；只在原先常规经期基础卡会出现的情形显示（玩家档案、常规页、非孕期非产后、有聊天）。旧宿主不支持时不显示
+    function firstStartShown(c = C()) {
+        if (!planReady() || isChar() || !state?.weatherChatKey) return false;
+        if (dual() && !profileOn(ownerOf(state), c)) return false;
+        const info = state?.cycleInfo, preg = c.pregnancy || {};
+        if ((info && pregOf(info)) || (preg.enabled === true && !!(preg.conceivedDate || preg.registration || preg.story))) return false;
+        if (info?.postpartum === true || (!info && c.lactation?.postpartum === true)) return false;
+        const kind = pageKind(c);
+        return kind === 'regular' || (kind !== 'abo' && !specialOf(c, kind));
     }
+    function firstStartField(c) {
+        if (!firstStartShown(c)) return null;
+        const label = '默认起算日（选填）';
+        const day = Number.isInteger(c.firstStartDay) && c.firstStartDay >= 1 && c.firstStartDay <= 31 ? c.firstStartDay : null;
+        const input = el('input', { class: 'rc-input rc-num', type: 'number', min: '1', max: '31', step: '1', inputmode: 'numeric', placeholder: '自动', 'aria-label': label, value: day ?? '',
+            onchange: e => { const raw = String(e.target.value ?? '').trim(); const v = raw === '' ? null : clampNum(raw, 1, 31, null); e.target.value = v ?? ''; if (v !== day) setC({ firstStartDay: v }); } });
+        return el('div', { class: 'rc-plan-start' },
+            explained(field(label, input, 'rc-preg-prob'), '默认起算日', FIRST_START_INFO, 'cycle-plan', 'rc-first-start'),
+            el('small', { class: 'rc-hint rc-first-start-hint', text: day
+                ? `从剧情今天往前最近的 ${day} 号起算，${day >= 29 ? '当月没有这一天，就用当月最后一天起算，' : ''}之后按周期天数推算。`
+                : '留空自动安排。' }));
+    }
+    // 方案折叠行里的起算状态：只在有这个入口时显示
+    // 现代宿主（有方案接口）的玩家常规页不再显示旧的“上次经期开始”月日选择器，有没有打开聊天都一样；
+    // 起算日只在方案里的“默认起算日”设一处。角色档案、产后恢复、ABO 同时有月经和旧宿主仍保留月日选择器
+    const regularAnchorHidden = () => planReady() && !isChar();
+    const firstStartBrief = () => {
+        if (!firstStartShown()) return '';
+        const d = C().firstStartDay;
+        return Number.isInteger(d) && d >= 1 && d <= 31 ? `${d}号起算` : '自动起算';
+    };
     // 起始日字段（经期开始、特殊周期首阶段开始共用）：草稿 ui.anchor 带 key，只在同一字段上展开，换类型或档案即收起
     // auto：未手填时显示的自动起点（只显示，不写入）；follow：清除手填后恢复跟随；extra(a, save)：展开时附加的一行（如 ABO 的“距下次几天”）
     function datePicker({ key, label, saved, write, auto = null, follow = false, extra = null }) {
@@ -2868,7 +2897,7 @@ export function mountUI(api) {
         const head = el('button', { type: 'button', class: 'rc-btn rc-plan-head', 'aria-expanded': String(open), 'aria-label': `周期方案：${planSummary(b)}`,
             onclick: () => { ui.planOpen = !open; ui.bindPick = null; refresh(); } },
             el('span', { class: 'rc-plan-k', text: '方案' }),
-            el('span', { class: 'rc-plan-v', text: [planSummary(b), aboOnly() ? 'ABO' : adv() ? '进阶' : '常规'].join(' · ') }),
+            el('span', { class: 'rc-plan-v', text: [planSummary(b), aboOnly() ? 'ABO' : adv() ? '进阶' : '常规', firstStartBrief()].filter(Boolean).join(' · ') }),
             el('span', { class: 'rc-plan-go', 'aria-hidden': 'true', text: open ? '‹' : '›' }));
         if (!open) return el('div', { class: 'rc-card rc-plan', 'data-source': b.source }, head);
         const row = (key, label, value) => {
@@ -2885,6 +2914,7 @@ export function mountUI(api) {
         if (chat && b.cardAvailable) out.push(row('card', '当前角色卡', b.cardName ? str(b.cardName) : '跟随默认'), ui.bindPick === 'card' ? bindPicker('card', b) : null);
         else if (chat) out.push(el('small', { class: 'rc-hint rc-plan-group', text: '群聊和没有角色卡的聊天跟随默认。' }));
         out.push(el('small', { class: 'rc-hint rc-plan-reach', text: planReach(b) }));
+        out.push(firstStartField(C()));
         out.push(el('div', { class: 'rc-plan-more' },
             explained(toggle('同一玩家人设共享周期', !!S().personaSharing, v => setS({ personaSharing: v })), '共享周期', '跟随默认的聊天共用一份日期和进度；专属卡仍各记各的。', 'cycle-plan'),
             schemeBlock()));
@@ -3030,10 +3060,9 @@ export function mountUI(api) {
         if (!postpartum) { commitOnChange.add(lengthInput); commitOnChange.add(periodInput); }
         out.push(postpartum ? el('div', { class: 'rc-card rc-basics' }, anchorPicker(c)) : el('div', { class: 'rc-card rc-basics' },
             kindRow(c),
-            anchorPicker(c),
+            regularAnchorHidden() ? null : anchorPicker(c),
             el('div', { class: 'rc-row' }, field('周期(天)', lengthInput), field('经期(天)', periodInput)),
             reg.node,
-            firstStartField(c),
             periodPrefBlock(c)));
 
         const cMode = c.mode || 'notice';
@@ -4749,6 +4778,9 @@ export function mountUI(api) {
         if (st?.detailUnavailable === true) {
             // The saved smart result can still be reused, but its old summary was evicted.
         } else if (st?.detailVersion === 1 && Array.isArray(st.intimacyDetails)) {
+            // 同一轮玩家输入与角色回复各判一次：两段都在时加一句说明，避免看成重复记录；每段内容照常列出
+            const actors = new Set(st.intimacyDetails.map(x => (x?.actor === 'player' ? 'player' : 'reply')));
+            if (actors.size > 1) body.appendChild(el('small', { class: 'rc-hint rc-smart-intimacy-note', 'data-key': 'intimacy-note', text: '同一轮的玩家输入和角色回复各单独判断一次亲密，每段是否记入看该行结果，两段都可能有新的记录。' }));
             for (const detail of st.intimacyDetails) {
                 body.appendChild(el('div', { class: 'rc-smart-result-row', 'data-key': 'intimacy' },
                     el('span', { class: 'rc-smart-result-k', text: '亲密' }),
@@ -5137,8 +5169,7 @@ export function mountUI(api) {
             el('div', { class: 'rc-fold-body' },
                 el('div', { class: 'rc-opt' }, el('span', { class: 'rc-field-label', text: '周期模式' }), segPick(draft.mode === 'legacy' ? 'advanced' : draft.mode, modes, k => { draft.mode = k; }, '周期模式')),
                 el('div', { class: 'rc-row' }, num('length', '周期(天)', 14, 90, 28), num('periodLength', '经期(天)', 1, 14, 5)),
-                explained(num('firstStartDay', '首次起点（每月几号）', 1, 31, null, '自动'), '首次起点',
-                    '留空就自动安排；填 22，新开局从剧情今天往前最近的 22 号算起。', 'onboard', 'rc-first-start'),
+                explained(num('firstStartDay', '默认起算日（选填）', 1, 31, null, '自动'), '默认起算日', FIRST_START_INFO, 'onboard', 'rc-first-start'),
                 reg.node)) : null;
         if (details) details.addEventListener('toggle', () => { if (details.open) ui.folds.add('ob-cycle'); else ui.folds.delete('ob-cycle'); });
         const body = full ? el('div', { class: 'rc-ob-cycle', hidden: !draft.cycle },

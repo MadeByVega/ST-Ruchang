@@ -1,7 +1,7 @@
-import {deriveRegions,weatherRegionId,nowField,explicitSkyChange} from './weather-regions.js?v=0.1.45-beta.4';
-export {weatherRegionId} from './weather-regions.js?v=0.1.45-beta.4';
-import {parseDate, parseSceneClock, messagesHash, validDate} from './timeline.js?v=0.1.45-beta.4';
-import {simulateWeather,smartWeatherFact,noSmartSkyHere,withoutIncidentalSky} from './weather.js?v=0.1.45-beta.4';
+import {deriveRegions,weatherRegionId,nowField,explicitSkyChange} from './weather-regions.js?v=0.1.45-beta.5';
+export {weatherRegionId} from './weather-regions.js?v=0.1.45-beta.5';
+import {parseDate, parseSceneClock, messagesHash, validDate} from './timeline.js?v=0.1.45-beta.5';
+import {simulateWeather,smartWeatherFact,noSmartSkyHere,withoutIncidentalSky} from './weather.js?v=0.1.45-beta.5';
 
 const clean=v=>typeof v==='string' ? v.trim().slice(0,80) : '';
 const absent=/回忆|回想|想起|曾经|曾在|曾去|曾到|以前|从前|早年|当年|往事|梦见|梦中|做梦|计划|打算|准备(?:去|到|在|前往)|想去|(?:没有|并未|不|未曾|尚未|如果|假如)(?:在|到达|来到|抵达|去|前往)|将来|天气预报|预报|预计|预测|明天(?:去|到|会|要|见)|电话|视频通话|短信|出生|原籍|remembered|recalled|flashback|dream(?:ed|ing)?|planned|want to|born in|next (?:day|week)|tomorrow|phone|called|texted/i;
@@ -67,7 +67,7 @@ function cleanAutoLocation(value) {
     if(/进入|走进|走入|来到|抵达|到达|回到/.test(text))text=text.replace(/^.*?(?:进入|走进|走入|来到|抵达|到达|回到)(?:了)?/,'').trim();
     return text;
 }
-const roomPattern=/^(?:客厅|卧室|厨房|书房|房间|寝殿|寝宫|厢房|大殿|bedroom|kitchen|living room|room)$/i;
+const roomPattern=/^(?:客厅|卧室|厨房|书房|房间|内间|外间|寝殿|寝宫|厢房|大殿|bedroom|kitchen|living room|room)$/i;
 const timePattern=/凌晨|清晨|早晨|早上|上午|中午|午后|下午|傍晚|黄昏|晚上|夜晚|深夜|morning|noon|afternoon|evening|night|dawn|dusk/i;
 function sceneSeason(clauses) {
     let season=null;
@@ -130,7 +130,7 @@ export function sceneTemperatureReadings(text) {
         else if(/气温\s*[:：]?\s*$/.test(before))kind='outdoor';
         else if(skyContext.test(before)||skyWordContext.test(before)||(!before.trim()&&(skyContext.test(previousField)||skyWordContext.test(previousField))))kind='sky';
         const invalid=readingIgnoreBefore.test(before)||readingIgnoreAfter.test(after)||readingRangeBefore.test(rawBefore)||readingRangeAfter.test(rawAfter);
-        found.push({value,kind,valid:!invalid&&Number.isFinite(value)&&Math.abs(value)<=90});
+        found.push({value,kind,valid:!invalid&&Number.isFinite(value)&&Math.abs(value)<=90,start:match.index,end:match.index+match[0].length});
         prevEnd=match.index+match[0].length;
     }
     return found;
@@ -141,6 +141,27 @@ export function supportsTemperatureReadings(text,temperature,indoorTemperature) 
         temperature:typeof temperature==='number'&&Number.isFinite(temperature)&&tokens.some(t=>t.value===temperature&&t.kind!=='indoor'),
         indoorTemperature:typeof indoorTemperature==='number'&&Number.isFinite(indoorTemperature)&&tokens.some(t=>t.value===indoorTemperature&&t.kind!=='outdoor'&&t.kind!=='sky')
     };
+}
+// 只有原文明确把某个房间的读数与当前所在房间区分开时，才拒绝把别的房间算作当前室温。
+const roomReadingWord=/(?:内间|外间|前厅|客厅|大厅|门厅|餐厅|包厢|包间|房间|卧室|书房|厢房|寝殿|寝宫|室|厅|房|廊|堂)$/;
+const genericRoomReading=/^(?:室内|屋内|房间内|房内|车内|车厢内|这里|此处|里面|内部|环境|现在|此时)$/;
+export function indoorTemperatureFitsRoom(text,indoorTemperature,room,sceneText='') {
+    if(typeof indoorTemperature!=='number'||!Number.isFinite(indoorTemperature))return false;
+    const current=clean(room)||clean(String(sceneText||'').match(/(?:你|玩家|主角|角色|我)?(?:现在|此刻)?所在(?:的)?([\u4e00-\u9fa5]{1,4}?(?:内间|外间|房间|卧室|客厅|书房|包厢|包间|厢房|寝殿|寝宫|室|厅|房))/)?.[1]).replace(/^的/,'');
+    const tokens=sceneTemperatureReadings(text).filter(t=>t.valid&&t.value===indoorTemperature&&t.kind!=='outdoor'&&t.kind!=='sky');
+    if(!tokens.length)return false;
+    if(!current)return true;
+    return tokens.some(token=>{
+        let fieldStart=0;for(let i=token.start-1;i>=0;i--){if(/[｜|，,;；。\r\n/／·]/.test(text[i])){fieldStart=i+1;break;}}
+        const before=text.slice(fieldStart,token.start).trim();
+        let label=before.replace(/(?:温度|气温|室温|大约|约|为|是|达|有)\s*$/,'').trim();
+        if(/^(?:现在|此刻|此时)/.test(label)&&roomReadingWord.test(label))label=label.replace(/^(?:现在|此刻|此时)/,'');
+        const indoorOwner=label.match(/(?:你|玩家|主角|角色|我)(?:现在|此刻)?所在(?:的)?([\u4e00-\u9fa5]{1,4}?(?:内间|外间|房间|卧室|客厅|书房|包厢|包间|厢房|寝殿|寝宫|室|厅|房))$/)?.[1];
+        if(indoorOwner)label=indoorOwner;
+        if(!label||genericRoomReading.test(label))return true;
+        if(label===current||label.endsWith(current))return true;
+        return !roomReadingWord.test(label);
+    });
 }
 const standardSky='暴风雪|暴雨|雷阵雨|雷雨|阵雨|小雨|中雨|大雨|细雨|下雨|雨天|春雨|秋雨|晴朗|晴天|多云|阴天|阴沉|大雪|小雪|下起了?雪|下雪|雪天|雾天|起雾|大雾|晨雾|薄雾|浓雾|沙尘暴|雨夹雪|雨后初晴|雨后夜色|雨后|阴闷|雨停|晴|阴|雨|雪|雾';
 const standardSkyEnd='(?=$|[^\\u4e00-\\u9fa5]|零下|[+-]?\\d|室外|室内|屋内|夜|初|幕|微|清|寒|暖|凉|热)';
@@ -206,9 +227,11 @@ const placeWeatherTail=/^(?:的|天气|气温|温度|气候|晴|雨|雪|雾|阴|
 const addressVenue=/(?:写字楼|办公楼|商场|广场|戏院|影院|剧院|电影院|大厦|大楼|公寓|酒店|旅馆|客栈|餐厅|饭店|医院|学校|大学|学院|车站|机场|码头|港口|银行|公司|机构|图书馆|博物馆|超市|商店|公园|公馆|别墅|街|路|道|巷|弄)/;
 const addressPart=/(?:楼|层|院|馆|廊|门|口|入口|出口|门前|门口|廊下|下|外|旁|边|内|中|区|乡|镇|村|站|场|桥|塔|寺|庙|室|厅|房|店)/;
 const compoundAddress=value=>value.length>=4&&addressVenue.test(value)&&addressPart.test(value);
+// 常见城市后紧接的行政区、街巷或地段写法，按城市级归属地区，余下部分作场所。
+const areaTailPattern=/^[\u4e00-\u9fa5]{1,6}?(?:新区|区|县|镇|乡|村|街道|大道|街|路|道|巷|弄|湾|邨|坊|里|苑)/;
 // Split only automatic location evidence. A venue remains a room-temperature
 // anchor, but only a separate or address-shaped region prefix can label it.
-function splitAutoLocation(value) {
+export function splitAutoLocation(value) {
     const text=clean(value);
     if(!text)return {region:'',place:''};
     const hyphenHead=text.split('-',1)[0];
@@ -219,13 +242,15 @@ function splitAutoLocation(value) {
     for(const prefix of [known,explicit]) {
         if(!prefix||venueLike(prefix))continue;
         const after=head.slice(prefix.length),tail=after.replace(/^的/,'').trim();
-        const address=tail.match(/^[\u4e00-\u9fa5]{1,8}?(?:区|路|街|苑)/)?.[0];
+        const citySuffix=prefix===known&&!prefix.endsWith('市')&&tail.startsWith('市')&&tail.length>1?'市':'';
+        const areaTail=citySuffix?tail.slice(1):tail;
+        const address=areaTail.match(/^[\u4e00-\u9fa5]{1,8}?(?:区|路|街|苑)/)?.[0];
         const hasAddress=address&&!venueLike(address);
         // An unseparated fictional suffix can be part of the venue name itself.
         if(prefix!==known&&/[星城]$/.test(prefix)&&!/^(?:的|\s)/.test(after)&&!hasAddress)continue;
-        if(tail&&(venueLike(tail)||(/市$/.test(prefix)&&/(?:区|路|街|宅|楼|房|厅|店|苑|室|院|公寓|卧|别墅|大厦|站)/.test(tail))))return {region:prefix,place:[tail,...rest].join('·')};
+        if(areaTail&&(venueLike(areaTail)||hasAddress||areaTailPattern.test(areaTail)||(/市$/.test(prefix)&&/(?:区|路|街|宅|楼|房|厅|店|苑|室|院|公寓|卧|别墅|大厦|站)/.test(areaTail))))return {region:prefix+citySuffix,place:[areaTail,...rest].join('·')};
         const fullTail=[tail,...rest].join('');
-        if(prefix===known&&fullTail&&!placeAdminTail.test(tail)&&!placeWeatherTail.test(tail)&&compoundAddress(fullTail))return {region:prefix,place:[tail,...rest].join('·')};
+        if(prefix===known&&fullTail&&!placeAdminTail.test(tail)&&!placeWeatherTail.test(tail)&&compoundAddress(fullTail))return {region:prefix+citySuffix,place:[areaTail,...rest].join('·')};
     }
     return venueLike(head)||(!known&&head===text&&compoundAddress(head))?{region:'',place:text}:{region:head,place:rest.join('·')};
 }
@@ -459,7 +484,7 @@ function factOf(s) {
     place=place.replace(/^(?:我|你|他|她|我们|他们|她们|目前|现在|当前|位置|地点|角色|玩家|位于|身处|在)+/,'').trim();
     if(city && place.startsWith(city))place=place.slice(city.length).replace(/^的/,'');
     const status=s.split(/[｜|]/).map(x=>x.trim());
-    const roomMatch=(place||status.find(x=>/卧室|客厅|厨房|书房|房间|寝殿|厢房|bedroom|kitchen|living room/i.test(x))||'').match(/(卧室|客厅|厨房|书房|房间|寝殿|厢房|bedroom|kitchen|living room)$/i);
+    const roomMatch=(place||status.find(x=>/卧室|客厅|厨房|书房|房间|内间|外间|寝殿|厢房|bedroom|kitchen|living room/i.test(x))||'').match(/(卧室|客厅|厨房|书房|房间|内间|外间|寝殿|厢房|bedroom|kitchen|living room)$/i);
     let room=roomMatch?.[1]||'';
     if(room&&place.endsWith(room))place=place.slice(0,-room.length).replace(/[·的]$/,'');
     if(!place&&room){const segment=status.find(x=>x.endsWith(room))||'';if(/^[^｜|]+[·的]$/.test(segment.slice(0,-room.length)))place=segment.slice(0,-room.length).replace(/[·的]$/,'');}

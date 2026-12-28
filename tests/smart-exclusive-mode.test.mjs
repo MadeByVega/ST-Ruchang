@@ -31,7 +31,7 @@ async function host(t){
   .replace("'/scripts/group-chats.js'",`'${url('export const is_group_generating=false')}'`)
   .replace(/'\.\/ui\.js\?v=[^']+'/,`'${url('export function mountUI(api){globalThis.__exclusiveApi=api;return {refresh(){}}}')}'`)
   .replace(/'\.\/update-check\.js\?v=[^']+'/,`'${url('export function createUpdateChecker(){return {check(){},invalidate(){}}}')}'`)
-  .replace("'./memory-source.js?v=0.1.45-beta.4'",`'${url('export function readMemoryScene(c){return globalThis.__memoryProbe?globalThis.__memoryProbe(c):null}')}'`);
+  .replace("'./memory-source.js?v=0.1.45-beta.5'",`'${url('export function readMemoryScene(c){return globalThis.__memoryProbe?globalThis.__memoryProbe(c):null}')}'`);
  source=source.replace(/'\.\/([a-z-]+\.js)\?v=([^']+)'/g,(_,name,version)=>`'${pathToFileURL(root+name).href}?v=${version}'`)+`\n// exclusive host ${++sequence}`;
  await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
  const api=globalThis.__exclusiveApi;
@@ -456,7 +456,7 @@ test('真实开关二选一：开着智能整轮同一请求问全字段，来�
  assert.deepEqual(Object.keys(shape),['storyDate','dateEvidence','storyTime','events','weatherRegions','intimacy']);
  assert.deepEqual(Object.keys(shape.weatherRegions[0]).sort(),['indoorTemperature','region','temperature','weather','weatherEvidence'].sort());
  assert.match(head,/剧情时刻|storyTime/);
- assert.match(head,/玩家当前场景/);
+ assert.match(head,/只描述玩家此刻所在场景/);
  const promptExcerpt=prompt.split('剧情：\n').at(-1);
  assert.match(promptExcerpt,/NOW｜2033年2月13日 09:45/);
  assert.doesNotMatch(promptExcerpt,/上一轮/,'不发送带卡设或整段历史');

@@ -40,8 +40,10 @@ test('默认方案一次设置，普通卡自动跟随，起点按最近的 22 �
  a.chat.push({mes:'2026-10-27。',is_user:false});s=go(a);assert.equal(s.cycle.initialAnchorDate,'2026-06-22');
  const c=mk('c','c.png','2026-10-27');s=go(c);assert.equal(s.cycle.initialAnchorDate,'2026-10-22');assert.equal(s.cycle.length,32);
  const era=mk('e','e.png','0218-11-03');s=go(era);assert.equal(s.cycle.initialAnchorDate,'0218-10-22');
- // a manual period date wins and only affects this chat
- go(a);api.updateCycle({anchorDate:'2026-10-01'});s=api.getState();assert.equal(s.cycle.anchorDate,'2026-10-01');
+ // an old saved period month-day stays in storage but no longer overrides the scheme day in this regular plan chat
+ go(a);api.updateCycle({anchorDate:'2026-10-01'});s=api.getState();
+ assert.equal(a.chatMetadata.ruchang.cycle.anchorDate,'2026-10-01','old saved month-day is kept');
+ assert.equal(s.cycle.anchorDate,null);assert.equal(s.cycle.initialAnchorDate,'2026-06-22');
  s=go(c);assert.equal(s.cycle.anchorDate,null);assert.equal(s.cycle.initialAnchorDate,'2026-10-22');
  assert.equal(shared.ruchang.cycleSchemes.find(x=>x.name==='我的默认').snapshot.length,32);
  // no story date yet: nothing invalid is stored, start is fixed once a date appears
@@ -111,14 +113,75 @@ test('专属卡在共享开启时也分开进度；跳过引导和旧用户不�
  api.setupDefaultCycle({cycleEnabled:false});assert.equal(shared.ruchang.settings.cycleEnabled,false);assert.equal(api.getState().cycle.length,33);
  api.updateSettings({cycleEnabled:true,personaSharing:true});
  const x=mk('x','x.png','2026-03-01'),y=mk('y','y.png','2026-03-01');
- go(x);api.updateCycle({anchorDate:'2026-02-20'});
- s=go(y);assert.equal(s.cycle.anchorDate,'2026-02-20');
+ go(x);api.updateCycle({firstStartDay:21});
+ s=go(y);assert.equal(s.cycle.firstStartDay,21);assert.equal(s.cycle.initialAnchorDate,'2026-02-21');
  const special=api.saveCycleScheme('专属',undefined,'user');api.setCardCycleScheme(special);s=api.getState();
- assert.equal(s.cycleSchemeShared,false);assert.equal(s.cycle.anchorDate,null);
- api.updateCycle({anchorDate:'2026-02-25'});s=go(x);assert.equal(s.cycle.anchorDate,'2026-02-20');
+ assert.equal(s.cycleSchemeShared,false);assert.equal(s.cycle.firstStartDay,21);
+ api.updateCycle({firstStartDay:18});s=go(x);assert.equal(s.cycle.firstStartDay,21);assert.equal(s.cycle.initialAnchorDate,'2026-02-21');
  // 0.1.38：“我的默认”只有一套，换了人设也跟着它
  persona.setAvatar('bob');s=go(x);assert.equal(s.cycleBinding.defaultName,'我的默认','another persona follows the same default');
  persona.setAvatar('alice');s=go(x);assert.equal(s.cycleBinding.defaultName,'我的默认');
+});
+
+test('常规方案只按日号起算：旧 anchorDate 不抢优先且原存储保留，39天周期9天经期以2031-02-22起算，同方案新聊天各算各的，切换日号生效且消息不重置',async()=>{
+ const {api,mk,go,shared}=await host();
+ api.setupDefaultCycle({cycleEnabled:true,mode:'regular',firstStartDay:22,length:39,periodLength:9,regularity:'regular',pregnancyEnabled:true});
+ const a=mk('a','a.png','2031-03-14');
+ a.chatMetadata.ruchang={cycle:{anchorDate:'2030-03-22'}};
+ let s=go(a);
+ assert.equal(s.cycle.anchorDate,null,'old month-day date is projected out of the regular plan state');
+ assert.equal(a.chatMetadata.ruchang.cycle.anchorDate,'2030-03-22','old saved month-day date is not deleted');
+ assert.deepEqual([s.cycle.initialAnchorDate,s.cycleInfo.periodStart,s.cycleInfo.day,s.cycleInfo.phase,s.cycleInfo.nextPeriodDate],
+  ['2031-02-22','2031-02-22',21,'follicular','2031-04-02']);
+ s=go(a);
+ assert.equal(s.cycle.initialAnchorDate,'2031-02-22','refresh does not drift');
+ a.chat.push({mes:'经期第七天。',is_user:false});s=go(a);
+ assert.equal(s.cycle.initialAnchorDate,'2031-02-22','a story message does not reset the plan start');
+ assert.equal(s.cycleInfo.periodStart,'2031-02-22');
+ // a new chat on the same scheme computes from its own story date
+ const b=mk('b','b.png','2031-05-03');s=go(b);
+ assert.equal(s.cycle.initialAnchorDate,'2031-04-22');
+ assert.equal(s.cycleInfo.periodStart,'2031-04-22');
+ assert.equal(a.chatMetadata.ruchang.cycle.initialAnchor.date,'2031-02-22');
+ // changing the day in the scheme takes effect, and keeps an existing pregnancy intact
+ go(a);api.registerPregnancy(8,0);s=api.getState();assert.ok(s.cycleInfo?.pregnancy);
+ api.updateCycle({firstStartDay:15});s=api.getState();
+ assert.equal(s.cycle.firstStartDay,15);
+ assert.ok(s.cycleInfo?.pregnancy,'changing the start day does not reset an existing pregnancy');
+ assert.equal(shared.ruchang.cycleSchemes.find(x=>x.name==='我的默认').snapshot.firstStartDay,15);
+ api.endPregnancy('cancel');s=api.getState();
+ assert.equal(s.cycle.initialAnchorDate,'2031-02-15','after pregnancy the changed day takes effect');
+ // another card can keep its own scheme day without changing the default or other chats
+ const ownChat=mk('own','own.png','2031-05-03');go(ownChat);
+ const own=api.saveCycleScheme('专属15号',undefined,'user');api.setCardCycleScheme(own);
+ api.updateCycle({firstStartDay:10});s=api.getState();
+ assert.equal(s.cycleBinding.source,'card');assert.equal(s.cycle.firstStartDay,10);assert.equal(s.cycle.initialAnchorDate,'2031-04-10');
+ s=go(b);assert.equal(s.cycleBinding.source,'default');assert.equal(s.cycle.firstStartDay,15);
+ assert.equal(shared.ruchang.cycleSchemes.find(x=>x.id===own).snapshot.firstStartDay,10);
+ assert.equal(shared.ruchang.cycleSchemes.find(x=>x.name==='我的默认').snapshot.firstStartDay,15);
+});
+
+test('常规方案没设日号时自动安排，旧 anchorDate 仍保留但不参与计算',async()=>{
+ const {api,mk,go}=await host();
+ api.setupDefaultCycle({cycleEnabled:true,mode:'regular',firstStartDay:null,length:39,periodLength:9,regularity:'regular',pregnancyEnabled:false});
+ const a=mk('auto','a.png','2031-03-14');
+ a.chatMetadata.ruchang={cycle:{anchorDate:'2030-03-22'}};
+ const s=go(a);
+ assert.equal(s.cycle.anchorDate,null);
+ assert.equal(a.chatMetadata.ruchang.cycle.anchorDate,'2030-03-22');
+ assert.equal(s.cycle.initialAnchorDate,undefined);
+ assert.notEqual(s.cycleInfo.periodStart,'2030-03-22');
+});
+
+test('未绑定方案的聊天沿用已有手填月日，显式填写日号后按日号起算且旧日期仍保留',async()=>{
+ const {api,mk,go}=await host();
+ const unbound=mk('unbound','u.png','2026-03-14');
+ let s=go(unbound);
+ api.updateCycle({anchorDate:'2025-03-22'});
+ s=api.getState();assert.equal(s.cycle.anchorDate,'2025-03-22');assert.equal(s.cycle.initialAnchorDate,undefined);
+ api.updateCycle({firstStartDay:22});
+ s=api.getState();assert.equal(s.cycle.anchorDate,null);assert.equal(s.cycle.initialAnchorDate,'2026-02-22');
+ assert.equal(unbound.chatMetadata.ruchang.cycle.anchorDate,'2025-03-22');
 });
 
 test('不允许怀孕的方案不会关掉正在进行的孕期，模式改动存进当前方案',async()=>{

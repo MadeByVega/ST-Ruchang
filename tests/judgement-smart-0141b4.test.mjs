@@ -156,7 +156,7 @@ test('末条角色回复只剩草稿时不提升玩家或同轮早先回复，�
   assert.match(prompts.at(-1),/最后没有可用的角色回复/);assert.doesNotMatch(prompts.at(-1),/"intimacy"|私稿/);
  }
  const manual=await recognize(context,opts,[{mes:'我们一夜缠绵。',is_user:true}]);
- assert.match(prompts.at(-1),/只判断当前玩家输入（不是角色回复）的 "intimacy"/);
+ assert.match(prompts.at(-1),/只判断“当前玩家输入（不是角色回复）”这一段/);
  assert.deepEqual(manual.intimacy,{happened:true,protection:false,dream:false});
  assert.deepEqual(manual.events,[]);
  await assert.rejects(recognize(context,opts,[last]),/没有可识别的聊天内容/);

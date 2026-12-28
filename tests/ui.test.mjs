@@ -296,10 +296,10 @@ test('onboarding saves my default cycle in one step without rebuilding while typ
     const ob = obCard(doc);
     assert.equal(obInput(ob, '周期(天)').value, '28');
     assert.equal(obInput(ob, '经期(天)').value, '5');
-    assert.equal(obInput(ob, '首次起点（每月几号）').value, '');
+    assert.equal(obInput(ob, '默认起算日（选填）').value, '');
     typeIn(obInput(ob, '周期(天)'), 32);
     typeIn(obInput(ob, '经期(天)'), 10);
-    typeIn(obInput(ob, '首次起点（每月几号）'), 22);
+    typeIn(obInput(ob, '默认起算日（选填）'), 22);
     assert.equal(obInput(ob, '波动天数'), undefined);
     byText(ob, '不规律').dispatch('click');
     const days = obInput(ob, '波动天数');
@@ -2204,12 +2204,12 @@ test('current profile: weather merges people at the same place with the same wea
     t2.ui.destroy();
 });
 
-test('ui.js imports cycle.js, smart.js and weather-context.js with the 0.1.45-beta.4 cache key', async () => {
+test('ui.js imports cycle.js, smart.js and weather-context.js with the 0.1.45-beta.5 cache key', async () => {
     const { readFile } = await import('node:fs/promises');
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
-    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.45-beta\.4'/);
-    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.45-beta\.4'/);
-    assert.match(src, /from '\.\/smart\.js\?v=0\.1\.45-beta\.4'/);
+    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.45-beta\.5'/);
+    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.45-beta\.5'/);
+    assert.match(src, /from '\.\/smart\.js\?v=0\.1\.45-beta\.5'/);
     assert.doesNotMatch(src, /\?v=0\.1\.(?:[6-9]|1[0123456])'/);
 });
 
@@ -2313,7 +2313,7 @@ test('onboarding prefills from the saved default, otherwise from the current cyc
     let ob = obCard(a.doc);
     assert.ok(noDateBox(ob));
     assert.equal(obInput(ob, '周期(天)').value, '32');
-    assert.equal(obInput(ob, '首次起点（每月几号）').value, '22');
+    assert.equal(obInput(ob, '默认起算日（选填）').value, '22');
     assert.equal(ob.findAll(n => n.tagName === 'LABEL' && n.textContent === '允许怀孕')[0].findAll(n => n.tagName === 'INPUT')[0].checked, true);
     const b = setupReal(s => { s.cycle.length = 30; s.cycle.periodLength = 6; }, withSetup);
     ob = obCard(b.doc);
@@ -7794,7 +7794,7 @@ test('0.1.27 an opening without a written day reads like the story: no 推算 or
 
 test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newest first, plain words only', async () => {
     const { CHANGELOG } = await import('../ui.js');
-    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.45-beta.4', '0.1.45-beta.3', '0.1.45-beta.2', '0.1.45-beta.1', '0.1.44', '0.1.43', '0.1.42', '0.1.41', '0.1.40', '0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
+    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.45-beta.5', '0.1.45-beta.4', '0.1.45-beta.3', '0.1.45-beta.2', '0.1.45-beta.1', '0.1.44', '0.1.43', '0.1.42', '0.1.41', '0.1.40', '0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
     const all = CHANGELOG.flatMap(x => x[1]).join('');
     // 不含私人信息或技术细节：路径、邮箱、网址、账号句柄、模型名
     assert.doesNotMatch(all, /[A-Za-z]:[\\/]|\/(?:home|Users)\/|@[\w-]+\.\w|https?:\/\/|\bwww\.|@\w{2,}|模型|Claude|GPT|聊天记录/);
@@ -7815,9 +7815,11 @@ test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newe
     assert.equal(ov.findAll(n => hasCls(n, 'rc-title'))[0].textContent, '潮汐月信', 'plugin title has no version');
     fold.open = true; fold.dispatch('toggle');
     ov = overlays(t.doc)[0];
-    const [updateLog, modeLog, newLog, previousLog, currentLog, previous, latest, release, ...logs] = ov.findAll(n => hasCls(n, 'rc-log'));
-    assert.equal(updateLog.attributes['data-version'], '0.1.45-beta.4');
-    for (const change of ['开场白', '旧聊天', '日期', '记忆插件', '不额外发请求', '参考日期', '重要更新提示', '只看到一次', '不会替你开启']) assert.ok(updateLog.textContent.includes(change), change);
+    const [updateLog, beta4Log, modeLog, newLog, previousLog, currentLog, previous, latest, release, ...logs] = ov.findAll(n => hasCls(n, 'rc-log'));
+    assert.equal(updateLog.attributes['data-version'], '0.1.45-beta.5');
+    for (const change of ['默认起算日', '方案', '几号', '月份', '自动起算', '玩家输入', '角色回复', '单独判断', '今天']) assert.ok(updateLog.textContent.includes(change), change);
+    assert.equal(beta4Log.attributes['data-version'], '0.1.45-beta.4');
+    for (const change of ['开场白', '旧聊天', '日期', '记忆插件', '不额外发请求', '参考日期', '重要更新提示', '只看到一次', '不会替你开启']) assert.ok(beta4Log.textContent.includes(change), change);
     assert.equal(modeLog.attributes['data-version'], '0.1.45-beta.3');
     for (const change of ['二选一', '状态栏', '强烈推荐', '可能计费', '不再自动改用关键词', '大堂']) assert.ok(modeLog.textContent.includes(change), change);
     assert.equal(newLog.attributes['data-version'], '0.1.45-beta.2');
@@ -7833,7 +7835,7 @@ test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newe
         assert.ok(latest.textContent.includes(change), change);
     }
     assert.equal(release.attributes['data-version'], '0.1.41');
-    assert.deepEqual(logs.map(n => n.attributes['data-version']), CHANGELOG.slice(8).map(([version]) => version));
+    assert.deepEqual(logs.map(n => n.attributes['data-version']), CHANGELOG.slice(9).map(([version]) => version));
     assert.equal(logs[0].attributes['data-version'], '0.1.40');
     assert.doesNotMatch(fold.textContent, /0\.1\.4[123]-beta/);
     for (const change of ['生日', '不规律', '明天下雨，后天放晴', '亲密记录', '受孕日', '可能计费', '最近 10 轮', '诊断摘要', '共同叙事提示']) {
@@ -7993,21 +7995,185 @@ test('plan: group chats follow the default; old hosts keep sharing and schemes a
     assert.equal(overlays(old.doc)[0].findAll(n => hasCls(n, 'rc-first-start')).length, 0, 'no first-start field on old hosts');
 });
 
-test('plan: first-start day is typed on the cycle page; the auto start shows on the period field', async () => {
-    const { doc, ui, api } = setupPlan(s => { s.cycle.anchorDate = null; s.cycle.firstStartDay = 22; s.cycle.initialAnchorDate = '2025-02-22'; });
+test('plan: regular players have one start-day entry inside 方案; collapsed row shows 22号起算 or 自动起算 and the old month/day picker is absent', async () => {
+    const { doc, ui, api } = setupPlan(s => { s.cycle.anchorDate = '2030-03-22'; s.cycle.firstStartDay = 22; s.cycle.initialAnchorDate = '2025-02-22'; });
     ui.open('cycle');
-    const page = overlays(doc)[0];
-    assert.match(page.textContent, /上次经期开始 未填 · 从 2月22日 起算/);
-    const box = page.findAll(n => n.tagName === 'INPUT' && n.attributes['aria-label'] === '首次起点（每月几号）')[0];
+    let page = overlays(doc)[0];
+    assert.match(planOf(doc).textContent, /22号起算/);
+    assert.equal(page.findAll(n => n.tagName === 'INPUT' && n.attributes['aria-label'] === '默认起算日（选填）').length, 0, 'collapsed 方案 does not show the start-day input');
+    assert.equal(page.findAll(n => n.attributes['aria-label'] === '上次经期开始').length, 0, 'regular plan player has no separate month/day entry');
+    assert.doesNotMatch(page.textContent, /上次经期开始/);
+    assert.doesNotMatch(page.textContent, /默认起算日/);
+    planOf(doc).querySelector('rc-plan-head').dispatch('click');
+    page = overlays(doc)[0];
+    const box = page.findAll(n => n.tagName === 'INPUT' && n.attributes['aria-label'] === '默认起算日（选填）')[0];
     assert.equal(box.value, '22');
-    assert.match(page.textContent, /最近的 22 号算起/);
+    assert.equal(page.findAll(n => hasCls(n, 'rc-plan-start')).length, 1, 'only one default-start field, inside the plan');
+    assert.equal(page.findAll(n => n.attributes['aria-label'] === '上次经期开始').length, 0, 'still no old month/day picker when expanded');
+    assert.match(page.textContent, /月份由月信按剧情日期自己选/);
+    assert.match(page.textContent, /当月没有这一天，就用当月最后一天起算/);
+    assert.match(page.textContent, /从剧情今天往前最近的 22 号起算，之后按周期天数推算/);
+    assert.doesNotMatch(page.textContent, /填 22|平年|闰年|首次起点/);
+    assert.equal(page.findAll(n => n.tagName === 'INPUT' && ['月', '年'].includes(n.attributes['aria-label'])).length, 0, '月份自动选择，不出现手填月份或年份');
+    for (const gone of ['恢复默认', '选择旧版', '改用旧日期']) assert.equal(byText(page, gone), undefined, gone);
     box.value = ''; box.dispatch('change');
     await tick();
     assert.deepEqual(api.calls.at(-1), ['updateCycle', { firstStartDay: null }]);
-    const box2 = overlays(doc)[0].findAll(n => n.tagName === 'INPUT' && n.attributes['aria-label'] === '首次起点（每月几号）')[0];
+    assert.match(planOf(doc).textContent, /自动起算/);
+    const box2 = overlays(doc)[0].findAll(n => n.tagName === 'INPUT' && n.attributes['aria-label'] === '默认起算日（选填）')[0];
     box2.value = '40'; box2.dispatch('change');
     await tick();
     assert.deepEqual(api.calls.at(-1), ['updateCycle', { firstStartDay: 31 }]);
+});
+
+test('default-start days 29 to 31 show the short month-end hint and never ask for a manual month', async () => {
+    for (const day of [29, 30, 31]) {
+        const { doc, ui } = setupPlan(s => { s.cycle.firstStartDay = day; });
+        ui.open('cycle');
+        assert.match(planOf(doc).textContent, new RegExp(`${day}号起算`));
+        planOf(doc).querySelector('rc-plan-head').dispatch('click');
+        const page = overlays(doc)[0];
+        assert.match(page.textContent, new RegExp(`从剧情今天往前最近的 ${day} 号起算，当月没有这一天，就用当月最后一天起算，之后按周期天数推算。`));
+        const info = byAria(page, '说明：默认起算日').parentNode.findAll(n => hasCls(n, 'rc-info-body'))[0].textContent;
+        assert.match(info, /月份由月信按剧情日期自己选/);
+        assert.match(info, /当月没有这一天，就用当月最后一天起算/);
+        assert.doesNotMatch(info, /填 22|平年|闰年|手填月份/);
+        assert.equal(page.findAll(n => n.tagName === 'INPUT' && ['月', '年'].includes(n.attributes['aria-label'])).length, 0, 'no manual month/year input');
+        assert.equal(page.findAll(n => n.attributes['aria-label'] === '默认起算日（选填）').length, 1, 'only the day-of-month entry');
+    }
+    const modernNoChat = setupPlan(s => { delete s.weatherChatKey; s.cycle.firstStartDay = 22; });
+    modernNoChat.ui.open('cycle');
+    const page = overlays(modernNoChat.doc)[0];
+    assert.equal(page.findAll(n => n.attributes['aria-label'] === '上次经期开始').length, 0, 'modern regular page hides the old month/day entry even without an open chat');
+    assert.doesNotMatch(page.textContent, /上次经期开始/);
+    planOf(modernNoChat.doc).querySelector('rc-plan-head').dispatch('click');
+    assert.equal(planOf(modernNoChat.doc).findAll(n => n.attributes['aria-label'] === '上次经期开始').length, 0);
+});
+
+test('default-start field stays inside expanded 方案 for default, card-only and unbound plans; editing writes only firstStartDay and never rewrites a manual anchorDate', async () => {
+    for (const source of ['default', 'card', 'none']) {
+        const { doc, ui, api } = setupPlan(s => {
+            s.cycle.anchorDate = '2025-03-01';
+            s.cycle.firstStartDay = null;
+            s.cycleBinding = { ...s.cycleBinding, source, cardId: source === 'card' ? 's2' : null, cardName: source === 'card' ? 'ABO 卡' : null };
+        });
+        ui.open('cycle');
+        assert.equal(planOf(doc).findAll(n => n.tagName === 'INPUT' && n.attributes['aria-label'] === '默认起算日（选填）').length, 0, source + ': collapsed');
+        assert.match(planOf(doc).textContent, /自动起算/, source + ': collapsed brief');
+        planOf(doc).querySelector('rc-plan-head').dispatch('click');
+        const box = planOf(doc).findAll(n => n.tagName === 'INPUT' && n.attributes['aria-label'] === '默认起算日（选填）')[0];
+        assert.ok(box, source + ': shown in expanded plan');
+        assert.equal(planOf(doc).findAll(n => hasCls(n, 'rc-plan-start')).length, 1, source + ': one field');
+        assert.doesNotMatch(planOf(doc).textContent, /首次起点/);
+        box.value = '15'; box.dispatch('change');
+        await tick();
+        assert.deepEqual(api.calls.filter(c => c[0] === 'updateCycle'), [['updateCycle', { firstStartDay: 15 }]], source);
+        assert.equal(api.raw.cycle.anchorDate, '2025-03-01', source + ': manual anchorDate stays');
+        assert.equal(api.raw.cycle.firstStartDay, 15, source);
+        assert.match(planOf(doc).textContent, /15号起算/, source + ': collapsed brief updates');
+    }
+    const switching = setupPlan(s => { s.cycle.anchorDate = '2025-03-01'; });
+    switching.ui.open('cycle');
+    planOf(switching.doc).querySelector('rc-plan-head').dispatch('click');
+    planOf(switching.doc).findAll(n => n.attributes['data-pick'] === 'card')[0].dispatch('click');
+    planOf(switching.doc).querySelector('rc-bind').findAll(n => n.attributes['data-scheme'] === 's2')[0].dispatch('click');
+    await tick(); await tick();
+    assert.deepEqual(switching.api.calls.at(-1), ['setCardCycleScheme', 's2']);
+    assert.equal(switching.api.raw.cycle.anchorDate, '2025-03-01', 'switching scheme never rewrites anchorDate');
+    assert.equal(switching.api.calls.some(c => c[0] === 'updateCycle'), false);
+});
+
+test('default-start field is absent without writes for character profile, ABO, custom, pregnant and postpartum pages', async () => {
+    const cases = [
+        ['character profile', env => { env.api.selectCycleOwner = async () => {}; }, s => {
+            s.settings.advancedMode = true; s.cycleOwner = 'character';
+            s.cycleProfiles = { user: { available: true, name: '小满', cycle: { ...s.cycle } }, character: { available: true, name: '阿舟', cycle: { ...s.cycle } } };
+        }],
+        ['ABO', null, s => { s.settings.aboMode = true; s.cycle.kind = 'abo'; }],
+        ['custom cycle', null, s => { s.settings.advancedMode = true; s.cycle.kind = 'custom'; s.cycle.specialProfiles = { custom: { anchorDate: '2025-03-01', stages: [{ name: '一', days: 5 }] } }; }],
+        ['pregnant', null, s => { s.cycle.pregnancy = { enabled: true, probability: 1, conceivedDate: '2025-03-01' }; }],
+        ['postpartum', env => { const base = env.api.getState; env.api.getState = () => { const st = base(); return { ...st, cycleInfo: { ...st.cycleInfo, postpartum: true } }; }; }, s => { s.cycle.lactation = { postpartum: true }; }],
+    ];
+    for (const [name, apiMut, stateMut] of cases) {
+        const env = setupPlan(s => { s.cycle.anchorDate = '2025-03-01'; stateMut(s); });
+        apiMut?.(env);
+        env.ui.open('cycle');
+        planOf(env.doc).querySelector('rc-plan-head').dispatch('click');
+        assert.equal(planOf(env.doc).findAll(n => n.tagName === 'INPUT' && n.attributes['aria-label'] === '默认起算日（选填）').length, 0, name + ': no editable default-start field');
+        assert.equal(planOf(env.doc).findAll(n => hasCls(n, 'rc-first-start')).length, 0, name);
+        assert.equal(env.api.calls.filter(c => c[0] === 'updateCycle').length, 0, name + ': opening writes nothing');
+        assert.equal(env.api.raw.cycle.anchorDate, '2025-03-01', name);
+    }
+    const dualUser = setupPlan(s => {
+        s.settings.advancedMode = true; s.cycleOwner = 'user';
+        s.cycleProfiles = { user: { available: true, name: '小满', cycle: { ...s.cycle } }, character: { available: true, name: '阿舟', cycle: { ...s.cycle } } };
+    });
+    dualUser.api.selectCycleOwner = async () => {};
+    dualUser.ui.open('cycle');
+    planOf(dualUser.doc).querySelector('rc-plan-head').dispatch('click');
+    assert.ok(planOf(dualUser.doc).findAll(n => n.tagName === 'INPUT' && n.attributes['aria-label'] === '默认起算日（选填）')[0], 'the player profile in dual mode still has the field');
+});
+
+test('onboarding uses the same single 默认起算日（选填） entry and no old 首次起点 wording; narrow layout keeps plan controls reachable', async () => {
+    const ob = setupReal(s => { s.storyDate = null; }, withSetup).doc;
+    assert.ok(obInput(obCard(ob), '默认起算日（选填）'));
+    assert.equal(obInput(obCard(ob), '首次起点（每月几号）'), undefined);
+    assert.equal(obCard(ob).findAll(n => n.tagName === 'INPUT' && n.attributes['aria-label'] === '上次经期开始').length, 0, 'onboarding has no separate month/day entry');
+    assert.doesNotMatch(obCard(ob).textContent, /首次起点/);
+    const info = byAria(obCard(ob), '说明：默认起算日').parentNode.findAll(n => hasCls(n, 'rc-info-body'))[0].textContent;
+    assert.match(info, /月份由月信按剧情日期自己选/);
+    assert.match(info, /当月没有这一天，就用当月最后一天起算/);
+    assert.doesNotMatch(info, /填 22|平年|闰年|手填月份/);
+    assert.equal(obCard(ob).findAll(n => n.tagName === 'INPUT' && ['月', '年'].includes(n.attributes['aria-label'])).length, 0, 'onboarding never asks for a manual month or year');
+    const css = await (await import('node:fs/promises')).readFile(new URL('../style.css', import.meta.url), 'utf8');
+    const block = sel => new RegExp(sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*\\{([^}]*)\\}').exec(css)?.[1] || '';
+    assert.match(block('.rc-plan-start'), /display:\s*flex/);
+    assert.match(block('.rc-plan-start'), /flex-direction:\s*column/);
+    assert.match(block('.rc-anchor'), /flex-direction:\s*column/);
+    assert.match(block('.rc-ymd'), /min-width:\s*0/);
+    assert.match(block('.rc-root .rc-ymd > .rc-ymd-m, .rc-root .rc-ymd > .rc-ymd-d'), /min-width:\s*0/);
+    assert.match(block('.rc-plan-v'), /min-width:\s*0/);
+    assert.doesNotMatch(css, /\.rc-plan-start[^{]*\{[^}]*display:\s*none/);
+});
+
+test('manual period month/day picker still exists in character profile and postpartum flows and saves the nearest date', async () => {
+    const char = setupPlan(s => {
+        s.settings.advancedMode = true; s.cycleOwner = 'character';
+        s.cycleProfiles = { user: { available: true, name: '小满', cycle: { ...s.cycle } }, character: { available: true, name: '阿舟', cycle: { ...s.cycle } } };
+    });
+    char.api.selectCycleOwner = async () => {};
+    char.ui.open('cycle');
+    let ov = overlays(char.doc)[0];
+    assert.equal(ov.findAll(n => hasCls(n, 'rc-first-start')).length, 0, 'character profile has no regular plan default-start input');
+    assert.ok(anchorHead(ov), 'character profile keeps the manual month/day picker');
+    anchorHead(ov).dispatch('click');
+    ov = overlays(char.doc)[0];
+    typeMd(ov, '上次经期开始', 3, 22);
+    byText(ov.findAll(n => hasCls(n, 'rc-anchor'))[0], '保存').dispatch('click');
+    await tick();
+    assert.deepEqual(char.api.calls.at(-1), ['updateCycle', { anchorDate: '2024-03-22' }]);
+
+    const pp = setupPlan(s => { s.cycle.lactation = { postpartum: true }; });
+    const base = pp.api.getState;
+    pp.api.getState = () => { const st = base(); return { ...st, cycleInfo: { ...st.cycleInfo, postpartum: true } }; };
+    pp.ui.open('cycle');
+    ov = overlays(pp.doc)[0];
+    assert.ok(anchorHead(ov), 'postpartum keeps the manual month/day picker');
+    assert.equal(ov.findAll(n => n.attributes['aria-label'] === '默认起算日（选填）').length, 0, 'postpartum has no regular plan default-start input');
+    anchorHead(ov).dispatch('click');
+    ov = overlays(pp.doc)[0];
+    typeMd(ov, '上次经期开始', 3, 1);
+    byText(ov.findAll(n => hasCls(n, 'rc-anchor'))[0], '保存').dispatch('click');
+    await tick();
+    assert.deepEqual(pp.api.calls.at(-1), ['updateCycle', { anchorDate: '2025-03-01' }]);
+});
+
+test('39-day cycle with 9-day period arithmetic stays intact for flows that keep a manual period date', () => {
+    const manual = { seed: 's', enabled: true, anchorDate: '2025-03-01', length: 39, periodLength: 9, regularity: 'regular', pregnancy: { enabled: false } };
+    const period = getCycleInfo(manual, '2025-03-08');
+    assert.deepEqual([period.day, period.phase, period.periodStart, period.nextPeriodDate, period.daysUntilNextPeriod], [8, 'period', '2025-03-01', '2025-04-09', 32]);
+    const later = getCycleInfo(manual, '2025-03-14');
+    assert.deepEqual([later.day, later.phase, later.periodStart, later.ovulationDate, later.nextPeriodDate], [14, 'follicular', '2025-03-01', '2025-03-25', '2025-04-09']);
 });
 
 test('plan: delete warns when cards use the scheme and uses the full list', async () => {
@@ -8255,7 +8421,9 @@ test('0.1.41 onboarding: one screen of feature switches with current values; cyc
     assert.match(infoBody('亲密记录').textContent, /随聊天存档保存/);
     assert.match(infoBody('读取记忆插件').textContent, /只读本地/);
     assert.match(infoBody('告诉角色').textContent, /日历和周期页/);
-    assert.match(infoBody('首次起点').textContent, /填 22/);
+    assert.match(infoBody('默认起算日').textContent, /月份由月信按剧情日期自己选/);
+    assert.match(infoBody('默认起算日').textContent, /当月没有这一天，就用当月最后一天起算/);
+    assert.doesNotMatch(infoBody('默认起算日').textContent, /填 22|平年|闰年/);
     assert.doesNotMatch(ob.textContent, /只在本机|都在本机/, 'never claims the records stay on this device');
     assert.match(ob.textContent, /智能识别未开启，目前用基础本地识别。强烈推荐开启，开启后清理后的本轮对话会发给所选模型识别，可能计费。/, 'smart recognition states scope, recipient, recommendation and possible billing');
     assert.doesNotMatch(ob.textContent, /调用次数不变|不一定会省钱|自己的额度|不花钱/);
@@ -8946,6 +9114,11 @@ test('最近识别按亲密细项显示实际记录、模型差异、失败接�
     ui.refresh();
     assert.match(recent().textContent, /玩家输入 · 模型判发生 · 已记录 · 有措施/);
     assert.match(recent().textContent, /角色回复 · 模型判未发生 · 原本地记录保留 · 无措施/);
+    const note = recent().findAll(n => hasCls(n, 'rc-smart-intimacy-note'));
+    assert.equal(note.length, 1, 'both lines of one round get one shared explanation');
+    assert.equal(note[0].attributes['data-key'], 'intimacy-note');
+    assert.match(note[0].textContent, /同一轮的玩家输入和角色回复各单独判断一次亲密，每段是否记入看该行结果，两段都可能有新的记录/);
+    assert.ok(note[0].parentNode === recent().findAll(n => hasCls(n, 'rc-smart-recent-body'))[0], 'note sits with the actual judgment rows');
     assert.match(recent().textContent, /日期当时保留6月11日/);
     assert.equal((recent().textContent.match(/6月11日/g) || []).length, 1, 'actual values share one row with their source');
     assert.match(recent().textContent, /天气当时状态栏雨后 · 模型晴未采用/);
@@ -8956,6 +9129,7 @@ test('最近识别按亲密细项显示实际记录、模型差异、失败接�
         { actor: 'player', source: 'smart', verdict: 'not-written', modelVerdict: 'yes' },
     ] }; ui.refresh();
     assert.match(recent().textContent, /模型判发生 · 未记（本段未写明发生）/);
+    assert.equal(recent().findAll(n => hasCls(n, 'rc-smart-intimacy-note')).length, 0, 'a single segment gets no two-line note');
 
     api.raw.smartStatus = {
         kind: 'failed', reason: 'timeout', detailVersion: 1,

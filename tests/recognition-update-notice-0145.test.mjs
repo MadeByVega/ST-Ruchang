@@ -33,7 +33,7 @@ async function host(t,account={}){
   .replace("'/scripts/group-chats.js'",`'${url('export const is_group_generating=false')}'`)
   .replace(/'\.\/ui\.js\?v=[^']+'/,`'${url('export function mountUI(api){globalThis.__noticeApi=api;return {refresh(){globalThis.__noticeRefresh&&globalThis.__noticeRefresh();}}}')}'`)
   .replace(/'\.\/update-check\.js\?v=[^']+'/,`'${url('export function createUpdateChecker(){return {check(){},invalidate(){}}}')}'`)
-  .replace("'./memory-source.js?v=0.1.45-beta.4'",`'${url('export function readMemoryScene(){return null}')}'`);
+  .replace("'./memory-source.js?v=0.1.45-beta.5'",`'${url('export function readMemoryScene(){return null}')}'`);
  source=source.replace(/'\.\/([a-z-]+\.js)\?v=([^']+)'/g,(_,name,version)=>`'${pathToFileURL(root+name).href}?v=${version}'`)+`\n// notice host ${++sequence}`;
  globalThis.__noticeRefresh=()=>{refreshes++;};
  await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
