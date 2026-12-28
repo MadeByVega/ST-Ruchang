@@ -4,25 +4,25 @@ import * as stScript from '/script.js';
 import * as stGroup from '/scripts/group-chats.js';
 import * as stExtensions from '/scripts/extensions.js';
 import * as stOpenAI from '/scripts/openai.js';
-import * as uiModule from './ui.js?v=0.1.45-beta.5';
-import { getCycleInfo, projectAutomaticCycleDate, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind, intimacyEvent, pregnancyOpportunityEvent, intimacyOf, intimacyBelongs, smartIntimacyBelongs, cardBirthday } from './cycle.js?v=0.1.45-beta.5';
-import { addDays, deriveTimeline, deriveTimelineWithMessageDates, openingTimeConstraint, openingFirstDate, memoryFirstDate, recentFirstDate, fingerprint, messagesHashPrefixes, legacyFoldMatches, validDate } from './timeline.js?v=0.1.45-beta.5';
-import { defaults, settings as storedSettings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.45-beta.5';
-import * as smartModule from './smart.js?v=0.1.45-beta.5';
-import { createCustomConnections } from './custom-connections.js?v=0.1.45-beta.5';
-import { currentPregnancySnapshot, currentPregnancyIdentity, changePregnancyNotice, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, judgeIntimacy, tryManualPregnancy, pregnancyDetails, pregnancyOpportunityOwner, pregnancyLossPlan, lossDismissed, dismissLoss, lossAnnounced, announceLoss, messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './pregnancy.js?v=0.1.45-beta.5';
-import { getDatePromptView } from './date-prompt.js?v=0.1.45-beta.5';
-import { createUpdateReloadGuard } from './update-reload.js?v=0.1.45-beta.5';
-import { expectedLines, checkAssembled } from './request-check.js?v=0.1.45-beta.5';
-import { createUpdateChecker } from './update-check.js?v=0.1.45-beta.5';
-import { listModels, getSavedProfile } from './models.js?v=0.1.45-beta.5';
-import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId, cardResidenceRegion, fixedSceneFields } from './weather-context.js?v=0.1.45-beta.5';
-import { readMemoryScene } from './memory-source.js?v=0.1.45-beta.5';
-import { cycleSchemeSnapshot, applyCycleSchemeSnapshot, schemeModeOf, firstStartDayOf, firstStartDate } from './cycle-schemes.js?v=0.1.45-beta.5';
+import * as uiModule from './ui.js?v=0.1.45-beta.6';
+import { getCycleInfo, projectAutomaticCycleDate, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind, intimacyEvent, pregnancyOpportunityEvent, intimacyOf, intimacyBelongs, smartIntimacyBelongs, cardBirthday } from './cycle.js?v=0.1.45-beta.6';
+import { addDays, deriveTimeline, deriveTimelineWithMessageDates, openingTimeConstraint, openingFirstDate, memoryFirstDate, recentFirstDate, fingerprint, messagesHashPrefixes, legacyFoldMatches, validDate } from './timeline.js?v=0.1.45-beta.6';
+import { defaults, settings as storedSettings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.45-beta.6';
+import * as smartModule from './smart.js?v=0.1.45-beta.6';
+import { createCustomConnections } from './custom-connections.js?v=0.1.45-beta.6';
+import { currentPregnancySnapshot, currentPregnancyIdentity, changePregnancyNotice, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, judgeIntimacy, tryManualPregnancy, pregnancyDetails, pregnancyOpportunityOwner, pregnancyLossPlan, lossDismissed, dismissLoss, lossAnnounced, announceLoss, messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './pregnancy.js?v=0.1.45-beta.6';
+import { getDatePromptView } from './date-prompt.js?v=0.1.45-beta.6';
+import { createUpdateReloadGuard } from './update-reload.js?v=0.1.45-beta.6';
+import { expectedLines, checkAssembled } from './request-check.js?v=0.1.45-beta.6';
+import { createUpdateChecker } from './update-check.js?v=0.1.45-beta.6';
+import { listModels, getSavedProfile } from './models.js?v=0.1.45-beta.6';
+import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId, cardResidenceRegion, fixedSceneFields, openingLocationOf, openingLocationFromScene } from './weather-context.js?v=0.1.45-beta.6';
+import { readMemoryScene } from './memory-source.js?v=0.1.45-beta.6';
+import { cycleSchemeSnapshot, applyCycleSchemeSnapshot, schemeModeOf, firstStartDayOf, firstStartDate } from './cycle-schemes.js?v=0.1.45-beta.6';
 
 const {recognize,testSmartConnection,buildSmartStatusRows,smartFailureKind,CUSTOM_PREFIX}=smartModule;
 // The version belongs to the running code, not to the currently selected reply.
-const PLUGIN_VERSION='0.1.45-beta.5';
+const PLUGIN_VERSION='0.1.45-beta.6';
 // One stable account-scoped id for the "smart recognition is now either/or" notice.
 // It intentionally contains no version, chat, card or persona identity.
 const RECOGNITION_UPDATE_SEEN='smart-exclusive-choice-v1';
@@ -977,6 +977,172 @@ function smartMemoryFor(c,opts,hash) {
     }
     return smartMemoryScene;
 }
+let openingMemoryKey='',openingMemoryScene=null,openingMemoryRevision=-1;
+function openingCandidateSignature(c) {
+    const m=c.chat?.[0];
+    if(!m||m.is_user||m.is_system||m.deleted||m.extra?.bbs_omit||typeof m.mes!=='string'||!m.mes.trim())return '';
+    return anchorSourceSig(m);
+}
+function openingBindingSignature(c,messages,type='normal') {
+    if(type!=='normal'||!Array.isArray(messages)||!messages.length)return '';
+    const m0=messages[0];
+    if(!m0||m0.is_user||m0.is_system||m0.deleted||m0.extra?.bbs_omit||typeof m0.mes!=='string'||!m0.mes.trim())return '';
+    if(openingLocationOf(m0))return anchorSourceSig(m0);
+    const text=m0.mes.slice(0,4000);
+    for(const entry of openingCardEntries(c)){
+        const keys=Array.isArray(entry.key)?entry.key:Array.isArray(entry.keys)?entry.keys:typeof entry.key==='string'?[entry.key]:typeof entry.keys==='string'?[entry.keys]:[];
+        const names=[entry.comment,entry.name,entry.title,...keys].filter(x=>typeof x==='string'&&x.trim().length>=2);
+        if(names.some(name=>text.includes(name.trim())))return anchorSourceSig(m0);
+    }
+    return '';
+}
+function openingSceneOpen(c) {
+    const chat=c.chat;
+    if(!Array.isArray(chat)||!chat.length||!openingCandidateSignature(c))return false;
+    for(let i=1;i<chat.length;i++){
+        const m=chat[i];
+        if(!m||m.is_system||m.deleted||m.extra?.bbs_omit)continue;
+        if(!m.is_user)return false;
+    }
+    return true;
+}
+function openingMemoryLocation(c,opts,hash) {
+    if(!c.chatId||!opts.enabled||opts.readMemoryPlugins!==true||!Array.isArray(c.chat)||!c.chat.length)return null;
+    const sig=openingCandidateSignature(c);if(!sig)return null;
+    const key=JSON.stringify([chatKey(c),user_avatar??null,sig]);
+    const fresh=openingSceneOpen(c);
+    // Preserve the existing no-read boundary when the opening already supplies an explicit date.
+    const openingDated=!!openingTimeConstraint(c.chat[0]);
+    const hasSmart=Array.isArray(chatData(c).smart)&&chatData(c).smart.length>0;
+    if(key!==openingMemoryKey){
+        if(!fresh||openingDated||hasSmart){openingMemoryKey='';openingMemoryScene=null;openingMemoryRevision=-1;return null;}
+        const scene=smartMemoryFor(c,opts,hash);
+        openingMemoryKey=key;openingMemoryRevision=memoryRevision;
+        openingMemoryScene=scene&&scene.index===0?scene:null;
+    }else if(fresh&&!openingDated&&!hasSmart&&!openingMemoryScene&&openingMemoryRevision!==memoryRevision){
+        const scene=smartMemoryFor(c,opts,hash);
+        openingMemoryRevision=memoryRevision;
+        openingMemoryScene=scene&&scene.index===0?scene:null;
+    }else if(!fresh&&!openingMemoryScene){
+        // Late memory never overrides an already progressing plot, and never triggers another read.
+        return null;
+    }
+    const scene=openingMemoryScene;
+    if(!scene)return null;
+    const location=openingLocationFromScene(scene);
+    if(!location)return null;
+    return {...location,...(Array.isArray(scene.locationPath)&&scene.locationPath.length?{locationPath:scene.locationPath.slice(0,8)}:{})};
+}
+function openingWeatherLocation(c,opts,hash) {
+    if(!c.chatId||!opts.enabled||opts.weatherEnabled===false||opts.weatherAuto===false||!Array.isArray(c.chat)||!c.chat.length)return null;
+    const opening=openingLocationOf(c.chat[0]);
+    const memory=openingMemoryLocation(c,opts,hash);
+    if(!opening&&!memory)return null;
+    const merged={};
+    if(opening)Object.assign(merged,opening);
+    if(memory){
+        if(!merged.region&&memory.region)merged.region=memory.region;
+        if(!merged.place&&memory.place)merged.place=memory.place;
+        if(!merged.room&&memory.room)merged.room=memory.room;
+        if(!merged.raw&&memory.raw)merged.raw=memory.raw;
+        if(Array.isArray(memory.locationPath)&&!merged.locationPath)merged.locationPath=memory.locationPath;
+    }
+    return merged.region||merged.place||merged.room?merged:null;
+}
+function openingCardEntries(c) {
+    const character=c.characters?.[c.characterId];
+    if(!character||c.groupId!=null)return [];
+    const raw=character.data?.character_book?.entries??character.character_book?.entries;
+    const list=Array.isArray(raw)?raw:Object.values(raw||{});
+    return list.slice(0,160).filter(entry=>entry&&typeof entry==='object'&&entry.enabled!==false&&entry.disable!==true&&entry.disabled!==true);
+}
+function openingPlaceMaterial(c,messages,opts,hash) {
+    const opening=openingLocationOf(messages?.[0]);
+    const memory=openingMemoryLocation(c,opts,hash);
+    const character=c.characters?.[c.characterId];
+    const names={user:c.name1||c.userName||'玩家',character:c.name2||character?.name||'角色'};
+    const cardFields=[character?.description,character?.personality,character?.scenario,character?.data?.description,character?.data?.scenario,character?.data?.personality].filter(x=>typeof x==='string'&&x.trim());
+    const cardRegion=c.groupId==null&&characterIdentity(c)?cardResidenceRegion(cardFields,names):'';
+    const openingRaw=typeof messages?.[0]?.mes==='string'?messages[0].mes.trim():'';
+    const openingScan=openingRaw.slice(0,4000);
+    const tokens=[opening?.region,opening?.place,opening?.room,opening?.raw,memory?.region,memory?.place,memory?.room,memory?.raw,...(Array.isArray(memory?.locationPath)?memory.locationPath:[])]
+        .filter(x=>typeof x==='string'&&x.trim()).flatMap(x=>x.split(/[·>＞|｜\s,/／-]+/)).map(x=>x.trim()).filter(x=>x.length>=2&&!/^(?:地点|位置|所在地|场景|玩家|当前|今天|今日)$/.test(x));
+    const uniqueTokens=[...new Set(tokens)];
+    const locationLine=/常住|现居|居住|住在|故事(?:发生|舞台|开场|背景|设定)|舞台|发生地|主要舞台|所处环境|地理位置|地区|城市|位于|地处|场所|学院|学校|店|馆|宫|府|城|镇|村/;
+    const cardText=cardFields.join('\n').split(/\r?\n/).map(x=>x.trim()).filter(line=>line&&locationLine.test(line)
+        &&!/出生|家乡|故乡|老家|原籍|籍贯|祖籍|曾经|曾在|以前|过去|回忆|计划|打算|将来|未来|想去/.test(line))
+        .slice(0,8).join('；').slice(0,240);
+    const entryTitle=entry=>{
+        const keys=Array.isArray(entry.key)?entry.key:Array.isArray(entry.keys)?entry.keys:typeof entry.key==='string'?[entry.key]:typeof entry.keys==='string'?[entry.keys]:[];
+        return {title:typeof entry.comment==='string'&&entry.comment.trim()?entry.comment.trim():(typeof entry.name==='string'&&entry.name.trim()?entry.name.trim():(typeof entry.title==='string'&&entry.title.trim()?entry.title.trim():String(keys.find(k=>typeof k==='string'&&k.trim())||'').trim())),
+            keys:keys.filter(k=>typeof k==='string'&&k.trim()).map(k=>k.trim().slice(0,60)).slice(0,6)};
+    };
+    const geographic=/^(?:[-*•\s]*)(?:(?:位于|坐落于|地处|归属|属于|地址|位置|地点)\s*[：:]?\s*)?[\u4e00-\u9fa5A-Za-z]{1,9}?(?:市|城|州|郡|县|镇|村|岛|星|省)|(?:^|[：:，,\s])(?:位于|坐落于|地处|归属|属于|地址|位置|地点)\s*[：:]?/;
+    const geoLine=/[：:]\s*[\u4e00-\u9fa5]{1,9}?(?:市|城|州|郡|县|镇|村|岛|星|省)/;
+    const entryLines=content=>content.split(/\r?\n|(?<=[。；;])/).map(x=>x.trim()).filter(Boolean);
+    const boundedEntry=(content,names=[])=>{
+        const sentences=entryLines(content);
+        const score=line=>{
+            let value=0;
+            if(names.some(name=>name.length>=2&&line.includes(name)))value+=4;
+            if(geographic.test(line))value+=2;
+            if(geoLine.test(line))value+=2;
+            return value;
+        };
+        const ordered=sentences.map((line,index)=>({line,index,score:score(line)})).sort((a,b)=>b.score-a.score||a.index-b.index);
+        let text='';
+        for(const {line} of ordered){
+            const next=(text?'\n':'')+line;
+            if((text+next).length>240){if(!text)text=line.slice(0,240);break;}
+            text+=next;
+        }
+        return text.slice(0,240);
+    };
+    const entries=[];
+    if(opening||memory||openingScan.trim()){
+        const ranked=[];
+        for(const entry of openingCardEntries(c)){
+            if(!entry||typeof entry.content!=='string'||!entry.content.trim()||entry.content.length>12000)continue;
+            const {title,keys}=entryTitle(entry);if(!title)continue;
+            const namesToMatch=[title,...keys].filter(x=>x.length>=2);
+            const content=entry.content.trim();
+            const lines=entryLines(content);
+            const geoLines=lines.filter(line=>geographic.test(line)||geoLine.test(line));
+            if(!geoLines.length)continue;
+            const matchNames=namesToMatch.filter(name=>openingScan.includes(name)||uniqueTokens.some(token=>token===name||name.includes(token)||token.includes(name)));
+            if(!matchNames.length)continue;
+            const score=matchNames.length*4+geoLines.length*2+geoLines.filter(line=>matchNames.some(name=>line.includes(name))).length*3;
+            ranked.push({title,keys,content,matchNames,score});
+        }
+        ranked.sort((a,b)=>b.score-a.score);
+        for(const item of ranked.slice(0,4)){
+            entries.push({title:item.title.slice(0,60),...(item.keys.length?{keys:item.keys.slice(0,4)}:{}),content:boundedEntry(item.content,item.matchNames)});
+        }
+    }
+    const material={};
+    if(openingRaw&&(opening||memory||entries.length)){
+        const entryNames=entries.flatMap(entry=>[entry.title,...(entry.keys||[])]).filter(name=>name.length>=2);
+        const lines=openingRaw.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+        const meaningful=lines.filter(line=>entryNames.some(name=>line.includes(name))||/地点|位置|所在地|场景|人在何处|事发/.test(line));
+        material.openingText=[...(meaningful.length?meaningful:lines)].join('\n').slice(0,240);
+    }
+    if(opening||memory){
+        if(opening)material.opening={...opening,raw:opening.raw||[opening.region,opening.place].filter(Boolean).join('·')};
+        if(memory)material.memory={...memory,raw:memory.raw||[memory.region,memory.place].filter(Boolean).join('·'),...(Array.isArray(memory.locationPath)?{locationPath:memory.locationPath.slice(0,6)}:{})};
+    }
+    if(cardRegion)material.cardRegion=cardRegion;
+    if(cardText)material.cardText=cardText;
+    if(entries.length)material.entries=entries;
+    return Object.keys(material).length?material:null;
+}
+function firstAutoOpeningMaterial(c,messages,type='normal',hash=null) {
+    if(type!=='normal'||!Array.isArray(messages)||!messages.length)return null;
+    const data=chatData(c);
+    if(Array.isArray(data.smart)&&data.smart.some(x=>Number.isInteger(x?.index)&&x.index<messages.length))return null;
+    const m0=messages[0];
+    if(!m0||m0.is_user||m0.is_system||m0.deleted||m0.extra?.bbs_omit||typeof m0.mes!=='string'||!m0.mes.trim())return null;
+    return openingPlaceMaterial(c,messages,settings(c),hash);
+}
 function legacyLocalDateResult(c,data,item) {
     if(item?.localOnly===true)return true;
     if(!item||!Number.isInteger(item.index)||!Array.isArray(data?.smartRecent))return false;
@@ -1110,12 +1276,12 @@ function enqueueAutoJob(c,candidate) {
     const prefixHash=prefixOf(messages),dateContext=smartDateContext(messages.length,prefixHash);
     const job={playerTarget,playerIndex:playerTarget?.index??null,chat:chatKey(c),persona:user_avatar,contextKey:autoContextKey(c),index:candidate.index,length:messages.length,token:candidate.token,pageTarget:roundTarget(m,candidate.index),
         page:replyPage(m),body:replyBody(m),sentAt:m.send_date??null,askIntimacy:intimacyOn(settings(c)),
-        roundKey:smartRoundKey(messages,messages.length),prefixHash,type:candidate.type,dateContext,openingTime:firstAutoOpeningTime(c,messages,candidate.type),dateControlSig,
+        roundKey:smartRoundKey(messages,messages.length),prefixHash,type:candidate.type,dateContext,openingTime:firstAutoOpeningTime(c,messages,candidate.type),openingSig:openingBindingSignature(c,messages,candidate.type),dateControlSig,
         settingsSig,controlEpoch:smartControlEpoch,session:autoSession,created:++autoJobSeq};
     // 同一保存/切页可能有多个事件；已在队列或请求中的同一版本不能重复排队。
     if([activeAutoJob,...autoQueue].some(x=>x&&!x.reported&&x.session===job.session&&x.contextKey===job.contextKey
         &&x.index===job.index&&x.page===job.page&&x.body===job.body&&x.sentAt===job.sentAt&&x.controlEpoch===job.controlEpoch
-        &&x.roundKey===job.roundKey))return;
+        &&x.roundKey===job.roundKey&&(x.openingSig||'')===job.openingSig))return;
     autoQueue.push(job);
     kickAutoQueue();
 }
@@ -1136,6 +1302,7 @@ function autoJobReason(job,c=context()) {
     if(replyPage(target)!==job.page)return 'swipe';
     if((target.send_date??null)!==job.sentAt)return 'meta';
     if(replyToken(target,job.index)!==job.token&&replyBody(target)!==job.body)return 'edited';
+    if(job.openingSig&&job.openingSig!==openingCandidateSignature(c))return 'prefix';
     const messages=c.chat.slice(0,job.length);
     if(smartRoundKey(messages,job.length)!==job.roundKey)return 'prefix';
     const currentHash=prefixOf(messages);
@@ -1412,9 +1579,10 @@ async function runSmartRecognition(auto, job=null) {
                 return !!route && smartConnectionSnapshot(currentOpts,route.custom,route.saved)===connection && retryRouteKey(now,currentOpts,route.custom,route.saved)===retryRoute;
             } catch {return false;}
         };
+        const openingLocationMaterial=firstAutoOpeningMaterial(c,messages,job?.type||'normal',hash);
         const execute=()=>{
             smartSyncDepth++;
-            try {return recognize(c,opts,messages,custom,stOpenAI,saved,{identity:{user:names.user,character:c.groupId!=null?'':names.character},dateContext,openingTime:job?.openingTime||firstAutoOpeningTime(c,messages,'normal'),playerTurn:job?.playerIndex!=null,onExcerpt:({inputChars,truncated})=>{prepared={inputChars,...(truncated?{truncated:true}:{})};}});}
+            try {return recognize(c,opts,messages,custom,stOpenAI,saved,{identity:{user:names.user,character:c.groupId!=null?'':names.character},dateContext,openingTime:job?.openingTime||firstAutoOpeningTime(c,messages,'normal'),openingLocation:openingLocationMaterial,playerTurn:job?.playerIndex!=null,onExcerpt:({inputChars,truncated})=>{prepared={inputChars,...(truncated?{truncated:true}:{})};}});}
             finally {smartSyncDepth--;}
         };
         const result=retryLimit>0 ? (await smartModule.retrySmartRequest(execute,{retries:retryLimit,isCurrent:current,onRetry:n=>{retryCount=n;}})).value : await execute();
@@ -1700,6 +1868,7 @@ function state(previous=null) {
     const names={user:c.name1||c.userName||'玩家',character:c.name2||character?.name||'角色'};
     const residenceFields=[character?.description,character?.personality,character?.data?.description,character?.data?.personality];
     const initialWeatherRegion=c.groupId==null&&characterIdentity(c)?cardResidenceRegion(residenceFields,names):'';
+    const openingWeatherStart=smartExclusive?openingWeatherLocation(c,opts,hash):null;
     const birthdayNames={user:names.user,character:c.groupId!=null?'':names.character};
     const ownerKey=smartOwner(c),recent=smartLog(data),check=smartPrefixCheck(c,hashes),snapshotSet=validSmartResults(c,data,{hashes,recent,ownerKey,check});
     const smart=snapshotSet.smart;
@@ -2000,9 +2169,9 @@ function state(previous=null) {
     const storyDateLabel=dateMode==='auto' && (result.dateSource==='auto' || !result.storyDate) ? result.storyDateLabel ?? null : null;
     const model={settings:opts,cycleOwner:owner,cycleProfiles,weatherChatKey:chatKey(c),memorySource:smartExclusive?(firstDate?.source==='memory'?firstDate.memorySource||null:null):(memory?.source || null),personaBirthdayOverride:birthdayOverride,cycleSchemes:cycleSchemes(c).map(({id,name})=>({id,name})),cycleSchemeShared:owner==='user' && playerShared(c),cycleSchemeScope:JSON.stringify([chatKey(c),user_avatar ?? null,owner,owner==='character'?characterIdentity(c):null,cycleMode,owner==='user' && playerShared(c)]),...bindingModel(c),storyCardMessageId:storyCardMessageId(c.chat),storyDate:result.storyDate,storyYear:result.storyYear,storyEraYear:result.storyEraYear,storyDateLabel,storyDatePrecision:result.storyDatePrecision,dateEstimated:result.dateEstimated===true,dateYearKnown:result.dateYearKnown!==false,storyTime:result.storyTime ?? null,pregnancyVariationKey,cycleSharingSuppressed,discoveryPartnerName:partnerName,dateSource:result.dateSource,dateMode,events,birthdayReads,cycle};
     const climate=opts.enabled && opts.weatherEnabled && opts.weatherAuto && climateGeneration?.chat===chatKey(c) ? climateGeneration.hints : [];
-    const wk=JSON.stringify([dateScope,key,fillSeed,model.storyDate,model.storyTime,names,card,initialWeatherRegion,data.weatherManual,data.weatherDays,data.weatherRegionManual,data.weatherRegionDays,data.weatherRegionCurrent,smart,smartExclusive,dateMode,opts.enabled,opts.weatherEnabled,opts.weatherAuto,opts.weatherRegion,opts.weatherPlace,opts.weatherCondition,opts.weatherTempEnabled,opts.weatherTemperature,opts.weatherIndoor,climate]);
+    const wk=JSON.stringify([dateScope,key,fillSeed,model.storyDate,model.storyTime,names,card,initialWeatherRegion,openingWeatherStart,data.weatherManual,data.weatherDays,data.weatherRegionManual,data.weatherRegionDays,data.weatherRegionCurrent,smart,smartExclusive,dateMode,opts.enabled,opts.weatherEnabled,opts.weatherAuto,opts.weatherRegion,opts.weatherPlace,opts.weatherCondition,opts.weatherTempEnabled,opts.weatherTemperature,opts.weatherIndoor,climate]);
     if(wk!==weatherKey) {
-        weatherEngine=weatherVariants.read(dateScope,wk,hasChoices,()=>deriveWeatherEngine({messages:c.chat,storyDate:model.storyDate,storyTime:model.storyTime,messageDates:result.messageDates,names,card,initialRegion:initialWeatherRegion,smart,smartValidated:true,smartOnly:smartExclusive,memoryScene:memory,worldClimateHints:climate,manual:data.weatherManual||{},days:data.weatherDays||{},regionManual:data.weatherRegionManual||{},regionDays:data.weatherRegionDays||{},regionCurrent:data.weatherRegionCurrent||null,seed:fillSeed,options:{...opts,smartOnly:smartExclusive,weatherManualDate:dateMode==='manual'}}));
+        weatherEngine=weatherVariants.read(dateScope,wk,hasChoices,()=>deriveWeatherEngine({messages:c.chat,storyDate:model.storyDate,storyTime:model.storyTime,messageDates:result.messageDates,names,card,initialRegion:initialWeatherRegion,...(smartExclusive&&openingWeatherStart?{openingLocation:openingWeatherStart}:{}),smart,smartValidated:true,smartOnly:smartExclusive,memoryScene:memory,worldClimateHints:climate,manual:data.weatherManual||{},days:data.weatherDays||{},regionManual:data.weatherRegionManual||{},regionDays:data.weatherRegionDays||{},regionCurrent:data.weatherRegionCurrent||null,seed:fillSeed,options:{...opts,smartOnly:smartExclusive,weatherManualDate:dateMode==='manual'}}));
         weatherKey=wk;weatherMonths=new Map();
     }
     model.weather=weatherEngine.current;

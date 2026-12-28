@@ -1,4 +1,4 @@
-import { advanceDateForTimeRange, parseDate } from './timeline.js?v=0.1.45-beta.5';
+import { advanceDateForTimeRange, parseDate } from './timeline.js?v=0.1.45-beta.6';
 // Read only current-chat, current-floor scene facts; no plugin-owned state is modified.
 const LIMIT=12, ORIGIN_LIMIT=12;
 const num='[0-9零〇一二两三四五六七八九十百元]';
@@ -106,7 +106,9 @@ function generic(m,chatId,playerName) {
         if(boundSwipe!==undefined && boundSwipe!==selected) continue;
         const subject=candidate.subject ?? parent?.subject;
         const text=fields(candidate,subject==='user' || subject==='player' || (!!playerName && subject===playerName),playerName);
-        if(text)return {text,range:overnightStart(candidate)};
+        const path=Array.isArray(candidate.locationPath)&&candidate.locationPath.length<=8
+            ? candidate.locationPath.map(location) : null;
+        if(text)return {text,range:overnightStart(candidate),...(path&&path.every(Boolean)?{locationPath:path}:{})};
     }
     return null;
 }
@@ -156,11 +158,15 @@ export function readMemoryScene(context) {
                         const delta=record(memory.delta) || {};
                         const current={...memory,time:delta.time ?? memory.time,location:delta.location ?? memory.location,locationPath:delta.locationPath ?? memory.locationPath};
                         const text=fields(current,true,context.name1 || context.userName || ''),range=overnightStart(current);
-                        if(text)scene={index,text,source:'柏宝书',...(range?{rangeStartDate:range.date,rangeExplicitEnd:range.explicit}:{})};
+                        if(text){
+                            scene={index,text,source:'柏宝书',...(range?{rangeStartDate:range.date,rangeExplicitEnd:range.explicit}:{})};
+                            const path=Array.isArray(current.locationPath)&&current.locationPath.length<=8?current.locationPath.map(location):null;
+                            if(path&&path.every(Boolean))Object.defineProperty(scene,'locationPath',{value:path,enumerable:false});
+                        }
                     }
                 } catch { /* Other extensions are optional. */ }
             }
-            if(!scene) {const found=generic(message,chatId,context.name1 || context.userName || '');if(found)scene={index,text:found.text,source:'通用记忆',...(found.range?{rangeStartDate:found.range.date,rangeExplicitEnd:found.range.explicit}:{})};}
+            if(!scene) {const found=generic(message,chatId,context.name1 || context.userName || '');if(found){scene={index,text:found.text,source:'通用记忆',...(found.range?{rangeStartDate:found.range.date,rangeExplicitEnd:found.range.explicit}:{})};if(found.locationPath)Object.defineProperty(scene,'locationPath',{value:found.locationPath,enumerable:false});}}
             sceneCache.set(index,scene);return scene;
         };
         let latest=null,previousDate=null,originDate=null,place=null,lastVisible=null;

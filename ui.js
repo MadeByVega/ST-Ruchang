@@ -1,11 +1,11 @@
 // 潮汐月信 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.45-beta.5';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.45-beta.6';
 // 命名空间读取可选导出（如 DEFAULT_LACTATION_DESCRIPTION）：周期模块未提供时不影响加载
-import * as cycleModule from './cycle.js?v=0.1.45-beta.5';
+import * as cycleModule from './cycle.js?v=0.1.45-beta.6';
 // 命名空间导入：主线的 sceneWeatherPeople 只用于显示分组；缺失时按各人原地区分组。
 // hasSeparateOutdoorScenes(people) 判断这一批人是否确认异地；缺失时只按真实地区保守判断
-import * as weatherContext from './weather-context.js?v=0.1.45-beta.5';
-import { CUSTOM_PREFIX, smartLimits, smartRetryCount } from './smart.js?v=0.1.45-beta.5';
+import * as weatherContext from './weather-context.js?v=0.1.45-beta.6';
+import { CUSTOM_PREFIX, smartLimits, smartRetryCount } from './smart.js?v=0.1.45-beta.6';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -193,6 +193,11 @@ const MODULES = [
 const FIRST_START_INFO = '只填几号，月份由月信按剧情日期自己选。第一次从剧情今天往前最近的这一天起算，当月没有这一天，就用当月最后一天起算。之后按设定的周期天数推算。留空自动安排。';
 // 更新日志：随插件内置，离线可看；新版本在最前，每版几句用户能懂的话
 export const CHANGELOG = [
+    ['0.1.45-beta.6', [
+        '智能识别开启时，开场白里写明的当前位置只作为天气的起始位置，不会多发一次请求；没有明确地点就不猜城市，自动天气照常运行。读取记忆插件的玩家位置只作开场参考，切聊天、换候选或迟到的记忆不会串用。',
+        '首轮识别会带上当前开场白、角色卡和已启用的内嵌世界书里与开场场所相关的地点资料，只用于判断地点；禁用条目和无关内容不会整本发出，也不会拿来影响日期、纪念日和亲密判断。',
+        '同一场景后来才补齐城市时，不会重抽当天已经显示的天气和温度；换到下一日、真实转场或剧情写明天气变化时照常更新。人物明确从甲地移动到乙地时，保留目的地。',
+    ]],
     ['0.1.45-beta.5', [
         '常规周期的起算日只在“方案”里设一处，叫“默认起算日（选填）”，填每月几号即可，月份由月信按剧情日期选，之后按周期天数推算。留空自动安排。方案那一行会显示“几号起算”或“自动起算”。',
         '最近识别里同一轮的亲密分玩家输入和角色回复两行，现在写明每段单独判断，是否记入看各行结果。也修复了角色名后面紧跟“今天”等时间词时，亲密可能漏记的问题。智能识别也做了调整，普通照护、缓解经期不适的揉按和拥抱亲吻不算作亲密，说“继续”不会重复记一次。',

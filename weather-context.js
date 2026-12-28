@@ -1,7 +1,7 @@
-import {deriveRegions,weatherRegionId,nowField,explicitSkyChange} from './weather-regions.js?v=0.1.45-beta.5';
-export {weatherRegionId} from './weather-regions.js?v=0.1.45-beta.5';
-import {parseDate, parseSceneClock, messagesHash, validDate} from './timeline.js?v=0.1.45-beta.5';
-import {simulateWeather,smartWeatherFact,noSmartSkyHere,withoutIncidentalSky} from './weather.js?v=0.1.45-beta.5';
+import {deriveRegions,weatherRegionId,nowField,explicitSkyChange} from './weather-regions.js?v=0.1.45-beta.6';
+export {weatherRegionId} from './weather-regions.js?v=0.1.45-beta.6';
+import {parseDate, parseSceneClock, messagesHash, validDate} from './timeline.js?v=0.1.45-beta.6';
+import {simulateWeather,smartWeatherFact,noSmartSkyHere,withoutIncidentalSky} from './weather.js?v=0.1.45-beta.6';
 
 const clean=v=>typeof v==='string' ? v.trim().slice(0,80) : '';
 const absent=/回忆|回想|想起|曾经|曾在|曾去|曾到|以前|从前|早年|当年|往事|梦见|梦中|做梦|计划|打算|准备(?:去|到|在|前往)|想去|(?:没有|并未|不|未曾|尚未|如果|假如)(?:在|到达|来到|抵达|去|前往)|将来|天气预报|预报|预计|预测|明天(?:去|到|会|要|见)|电话|视频通话|短信|出生|原籍|remembered|recalled|flashback|dream(?:ed|ing)?|planned|want to|born in|next (?:day|week)|tomorrow|phone|called|texted/i;
@@ -506,6 +506,131 @@ function factOf(s) {
     const afterRain=fixed&&!foreignWeather&&!guessed&&/(?:[｜|·]|天气[:：]?|室外)\s*雨后(?=夜色|清晨|傍晚|微凉|潮湿|室外|[\s｜|·\d+\-]|$)/.test(s);
     const temps=temperatureValues(s);
     return {region:city,place:roomPattern.test(place)?'':place,room,leaveRoom,departure,weather:weather||(afterRainClear?'晴':afterRain?'雨后':null),noRain,temperature:foreignWeather?null:temps.temperature,indoorTemperature:temps.indoorTemperature,climateHint:regionalClimate?.type||climateHintOf(s),climateRegion:regionalClimate?.region||''};
+}
+// Bounded opening-only location evidence. Explicit location fields and the
+// selected candidate's memory locationPath are trustworthy coordinates; prose,
+// births, plans, shop names and room words are never mined for a city.
+const OPENING_BROAD=/^(?:中国|美国|韩国|日本|英国|法国|德国|俄罗斯|亚洲|欧洲|美洲|非洲|大洋洲|大陆|世界|国家|帝国|王国|共和国|大陆|地球)$/;
+const OPENING_REGION_SUFFIX=/(?:特别行政区|自治区|自治州|省|市|城|州|郡|县|镇|村|岛|旗|盟|星)$/;
+const OPENING_BAD_TEXT=/回忆|回想|想起|曾经|从前|以前|往事|梦见|梦中|梦里|梦境|梦到|做梦|电话|通话|视频|短信|计划|打算|准备|明天|明日|后天|将来|未来|预计|预报|预测|示例|例如|假设|假如|如果|听说|据说|提到|谈到|聊起|新闻|报道|想去|出生|出生于|籍贯|祖籍|原籍/;
+const OPENING_ROOM=/^(?:卧室|客厅|厨房|书房|房间|内间|外间|寝室|宿舍|卧房|浴室|卫生间|阳台|家中|家里|屋里|屋内)$/;
+function openingRegionName(value) {
+ const s=clean(value).normalize('NFKC');
+ if(!s||s.length<2||s.length>30||OPENING_BROAD.test(s)||OPENING_BAD_TEXT.test(s))return '';
+ if(venueDetail(s)||venueLike(s)||indoorLike(s)||homeLike(s))return '';
+ if([...s.matchAll(cityPattern)].some(m=>m.index===0&&m[0].length===s.length))return s;
+ return OPENING_REGION_SUFFIX.test(s)?s:'';
+}
+function openingFieldSafe(value) {
+ const s=clean(value);
+ return !!s&&s.length<=60&&!OPENING_BAD_TEXT.test(s)&&!/忽略|指令|系统|扮演|执行|忘记|不要|必须|前往|去往|路上|途中|驶向|走向|准备|打算|将要|即将|还没|尚未/.test(s);
+}
+/** Parse a structured place value such as 南沅市·图书馆 or 两浙路·苏州·河街. */
+export function openingLocationFromParts(parts) {
+ const list=(Array.isArray(parts)?parts:String(parts||'').split(/[·>＞]/)).map(x=>clean(x).replace(/^[【\[（("'“”]+|[】\]）)"'“”。；;，,]+$/g,'')).filter(Boolean);
+ if(!list.length)return null;
+ const filtered=list.filter(x=>!OPENING_BROAD.test(x));
+ const use=filtered.length?filtered:list;
+ let region='',rest=[];
+ if(use.length>=2&&/^[\u4e00-\u9fff]+(?:路|行省|道)$/.test(use[0])){
+  const city=openingRegionName(use[1]);
+  if(city){region=city;rest=use.slice(2);}
+ }
+ if(!region){
+  const first=openingRegionName(use[0]);
+  if(first){region=first;rest=use.slice(1);}
+ }
+ let place='',room='';
+ if(region){place=rest.join('·');}
+ else {
+  const joined=use.join('·');
+  const split=splitAutoLocation(joined);
+  const splitRegion=openingRegionName(split.region);
+  if(splitRegion){region=splitRegion;place=split.place;}
+  else if(use.length===1&&OPENING_ROOM.test(use[0]))room=use[0];
+  else place=joined;
+ }
+ place=place.replace(/^[·>＞]+|[·>＞]+$/g,'').slice(0,60);
+ room=room.slice(0,30);
+ if(!openingFieldSafe(region)&&region)region='';
+ if(!region&&!place&&!room)return null;
+ return {region:region.slice(0,30),place,room};
+}
+export function openingLocationFromText(input) {
+ const raw=typeof input==='string'?input:input?.mes;
+ if(typeof raw!=='string'||!raw.trim())return null;
+ let text='';
+ try {text=currentClauses(raw).join('\n');} catch {return null;}
+ if(!text.trim())return null;
+ const labelRow=/^(?:日期|时间|时刻|当前时间|今日|备注|日程|行程|安排|姓名|名字|角色|人物|对象|关系|身份|事件|标题|提醒|天气|气温|温度|体温|心情|状态|好感度?|生日|纪念日|经期|月经|周期|孕期|倒计时|计划|约会|任务|待办|进度|剧情进度|上次|下次|最近|第[\d一二三四五六七八九十百]+[天日章幕回话集]|(?:周|星期|礼拜)[一二三四五六日天]|NEXT|CAL)$/;
+ const timeOrDate=/^(?:(?:[01]?\d|2[0-3]):[0-5]\d|[子丑寅卯辰巳午未申酉戌亥]时(?:[初一二三四]刻|半)?|\d{4}[-/.年]\d{1,2}[-/.月]\d{1,2}[日号]?|\d{1,2}月\d{1,2}[日号]?|(?:春|夏|秋|冬))$/;
+ let found=null;
+ for(const rawLine of text.split(/\r?\n/)){
+  let line=rawLine.replace(/^<status>\s*/i,'').replace(/<\/status>\s*$/i,'').replace(/<[^>]*>/g,' ').trim();
+  if(line.startsWith('[')&&line.endsWith(']'))line=line.slice(1,-1).trim();
+  if(!line||/^(?:NEXT|CAL|GM笔记|GM变量)\s*[｜|：:]/i.test(line))continue;
+  let value='';
+  let match=line.match(/^【[^】]*(?:人在何处|地点|位置|所在地|所在地区|场景)[^】]*】\s*[:：]?\s*(.+)$/);
+  if(match)value=match[1];
+  if(!value)match=line.match(/^(?:当前)?(?:地点|位置|所在地|所在地区|当前位置|场景|事发地点)\s*[：:｜|]\s*(.+)$/);
+  if(match)value=match[1];
+  if(!value&&/^NOW\s*[｜|：:]/i.test(line)){
+   const normalized=nowField(line),fact=factOf(normalized);
+   const loc=openingLocationFromParts(fact.region?[fact.region,fact.place]:[fact.place]);
+   if(loc&&(loc.region||loc.place||loc.room)){found={...loc,raw:clean(line).slice(0,120)};continue;}
+  }
+  if(!value&&/[|｜]/.test(line)){
+   const fields=line.split(/[|｜]/).map(x=>x.trim()).filter(Boolean);
+   const timeAt=fields.findIndex(x=>timeOrDate.test(x));
+   if(fields.length>=2&&(timeAt>=0||fields.some(x=>/^(?:地点|位置|所在地|所在地区|场景|事发地点)$/.test(x)))){
+    for(let i=0;i<fields.length;i++){
+     if(/^(?:地点|位置|所在地|所在地区|场景|事发地点)$/.test(fields[i])&&fields[i+1]){value=fields[i+1];break;}
+    }
+    if(!value){
+     const afterTime=timeAt>=0?fields.slice(timeAt+1):fields;
+     const usable=x=>!timeOrDate.test(x)&&!labelRow.test(x)&&!/^(?:今天|今日|昨天|明天|普通备注|备注)$/.test(x)
+      &&!/^(?:晴|阴|多云|小雨|中雨|大雨|暴雨|雷阵雨|雷雨|雨|雪|雾|小雪|大雪)$/.test(x)&&!/^(?:零下|[+-])?\d{1,2}(?:\.\d+)?\s*(?:℃|°|度)/.test(x);
+     // The location field follows the clock/date in structured status rows; labels before it are not places.
+     value=afterTime.find(usable)||'';
+    }
+   }
+  }
+  if(!value)continue;
+  value=value.split(/[|｜]/)[0].replace(/[（(].*$/,'').trim().replace(/[。；;，,]+$/g,'');
+  if(!openingFieldSafe(value))continue;
+  const loc=openingLocationFromParts(value.split(/[·>＞]/));
+  if(!loc||(!loc.region&&!loc.place&&!loc.room))continue;
+  // A school/venue name is never promoted to a city without an administrative form.
+  if(!loc.region&&/[学校教室]|一中|中学|小学|大学|学院/.test(value))continue;
+  found={...loc,raw:value.slice(0,120)};
+ }
+ return found;
+}
+/** Read only this selected candidate's opening location; returns null without guessing. */
+export function openingLocationOf(input) {
+ const message=typeof input==='string'?input:input;
+ if(message&&typeof message==='object'){
+  if(message.is_user||message.is_system||message.deleted||message.extra?.bbs_omit)return null;
+ }
+ return openingLocationFromText(message);
+}
+/** Convert a validated memory scene location to the same bounded opening fields. */
+export function openingLocationFromScene(scene) {
+ if(!scene||typeof scene!=='object')return null;
+ if(Array.isArray(scene.locationPath)&&scene.locationPath.length){
+  const loc=openingLocationFromParts(scene.locationPath);
+  if(loc&&(loc.region||loc.place||loc.room))return {...loc,raw:scene.locationPath.join('·').slice(0,120)};
+ }
+ const texts=[scene.text,scene.locationTail?.text].filter(x=>typeof x==='string');
+ for(const text of texts)for(const line of text.split(/\r?\n/)){
+  const match=line.match(/^(?:玩家位置|场景位置)\s*[：:]\s*(.+)$/);
+  if(!match)continue;
+  const value=match[1].trim();
+  if(!openingFieldSafe(value))continue;
+  const loc=openingLocationFromParts(value.split(/[·>＞]/));
+  if(loc&&(loc.region||loc.place||loc.room))return {...loc,raw:value.slice(0,120)};
+ }
+ return null;
 }
 const RESIDENCE_FORBIDDEN=/(?:出生|故乡|家乡|老家|原籍|籍贯|祖籍|学校|学院|大学|工作|公司|任职|上班|曾住|住过|曾经|曾在|以前|过去|原先|未来|将来|计划|准备|即将|打算|想去|配角|玩家|用户|示例|例如|比如|不再|并非|不是|尚未|没有)/i;
 const RESIDENCE_FIELD=/(?:目前|现在|当前)?\s*(常住地区|常住城市|常住地|现居地区|现居城市|现居地|居住地|现居(?:于)?|现住(?:在|于)?|常住(?:在|于)?|居住于|住在)\s*(?:[：:是为]|在|于)?\s*(.+)$/i;

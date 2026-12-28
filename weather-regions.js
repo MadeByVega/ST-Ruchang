@@ -1,5 +1,5 @@
-import {parseDate,parseSceneClock,validDate,fingerprint,addDays} from './timeline.js?v=0.1.45-beta.5';
-import {simulateWeather,smartWeatherFact,noSmartSkyHere,withoutIncidentalSky} from './weather.js?v=0.1.45-beta.5';
+import {parseDate,parseSceneClock,validDate,fingerprint,addDays} from './timeline.js?v=0.1.45-beta.6';
+import {simulateWeather,smartWeatherFact,noSmartSkyHere,withoutIncidentalSky} from './weather.js?v=0.1.45-beta.6';
 
 const safeName=value=>typeof value==='string'?value.trim().slice(0,80):'';
 const regionKey=value=>safeName(value).normalize('NFKC').toLocaleLowerCase();
@@ -229,7 +229,7 @@ function weatherText(msg,tools) {
 }
 /** Weather timeline keyed by region, never by speaker or character name. */
 export function deriveRegions(args,tools) {
- const {messages=[],storyDate=null,storyTime=null,messageDates=null,smart=[],smartValidated=false,manual={},regionManual={},regionDays={},regionCurrent=null,initialRegion='',seed='',options={},memoryScene=null,worldClimateHints=[]}=args;
+ const {messages=[],storyDate=null,storyTime=null,messageDates=null,smart=[],smartValidated=false,manual={},regionManual={},regionDays={},regionCurrent=null,initialRegion='',openingLocation=null,seed='',options={},memoryScene=null,worldClimateHints=[]}=args;
  const {factOf,sceneSeason,outdoorRegion,splitAutoLocation,geography}=tools;
  const prototypeRegion=clause=>{
   for(const [name,reference] of geography.references){
@@ -260,11 +260,27 @@ export function deriveRegions(args,tools) {
   if(provisional){const id=destination.id;Object.assign(destination,cloneState(provisional),{id,region:initial});}
   active=[destination.id];
  };
+ // Opening coordinates are only a starting point. Later rounds, transfers and
+ // explicit readings replace them through the ordinary timeline.
+ const openingSeed=openingLocation&&typeof openingLocation==='object'?openingLocation:null;
+ const openingSeedRegion=safeName(openingSeed?.region||''),openingSeedPlace=safeName(openingSeed?.place||''),openingSeedRoom=safeName(openingSeed?.room||'');
+ const hasOpeningSeed=!!(options.enabled!==false&&options.weatherEnabled!==false&&(openingSeedRegion||openingSeedPlace||openingSeedRoom));
+ let openingSeeded=false;
+ const seedOpening=()=>{
+  if(!hasOpeningSeed||openingSeeded)return;
+  openingSeeded=true;
+  const seedRegion=outdoorRegion(openingSeedRegion)||initial;
+  const seed=seedRegion?ensure(seedRegion):(states.get('region:scene')||ensure(''));
+  seed.region=seedRegion||seed.region;seed.place=openingSeedPlace;seed.room=openingSeedRoom;seed.hasScene=true;
+  if(seed.place||seed.room)seed.sceneRevision++;
+  active=[seed.id];
+ };
  const save=()=>{if(date){applyInitialResidence();if(!history.has(date)&&history.size>=3660)history.delete(history.keys().next().value);history.set(date,{ids:[...active],states:new Map(active.filter(id=>states.has(id)).map(id=>[id,cloneState(states.get(id))])),time,season});}};
  for(const hint of Array.isArray(worldClimateHints)?worldClimateHints:[])if(hint?.region && hint?.type)world.set(regionKey(hint.region),hint.type);
  const validSmart=options.weatherAuto===false?[]:(Array.isArray(smart)?smart:[]).filter(x=>Number.isInteger(x.index)&&x.index>=0&&x.index<=messages.length&&(smartValidated||x.prefix===tools.messagesHash(messages.slice(0,x.index))));
  const smartByIndex=new Map();for(const item of validSmart){const list=smartByIndex.get(item.index)||[];list.push(item);smartByIndex.set(item.index,list);}
  let precedingPlayerFacts=null;
+ seedOpening();
  for(let i=0;i<messages.length;i++) {
   const msg=messages[i];
   if(!msg || msg.is_system || msg.extra?.bbs_omit || typeof msg.mes!=='string'){
@@ -453,9 +469,31 @@ export function deriveRegions(args,tools) {
    if(!pick)continue;
    const {item,region,location}=pick;
    const dest=(!region&&states.get(active[0]))||ensure(region);
-   const nextPlace=location.place||item.place;
+   // With no earlier location at all the screen already showed the unnamed
+   // scene's simulated reading; completing its city must not redraw that day.
+   const provisional=active[0]==='region:scene'?states.get('region:scene'):(!active.length&&region?newRegion(''):null);
+   const nextPlace=location.place||item.place,nextRoom=item.room||'';
+   let fillAnchor=null;
+   if(region&&provisional&&!provisional.region&&dest!==provisional){
+    // Only a city completed for the very same scene keeps the day's existing
+    // simulated sky/outdoor/indoor readings. A venue change or a known-city
+    // transfer is a real move and uses the new climate immediately.
+    const sameScene=(!nextPlace||!provisional.place||nextPlace===provisional.place)
+     &&(!nextRoom||!provisional.room||nextRoom===provisional.room);
+    if(sameScene){
+     fillAnchor={id:provisional.id,region:provisional.region||'',place:provisional.place||'',room:provisional.room||'',date:date||storyDate||null,
+      weather:provisional.weather,weatherDate:provisional.weatherDate,noRainDate:provisional.noRainDate,
+      temperature:provisional.temperature,temperatureDate:provisional.temperatureDate,
+      indoorTemperature:provisional.indoorTemperature,indoorDate:provisional.indoorDate,
+      climateControl:provisional.climateControl,climateHint:provisional.climateHint,
+      hasScene:provisional.hasScene,sceneRevision:provisional.sceneRevision};
+     Object.assign(dest,cloneState(provisional),{id:dest.id,region:dest.region,fillAnchor});
+    }
+   }
    const keepLocalPlace=dest.place&&nextPlace&&dest.place!==nextPlace&&dest.place.endsWith(nextPlace);
-   const supplement={...item,region:dest.region,...(keepLocalPlace?{place:dest.place}:{place:nextPlace})};
+   const supplement={...item,region:dest.region,...(keepLocalPlace?{place:dest.place}:{place:nextPlace||dest.place||''})};
+   if(fillAnchor&&!nextPlace&&fillAnchor.place)supplement.place=fillAnchor.place;
+   if(fillAnchor&&!nextRoom&&fillAnchor.room)supplement.room=fillAnchor.room;
    const fromScene=sceneFacts&&region?states.get('region:scene'):null;
    const local=strong.get(fromScene?'region:scene':dest.id)||new Map();
    const previous=!msg.is_user&&precedingPlayerFacts?.date===date?precedingPlayerFacts.fields.get(fromScene?'region:scene':dest.id):null;
@@ -478,6 +516,7 @@ export function deriveRegions(args,tools) {
     if(fixedStrength.indoorTemperature&&fixedNow.indoorTemperature!=null){delete supplement.indoorTemperature;delete supplement.place;delete supplement.room;}
    }
    setFact(dest,supplement,date);
+   if(fillAnchor)dest.fillAnchor=fillAnchor;
    active=[dest.id];
   }
   precedingPlayerFacts=msg.is_user?{date,fields:strong}:null;
@@ -537,7 +576,9 @@ export function deriveRegions(args,tools) {
    // When automatic weather is on, an unknown or hidden venue still uses the
    // default temperate simulation for a known story day; never invent a name.
    const climateReference=geography.references.get(region)??geography.references.get(region.replace(/[市县]$/,''));
-   const simulated=simulateWeather({date:target,time:selectedTime,location:{region,climateReference},seed,weather,temperature,climate,fallbackClimate:world.get(regionKey(region))||original.climateHint||geography.climates.get(region)||null,
+   const fillAnchor=original.fillAnchor&&original.fillAnchor.date===target&&original.fillAnchor.region===''?original.fillAnchor:null;
+   const fallbackClimate=fillAnchor?(fillAnchor.climateHint||null):(world.get(regionKey(region))||original.climateHint||geography.climates.get(region)||null);
+   const simulated=simulateWeather({date:target,time:selectedTime,location:fillAnchor?{region:'',place:fillAnchor.place,room:fillAnchor.room}:{region,climateReference},seed,weather,temperature,climate,fallbackClimate,
     estimate:options.weatherAuto!==false && (!!(region||place||room||original.hasScene) || validDate(target)),observedRange:options.weatherAuto!==false && manualTemperature==null});
    if(!weather && original.noRainDate!==null && original.noRainDate===observed && /雨|rain|storm/i.test(simulated.weather||'')){simulated.weather='阴';simulated.simulated.weather=false;}
    // weatherRegion 是已退役的显示开关；地区始终留在引擎供面板、日历与校正使用，角色提示不再自带地名。
@@ -549,7 +590,7 @@ export function deriveRegions(args,tools) {
    // Same-day manual lock > explicit room reading > a stable value from the outdoor reading (automatic only).
    const control=original.climateControl && original.climateControl.date===observed ? original.climateControl.kind : null;
    const autoIndoor=!indoorLock && explicitIndoor===null && options.weatherAuto!==false && Number.isFinite(simulated.temperature)
-    ? deriveIndoorTemperature(simulated.temperature,control,`${seed}|${id}|${target}|${place}|${room}`) : null;
+    ? deriveIndoorTemperature(simulated.temperature,control,`${seed}|${fillAnchor?fillAnchor.id:id}|${target}|${fillAnchor?fillAnchor.place:place}|${fillAnchor?fillAnchor.room:room}`) : null;
    const indoor=options.weatherIndoor===false?null:indoorLock?saved.indoorTemperature.value:explicitIndoor ?? autoIndoor;
    const sky=options.weatherCondition===false?null:simulated.weather,temp=options.weatherTemperature===false?null:simulated.temperature;
    return {id,name:visibleRegion||hiddenName,region:visibleRegion,place:hideRegion(visiblePlace),room:hideRegion(visibleRoom),weather:sky,temperature:temp,
