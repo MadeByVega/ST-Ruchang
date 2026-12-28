@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {recognize,requestCustom,smartFailureKind,smartLimits,SMART_TEST_PROMPT,testSmartConnection} from '../smart.js';
+import {recognize,requestCustom,smartFailureKind,smartLimits,smartRetryCount,retrySmartRequest,SMART_TEST_PROMPT,testSmartConnection} from '../smart.js';
 
 const opts={enabled:true,smartEnabled:true};
 const messages=[{mes:'合成当前回复',is_user:false}];
@@ -158,4 +158,19 @@ test('已存连接测试 180 秒释放忙状态并 Abort，宿主迟到结果不
  await Promise.resolve();await Promise.resolve();
  assert.equal(lateReads,0);
  assert.deepEqual(clock.scheduled,[180_000,180_000]);assert.equal(clock.cleared.length,2);assert.equal(clock.active.size,0);
+});
+
+
+test('自动重试默认零次，只对网络、超时、上游 5xx 生效且主动取消不重试',async t=>{
+ const real=globalThis.setTimeout;t.mock.method(globalThis,'setTimeout',(fn,ms,...args)=>real(fn,ms===300?0:ms,...args));
+ assert.equal(smartRetryCount({}),0);assert.equal(smartRetryCount({smartRetryCount:0}),0);assert.equal(smartRetryCount({smartRetryCount:2}),2);
+ for(const bad of [-1,1.5,Number.MAX_SAFE_INTEGER+1,'2',null])assert.equal(smartRetryCount({smartRetryCount:bad}),0);
+ for(const make of [()=>new Error('network'),()=>Object.assign(new Error('timeout'),{smartFailureKind:'timeout'}),()=>Object.assign(new Error('server'),{status:503})]){
+  let calls=0;const out=await retrySmartRequest(async()=>{calls++;if(calls===1)throw make();return 'ok';},{retries:1});
+  assert.deepEqual(out,{value:'ok',retries:1});assert.equal(calls,2);
+ }
+ for(const make of [()=>Object.assign(new Error('auth'),{status:401}),()=>Object.assign(new Error('balance'),{status:402}),()=>Object.assign(new Error('rate'),{status:429}),()=>Object.assign(new Error('insufficient_quota'),{status:503}),()=>Object.assign(new Error('余额不足'),{status:500}),()=>Object.assign(new Error('You exceeded your current quota'),{status:503}),()=>Object.assign(new Error('配额不足'),{status:500}),()=>Object.assign(new Error('aborted'),{name:'AbortError'}),()=>new Error('format JSON'),()=>new Error('未返回正式内容'),()=>new Error('达到输出上限')]){
+  let calls=0;await assert.rejects(retrySmartRequest(async()=>{calls++;throw make();},{retries:3}));assert.equal(calls,1);
+ }
+ let calls=0;await assert.rejects(retrySmartRequest(async()=>{calls++;throw new Error('network');},{retries:0}),e=>e.retryCount===0);assert.equal(calls,1);
 });

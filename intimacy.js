@@ -1,4 +1,4 @@
-import { fingerprint, validDate } from './timeline.js?v=0.1.44-beta.1';
+import { fingerprint, validDate } from './timeline.js?v=0.1.44-beta.2';
 
 // 亲密记录：只记“哪一天、来自哪条消息（发送者+时间+正文的散列）、有没有明确的避孕措施”，不存正文。
 // 剧情记录跟着原消息走：消息被改写、翻页换掉或撤回后就看不到；玩家补记的记录一直有效，删掉才消失。
@@ -17,6 +17,25 @@ export function messageToken(message, index) {
     }
     return token;
 }
+// Historical records also bind floor and selected page, including same-text
+// alternatives. Existing messageToken and old records remain unchanged.
+export function historyMessageToken(message,index) {
+    const page=message?.swipe_id??message?.swipeId??(message?.swipes?.length>1?null:0);
+    return `history:${index}:${page}:${messageToken(message,index)}`;
+}
+export function historicalMessageVisible(m) {
+    if(!m||typeof m.mes!=='string'||m.deleted||m.extra?.bbs_omit||m.is_hidden===true||m.hidden===true||m.extra?.is_hidden===true||m.extra?.hidden===true)return false;
+    if(m.isTool===true||m.tool===true||m.tool_call===true||m.tool_calls||m.tool_call_id||m.toolCallId||m.function_call||m.extra?.isTool===true||m.extra?.tool===true||m.extra?.placeholder===true||m.extra?.is_placeholder===true)return false;
+    const kind=String(m.extra?.type??m.extra?.kind??m.extra?.role??'').toLowerCase();
+    if(/(?:tool|command|slash|placeholder|generating)/.test(kind)||m.extra?.tool_call===true||m.extra?.isPlaceholder===true||m.extra?.is_system===true)return false;
+    if(typeof m.role==='string'&&m.role.toLowerCase()==='tool')return false;
+    if(typeof m.role==='string'&&m.role.toLowerCase()==='system'&&m.extra?.bbs_hidden!==true)return false;
+    if(m.is_system&&m.extra?.bbs_hidden!==true)return false;
+    const page=m.swipe_id??m.swipeId??(m.swipes?.length>1?null:0);
+    if(!Number.isSafeInteger(page)||page<0)return false;
+    if(Array.isArray(m.swipes)&&m.swipes.length>0&&(typeof m.swipes[page]!=='string'||m.swipes[page]!==m.mes))return false;
+    return true;
+}
 export function visibleTokens(chat) {
     return new Set((Array.isArray(chat) ? chat : []).flatMap((m, i) => m && !m.is_system && typeof m.mes === 'string' ? [messageToken(m, i)] : []));
 }
@@ -25,6 +44,7 @@ export const isManualToken = token => typeof token === 'string' && token.startsW
 const protectionOf = value => (value === true || value === false ? value : null);
 const scoped = (chatId, persona) => r => !!r && typeof r === 'object' && r.chat === chatId && r.persona === persona;
 const removedKey = (chatId, persona, token) => `${chatId}|${persona}|${token}`;
+export const historyRemovedDayKey=(chatId,persona,date)=>removedKey(chatId,persona,`history-day:${date}`);
 const SOURCES = new Set(['story', 'smart', 'manual']);
 
 /**
@@ -39,11 +59,13 @@ export function intimacyRecords(data, chat, chatId, persona, legacy = []) {
     // Build both visibility views in one pass; old records retain their old rules.
     const selectedPage=m=>Number.isSafeInteger(m?.swipe_id ?? m?.swipeId) ? (m.swipe_id ?? m.swipeId) : Array.isArray(m?.swipes)&&m.swipes.length>1 ? null : 0;
     const relevant=new Map(own.filter(r=>r?.bbsKeep===true && typeof r.token==='string').map(r=>[r.token,r.bbsPage]));
+    const history=own.some(r=>typeof r?.token==='string'&&r.token.startsWith('history:'));
     const visible=new Set(),current=new Set();
     for(const [i,m] of (Array.isArray(chat)?chat:[]).entries()) {
         if(!m || typeof m.mes!=='string')continue;
-        if(m.is_system && (m.extra?.bbs_hidden!==true || relevant.size===0))continue;
+        if(m.is_system && (m.extra?.bbs_hidden!==true || relevant.size===0 && !history))continue;
         const mark=messageToken(m,i);
+        if(history && historicalMessageVisible(m))visible.add(historyMessageToken(m,i));
         if(!m.is_system)visible.add(mark);
         if(relevant.has(mark) && relevant.get(mark)!==null && relevant.get(mark)===selectedPage(m)
             && (!m.is_system || m.extra?.bbs_hidden===true) && !m.extra?.bbs_omit && !m.deleted)current.add(mark);
@@ -97,6 +119,6 @@ export function removeIntimacyDay(data, chat, chatId, persona, date, legacy = []
     const drop = new Set(tokens);
     data.intimacyRecords = (Array.isArray(data.intimacyRecords) ? data.intimacyRecords : []).filter(r => !(scoped(chatId, persona)(r) && drop.has(r.token)));
     const story = tokens.filter(t => !isManualToken(t)).map(t => removedKey(chatId, persona, t));
-    if (story.length) data.intimacyRemoved = [...new Set([...(Array.isArray(data.intimacyRemoved) ? data.intimacyRemoved : []), ...story])];
+    data.intimacyRemoved = [...new Set([...(Array.isArray(data.intimacyRemoved) ? data.intimacyRemoved : []), ...story, historyRemovedDayKey(chatId,persona,date)])];
     return tokens;
 }

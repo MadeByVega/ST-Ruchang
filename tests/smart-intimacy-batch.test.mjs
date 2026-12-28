@@ -2,8 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as smart from '../smart.js';
 
-test('不再提供历史批处理；日常每轮一次，日期、天候和亲密共用同一请求',async()=>{
-    assert.equal(Object.hasOwn(smart,'requestIntimacyBatch'),false);
+test('日常每轮一次，日期、天候和亲密共用同一请求',async()=>{
     const prompts=[];
     const context={generateRaw:async({prompt})=>{
         prompts.push(prompt);
@@ -34,4 +33,26 @@ test('同一次请求分别返回亲密事实与受孕机会，玩家前戏和�
     for(const text of ['happened 判断本段是否实际发生性亲密','普通牵手拥抱接吻不计','不能因措施未写明、用了或没用就推断发生了性交','角色回复后才首次明确有受孕机会'])assert.ok(prompts[0].includes(text),text);
     assert.deepEqual(result.playerIntimacy,{happened:true,protection:null,dream:false,conceptionOpportunity:false});
     assert.deepEqual(result.intimacy,{happened:true,protection:null,dream:false,conceptionOpportunity:true});
+});
+
+test('历史批次只发送给定片段，严格对应编号和限制',async()=>{
+    const prompts=[];
+    const context={generateRaw:async({prompt})=>{prompts.push(prompt);return JSON.stringify({items:[{index:0,happened:true,belongs:true,dream:false,protection:'unknown'}]});}};
+    const settings={enabled:true,smartEnabled:true,smartInputChars:2000,smartMaxTokens:512};
+    const result=await smart.requestIntimacyBatch(context,settings,[{index:0,text:'两人一夜缠绵。'}]);
+    assert.equal(result[0].happened,true);assert.equal(result[0].protection,null);
+    assert.equal(prompts.length,1);assert.match(prompts[0],/两人一夜缠绵/);
+    await assert.rejects(smart.requestIntimacyBatch(context,settings,[{index:0,text:'<draft>不要外发</draft>'}]));
+    await assert.rejects(smart.requestIntimacyBatch(context,{...settings,smartInputChars:10},[{index:0,text:'两人一夜缠绵。'}]));
+    assert.equal(prompts.length,1);
+    for(const payload of [
+        {items:[{index:1,happened:true,belongs:true,dream:false,protection:'unknown'}]},
+        {items:[{index:0,happened:true,belongs:true,dream:false,protection:'yes',date:'2040-01-01'}]},
+        {items:[{index:0,happened:'true',belongs:true,dream:false,protection:'yes'}]},
+        {items:[]},
+    ]) {
+        const bad={generateRaw:async()=>JSON.stringify(payload)};
+        await assert.rejects(smart.requestIntimacyBatch(bad,settings,[{index:0,text:'两人一夜缠绵。'}]));
+    }
+    await assert.rejects(smart.requestIntimacyBatch({generateRaw:async()=>({choices:[{finish_reason:'length',message:{content:'{"items":[]}'}}]})},settings,[{index:0,text:'两人一夜缠绵。'}]));
 });
