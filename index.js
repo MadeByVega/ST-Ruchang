@@ -4,21 +4,21 @@ import * as stScript from '/script.js';
 import * as stGroup from '/scripts/group-chats.js';
 import * as stExtensions from '/scripts/extensions.js';
 import * as stOpenAI from '/scripts/openai.js';
-import * as uiModule from './ui.js?v=0.1.43';
-import { getCycleInfo, projectAutomaticCycleDate, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind, intimacyEvent, intimacyOf, intimacyBelongs, smartIntimacyBelongs, cardBirthday } from './cycle.js?v=0.1.43';
-import { addDays, deriveTimeline, deriveTimelineWithMessageDates, openingTimeConstraint, fingerprint, messagesHashPrefixes, legacyFoldMatches, validDate } from './timeline.js?v=0.1.43';
-import { defaults, settings as storedSettings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.43';
-import * as smartModule from './smart.js?v=0.1.43';
-import { createCustomConnections } from './custom-connections.js?v=0.1.43';
-import { currentPregnancySnapshot, currentPregnancyIdentity, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, judgeIntimacy, tryManualPregnancy, pregnancyDetails, pregnancyOpportunityOwner, pregnancyLossPlan, lossDismissed, dismissLoss, lossAnnounced, announceLoss, messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './pregnancy.js?v=0.1.43';
-import { getDatePromptView } from './date-prompt.js?v=0.1.43';
-import { createUpdateReloadGuard } from './update-reload.js?v=0.1.43';
-import { expectedLines, checkAssembled } from './request-check.js?v=0.1.43';
-import { createUpdateChecker } from './update-check.js?v=0.1.43';
-import { listModels, getSavedProfile } from './models.js?v=0.1.43';
-import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId, cardResidenceRegion, fixedSceneFields } from './weather-context.js?v=0.1.43';
-import { readMemoryScene } from './memory-source.js?v=0.1.43';
-import { cycleSchemeSnapshot, applyCycleSchemeSnapshot, schemeModeOf, firstStartDayOf, firstStartDate } from './cycle-schemes.js?v=0.1.43';
+import * as uiModule from './ui.js?v=0.1.44-beta.1';
+import { getCycleInfo, projectAutomaticCycleDate, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind, intimacyEvent, pregnancyOpportunityEvent, intimacyOf, intimacyBelongs, smartIntimacyBelongs, cardBirthday } from './cycle.js?v=0.1.44-beta.1';
+import { addDays, deriveTimeline, deriveTimelineWithMessageDates, openingTimeConstraint, fingerprint, messagesHashPrefixes, legacyFoldMatches, validDate } from './timeline.js?v=0.1.44-beta.1';
+import { defaults, settings as storedSettings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.44-beta.1';
+import * as smartModule from './smart.js?v=0.1.44-beta.1';
+import { createCustomConnections } from './custom-connections.js?v=0.1.44-beta.1';
+import { currentPregnancySnapshot, currentPregnancyIdentity, changePregnancyNotice, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, judgeIntimacy, tryManualPregnancy, pregnancyDetails, pregnancyOpportunityOwner, pregnancyLossPlan, lossDismissed, dismissLoss, lossAnnounced, announceLoss, messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './pregnancy.js?v=0.1.44-beta.1';
+import { getDatePromptView } from './date-prompt.js?v=0.1.44-beta.1';
+import { createUpdateReloadGuard } from './update-reload.js?v=0.1.44-beta.1';
+import { expectedLines, checkAssembled } from './request-check.js?v=0.1.44-beta.1';
+import { createUpdateChecker } from './update-check.js?v=0.1.44-beta.1';
+import { listModels, getSavedProfile } from './models.js?v=0.1.44-beta.1';
+import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId, cardResidenceRegion, fixedSceneFields } from './weather-context.js?v=0.1.44-beta.1';
+import { readMemoryScene } from './memory-source.js?v=0.1.44-beta.1';
+import { cycleSchemeSnapshot, applyCycleSchemeSnapshot, schemeModeOf, firstStartDayOf, firstStartDate } from './cycle-schemes.js?v=0.1.44-beta.1';
 
 const {recognize,testSmartConnection,buildSmartStatusRows,smartFailureKind,CUSTOM_PREFIX}=smartModule;
 const context = () => SillyTavern.getContext();
@@ -103,7 +103,7 @@ function ownerAccess(c,create=false,owner=selectedOwner(c)) {
 // index changes when cards are reordered; inside this chat's metadata resolve one consistent key:
 // exact historic key, then the stable avatar key, then a single historic key of the same single chat
 // that differs only by card index. Ambiguous historic keys are not guessed; no record is migrated.
-const PLAYER_PREGNANCY_FIELDS=['pregnancyRegistrations','pregnancyManual','pregnancyAttempts','pregnancyLegacySuppressed','lactationStates','lactationPreferences','intimacyRecords'];
+const PLAYER_PREGNANCY_FIELDS=['pregnancyRegistrations','pregnancyManual','pregnancyAttempts','pregnancyLegacySuppressed','pregnancyRevealLinks','lactationStates','lactationPreferences','intimacyRecords'];
 const movedCardKey=(key,c)=>{try{const v=JSON.parse(key);return Array.isArray(v) && v.length===3 && v[0]===null && v[2]===c.chatId
     && (Number.isSafeInteger(v[1]) && v[1]>=0 || typeof v[1]==='string' && /^\d+$/.test(v[1]));}catch{return false;}};
 function playerProfileKey(data,c,persona=user_avatar) {
@@ -148,11 +148,11 @@ function legacyIntimacy(c) {
 const currentIntimacy = c => {const {data,chatId,persona}=intimacyScope(c);return intimacyRecords(data,c.chat,chatId,persona,legacyIntimacy(c));};
 // 谁可能因为这次亲密怀孕：明确写了是谁就是谁；否则只有一份档案允许怀孕时就是那一份；两份都允许时，
 // 剧情里的那次分不清是谁就不判，玩家在月历上补记的那次算正在编辑的那一份
-function intimacyRecipient(c,s,m=null,manual=false) {
+function intimacyRecipient(c,s,m=null,manual=false,sceneDream=undefined) {
     if(cycleModeOf(s.settings)==='regular')return 'user';
     const profiles=s.cycleProfiles,user=profiles.user,character=profiles.character;
     const enabled=p=>p.available && p.cycle.enabled!==false && p.cycle.pregnancy?.enabled===true;
-    const explicit=m ? pregnancyOpportunityOwner(m,{user:user.name,character:character.available?character.name:''}) : null;
+    const explicit=m ? pregnancyOpportunityOwner(m,{user:user.name,character:character.available?character.name:''},{dream:dreamAllowed(c,s.settings),sceneDream}) : null;
     if(explicit==='user' || explicit==='character')return explicit;
     if(explicit)return null;
     if(enabled(user) && !enabled(character))return 'user';
@@ -160,11 +160,20 @@ function intimacyRecipient(c,s,m=null,manual=false) {
     if(manual && enabled(user) && enabled(character))return selectedOwner(c);
     return null;
 }
+function keepNewConceptionRecord(c,profileData,persona,mark) {
+    const attempt=(profileData?.pregnancyAttempts||[]).find(a=>a?.chat===profileChatKey(profileData,c) && a.persona===persona && a.token===mark && a.conceived===true && a.notice?.id);
+    if(!attempt)return;
+    const scope=intimacyScope(c),list=scope.data.intimacyRecords;
+    if(!Array.isArray(list))return;
+    scope.data.intimacyRecords=list.map(r=>r && r.chat===scope.chatId && r.persona===scope.persona && r.token===mark ? {...r,bbsKeep:true,bbsPage:attempt.notice.page} : r);
+}
 function judgeFor(c,s,recipient,input) {
     const profile=recipient && s.cycleProfiles?.[recipient];
     if(!profile?.available || profile.cycle?.enabled===false || profile.cycle?.pregnancy?.enabled!==true)return false;
     const access=ownerAccess(c,true,recipient);
-    return judgeIntimacy(access.data,c.chat,profileChatKey(access.data,c),access.persona,profile.cycle,s.settings,input);
+    const changed=judgeIntimacy(access.data,c.chat,profileChatKey(access.data,c),access.persona,profile.cycle,s.settings,{...input,viewer:user_avatar});
+    if(changed)keepNewConceptionRecord(c,access.data,access.persona,input.token);
+    return changed;
 }
 const NOT_APPENDED=['swipe','regenerate','continue','append','appendFinal','first_message','impersonate','quiet'];
 // 按两份档案各自的“算作发生了关系的说法”认；任一份认出就记一次（亲密是两个人的事，只记一条）
@@ -210,7 +219,11 @@ function explicitRoundAliases(c,job){
         const neutral=/^(?:两人|二人|双方|他们|她们|谁都|谁也)(?:互不认识|互不相识|彼此不认识|互相不认识|彼此不相识|互相不相识|没有认出对方|没有认出彼此|没认出对方|没认出彼此)\s*[，,]\s*([^。！？!?；;\r\n]+)(?:[。！？!?；;\r\n]|$)/u.exec(replyContent);
         if(neutral&&!/[“”‘’「」『』"'<>]/u.test(neutral[1])){
             const candidate=storyIntimacyEvent(s,{...reply,mes:neutral[1]},dream,intro.names);
-            if(ownsPair(candidate)){found=candidate;pair=true;}
+            if(ownsPair(candidate)){
+                found=candidate;pair=true;
+                const opportunity=pregnancyOpportunityEvent(neutral[1],{dream,names:intro.names});
+                if(opportunity && intimacyBelongs(opportunity,intro.names))Object.defineProperty(found,'opportunity',{value:opportunity});
+            }
         }
     }
     const replyIntro=explicitAliasIntroductions(replyContent);
@@ -264,8 +277,12 @@ function applySmartIntimacy(c,result,length,source='smart',aliases=null,aliasLoc
         if(local&&(local.dream===true)===(found.dream===true)&&(local.protection===true||local.protection===false))protection=local.protection;
     }
     if(!recordIntimacy(data,chatId,persona,{date,token,source,protection}))return 'exists';
-    judgeFor(c,s,intimacyRecipient(c,s,m),{date,token,protection,source});
-    return 'recorded';
+    const opportunity=aliasOwn && aliasLocal?.opportunity || pregnancyOpportunityEvent(m.mes,{dream:dreamAllowed(c,opts),names:aliasOwn?aliases:names});
+    const belongs=found.conceptionOpportunity!==false && opportunity && (intimacyBelongs(opportunity,aliasOwn?aliases:names)
+        || source==='smart' && opportunity.who?.pronoun && smartIntimacyBelongs(m.mes,aliasOwn?aliases:names));
+    if(belongs && (opportunity.dream===true)===(found.dream===true))
+        judgeFor(c,s,intimacyRecipient(c,s,m,false,opportunity.dream===true),{date,token,protection:opportunity.protection ?? protection,source});
+    return belongs && (opportunity.dream===true)===(found.dream===true) ? 'recorded' : 'recorded-no-opportunity';
 }
 function localIntimacyFallback(c,job,index=job?.index){
     if(!job?.askIntimacy||!intimacyOn(settings(c)))return null;
@@ -295,7 +312,7 @@ function cancelPendingPlayer(target=pendingPlayer){
 function finishUnansweredPlayer(c){
     const n=waitingPlayerIndex(c);waitingPlayer=null;
     if(n==null||!settings(c).enabled)return;
-    if(localIntimacyFallback(c,{askIntimacy:true},n)==='recorded'){c.saveMetadataDebounced();refresh();}
+    if(localIntimacyFallback(c,{askIntimacy:true},n)?.startsWith('recorded')){c.saveMetadataDebounced();refresh();}
 }
 function resolveIntimacy(c,job,result){
     const targets=job.playerIndex==null?[job.index]:[job.playerIndex,job.index];
@@ -311,7 +328,7 @@ function resolveIntimacy(c,job,result){
         const modelAsked=!!result&&job.askIntimacy&&replyIncluded&&!!smartModule.cleanForSmart(c.chat[n]?.mes)
             &&!(n===job.playerIndex&&result.truncated===true);
         intimacyDetails.push(intimacyDetail(c,n,answer,verdict,fallback?'local':modelAsked?'smart':'not-asked',modelAsked));
-        if(intimacy==='none'||verdict==='recorded'){intimacy=verdict;localFallback=!!fallback;}
+        if(intimacy==='none'||verdict.startsWith('recorded')){intimacy=verdict;localFallback=!!fallback;}
     }
     if(job.playerIndex!=null&&job.playerTarget){job.playerTarget.resolved=true;if(pendingPlayer===job.playerTarget)pendingPlayer=null;}
     return {intimacy,intimacyDetails,...(localFallback?{localFallback:true}:{})};
@@ -1098,6 +1115,7 @@ async function runSmartRecognition(auto, job=null) {
 }
 let memoryKey='', memoryScene=null, memoryRevision=0, memoryEventKey='', memoryRefreshPending=false, memoryReading=false;
 const storyPregnancyCache={user:{key:'',value:null},character:{key:'',value:null}};
+const pregnancyRevealCache={user:{key:'',value:null},character:{key:'',value:null}};
 let aboStoryCacheKey='',aboStoryCache=null,aboCardCacheKey='',aboCardCache=null;
 let pregnancyDateScope='',pregnancyDateCache={user:null,character:null};
 const lossSettling=new Set();
@@ -1342,13 +1360,24 @@ function state(previous=null) {
         if(!profileAvailable)return {id,name:names.character,available:false,cycle:{enabled:false},cycleInfo:null,pregnancyVariationKey:null,cycleSharingSuppressed:false,discoveryPartnerName:names.user};
         const access=ownerAccess(c,false,id);
         const {data:profileData,target:baseCycle,persona}=access;
-        const pregnancySnapshot=currentPregnancySnapshot(profileData,c.chat,profileChatKey(profileData,c),persona,id==='user' ? data.cycle?.pregnancy?.conceivedDate : baseCycle.pregnancy?.conceivedDate),registration=pregnancySnapshot.registration;
+        const pregnancySnapshot=currentPregnancySnapshot(profileData,c.chat,profileChatKey(profileData,c),persona,id==='user' ? data.cycle?.pregnancy?.conceivedDate : baseCycle.pregnancy?.conceivedDate,user_avatar),registration=pregnancySnapshot.registration;
         let story=null;
         if(opts.enabled && opts.cycleEnabled && baseCycle.enabled!==false && baseCycle.pregnancy?.enabled===true && !pregnancySnapshot.identity) {
             const storyNames={...names,character:dual && characterIdentity(c)?names.character:''};
-            const storyKey=JSON.stringify([key,profileChatKey(profileData,c),id,persona,user_avatar,dual?characterIdentity(c):null,storyNames,profileData.pregnancyStoryBlocked||[],profileData.pregnancyBlocked||[]]);
+            const links=(profileData.pregnancyRevealLinks||[]).filter(x=>x?.chat===profileChatKey(profileData,c) && x.persona===persona);
+            const storyKey=JSON.stringify([key,messageRevision,profileChatKey(profileData,c),id,persona,user_avatar,dual?characterIdentity(c):null,storyNames,profileData.pregnancyStoryBlocked||[],profileData.pregnancyBlocked||[],links]);
             const cache=storyPregnancyCache[id];
-            if(cache.key!==storyKey) {cache.value=detectStoryPregnancy(c.chat,pregnancyDates,profileChatKey(profileData,c),persona,storyNames,profileData.pregnancyStoryBlocked||[],profileData.pregnancyBlocked||[],id);cache.key=storyKey;}
+            if(cache.key!==storyKey) {
+                const linkedDates=pregnancyDates.slice();
+                const storyChat=links.length ? c.chat.map((m,i)=>{
+                    if(!m?.is_system || m.extra?.bbs_hidden!==true || m.extra?.bbs_omit || m.deleted)return m;
+                    const link=links.find(x=>x.token===messageToken(m,i) && x.page===replyPage(m));
+                    if(!link)return m;
+                    if(!linkedDates[i] && validDate(link.date))linkedDates[i]=link.date;
+                    return {...m,is_system:false};
+                }) : c.chat;
+                cache.value=detectStoryPregnancy(storyChat,linkedDates,profileChatKey(profileData,c),persona,storyNames,profileData.pregnancyStoryBlocked||[],profileData.pregnancyBlocked||[],id);cache.key=storyKey;
+            }
             story=cache.value;
             if(!result.storyDate && story && !story.date && story.ageKind!=='unknown'
                 && Number.isInteger(story.index) && result.lastStoryTimeAdvance>story.index)story={...story,historical:true};
@@ -1487,7 +1516,34 @@ function state(previous=null) {
         const cycleSharingSuppressed=!!(opts.enabled && opts.cycleEnabled && cycle.enabled!==false && cycle.pregnancy?.enabled===true
             && !pregnancyIdentity && !postpartum && !manualPeriod && id==='user' && hasSuspectedStoryPregnancy(c.chat,names));
         const cycleInfo=!baseCycle.lactation && !baseCycle.postpartumPaused && !savedLactation?.enabled && !postpartum ? coreInfo : getCycleInfo(cycle,cycleDate,pregnancyVariationKey);
-        return {id,name:id==='user'?names.user:names.character,available:profileAvailable,cycle,cycleInfo,pregnancyVariationKey,cycleSharingSuppressed,discoveryPartnerName:id==='user'?discoveryPartnerName(c,names,card):names.user};
+        // New judged pregnancies only: look for explicit later story facts in the visible
+        // suffix, cached per message revision. Older and manually registered facts bypass this gate.
+        const event=pregnancySnapshot.conceptionEvent;
+        let pregnancyKnowledge=null;
+        if(event && activePregnancy && cycle.discovery!=='known') {
+            const start=event.manual ? event.revealStart : event.floor;
+            let reveal=null;
+            if(event.visible && Number.isSafeInteger(start) && start>=0 && start<=c.chat.length) {
+                const revealKey=JSON.stringify([key,messageRevision,id,persona,event.id,start,names,profileData.pregnancyBlocked||[]]);
+                const cache=pregnancyRevealCache[id];
+                if(cache.key!==revealKey) {
+                    const suffix=c.chat.slice(start).map(m=>!m || m.deleted || m.extra?.bbs_omit ? {mes:'',is_system:true} : m.is_system && m.extra?.bbs_hidden===true ? {...m,is_system:false} : m);
+                    const fallbackDates=suffix.some((m,i)=>m && c.chat[start+i]?.is_system && c.chat[start+i]?.extra?.bbs_hidden===true)
+                        ? deriveTimelineWithMessageDates(suffix,{date:cycle.pregnancy.conceivedDate,index:0},'manual',null,true,null,names).messageDates : [];
+                    const dates=pregnancyDates.slice(start).map((date,i)=>date || fallbackDates[i] || null);
+                    cache.value=detectStoryPregnancy(suffix,dates,profileChatKey(profileData,c),persona,names,[],profileData.pregnancyBlocked||[],id);
+                    cache.key=revealKey;cache.start=start;cache.eventId=event.id;
+                }
+                reveal=cache.value;
+            }
+            const revealed=!!(reveal && validDate(reveal.date) && validDate(cycleDate) && reveal.date<=cycleDate);
+            const delay=Number.isSafeInteger(cycle.discoveryDelayDays)&&cycle.discoveryDelayDays>=0 ? cycle.discoveryDelayDays : 10;
+            const elapsed=validDate(cycleDate)&&validDate(cycle.pregnancy.conceivedDate) ? Math.round((Date.parse(`${cycleDate}T00:00:00Z`)-Date.parse(`${cycle.pregnancy.conceivedDate}T00:00:00Z`))/86400000) : -1;
+            if(!revealed)pregnancyKnowledge={restricted:true,clue:event.visible && cycle.discoveryWait!==true && elapsed>=delay};
+        }
+        const n=activePregnancy && opts.enabled!==false && opts.cycleEnabled!==false ? pregnancySnapshot.notice : null;
+        const pregnancyNotice=n ? {id:JSON.stringify([chatKey(c),user_avatar??null,characterIdentity(c),id,n.id]),owner:id,date:n.date,source:n.source,floor:n.floor,recorded:n.recorded} : null;
+        return {id,name:id==='user'?names.user:names.character,available:profileAvailable,cycle,cycleInfo,pregnancyVariationKey,cycleSharingSuppressed,pregnancyNotice,pregnancyKnowledge,discoveryPartnerName:id==='user'?discoveryPartnerName(c,names,card):names.user};
     }
     const cycleProfiles={user:makeProfile('user'),character:makeProfile('character')};
     const selected=cycleProfiles[owner];
@@ -1831,6 +1887,8 @@ const api={
         if(Object.hasOwn(patch,'firstStartDay') && patch.firstStartDay!==null && !firstStartDayOf(patch.firstStartDay))throw new Error('起算日请填 1 到 31 号。');
         if(Object.hasOwn(patch,'regularity'))patch.regularity=patch.regularity==='irregular'?'irregular':'regular';
         if(Object.hasOwn(patch,'variationDays') && (!Number.isInteger(patch.variationDays) || patch.variationDays<1 || patch.variationDays>10))throw new Error('波动天数请填 1 到 10 的整数。');
+        if(Object.hasOwn(patch,'discoveryDelayDays') && (!Number.isSafeInteger(patch.discoveryDelayDays) || patch.discoveryDelayDays<0))throw new Error('察觉天数请填非负整数。');
+        if(Object.hasOwn(patch,'discoveryWait') && typeof patch.discoveryWait!=='boolean')throw new Error('察觉设置无效。');
         const pregnancySwitch=Object.hasOwn(patch.pregnancy || {},'enabled') && patch.pregnancy.enabled!==target.pregnancy?.enabled;
         if(pregnancySwitch)delete target.pregnancyOffPending;
         const mode=cycleModeOf(opts);
@@ -1940,6 +1998,29 @@ const api={
             out={status:'failed',reason:smartErrorKind(error)};
         } finally { smartTesting=0; }
         return out;
+    },
+    // A stale card carries an opaque scope and cannot act on a different profile or pregnancy.
+    changePregnancyNotice(owner,reference,action) {
+        if(!['user','character'].includes(owner) || typeof reference!=='string' || !['read','revoke'].includes(action))return false;
+        const c=requireChat(),s=state(),profile=s.cycleProfiles?.[owner];
+        if(!profile?.available || profile.pregnancyNotice?.id!==reference)return false;
+        const {data,persona}=ownerAccess(c,false,owner),chatId=profileChatKey(data,c);
+        const snapshot=currentPregnancySnapshot(data,c.chat,chatId,persona);
+        if(!snapshot.notice)return false;
+        // Keep a specifically identified revealed fact available if its source
+        // later becomes an automatic BBS fold. It is never a pregnancy judgement.
+        const cache=pregnancyRevealCache[owner],reveal=cache.eventId===snapshot.conceptionEvent?.id ? cache.value : null;
+        const index=Number.isSafeInteger(cache.start) && Number.isSafeInteger(reveal?.index) ? cache.start+reveal.index : -1;
+        const message=c.chat[index],page=message && replyPage(message);
+        const preserve=action==='revoke' && reveal && validDate(reveal.date) && validDate(s.storyDate) && reveal.date<=s.storyDate
+            && message && !message.deleted && !message.extra?.bbs_omit && (!message.is_system || message.extra?.bbs_hidden===true) && page!==null;
+        if(!changePregnancyNotice(data,c.chat,chatId,persona,snapshot.notice.id,action))return false;
+        if(preserve) {
+            const token=messageToken(message,index),links=Array.isArray(data.pregnancyRevealLinks)?data.pregnancyRevealLinks:[];
+            if(!links.some(x=>x.chat===chatId && x.persona===persona && x.token===token && x.page===page))
+                data.pregnancyRevealLinks=[...links,{chat:chatId,persona,token,page,date:reveal.date}];
+        }
+        c.saveMetadataDebounced();refresh();return true;
     },
     // 验孕棒：上帝视角，只读已判过的结果，不抽、不写、不进剧情
     tryPregnancy() {const c=requireChat(),s=state(),{data,persona}=ownerAccess(c,false);return tryManualPregnancy(data,c.chat,profileChatKey(data,c),persona,s.cycle,s.settings,s.storyDate,null,selectedOwner(c),{records:intimacyOn(s.settings)?currentIntimacy(c):[]});},
@@ -2090,14 +2171,16 @@ function onNewMessage(index,type,fromUser,smartQueued=false) {
         if(smartQueued&&!fromUser&&!unrecorded){observedCount=c.chat.length;publishState(s);return;}
         const recorded=recordStoryIntimacy(c,s,n,m,type,dream);
         if(cycleModeOf(s.settings)==='regular') {
-            const changed=considerPregnancy(chatData(c),c.chat,profileChatKey(chatData(c),c),user_avatar,s.cycle,s.settings,s.storyDate,n,type,{dream,unrecorded,names:intimacyNames(c,s)});
+            const changed=considerPregnancy(chatData(c),c.chat,profileChatKey(chatData(c),c),user_avatar,s.cycle,s.settings,s.storyDate,n,type,{dream,unrecorded,viewer:user_avatar,names:intimacyNames(c,s)});
+            if(changed)keepNewConceptionRecord(c,chatData(c),user_avatar,messageToken(m,n));
             if(changed||recorded)c.saveMetadataDebounced();
             observedCount=c.chat.length;if(changed||recorded)refresh();else publishState(s);return;
         }
         const profiles=s.cycleProfiles;
         const recipient=intimacyRecipient(c,s,m);
         const access=recipient && profiles[recipient] && profiles[recipient].available && profiles[recipient].cycle.enabled!==false && profiles[recipient].cycle.pregnancy?.enabled===true ? ownerAccess(c,true,recipient) : null;
-        const changed=!!access && considerPregnancy(access.data,c.chat,profileChatKey(access.data,c),access.persona,profiles[recipient].cycle,s.settings,s.storyDate,n,type,{dream,unrecorded,names:intimacyNames(c,s)});
+        const changed=!!access && considerPregnancy(access.data,c.chat,profileChatKey(access.data,c),access.persona,profiles[recipient].cycle,s.settings,s.storyDate,n,type,{dream,unrecorded,viewer:user_avatar,names:intimacyNames(c,s)});
+        if(changed)keepNewConceptionRecord(c,access.data,access.persona,messageToken(m,n));
         if (changed||recorded) c.saveMetadataDebounced();
         observedCount=c.chat.length;if(changed||recorded)refresh();else publishState(s);return;
     }

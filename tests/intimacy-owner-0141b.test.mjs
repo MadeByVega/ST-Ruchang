@@ -137,8 +137,11 @@ test('合成宿主：新说法仍要过归属和措施，才按原规则判怀�
   assert.equal(meta(c).pregnancyAttempts,undefined,t);
   assert.equal(s.cycle.pregnancy.conceivedDate,null,t);
  }
+ const contact=mk('contact-only',date);go(contact);api.updateCycle(opts);
+ const contactState=say(contact,'你们的交合处相贴，仍在反复抽送。他戴了套。');
+ assert.equal(contactState.intimacy.days[date].story,1);
+ assert.equal(meta(contact).pregnancyAttempts,undefined,'仅外部接触和动作未明确受孕机会');
  for(const [i,t,protection] of [[1,'风吹动窗帘，乙蓝在小甲体内射了。',false],
-  [2,'你们的交合处相贴，仍在反复抽送。他戴了套。',true],
   [3,'我们发生了关系。全程戴套，内射在套里。丙青与丁紫棠发生了关系，他没戴套。',true],
   [4,'丙青与丁紫棠发生了关系，他戴了套。小甲跟乙蓝发生了关系。',null]]){
   const c=mk(`context-yes-${i}`,date);go(c);api.updateCycle(opts);

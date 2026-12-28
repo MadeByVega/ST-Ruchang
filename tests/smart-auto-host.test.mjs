@@ -29,7 +29,7 @@ test('自动智能识别：每轮有效角色回复一次，串行排队，边�
   .replace("'/script.js'", "'data:text/javascript,export%20function%20isGenerating()%7Breturn%20false%7D'")
   .replace("'/scripts/group-chats.js'", "'data:text/javascript,export%20const%20is_group_generating%3Dfalse'")
   .replace(/'\.\/ui\.js\?v=[^']+'/, "'data:text/javascript,export%20function%20mountUI(api)%7BglobalThis.__smartAutoApi%3Dapi%3Breturn%20%7Brefresh()%7B%7D%7D%7D'");
- for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.43'`,`'${new URL('../'+name+'?v=0.1.43',import.meta.url).href}'`);
+ for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.44-beta.1'`,`'${new URL('../'+name+'?v=0.1.44-beta.1',import.meta.url).href}'`);
  await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
  const api=globalThis.__smartAutoApi;
  const flush=async()=>{for(let i=0;i<15;i++)await Promise.resolve();await new Promise(r=>setTimeout(r,0));for(let i=0;i<15;i++)await Promise.resolve();};
@@ -37,6 +37,33 @@ test('自动智能识别：每轮有效角色回复一次，串行排队，边�
  const reset=async id=>{active=mk(id,[{mes:'旧回复',is_user:false}]);handlers.chat();started=0;activeRequests=0;maxActive=0;notices.length=0;requestHandler=null;};
  const smartSaved=()=>active.chatMetadata.ruchang?.smart||[];
  autoOn();
+
+ // 同轮玩家先有非受孕亲密，角色首次出现明确关系：记录两段，只判角色新进展。
+ await reset('intimacy-progress');autoOn();api.setStoryDate('2026-05-22');
+ api.updateCycle({enabled:true,anchorDate:'2026-05-01',length:28,periodLength:5,pregnancy:{enabled:true,mode:'fixed',probability:1}});
+ let pairPrompt='';requestHandler=async({prompt})=>{started++;pairPrompt=prompt;return JSON.stringify({events:[],playerIntimacy:{happened:true,protection:'unknown',dream:false,conceptionOpportunity:false},intimacy:{happened:true,protection:'unknown',dream:false,conceptionOpportunity:true}});};
+ active.chat.push({mes:'他的手指在你体内抽送了。',is_user:true,send_date:'player-step'});handlers.sent(1);
+ handlers.generating('normal',{},false);active.chat.push({mes:'我们发生了性关系。',is_user:false,send_date:'reply-step'});
+ handlers.received(2,'normal');handlers.rendered(2);handlers.ended(3);await flush();
+ assert.equal(started,1);assert.match(pairPrompt,/conceptionOpportunity/);
+ assert.equal(active.chatMetadata.ruchang.intimacyRecords.length,2);
+ assert.equal(active.chatMetadata.ruchang.pregnancyAttempts.length,1);
+ assert.equal(active.chatMetadata.ruchang.pregnancyAttempts[0].src,'smart');
+ assert.equal(api.getState().cycleProfiles.user.pregnancyNotice.source,'smart');
+ assert.deepEqual(active.chatMetadata.ruchang.smartRecent.at(-1).intimacyDetails.map(x=>x.verdict),['recorded-no-opportunity','recorded']);
+ assert.equal(api.getState().cycle.pregnancy.conceivedDate,'2026-05-22');
+
+ // 智能漏答亲密字段时，同轮角色明确新行为由内置规则接手并判定。
+ await reset('intimacy-positive-fallback');autoOn();api.setStoryDate('2026-05-22');
+ api.updateCycle({enabled:true,anchorDate:'2026-05-01',length:28,periodLength:5,pregnancy:{enabled:true,mode:'fixed',probability:1}});
+ requestHandler=async()=>{started++;return JSON.stringify({events:[]});};
+ active.chat.push({mes:'玩家回到房间。',is_user:true,send_date:'fallback-player'});handlers.sent(1);
+ handlers.generating('normal',{},false);active.chat.push({mes:'我们进行了插入式性交。',is_user:false,send_date:'fallback-reply'});
+ handlers.received(2,'normal');handlers.rendered(2);handlers.ended(3);await flush();
+ assert.equal(started,1);assert.equal(active.chatMetadata.ruchang.intimacyRecords?.length,1);
+ assert.equal(active.chatMetadata.ruchang.pregnancyAttempts?.length,1);
+ assert.equal(active.chatMetadata.ruchang.pregnancyAttempts[0].src,'story');
+ assert.equal(api.getState().cycleProfiles.user.pregnancyNotice.source,'story');
 
  // 1. Non-streaming order: received before ended. Duplicate events stay one request.
  await reset('normal-a');

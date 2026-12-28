@@ -149,9 +149,9 @@ test('0.1.41 真实宿主：本地没认出时智能识别补上并按那天判�
  let s=api.getState();
  assert.equal(s.intimacy.days['2026-03-10'].smart,1);
  assert.equal(meta(a).intimacyRecords[0].source,'smart');assert.equal(meta(a).intimacyRecords[0].protection,false);
- assert.equal(s.cycle.pregnancy.conceivedDate,'2026-03-10','judged on that day like any other record');
+ assert.equal(s.cycle.pregnancy.conceivedDate,null,'仅含糊亲密不自动判孕');
  // 再识别一次同一条：不重复记、不再判
- await api.recognizeOnce();assert.equal(meta(a).intimacyRecords.length,1);assert.equal(meta(a).pregnancyAttempts.length,1);
+ await api.recognizeOnce();assert.equal(meta(a).intimacyRecords.length,1);assert.equal(meta(a).pregnancyAttempts?.length||0,0);
  // 本地明确的优先：同一条消息模型说法不同也不改
  const b=mk('b','b.png','2026-03-10');go(b);
  say(b,'我们做了爱，他戴了套。');

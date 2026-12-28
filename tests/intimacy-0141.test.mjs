@@ -144,7 +144,7 @@ test('0.1.41 真实宿主：验孕棒是上帝视角，只读不写，不改发�
  assert.doesNotMatch(preview,/验孕|一条线|两条线/);
  // 怀上了：剧情里的发现照常按“发现安排”自然推进，验孕棒不改它
  const b=mk('b','b.png','2026-03-10');go(b);
- api.updateCycle({...regular,pregnancy:{enabled:true,mode:'fixed',probability:1}});
+ api.updateCycle({...regular,discoveryDelayDays:0,pregnancy:{enabled:true,mode:'fixed',probability:1}});
  say(b,'我们做了爱。');
  const told=api.getState().preview;
  const r=api.tryPregnancy();

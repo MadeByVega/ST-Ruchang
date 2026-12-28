@@ -91,9 +91,9 @@ test('logic-cross-0141b3 智能认出两个有名配角时不记玩家也不判�
 test('logic-cross-0141b3 智能识别当前双方的有名正例和第一人称正例照常记并判孕',async t=>{
  const {api,mk,go,say,prompts}=await host(t);
  api.updateSettings({smartEnabled:true,smartAutoEnabled:false,weatherEnabled:false});
- for(const [id,text] of [['smart-named','乙蓝与小甲一夜缠绵。'],['smart-first','我们一夜缠绵。']]) {
-  const c=mk(id);go(c);api.updateCycle(cycle());say(c,text);
-  assert.deepEqual(api.getState().intimacy.days,{},'本地词表没覆盖，必须由智能识别补上');
+ for(const [id,text] of [['smart-named','乙蓝与小甲发生了关系。'],['smart-first','我们发生了关系。']]) {
+  const c=mk(id);go(c);api.updateCycle(cycle());c.chat.push({mes:text,is_user:false,send_date:'smart-input'});
+  assert.deepEqual(api.getState().intimacy.days,{},'未触发本地新增事件，交给智能识别');
   assert.equal((meta(c).pregnancyAttempts ?? []).length,0);
   const before=prompts.length,recognized=await api.recognizeOnce();
   assert.equal(prompts.length,before+1);assert.equal(recognized.intimacy.happened,true);
@@ -124,7 +124,7 @@ test('自动智能先判角色回复，等待期间不提前掷骰，明确否�
  for(const [id,text,result,source,protectedValue] of [
   ['body-no','我们发生了关系，没有采取避孕措施。',{intimacy:{happened:true,protection:'yes',dream:false}},'smart',false],
   ['body-used','我们发生了关系。全程戴套，内射在套里。',{intimacy:{happened:true,protection:'no',dream:false}},'smart',true],
-  ['model-only','我们一夜缠绵。',{intimacy:{happened:true,protection:'yes',dream:false}},'smart',true],
+  ['model-only','他们进行了插入式性交。',{intimacy:{happened:true,protection:'yes',dream:false}},'smart',true],
   ['side-measure','我们发生了关系。丙青与丁紫棠发生了关系，他没戴套。',{intimacy:{happened:true,protection:'yes',dream:false}},'smart',true],
   ['negative','我们发生了关系，没有采取避孕措施。',{intimacy:{happened:false,protection:'unknown',dream:false}},null,null],
   ['missing','我们发生了关系，没有采取避孕措施。',{events:[]},'story',false],
@@ -211,7 +211,7 @@ test('玩家目标随未决普通回复移交给重生成或划页替代，完�
 
 test('同楼切换候选只补缺失版本，复用成功页且不重复记亲密或判孕',async t=>{
  const {api,mk,go,prompts,handlers,flush}=await host(t);
- const c=mk('existing-swipes'),m={mes:'甲版正文',swipes:['甲版正文','乙版正文','丙版正文'],swipe_id:0,send_date:'same',is_user:false};
+ const c=mk('existing-swipes'),m={mes:'甲版正文。我们发生了关系。',swipes:['甲版正文。我们发生了关系。','乙版正文。我们发生了关系。','丙版正文。我们发生了关系。'],swipe_id:0,send_date:'same',is_user:false};
  c.chat.push({mes:'仅这一轮输入',is_user:true},m);go(c);
  api.updateSettings({smartEnabled:true,smartAutoEnabled:true,weatherEnabled:false});api.updateCycle(cycle('one-per-page',0));
  const select=i=>{m.mes=m.swipes[i];m.swipe_id=i;handlers.swiped(2);handlers.updated(2);handlers.rendered(2);};
@@ -223,7 +223,7 @@ test('同楼切换候选只补缺失版本，复用成功页且不重复记亲�
  assert.equal(api.getState().intimacy.days[DATE].count,1);assert.equal(api.getState().smartStatus.kind,'ok');
  meta(c).smartRecent=[];go(c);select(1);await flush();assert.equal(prompts.length,2,'摘要离开最近十条后仍可复用');
  assert.equal(api.getState().smartStatus.kind,'ok');
- m.mes='乙版保存后的正文';m.swipes[1]=m.mes;handlers.edited(2);handlers.updated(2);await flush();
+ m.mes='乙版保存后的正文。我们发生了关系。';m.swipes[1]=m.mes;handlers.edited(2);handlers.updated(2);await flush();
  assert.equal(prompts.length,3);assert.match(prompts[2],/乙版保存后的正文/);assert.equal(meta(c).pregnancyAttempts.length,3);
  handlers.edited(2);handlers.updated(2);await flush();assert.equal(prompts.length,3);
  select(2);go(mk('different-chat'));await flush();assert.equal(prompts.length,3,'切聊天绝不追发');
@@ -242,7 +242,7 @@ test('有可核对摘要的旧结果不能借给另一个人设，切回仍然�
 
 test('正文和时间相同的不同候选各识别一次；翻回旧页恢复各自结果，不重复判定',async t=>{
  const {api,mk,go,handlers,flush}=await host(t);
- const c=mk('matching-pages'),m={mes:'相同正文',is_user:false,swipes:['相同正文','相同正文'],swipe_id:0,send_date:'same'};
+ const c=mk('matching-pages'),m={mes:'相同正文。我们发生了关系。',is_user:false,swipes:['相同正文。我们发生了关系。','相同正文。我们发生了关系。'],swipe_id:0,send_date:'same'};
  c.chat.push({mes:'玩家输入',is_user:true},m);go(c);
  api.updateSettings({smartEnabled:true,smartAutoEnabled:true,weatherEnabled:false});api.updateCycle(cycle('same',0));
  let calls=0;c.generateRaw=async()=>{calls++;return JSON.stringify({events:[{title:`候选${m.swipe_id}`,type:'other',date:DATE}],intimacy:{happened:true,protection:'no',dream:false}});};
@@ -274,7 +274,7 @@ test('logic-cross-0141b3 自动智能重生成当前双方正文：重复宿主�
  const c=mk('auto-regenerate-own');go(c);
  api.updateSettings({smartEnabled:true,smartAutoEnabled:true,weatherEnabled:false});
  api.updateCycle(cycle('auto-regenerate-own-seed',0));
- await finishAuto(c,handlers,flush,'normal','我们一夜缠绵。');
+ await finishAuto(c,handlers,flush,'normal','他们进行了插入式性交。');
  assert.equal(prompts.length,1,'一轮重复宿主事件只发一次智能请求');
  assert.equal(api.getState().intimacy.days[DATE].smart,1);
  assert.equal(meta(c).intimacyRecords.length,1);
@@ -283,7 +283,7 @@ test('logic-cross-0141b3 自动智能重生成当前双方正文：重复宿主�
  const firstToken=meta(c).intimacyRecords[0].token;
  assert.equal(meta(c).pregnancyAttempts[0].token,firstToken);
 
- await finishAuto(c,handlers,flush,'regenerate','乙蓝与小甲一夜缠绵。');
+ await finishAuto(c,handlers,flush,'regenerate','乙蓝与小甲发生了关系。');
  const state=api.getState();
  assert.equal(prompts.length,2,'重生成的新正文仍只识别一次');
  assert.equal(state.intimacy.days[DATE].smart,1);
@@ -301,7 +301,7 @@ test('logic-cross-0141b3 自动智能重生成到配角正文：不新增或错�
  const c=mk('auto-regenerate-side');go(c);
  api.updateSettings({smartEnabled:true,smartAutoEnabled:true,weatherEnabled:false});
  api.updateCycle(cycle('auto-regenerate-side-seed',0));
- await finishAuto(c,handlers,flush,'normal','我们一夜缠绵。');
+ await finishAuto(c,handlers,flush,'normal','他们进行了插入式性交。');
  assert.equal(prompts.length,1);assert.equal(api.getState().intimacy.days[DATE].smart,1);
  const firstRecord=structuredClone(meta(c).intimacyRecords[0]),firstAttempt=structuredClone(meta(c).pregnancyAttempts[0]);
  assert.equal(firstAttempt.token,firstRecord.token);

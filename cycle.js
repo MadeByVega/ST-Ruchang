@@ -1,10 +1,10 @@
-import { discoveryInstruction } from './discovery.js?v=0.1.43';
-import { SPECIAL_PRESETS, CHARACTER_TEMPLATES } from './profile-copy.js?v=0.1.43';
-import { getAboSettings, getAboProfile, getAboContext, getAboPhase } from './abo-cycle.js?v=0.1.43';
-export { getAboSettings, getAboProfile } from './abo-cycle.js?v=0.1.43';
-export { SPECIAL_PRESETS, ABO_PRESETS, CHARACTER_TEMPLATES, CHARACTER_DISCOVERY_TEXTS } from './profile-copy.js?v=0.1.43';
-export { DEFAULT_DISCOVERY_TEXTS } from './discovery.js?v=0.1.43';
-export { cardBirthday } from './card-birthday.js?v=0.1.43';
+import { discoveryInstruction } from './discovery.js?v=0.1.44-beta.1';
+import { SPECIAL_PRESETS, CHARACTER_TEMPLATES } from './profile-copy.js?v=0.1.44-beta.1';
+import { getAboSettings, getAboProfile, getAboContext, getAboPhase } from './abo-cycle.js?v=0.1.44-beta.1';
+export { getAboSettings, getAboProfile } from './abo-cycle.js?v=0.1.44-beta.1';
+export { SPECIAL_PRESETS, ABO_PRESETS, CHARACTER_TEMPLATES, CHARACTER_DISCOVERY_TEXTS } from './profile-copy.js?v=0.1.44-beta.1';
+export { DEFAULT_DISCOVERY_TEXTS } from './discovery.js?v=0.1.44-beta.1';
+export { cardBirthday } from './card-birthday.js?v=0.1.44-beta.1';
 
 // Fictional story simulation. All dates are story dates in UTC day units.
 const DAY = 86400000;
@@ -693,6 +693,9 @@ const NEXT_MOTION = new RegExp(`^${CONTEXT_LEAD}[我你他她]?${MANNER}${MOTION
 const IN_BODY = new RegExp(`^${CONTEXT_LEAD}(${INTIMACY_NAME})${MANNER}在(${INTIMACY_NAME})的?${BODY_LOCATION}${MANNER}(${MOTION}|内射|射精|射(?=了))${ACT_END}`);
 const INTO_BODY = new RegExp(`^${CONTEXT_LEAD}(${INTIMACY_NAME})${MANNER}(顶[入进]|(?:把|将)精液射[进入])了?(${INTIMACY_NAME})(?:的?${BODY_LOCATION}|的深处)\\s*$`);
 const TOWARD_INNER = new RegExp(`^${CONTEXT_LEAD}(${INTIMACY_NAME})${MANNER}[对向](${INTIMACY_NAME})${MANNER}内射${ACT_END}`);
+// 不要求旧亲密词表命中：明确的插入式行为可单独核验。
+const EXPLICIT_PENETRATION = new RegExp(`^${CONTEXT_LEAD}(${INTIMACY_NAME})${MANNER}(?:把|将)?(?:自己(?:的)?)?(?:性器|阴茎|生殖器)?(?:插入|进入|贯穿)了?(${INTIMACY_NAME})(?:的?(?:体内|身体|阴道|身体深处|深处))${ACT_END}`);
+const EXPLICIT_PAIRED_SEX = new RegExp(`^${CONTEXT_LEAD}${INTIMACY_PAIR}${MANNER}(?:进行了?|发生了?)(?:插入式性交|性交|交媾)${ACT_END}`);
 const MEASURE_LEAD = '(?:但(?:是)?|却|而且|并且|而后|不过|后来|之后|随后|接着|然后|紧接着|最后|当时|第[一二]次|下一次|另一次|这一次|这次|再次|又|再|也|还是|始终|一直|全程|已经|确实|特意|认真地|都)';
 const MEASURE_ACTOR = `(?:我们俩|你们俩|咱们俩|我们|你们|咱们|他们|她们|他俩|她俩|两个人|两人|二人|俩人|${INTIMACY_NAME})`;
 const ACTION_AT = `(?:${Object.entries(MEASURE_ACTIONS).map(([kind, rule]) => `(?<${kind}>${rule})`).join('|')})`;
@@ -721,17 +724,30 @@ function addIntimacySubject(parties, match, contextual) {
     if (match[2]) { parties.pronoun = true; return true; }
     return addIntimacyPair(parties, match[3], match[4], contextual);
 }
-function contextualIntimacy(clauses, parties, onlyShot, anchors) {
+function contextualIntimacy(clauses, parties, onlyShot, anchors, opportunityOnly = false, previousSentence = '') {
     let hit = false;
     for (const [i, clause] of clauses.entries()) {
         if (REPORTED_ACT.test(clauses[i - 1] || '')) continue;
+        // 手、口和外部接触也可能带动作词，不能据此推断受孕机会。
+        const nonConceivingPart = /手指|指尖|指节|手掌|舌|嘴|口腔|口中|嘴里|口交|道具|玩具|器具|器械|假体|体外|外部|外面|外侧|隔着|未进入|没有进入|尚未进入|并未进入/;
+        if (opportunityOnly && nonConceivingPart.test(clause)) continue;
+        // 紧邻的动作若仍可能沿用手指/口部，不把省略的主语猜成插入行为。
+        if (opportunityOnly && nonConceivingPart.test(clauses[i-1] || previousSentence)
+            && !/性器|阴茎|生殖器|精液|交合|性交/.test(clause)) continue;
         const inBody = IN_BODY.exec(clause);
         const into = INTO_BODY.exec(clause);
         const toward = TOWARD_INNER.exec(clause);
+        const penetration = opportunityOnly && EXPLICIT_PENETRATION.exec(clause);
+        const pairedSex = !onlyShot && (EXPLICIT_PAIRED_SEX.exec(clause) || opportunityOnly && PAIRED_ACT.exec(clause));
+        if (pairedSex && addIntimacySubject(parties, pairedSex, true)) {
+            const owner = newParties(); addIntimacySubject(owner, pairedSex, true);
+            anchors.set(i, {owner}); hit = true;
+        }
         // 动作与受者紧邻绑定，不能把另一个分句的“我/你”“体内”借过来。
         const directed = inBody && [inBody[1], inBody[2], /射/.test(inBody[3])]
             || into && [into[1], into[3], /射/.test(into[2])]
-            || toward && [toward[1], toward[2], true];
+            || toward && [toward[1], toward[2], true]
+            || penetration && [penetration[1], penetration[2], false];
         if (directed && (!onlyShot || directed[2]) && (!directed[2] || !NON_INTIMATE_SHOT.test(clause))
             && addIntimacyPair(parties, directed[0], directed[1], true)) {
             const owner = newParties();
@@ -739,7 +755,7 @@ function contextualIntimacy(clauses, parties, onlyShot, anchors) {
             anchors.set(i, { owner, inside: directed[2] });
             hit = true;
         }
-        if (onlyShot) continue;
+        if (onlyShot || opportunityOnly) continue;
         const explicit = CONTACT.exec(clause), bare = BARE_CONTACT.exec(clause);
         const contact = explicit || (bare && CONTACTING_PAIR.exec(clauses[i - 1] || ''));
         const detail = explicit?.[5] ?? bare?.[1];
@@ -838,17 +854,28 @@ export function intimacyEvent(text, extraWords = [], builtin = true, options = {
     const dream = options?.dream === true;
     const words = intimacyWordsOf(extraWords);
     const singleShot = words.includes('射');
-    const scene = () => ({ parties: newParties(), measures: [], hit: false, owner: null, firstOwner: null, actors: [], encounter: 0 });
+    const scene = () => ({ parties: newParties(), measures: [], hit: false, owner: null, firstOwner: null, actors: [], encounter: 0, evidence: [] });
     const real = scene(), special = scene();
     let inside = false, memory = false;
     const lines = [...storyLines(body)]; let paragraph = 0;
     const sentencesByLine = lines.map((row, lineIndex) => {
         if (row.newParagraph) paragraph++;
-        return [...storySentences(row.line)].map(text => ({ text, lineIndex, paragraph }));
+        return [...storySentences(row.line)].flatMap(text => {
+            if ((!options?.opportunityOnly && !builtin) || /假如|如果|假设|倘若|想象|要是/.test(text)) return [{text,lineIndex,paragraph}];
+            // 原有相贴、动作跨分句的记录不能拆开；本地仅在后段明确是新事件时拆分。
+            const parts=text.split(/[,，](?=\s*(?:随后|接着|然后|后来|紧接着))/);
+            if (!options?.opportunityOnly && !parts.slice(1).some(part=>{
+                const later=part.replace(/^\s*(?:随后|接着|然后|后来|紧接着)\s*/, '');
+                return CLASSIC_INTIMACY.test(later) || EXPLICIT_PAIRED_SEX.test(later) || PAIRED_ACT.test(later);
+            })) return [{text,lineIndex,paragraph}];
+            return parts.map(text => ({text,lineIndex,paragraph}));
+        });
     });
     const sentences = sentencesByLine.flat();
     for (let i = 0; i < sentences.length; i++) {
         const row = sentences[i];
+        row.previous = sentences[i - 1]?.paragraph === row.paragraph ? sentences[i - 1].text : '';
+        row.next = sentences[i + 1]?.paragraph === row.paragraph ? sentences[i + 1].text : '';
         row.neighbors = [sentences[i - 1], sentences[i + 1]]
             .filter(item => item && item.paragraph === row.paragraph).map(item => item.text);
     }
@@ -889,7 +916,12 @@ export function intimacyEvent(text, extraWords = [], builtin = true, options = {
             sentence = action;
             const clauses = sentence.split(/[，,]/).map(clause => clause.trim());
             const anchors = new Map();
-            const ev = builtin ? CLASSIC_INTIMACY.exec(sentence) : null;
+            const classicSentence = sentence.replace(/^\s*(?:随后|接着|然后|后来|紧接着)\s*/, '');
+            const ev = builtin ? CLASSIC_INTIMACY.exec(classicSentence) : null;
+            const onlyNonConceiving = /(?:只有|只是|只(?:是|用|有)?|仅(?:仅|限于|限)?|全程(?:都是|只(?:用|是)?|用了|使用|用|为))(?:\s*(?:发生|进行|使用|用|有|是|于|的|了)){0,5}\s*(?:手部|手指|指尖|手掌|口部|口交|前戏|外部|玩具|道具|器具|器械)|(?:没|没有|并未|未曾|尚未|不曾)插入/;
+            const nextClarifies = /^(?:但|不过|其实|全程|这次|那次|仅|只是|只有|只)/.test(sentenceRow.next.trim()) && onlyNonConceiving.test(sentenceRow.next);
+            const nonConceiving = onlyNonConceiving.test(sentence) || nextClarifies;
+            if (options?.opportunityOnly && nonConceiving) continue;
             const classic = !!ev && addIntimacySubject(parties, ev, false);
             if (classic) {
                 const owner = newParties();
@@ -897,17 +929,20 @@ export function intimacyEvent(text, extraWords = [], builtin = true, options = {
                 anchors.set(ev[0].split(/[，,]/).length - 1, { owner });
             }
             const context = (builtin || singleShot) && !NOT_CONTEXT_ACT.test(plain)
-                && contextualIntimacy(clauses.map(clause => clause.replace(NO_INNER_RE, ' ').trim()), parties, !builtin, anchors);
-            const twoPersonContact = explicitTwoPersonBodyContact(sentence, options?.names, sentenceRow.neighbors);
+                && contextualIntimacy(clauses.map(clause => clause.replace(NO_INNER_RE, ' ').trim()), parties, !builtin, anchors, options?.opportunityOnly === true, sentenceRow.previous);
+            const twoPersonContact = !options?.opportunityOnly && explicitTwoPersonBodyContact(sentence, options?.names, sentenceRow.neighbors);
             if (twoPersonContact) parties.first = true;
-            let custom = sentence.length <= 100 && words.some(w => w !== '射' && sentence.includes(w));
+            let custom = !options?.opportunityOnly && sentence.length <= 100 && words.some(w => w !== '射' && sentence.includes(w));
             if (custom && inside) {
                 const subject = SPECIAL_CUSTOM_SUBJECT.exec(sentence);
                 custom = !!subject && words.some(w => w !== '射' && (sentence.trimStart().startsWith(w)
                     || sentence.slice(subject[0].length).startsWith(w))) && addIntimacySubject(parties, subject, false);
             }
             if (custom && !inside) parties.custom = true;
-            if (classic || context || custom || twoPersonContact) current.hit = true;
+            if (classic || context || custom || twoPersonContact) {
+                current.hit = true;
+                if (options?.opportunityOnly) current.evidence.push(sentence);
+            }
             collectMeasures(current, clauses, anchors);
         }
     }
@@ -916,7 +951,7 @@ export function intimacyEvent(text, extraWords = [], builtin = true, options = {
     const selected = real.hit && (first || custom || pairs.length || !special.hit) ? real : special;
     if (!selected.hit) return null;
     const out = { protection: protectionIn(selected), ...(selected === special ? { dream: true } : {}) };
-    Object.defineProperties(out, { who: { value: selected.parties }, measureScene: { value: selected } });
+    Object.defineProperties(out, { who: { value: selected.parties }, measureScene: { value: selected }, evidence: { value: selected.evidence } });
     return out;
 }
 /**
@@ -968,6 +1003,11 @@ export function intimacyBelongs(found, names = {}) {
     // 名字只在归属核对时可用；不让同楼另一个配对的措施进入当前这条记录。
     if (found.measureScene) found.protection = protectionIn(found.measureScene, participants);
     return true;
+}
+// 判孕与亲密记录分开：只接受本地能确认的完整关系或明确体内行为。
+// 措施在判定概率时另算，不用缺失措施当作行为证据。
+export function pregnancyOpportunityEvent(text, options = {}) {
+    return intimacyEvent(text, [], true, { ...options, opportunityOnly: true });
 }
 // 旧接口：明写了措施的那次不算“可能怀孕的机会”（新的判定按措施后的比例另算，见 pregnancy.js）
 export function isPregnancyOpportunity(text, extraWords = [], builtin = true) {
@@ -1037,6 +1077,11 @@ function profileFacts(state, profile) {
         || state?.settings?.cycleEnabled === false) return '';
     const info = getCycleInfo(profile.cycle, state.storyDate, profile.pregnancyVariationKey, profile.owner);
     if (!info || (profile.cycleSharingSuppressed && info.phase)) return '';
+    if (info.pregnancy && profile.pregnancyKnowledge?.restricted) {
+        const identity=aboIdentity(info.abo);
+        const clue=profile.pregnancyKnowledge.clue ? discoveryInstruction(profile.cycle,profile.discoveryPartnerName,profile.owner) : '';
+        return [...identity,clue].filter(Boolean).join('；');
+    }
     return cycleFacts(info, profile.cycle, !!state.storyDateLabel, profile.discoveryPartnerName, profile.owner);
 }
 
@@ -1142,6 +1187,9 @@ function renderPrompt(template, facts) {
 
 function configuredLine(config, mode, facts, profile, identifyUser = false) {
     if (!config || !MODES.has(mode) || mode === 'player') return '';
+    // A saved free-text template may itself reveal the pregnancy, so while
+    // undisclosed only the already-filtered identity and clue may be sent.
+    if (profile?.pregnancyKnowledge?.restricted) return facts ? `${profileLabel(profile, identifyUser)}${facts}` : '';
     const saved = typeof config.templates?.[mode] === 'string' ? config.templates[mode].trim() : '';
     const line = renderPrompt(saved || defaultTemplate(config, mode, profile?.owner), facts);
     return line ? `${profileLabel(profile, identifyUser)}${line}` : '';
@@ -1164,7 +1212,7 @@ export function getPromptView(state, kind, mode) {
     const facts = sharedFacts(state)[kind];
     const identifyUser = profile?.identified && profile.owner === 'user' && !!characterLine(state);
     const actual = mode === activeMode && mode !== 'player' ? configuredLine(config, mode, facts, profile, identifyUser) : '';
-    if (profile?.identified) {
+    if (profile?.identified || profile?.pregnancyKnowledge?.restricted) {
         const example = mode === 'player' ? '仅玩家查看，不发送提示词。' : configuredLine(config, mode, facts, profile, identifyUser);
         return { template, defaultTemplate: fallback, actual, example };
     }

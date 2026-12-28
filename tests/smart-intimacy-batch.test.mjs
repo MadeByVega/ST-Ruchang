@@ -19,3 +19,19 @@ test('不再提供历史批处理；日常每轮一次，日期、天候和亲�
     assert.equal(result.storyDate,'2032-05-03');assert.equal(result.weatherRegions[0].temperature,12);
     assert.equal(result.intimacy.happened,false);
 });
+
+test('同一次请求分别返回亲密事实与受孕机会，玩家前戏和角色新进展不混淆',async()=>{
+    const prompts=[];
+    const context={generateRaw:async({prompt})=>{
+        prompts.push(prompt);
+        return JSON.stringify({events:[],playerIntimacy:{happened:true,protection:'unknown',dream:false,conceptionOpportunity:false},intimacy:{happened:true,protection:'unknown',dream:false,conceptionOpportunity:true}});
+    }};
+    const result=await smart.recognize(context,{enabled:true,smartEnabled:true},[
+        {is_user:true,mes:'玩家先有性亲密。'},
+        {is_user:false,mes:'角色段出现新进展。'},
+    ],null,null,null,{playerTurn:true});
+    assert.equal(prompts.length,1);
+    for(const text of ['happened 判断本段是否实际发生性亲密','普通牵手拥抱接吻不计','不能因措施未写明、用了或没用就推断发生了性交','角色回复后才首次明确有受孕机会'])assert.ok(prompts[0].includes(text),text);
+    assert.deepEqual(result.playerIntimacy,{happened:true,protection:null,dream:false,conceptionOpportunity:false});
+    assert.deepEqual(result.intimacy,{happened:true,protection:null,dream:false,conceptionOpportunity:true});
+});

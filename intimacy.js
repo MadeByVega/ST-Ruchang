@@ -1,4 +1,4 @@
-import { fingerprint, validDate } from './timeline.js?v=0.1.43';
+import { fingerprint, validDate } from './timeline.js?v=0.1.44-beta.1';
 
 // 亲密记录：只记“哪一天、来自哪条消息（发送者+时间+正文的散列）、有没有明确的避孕措施”，不存正文。
 // 剧情记录跟着原消息走：消息被改写、翻页换掉或撤回后就看不到；玩家补记的记录一直有效，删掉才消失。
@@ -35,12 +35,24 @@ export function intimacyRecords(data, chat, chatId, persona, legacy = []) {
     const own = (Array.isArray(data?.intimacyRecords) ? data.intimacyRecords : []).filter(scoped(chatId, persona));
     const old = Array.isArray(legacy) ? legacy : [];
     if (!own.length && !old.length) return [];
-    const visible = visibleTokens(chat), removed = new Set(Array.isArray(data?.intimacyRemoved) ? data.intimacyRemoved : []);
+    const removed = new Set(Array.isArray(data?.intimacyRemoved) ? data.intimacyRemoved : []);
+    // Build both visibility views in one pass; old records retain their old rules.
+    const selectedPage=m=>Number.isSafeInteger(m?.swipe_id ?? m?.swipeId) ? (m.swipe_id ?? m.swipeId) : Array.isArray(m?.swipes)&&m.swipes.length>1 ? null : 0;
+    const relevant=new Map(own.filter(r=>r?.bbsKeep===true && typeof r.token==='string').map(r=>[r.token,r.bbsPage]));
+    const visible=new Set(),current=new Set();
+    for(const [i,m] of (Array.isArray(chat)?chat:[]).entries()) {
+        if(!m || typeof m.mes!=='string')continue;
+        if(m.is_system && (m.extra?.bbs_hidden!==true || relevant.size===0))continue;
+        const mark=messageToken(m,i);
+        if(!m.is_system)visible.add(mark);
+        if(relevant.has(mark) && relevant.get(mark)!==null && relevant.get(mark)===selectedPage(m)
+            && (!m.is_system || m.extra?.bbs_hidden===true) && !m.extra?.bbs_omit && !m.deleted)current.add(mark);
+    }
     const out = new Map();
     const add = (r, source) => {
         if (!r || !validDate(r.date) || typeof r.token !== 'string' || out.has(r.token)) return;
         if (removed.has(removedKey(chatId, persona, r.token))) return;
-        if (!isManualToken(r.token) && !visible.has(r.token)) return;
+        if (!isManualToken(r.token) && (r.bbsKeep===true ? r.bbsPage===null || !current.has(r.token) : !visible.has(r.token))) return;
         out.set(r.token, { date: r.date, token: r.token, source, protection: protectionOf(r.protection) });
     };
     for (const r of own)

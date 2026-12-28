@@ -73,11 +73,12 @@ test('同轮双方显式假名只绑定当前实际发生的角色段，不把�
  const neutralPrefix='2032年6月11日。两人互不认识，白鸽与灰狼发生了关系。';
  for(const [id,playerYes,roleYes,expected,text] of [['both',true,true,1,reply],['role',false,true,1,reply],['no',false,false,0,reply],['player-only-mistake',true,false,0,reply],['deny-after',false,true,1,deniedAfter],['neutral-prefix',false,true,1,neutralPrefix]]){
   const c=h.mk('aliases-'+id);h.go(c);h.api.updateSettings({enabled:true,smartEnabled:true,smartAutoEnabled:true});
+  h.api.updateCycle({enabled:true,anchorDate:'2032-06-01',length:28,periodLength:5,pregnancy:{enabled:true,mode:'fixed',probability:1}});
   const answer=flag=>({happened:flag,protection:'unknown',dream:false});
   h.setHandler(async()=>JSON.stringify({events:[],playerIntimacy:answer(playerYes),intimacy:answer(roleYes)}));
   c.chat.push({mes:intro,is_user:true,send_date:'input'});h.handlers.sent(1);await h.finish(text);
   const records=meta(c).intimacyRecords||[];assert.equal(records.length,expected,id);
-  if(expected){assert.match(records[0].token,/^character:/,id);assert.equal(records[0].date,'2032-06-11',id);}
+  if(expected){assert.match(records[0].token,/^character:/,id);assert.equal(records[0].date,'2032-06-11',id);assert.equal(meta(c).pregnancyAttempts?.length,1,id);assert.equal(meta(c).pregnancyAttempts[0].conceived,true,id);}else assert.equal(meta(c).pregnancyAttempts?.length||0,0,id);
   const details=h.api.getState().smartStatus.intimacyDetails;
   if(playerYes){assert.equal(details[0].modelVerdict,'yes');assert.equal(details[0].verdict,'not-written');}
   if(roleYes)assert.equal(details[1].verdict,'recorded');
@@ -135,7 +136,7 @@ test('记录存在但措施未知时不把默认选项说成明确措施',async 
  h.setHandler(async()=>JSON.stringify({events:[],intimacy:{happened:true,protection:'unknown',dream:false}}));
  await h.finish('我们一夜缠绵。');
  const detail=h.api.getState().smartStatus.intimacyDetails[0];
- assert.equal(detail.verdict,'recorded');assert.equal(detail.modelProtection,null);assert.equal(detail.recordedProtection,null);
+ assert.equal(detail.verdict,'recorded-no-opportunity');assert.equal(detail.modelProtection,null);assert.equal(detail.recordedProtection,null);
  assert.equal(meta(c).intimacyRecords[0].protection,undefined);
 });
 

@@ -1,4 +1,4 @@
-import {weatherWord} from './weather.js?v=0.1.43';
+import {weatherWord} from './weather.js?v=0.1.44-beta.1';
 const record=value=>value&&typeof value==='object'&&!Array.isArray(value)?value:null;
 const text=value=>typeof value==='string'?value.trim().slice(0,80):'';
 const row=(key,status,value='')=>({key,value:typeof value==='string'?value.slice(0,48):'',status});
@@ -130,10 +130,10 @@ function eventsRow(result,before,after,enabled) {
 }
 function protectionRow(intimacyDetails,enabled) {
  if(!enabled||!Array.isArray(intimacyDetails))return null;
- const detail=intimacyDetails.find(item=>item.actor==='character'&&['recorded','exists'].includes(item.verdict));
+ const detail=intimacyDetails.find(item=>item.actor==='character'&&['recorded','recorded-no-opportunity','exists'].includes(item.verdict));
  if(!detail||!Object.hasOwn(detail,'recordedProtection'))return null;
  if(detail.recordedProtection!==true&&detail.recordedProtection!==false)return row('protection','absent');
- return row('protection',detail.verdict==='recorded'?'updated':'received',detail.recordedProtection?'有措施':'无措施');
+ return row('protection',detail.verdict.startsWith('recorded')?'updated':'received',detail.recordedProtection?'有措施':'无措施');
 }
 // Snapshot actual values separately from model output; do not identify a prior
 // value as local when it might have come from an earlier smart result.

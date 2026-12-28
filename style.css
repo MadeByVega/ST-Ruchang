@@ -1159,3 +1159,9 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 .rc-root .rc-preg-judge-date { padding: 0; min-height: 0; white-space: nowrap; }
 .rc-root .rc-preg-judge-rest { min-width: 0; overflow-wrap: anywhere; }
 .rc-root .rc-preg-judge-row.rc-cur { background: var(--rc-soft); border-radius: 6px; padding: 2px 4px; }
+
+/* 新孕情小卡只占内容高度；通用面板仍保持原尺寸。 */
+.rc-sheet.rc-preg-notice { height: auto; max-height: min(86vh, 86dvh); }
+.rc-preg-notice > .rc-head { display: flex; align-items: center; }
+.rc-preg-notice .rc-body { flex: 0 1 auto; overflow-wrap: anywhere; }
+.rc-discovery-timing .rc-variation { flex-wrap: wrap; }

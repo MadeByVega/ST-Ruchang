@@ -1,7 +1,7 @@
-import { validDate, fingerprint, smartDateEvidence, verifiedDateQuote, hasBirthdayEvidence, contradictedEvent } from './timeline.js?v=0.1.43';
-import { smartWeatherFact, withoutIncidentalSky } from './weather.js?v=0.1.43';
-import { fixedSceneFields } from './weather-context.js?v=0.1.43';
-export { buildSmartStatusRows } from './smart-status.js?v=0.1.43';
+import { validDate, fingerprint, smartDateEvidence, verifiedDateQuote, hasBirthdayEvidence, contradictedEvent } from './timeline.js?v=0.1.44-beta.1';
+import { smartWeatherFact, withoutIncidentalSky } from './weather.js?v=0.1.44-beta.1';
+import { fixedSceneFields } from './weather-context.js?v=0.1.44-beta.1';
+export { buildSmartStatusRows } from './smart-status.js?v=0.1.44-beta.1';
 export const CUSTOM_PREFIX = 'ruchang-custom:';
 const OFFICIAL_FLASH_MODELS=new Set(['deepseek-flash']);
 const OVERRIDE_CHAT_SOURCES=new Set(['openai','openrouter','custom','mistralai','groq','deepseek','xai','chutes','electronhub','nanogpt','aimlapi','moonshot','claude','makersuite']);
@@ -291,11 +291,11 @@ function supportedRegions(regions,messages,player='',proofs) {
     }
     return [own||supported[0]];
 }
-// 亲密结果仍只收 happened、protection 和 dream；dream 沿用为特殊场景标记。
+// 亲密事实与受孕机会分开；缺少新字段仍可由本地核实。
 function intimacyResult(value) {
     if(!value || typeof value!=='object' || Array.isArray(value) || typeof value.happened!=='boolean')return {invalid:true};
     const protection=value.protection==='yes'||value.protection===true?true:value.protection==='no'||value.protection===false?false:null;
-    return {happened:value.happened,protection,dream:value.dream===true};
+    return {happened:value.happened,protection,dream:value.dream===true,...(typeof value.conceptionOpportunity==='boolean'?{conceptionOpportunity:value.conceptionOpportunity}:{})};
 }
 const DATE_EVIDENCE_KINDS=new Set(['exact','month_day','season','relative','none']);
 function reportedDateEvidence(value) {
@@ -600,11 +600,11 @@ export async function recognize(context, settings, messages, customConnection = 
     const eventsOn=settings.calendarEnabled!==false&&settings.anniversaries?.enabled!==false;
     const noReplyInstruction=round.latestReply||!eventsOn?'':' 当前一轮最后没有可用的角色回复，events 必须为空；不要把玩家输入或同轮较早的回复当成最后一条角色回复。';
     const askIntimacy=intimacyOn&&!!intimacyTarget;
-    const intimacyInstruction=askIntimacy?`只判断${intimacyTarget}的 "intimacy"。当前玩家与角色在梦内明确发生性关系填 happened=true,dream=true；幻境、全息虚拟世界、意识空间或精神连接中明确发生也同样填。醒来或退出不抹掉场内已发生的事。现实明确发生填 happened=true,dream=false；同条也有现实中双方的新事件时优先填现实。普通剧本、副本或异世界不自动算特殊场景。同轮明示的双方假名可确认身份；双方互不认识或事后对白否认，不推翻旁白明确发生的事实。同轮叙事回到刚才的当场、由旁白明写发生仍算本轮；仅回忆、对白或转述旧事不算。第三人称的“他们、两人”指当前双方时照常判断。仅介绍身份、对白本身、回忆、计划、假设、示例、其他人物的事件、仅暗示或体液痕迹不算；旧事、仅谈论、只看设备或仅醒来回归也不算。protection 只按该次场景（梦内按梦内）判断：全程戴套、射在套内且套未破，填 yes；明确没有使用措施或套破损，填 no；避孕用品在场、买了或拿了不等于用了，未写明是否使用或未发生，填 unknown。是否计入由插件判。`:'';
+    const intimacyInstruction=askIntimacy?`只判断${intimacyTarget}的 "intimacy"。当前玩家与角色在梦内明确发生性关系填 happened=true,dream=true；幻境、全息虚拟世界、意识空间或精神连接中明确发生也同样填。醒来或退出不抹掉场内已发生的事。现实明确发生填 happened=true,dream=false；同条也有现实中双方的新事件时优先填现实。普通剧本、副本或异世界不自动算特殊场景。同轮明示的双方假名可确认身份；双方互不认识或事后对白否认，不推翻旁白明确发生的事实。同轮叙事回到刚才的当场、由旁白明写发生仍算本轮；仅回忆、对白或转述旧事不算。第三人称的“他们、两人”指当前双方时照常判断。仅介绍身份、对白本身、回忆、计划、假设、示例、其他人物的事件、仅暗示或体液痕迹不算；旧事、仅谈论、只看设备或仅醒来回归也不算。protection 只按该次场景（梦内按梦内）判断：全程戴套、射在套内且套未破，填 yes；明确没有使用措施或套破损，填 no；避孕用品在场、买了或拿了不等于用了，未写明是否使用或未发生，填 unknown。是否计入由插件判。happened 判断本段是否实际发生性亲密，含手指、口部、外部接触和前戏；普通牵手拥抱接吻不计。conceptionOpportunity 单独判断：仅明确发生有受孕可能的实际性交或等价受孕行为时填 true；仅手指、口部、外部接触、前戏、动词指向手指或物品、仅有意图或猜测、明确未发生、不确定时填 false。不能因措施未写明、用了或没用就推断发生了性交；措施由 protection 判断，不预测怀孕。保留梦境与现实归属。`:'';
     const dateInstruction='主时间线：storyDate 只填明确的 YYYY-MM-DD，否则 null。dateEvidence.kind 选 exact/month_day/season/relative/none，value 摘录本轮原文中的日期或时间线索，无则 null。旧信、日记内的日期及“次日”等进展，以及生日、回忆、计划、梦境、示例和年龄学段，都不能作为今天或相对推进的证据。无当前时间证据时填 dateEvidence.kind=none；不得猜年份或把相对推进重复计算。';
     const eventInstruction='events 只写最后一条角色回复中新发生且明确写出的事件，否定、回忆、计划不算。每项填 title、date(YYYY-MM-DD)、type(first_meet/first_date/relationship/birthday/anniversary/other)，生日标题写“姓名的生日”。普通动作不作纪念日，无则 []。';
     const checkPlayer=intimacyOn&&weatherScope?.playerTurn===true&&round.current[0]?.is_user===true&&!!round.latestReply;
-    const playerInstruction=checkPlayer?' 本轮以独立一行 --- 分隔。第一段是玩家输入，用 playerIntimacy 只判断该段明确发生的事；单纯介绍人物或假名填未发生。最后一段角色回复用 intimacy。双方同一次只记最先明确写出行为的一段，另一段填未发生。':'';
+    const playerInstruction=checkPlayer?' 本轮以独立一行 --- 分隔。第一段是玩家输入，用 playerIntimacy 只判断该段明确发生的事；单纯介绍人物或假名填未发生。最后一段角色回复用 intimacy。同一事件多段复述时不重复记录；各段只按本段新明确的事实填未发生或发生。玩家段仅有非受孕性亲密时 playerIntimacy 可记 happened，但 conceptionOpportunity 为 false；角色回复后才首次明确有受孕机会时，intimacy 记该机会，playerIntimacy 保持原事实，不因是后段就当作复述而漏掉。':'';
     const win=limitSmartRound(round,limits);
     const currentEvidence=smartDateEvidence(win.recent);
     const opening=weatherScope?.openingTime,openingYearValue=openingYear(opening),contextYear=validDate(weatherScope?.dateContext?.date)?+weatherScope.dateContext.date.slice(0,4):null;
@@ -638,7 +638,7 @@ export async function recognize(context, settings, messages, customConnection = 
     if(askDate)Object.assign(shape,{storyDate:null,dateEvidence:{kind:'none',value:null}});
     if(eventsOn)shape.events=[];
     if(askWeather)shape.weatherRegions=[missing];
-    if(askIntimacy)shape.intimacy={happened:false,protection:'unknown',dream:false};
+    if(askIntimacy)shape.intimacy={happened:false,protection:'unknown',dream:false,conceptionOpportunity:false};
     if(includePlayer)shape.playerIntimacy=shape.intimacy;
     const prompt=[askDate?dateInstruction:'',askDate?openingInstruction:'',eventsOn?eventInstruction:'',weatherInstruction,intimacyInstruction,noReplyInstruction,includePlayer?playerInstruction:'',
         `只返回一个JSON对象，逐项填写，保留全部键，不加解释：${JSON.stringify(shape)}`,'剧情：\n'+excerpt].filter(Boolean).join('\n');

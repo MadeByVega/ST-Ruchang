@@ -1,14 +1,33 @@
-import { evaluatePregnancy, pregnancyChance, isPregnancyOpportunity, intimacyEvent, intimacyOf, intimacyBelongs, DEFAULT_LOSS_PROBABILITY } from './cycle.js?v=0.1.43';
-import { addDays, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.43';
-import { pregnancyStoryFloorKey } from './pregnancy-story.js?v=0.1.43';
-import { messageToken, visibleTokens, isManualToken } from './intimacy.js?v=0.1.43';
-export { detectStoryPregnancy, hasSuspectedStoryPregnancy } from './pregnancy-story.js?v=0.1.43';
-export { messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './intimacy.js?v=0.1.43';
+import { evaluatePregnancy, pregnancyChance, pregnancyOpportunityEvent, intimacyEvent, intimacyOf, intimacyBelongs, DEFAULT_LOSS_PROBABILITY } from './cycle.js?v=0.1.44-beta.1';
+import { addDays, messagesHashPrefixes, validDate } from './timeline.js?v=0.1.44-beta.1';
+import { pregnancyStoryFloorKey } from './pregnancy-story.js?v=0.1.44-beta.1';
+import { messageToken, visibleTokens, isManualToken } from './intimacy.js?v=0.1.44-beta.1';
+export { detectStoryPregnancy, hasSuspectedStoryPregnancy } from './pregnancy-story.js?v=0.1.44-beta.1';
+export { messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './intimacy.js?v=0.1.44-beta.1';
 
 // A result belongs to the exact visible character message in this chat/persona.
 // Results from a day the player added on the calendar (manual:…) stay until that record is deleted.
 const token = messageToken;
 const seen = (visible, t) => visible.has(t) || isManualToken(t);
+// Keep candidate identity separate from the historical message token: two pages
+// can have identical text and time but only one produced this new judgement.
+const selectedPage = m => {
+    const page=m?.swipe_id ?? m?.swipeId;
+    if(Number.isSafeInteger(page) && page>=0)return page;
+    return Array.isArray(m?.swipes) && m.swipes.length>1 ? null : 0;
+};
+function noticeMessage(chat,mark,page) {
+    if(isManualToken(mark))return {floor:null};
+    const matches=(Array.isArray(chat)?chat:[]).flatMap((m,i)=>m && (!m.is_system || m.extra?.bbs_hidden===true) && !m.deleted && !m.extra?.bbs_omit && typeof m.mes==='string'
+        && token(m,i)===mark && selectedPage(m)===page && page!==null ? [i] : []);
+    return matches.length===1 ? {floor:matches[0]} : null;
+}
+function newNotice(chat,mark,viewer) {
+    const random=globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const matches=(Array.isArray(chat)?chat:[]).flatMap((m,i)=>m && !m.is_system && typeof m.mes==='string' && token(m,i)===mark ? [i] : []);
+    const floor=matches.length===1?matches[0]:null;
+    return {id:random,read:false,page:floor===null?null:selectedPage(chat[floor]),revealStart:isManualToken(mark)?chat.length:floor,...(typeof viewer==='string'?{viewer}:{})};
+}
 function referenceOf(record) {
     return record && Number.isInteger(record.refIndex) && record.refIndex >= 0 && validDate(record.refDate)
         ? {index:record.refIndex,date:record.refDate,era:typeof record.refEra==='string'?record.refEra:null} : null;
@@ -17,7 +36,7 @@ function referenceFields(meta,date) {
     if (!meta || !Number.isInteger(meta.index) || meta.index < 0 || meta.date !== date || !validDate(meta.date)) return {};
     return {refIndex:meta.index,refDate:meta.date,refEra:typeof meta.era==='string'?meta.era:null};
 }
-export function currentPregnancySnapshot(data, chat, chatId, persona, fallback=null) {
+export function currentPregnancySnapshot(data, chat, chatId, persona, fallback=null, viewer=undefined) {
     const registration=currentRegistration(data,chatId,persona);
     if(registration) {
         const reference=referenceOf(registration);
@@ -28,14 +47,28 @@ export function currentPregnancySnapshot(data, chat, chatId, persona, fallback=n
     const manual=(data.pregnancyManual || []).find(a=>a.chat===chatId && a.persona===persona && validDate(a.date));
     const candidates=manual ? [] : (data.pregnancyAttempts || []).filter(a=>a.chat===chatId && a.persona===persona && a.conceived);
     const visible=candidates.length ? visibleTokens(chat) : null;
-    const found=visible ? candidates.find(a=>seen(visible,a.token)) : null;
+    let located=null;
+    const found=visible ? candidates.find(a=>{
+        if(!a.notice?.id)return seen(visible,a.token);
+        const match=noticeMessage(chat,a.token,a.notice.page);
+        if(match){located=match;return true;}
+        return false;
+    }) : null;
     const suppressed=(data.pregnancyLegacySuppressed || []).some(a=>a.chat===chatId && a.persona===persona);
     const conceivedDate=manual?.date || found?.date || (suppressed ? null : fallback) || null;
     const identity=manual ? JSON.stringify(['manual',manual.date])
         : found ? JSON.stringify(['attempt',found.token,found.date])
         : conceivedDate ? JSON.stringify(['legacy',conceivedDate]) : null;
     const reference=manual ? referenceOf(manual) : found ? referenceOf(found) : null;
-    return {registration,conceivedDate,identity,...(reference?{reference}:{})};
+    const notice=found?.notice;
+    const source=notice?.read===false && (viewer===undefined || notice.viewer===undefined || notice.viewer===viewer) ? located : null;
+    const event=notice && typeof notice.id==='string' ? {
+        id:notice.id,date:found.date,manual:isManualToken(found.token),revealStart:notice.revealStart,
+        floor:located?.floor ?? null,visible:!!located,
+    } : null;
+    return {registration,conceivedDate,identity,...(reference?{reference}:{}),
+        ...(event?{conceptionEvent:event}:{}),
+        ...(source?{notice:{id:notice.id,token:found.token,date:found.date,source:found.src||'story',floor:source.floor,recorded:found.unrecorded!==true}}:{})};
 }
 export function currentConception(data, chat, chatId, persona, fallback=null) {
     return currentPregnancySnapshot(data,chat,chatId,persona,fallback).conceivedDate;
@@ -50,6 +83,24 @@ export function currentRegistration(data, chatId, persona) {
 export function currentPregnancyIdentity(data,chat,chatId,persona,fallback=null) {
     return currentPregnancySnapshot(data,chat,chatId,persona,fallback).identity;
 }
+// Only the exact, still visible new conception may be acknowledged or undone.
+export function changePregnancyNotice(data,chat,chatId,persona,noticeId,action) {
+    if(!['read','revoke'].includes(action) || typeof noticeId!=='string')return false;
+    const snapshot=currentPregnancySnapshot(data,chat,chatId,persona);
+    if(snapshot.notice?.id!==noticeId)return false;
+    const attempts=data.pregnancyAttempts || [];
+    const index=attempts.findIndex(a=>a && a.chat===chatId && a.persona===persona && a.conceived===true
+        && a.notice?.id===noticeId && a.notice.read===false && a.token===snapshot.notice.token);
+    if(index<0)return false;
+    const attempt=attempts[index];
+    if(action==='read')data.pregnancyAttempts=attempts.map((a,i)=>i===index?{...a,notice:{...a.notice,read:true}}:a);
+    else {
+        data.pregnancyAttempts=attempts.filter((_,i)=>i!==index);
+        const mark=`${chatId}:${persona}:${attempt.token}`;
+        data.pregnancyBlocked=[...new Set([...(data.pregnancyBlocked||[]),mark])];
+    }
+    return true;
+}
 export function resetPregnancy(data, chat, chatId, persona) {
     const marks=[...visibleTokens(chat)].map(t=>`${chatId}:${persona}:${t}`);
     data.pregnancyBlocked=[...new Set([...(data.pregnancyBlocked || []),...marks])];
@@ -59,6 +110,7 @@ export function resetPregnancy(data, chat, chatId, persona) {
     data.pregnancyAttempts=(data.pregnancyAttempts || []).filter(a=>a.chat!==chatId || a.persona!==persona);
     data.pregnancyManual=(data.pregnancyManual || []).filter(a=>a.chat!==chatId || a.persona!==persona);
     data.pregnancyRegistrations=(data.pregnancyRegistrations || []).filter(a=>a.chat!==chatId || a.persona!==persona);
+    if(Array.isArray(data.pregnancyRevealLinks))data.pregnancyRevealLinks=data.pregnancyRevealLinks.filter(a=>a.chat!==chatId || a.persona!==persona);
     data.pregnancyLegacySuppressed=(data.pregnancyLegacySuppressed || []).filter(a=>a.chat!==chatId || a.persona!==persona);
     data.pregnancyLegacySuppressed.push({chat:chatId,persona});
 }
@@ -85,7 +137,7 @@ const dayGap=(from,to)=>Math.round((Date.parse(`${to}T00:00:00Z`)-Date.parse(`${
  * the higher of the two chances, and swipes, edits or tests never roll again. A record says its
  * own protection when the story was explicit (true/false); otherwise the card's switch applies.
  */
-export function judgeIntimacy(data,chat,chatId,persona,cycle,settings,{date,token:mark,protection=null,reference=null,unrecorded=false,source=null}={}) {
+export function judgeIntimacy(data,chat,chatId,persona,cycle,settings,{date,token:mark,protection=null,reference=null,unrecorded=false,source=null,viewer=undefined}={}) {
     if (!settings?.enabled || !settings.cycleEnabled || !cycle?.enabled || !cycle.pregnancy?.enabled || !validDate(date) || typeof mark!=='string' || !mark) return false;
     if ((data.pregnancyBlocked || []).includes(`${chatId}:${persona}:${mark}`)) return false;
     const attempts=data.pregnancyAttempts || [];
@@ -105,7 +157,7 @@ export function judgeIntimacy(data,chat,chatId,persona,cycle,settings,{date,toke
         ...(['story','smart','manual'].includes(source)?{src:source}:{})};
     // 补记时剧情今天还是补足的日期：记下那时的楼层，真实日期出现后受孕日跟着一起平移
     // “记录亲密”关着时判过的这次只算怀孕判定，不在月历上显示成亲密记录
-    data.pregnancyAttempts=[...attempts,{chat:chatId,persona,token:mark,date,conceived:result.conceived,...(Number.isFinite(result.roll)?{roll:result.roll}:{}),...(explicit!==null?{protection:explicit}:{}),...(unrecorded===true?{unrecorded:true}:{}),...facts,...referenceFields(reference,reference?.date)}];
+    data.pregnancyAttempts=[...attempts,{chat:chatId,persona,token:mark,date,conceived:result.conceived,...(result.conceived?{notice:newNotice(chat,mark,viewer)}:{}),...(Number.isFinite(result.roll)?{roll:result.roll}:{}),...(explicit!==null?{protection:explicit}:{}),...(unrecorded===true?{unrecorded:true}:{}),...facts,...referenceFields(reference,reference?.date)}];
     return true;
 }
 // A new story message (really appended, not a swipe or regeneration) that shows intimacy.
@@ -116,11 +168,13 @@ export function considerPregnancy(data, chat, chatId, persona, cycle, settings, 
     const m=chat[index];
     if (!m || m.is_system || typeof m.mes!=='string') return false;
     const k=intimacyOf(cycle.pregnancy);
+    const opportunity=pregnancyOpportunityEvent(m.mes,{dream:options?.dream===true,names:options?.names});
     const found=options && Object.hasOwn(options,'event') ? options.event : intimacyEvent(m.mes,k.words,k.builtin,{dream:options?.dream===true});
     if (!found) return false;
+    if (!opportunity || options?.names && !intimacyBelongs(opportunity,options.names)) return false;
     // 宿主给了玩家和角色名时，写名字的第三人称要核对是不是他们俩；只写“他们、两人”的不判
     if (options?.names && !intimacyBelongs(found,options.names)) return false;
-    return judgeIntimacy(data,chat,chatId,persona,cycle,settings,{date,token:token(m,index),protection:found.protection ?? null,unrecorded:options?.unrecorded===true,source:'story'});
+    return judgeIntimacy(data,chat,chatId,persona,cycle,settings,{date,token:token(m,index),protection:opportunity.protection ?? null,unrecorded:options?.unrecorded===true,source:'story',viewer:options?.viewer});
 }
 
 /**
@@ -134,7 +188,7 @@ export function pregnancyDetails(data,chat,chatId,persona,cycle,settings,date,re
     if (!validDate(date)) return {status:'no-date',days:[]};
     const recent=d=>validDate(d) && d<=date && dayGap(d,date)<=84;
     const visible=visibleTokens(chat);
-    const attempts=(data.pregnancyAttempts||[]).filter(a=>a && a.chat===chatId && a.persona===persona && typeof a.token==='string' && a.unrecorded!==true && seen(visible,a.token) && recent(a.date));
+    const attempts=(data.pregnancyAttempts||[]).filter(a=>a && a.chat===chatId && a.persona===persona && typeof a.token==='string' && a.unrecorded!==true && (a.notice?.id ? !!noticeMessage(chat,a.token,a.notice.page) : seen(visible,a.token)) && recent(a.date));
     const days=new Map();
     const day=d=>{if(!days.has(d))days.set(d,{date:d,sources:new Set(),attempts:[]});return days.get(d);};
     for (const r of Array.isArray(records)?records:[]) if (recent(r?.date)) day(r.date).sources.add(['story','smart','manual'].includes(r.source)?r.source:'story');
@@ -168,7 +222,7 @@ export function tryManualPregnancy(data,chat,chatId,persona,cycle,settings,date,
     // 只看剧情今天之前 12 周内的：更早的、或剧情日退回后还“没发生”的都不算
     const recent=d=>validDate(d) && d<=date && dayGap(d,date)<=84;
     const visible=visibleTokens(chat);
-    const judged=(data.pregnancyAttempts||[]).filter(a=>a && a.chat===chatId && a.persona===persona && typeof a.token==='string' && seen(visible,a.token) && recent(a.date))
+    const judged=(data.pregnancyAttempts||[]).filter(a=>a && a.chat===chatId && a.persona===persona && typeof a.token==='string' && (a.notice?.id ? !!noticeMessage(chat,a.token,a.notice.page) : seen(visible,a.token)) && recent(a.date))
         .map(a=>a.date).sort();
     const listed=(Array.isArray(records)?records:[]).map(r=>r?.date).filter(recent).sort();
     const lastJudged=judged.at(-1)||null, lastRecord=[lastJudged,listed.at(-1)].filter(Boolean).sort().at(-1)||null;
@@ -216,13 +270,15 @@ export function dismissLoss(data,chatId,persona,identity) {
 }
 // Only a clear named recipient can override the single-profile legacy behavior.
 // Mentioning two participants does not identify who could become pregnant.
-export function pregnancyOpportunityOwner(message,names={}) {
+export function pregnancyOpportunityOwner(message,names={},options={}) {
     const text=typeof message?.mes==='string'?message.mes:'';
+    const opportunity=pregnancyOpportunityEvent(text,{dream:options.dream===true,names});
+    if(!opportunity || typeof options.sceneDream==='boolean' && (opportunity.dream===true)!==options.sceneDream)return null;
     const named=(name)=>{
         if(typeof name!=='string' || !name.trim())return false;
         const escaped=name.trim().replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
         const target=new RegExp(`(?:${escaped}(?:的体内|体内|的身体里)|(?:射入|进入|注入|留在)${escaped}(?:的体内|体内|的身体里)|${escaped}被[^。！？!?；;\\n]{0,35}(?:射入|内射|注入|贯穿))`);
-        return text.split(/[。！？!?；;\n]/).some(sentence=>isPregnancyOpportunity(sentence) && target.test(sentence));
+        return opportunity.evidence.some(sentence=>target.test(sentence));
     };
     if(names.user && names.character && (names.user.includes(names.character)||names.character.includes(names.user)))return 'ambiguous';
     const user=named(names.user),character=named(names.character);

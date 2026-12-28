@@ -2202,12 +2202,12 @@ test('current profile: weather merges people at the same place with the same wea
     t2.ui.destroy();
 });
 
-test('ui.js imports cycle.js, smart.js and weather-context.js with the 0.1.43 cache key', async () => {
+test('ui.js imports cycle.js, smart.js and weather-context.js with the 0.1.44-beta.1 cache key', async () => {
     const { readFile } = await import('node:fs/promises');
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
-    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.43'/);
-    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.43'/);
-    assert.match(src, /from '\.\/smart\.js\?v=0\.1\.43'/);
+    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.44-beta\.1'/);
+    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.44-beta\.1'/);
+    assert.match(src, /from '\.\/smart\.js\?v=0\.1\.44-beta\.1'/);
     assert.doesNotMatch(src, /\?v=0\.1\.(?:[6-9]|1[0123456])'/);
 });
 
@@ -4666,7 +4666,7 @@ test('0.1.13: an already-pregnant start registers weeks+days on story today; arc
 });
 
 test('0.1.13: calendar marks only the due date while pregnant; profile and story card show the stage', async () => {
-    const { doc, api, ui } = pregSetup(s => { s.cycle.pregnancy.registration = { date: '2025-03-10', days: 59 }; s.settings.storyCardEnabled = true; });
+    const { doc, api, ui } = pregSetup(s => { s.cycle.pregnancy.registration = { date: '2025-03-10', days: 59 }; s.cycle.pregnancy.stageDescriptions = {early:'early默认。'}; s.settings.storyCardEnabled = true; });
     ui.open('calendar');
     let ov = overlays(doc)[0];
     const legend = ov.findAll(n => hasCls(n, 'rc-legend'))[0];
@@ -7713,7 +7713,7 @@ test('0.1.27 an opening without a written day reads like the story: no 推算 or
 
 test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newest first, plain words only', async () => {
     const { CHANGELOG } = await import('../ui.js');
-    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.43', '0.1.42', '0.1.41', '0.1.40', '0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
+    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.44-beta.1', '0.1.43', '0.1.42', '0.1.41', '0.1.40', '0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
     const all = CHANGELOG.flatMap(x => x[1]).join('');
     // 不含私人信息或技术细节：路径、邮箱、网址、账号句柄、模型名
     assert.doesNotMatch(all, /[A-Za-z]:[\\/]|\/(?:home|Users)\/|@[\w-]+\.\w|https?:\/\/|\bwww\.|@\w{2,}|模型|Claude|GPT|聊天记录/);
@@ -7734,15 +7734,17 @@ test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newe
     assert.equal(ov.findAll(n => hasCls(n, 'rc-title'))[0].textContent, '潮汐月信', 'plugin title has no version');
     fold.open = true; fold.dispatch('toggle');
     ov = overlays(t.doc)[0];
-    const [currentLog, latest, release, ...logs] = ov.findAll(n => hasCls(n, 'rc-log'));
-    assert.equal(currentLog.attributes['data-version'], '0.1.43');
-    for (const change of ['状态栏优先', '双温', '智能漏答', '当前轮和候选页', '玩家输入', '角色回复', '实际记录', '措施', '相对日/时段', '未闭合思考', '当时来源']) assert.ok(currentLog.textContent.includes(change), change);
+    const [currentLog, previous, latest, release, ...logs] = ov.findAll(n => hasCls(n, 'rc-log'));
+    assert.equal(currentLog.attributes['data-version'], '0.1.44-beta.1');
+    for (const change of ['亲密照常记录', '明确', '受孕机会', '概率', '无需额外确认', '不重新判定', '角色最早察觉', '等剧情揭晓']) assert.ok(currentLog.textContent.includes(change), change);
+    assert.equal(previous.attributes['data-version'], '0.1.43');
+    for (const change of ['状态栏优先', '双温', '智能漏答', '当前轮和候选页', '玩家输入', '角色回复', '实际记录', '措施', '相对日/时段', '未闭合思考', '当时来源']) assert.ok(previous.textContent.includes(change), change);
     assert.equal(latest.attributes['data-version'], '0.1.42');
     for (const change of ['长聊天', '补识别当前一轮', '额外计费', '不会自动重试', '每楼只显示当前回复', '空状态栏占位符', '重复请求', '采取避孕措施']) {
         assert.ok(latest.textContent.includes(change), change);
     }
     assert.equal(release.attributes['data-version'], '0.1.41');
-    assert.deepEqual(logs.map(n => n.attributes['data-version']), CHANGELOG.slice(3).map(([version]) => version));
+    assert.deepEqual(logs.map(n => n.attributes['data-version']), CHANGELOG.slice(4).map(([version]) => version));
     assert.equal(logs[0].attributes['data-version'], '0.1.40');
     assert.doesNotMatch(fold.textContent, /0\.1\.4[123]-beta/);
     for (const change of ['生日', '不规律', '明天下雨，后天放晴', '亲密记录', '受孕日', '可能计费', '最近 10 轮', '诊断摘要', '共同叙事提示']) {
@@ -8293,7 +8295,7 @@ test('0.1.41-beta.4 dream switch lives in 日历 → 亲密记录 → 特殊场�
     ui.open('calendar');
     const fold = () => specialFold(doc);
     assert.equal(fold().findAll(n => hasCls(n, 'rc-special-head')).length, 0, 'no redundant inner heading');
-    assert.match(fold().textContent, /仅限此卡的梦境、幻境、全息等。允许怀孕时也会判定/);
+    assert.match(fold().textContent, /仅限此卡的梦境、幻境、全息等。允许怀孕且明确有受孕机会时也会判定/);
     const dream = labelInput(overlays(doc)[0], '特殊场景也算亲密'); dream.checked = true; dream.dispatch('change');
     await tick();
     assert.deepEqual(api.calls.at(-1), ['setCardDream', true]);
@@ -9181,4 +9183,71 @@ test('故障排查：复制摘要只在主动点击时写剪贴板，内容只�
         if (prevNav) Object.defineProperty(globalThis, 'navigator', prevNav); else delete globalThis.navigator;
         ui.destroy();
     }
+});
+
+
+test('新孕情入口同步，小卡关闭不读，切换后旧撤销按钮不能操作另一项',async()=>{
+ const notice=(id,owner,floor,recorded=true)=>({id,owner,date:'2025-03-10',source:'story',floor,recorded});
+ const t=setupCard(s=>{
+  s.settings.advancedMode=true;s.settings.remindersEnabled=false;
+  s.cycleProfiles={user:{available:true,name:'玩家甲',cycle:s.cycle,cycleInfo:null,pregnancyNotice:notice('u','user',1)},character:{available:true,name:'角色乙',cycle:s.cycle,cycleInfo:null,pregnancyNotice:notice('c','character',2,false)}};
+ });
+ const calls=[];t.api.changePregnancyNotice=async(owner,id,action)=>{calls.push([owner,id,action]);t.api.raw.cycleProfiles[owner].pregnancyNotice=null;return true;};
+ assert.equal(overlays(t.doc).length,0,'不自动弹出');
+ assert.ok(byText(t.form,'● 新孕情 2'));assert.ok(scTexts(scCards(t.doc)[0]).includes('● 新孕情 2'));
+ byText(t.form,'● 新孕情 2').dispatch('click');let card=overlays(t.doc).at(-1);
+ assert.match(card.textContent,/怀孕判定 · 待确认/);assert.match(card.textContent,/玩家甲（玩家）/);assert.match(card.textContent,/本地识别 · 第 1 楼/);
+ byText(card,'撤销误判').dispatch('click');card=overlays(t.doc).at(-1);const stale=byText(card,'再点一次撤销');assert.ok(stale);
+ byText(card,'下一条').dispatch('click');card=overlays(t.doc).at(-1);assert.match(card.textContent,/角色乙（角色）/);assert.ok(byText(card,'撤销误判'));
+ stale.dispatch('click');await tick();assert.deepEqual(calls,[],'旧按钮不影响新卡片');
+ card.findAll(n=>n.attributes['aria-label']==='关闭')[0].dispatch('click');assert.equal(overlays(t.doc).length,0);assert.deepEqual(calls,[]);
+ scCards(t.doc)[0].findAll(n=>n.textContent==='● 新孕情 2')[0].dispatch('click');card=overlays(t.doc).at(-1);
+ byText(card,'知道了').dispatch('click');await tick();assert.deepEqual(calls,[['user','u','read']]);assert.equal(overlays(t.doc).length,0);
+ assert.ok(byText(t.form,'● 新孕情 1'));
+ t.ui.open('cycle');const panel=overlays(t.doc)[0];assert.match(panel.textContent,/有 1 条新孕情/);assert.ok(byText(panel,'查看'));
+ t.ui.destroy();
+});
+
+test('最早察觉非负输入、等待时禁用且保留数值，开场已知隐藏',async()=>{
+ const t=setup(s=>{s.cycle.pregnancy.enabled=true;s.cycle.discoveryDelayDays=123;});t.ui.open('cycle');let panel=overlays(t.doc)[0];
+ let input=panel.findAll(n=>n.attributes['aria-label']==='最早察觉天数')[0];assert.equal(input.value,'123');assert.equal(input.attributes.max,undefined);
+ input.value='200';input.dispatch('change');await tick();assert.deepEqual(t.api.calls.at(-1),['updateCycle',{discoveryDelayDays:200}]);
+ panel=overlays(t.doc)[0];const wait=panel.findAll(n=>n.tagName==='LABEL'&&n.textContent.includes('等剧情揭晓'))[0];const check=wait.findAll(n=>n.tagName==='INPUT')[0];check.checked=true;check.dispatch('change');await tick();
+ panel=overlays(t.doc)[0];input=panel.findAll(n=>n.attributes['aria-label']==='最早察觉天数')[0];assert.equal(input.value,'200');assert.ok(Object.hasOwn(input.attributes,'disabled'));
+ t.api.raw.cycle.discovery='known';t.ui.refresh();assert.equal(overlays(t.doc)[0].findAll(n=>n.attributes['aria-label']==='最早察觉天数').length,0);
+ t.ui.destroy();
+});
+
+test('新孕情小卡仅局部自适应，察觉输入在窄屏允许折行',async()=>{
+ const css=await (await import('node:fs/promises')).readFile(new URL('../style.css',import.meta.url),'utf8');
+ assert.match(css,/\.rc-sheet\.rc-preg-notice\s*\{[^}]*height:\s*auto[^}]*max-height/s);
+ assert.match(css,/\.rc-preg-notice \.rc-body\s*\{[^}]*overflow-wrap:\s*anywhere/s);
+ assert.match(css,/\.rc-discovery-timing \.rc-variation\s*\{[^}]*flex-wrap:\s*wrap/s);
+});
+
+
+test('仅发送发现线索时会发给角色不反填孕期、孕周与宝宝',()=>{
+ const t=setup(s=>{s.cycle.pregnancy.enabled=true;s.cycle.pregnancy.conceivedDate='2025-03-10';});
+ const base=t.api.getState,view=t.api.getPromptView,clue='发现安排：角色留意到最近饭量变了。尚未揭示时自然推进。';
+ t.api.getState=()=>{const v=base();v.preview=clue;v.cycleInfo.pregnancy={weeks:3,days:2,stageName:'孕早期',description:'孕期反应',baby:'宝宝的变化'};return v;};
+ t.api.getPromptView=(kind,mode,owner)=>kind==='cycle'?{template:'{内容}',defaultTemplate:'{内容}',actual:clue,example:clue}:view(kind,mode,owner);
+ t.ui.refresh();t.ui.open('settings');const panel=overlays(t.doc)[0],sent=panel.findAll(n=>hasCls(n,'rc-sendview'))[0];
+ assert.match(sent.textContent,/发现安排/);assert.doesNotMatch(sent.textContent,/孕早期|孕期反应|宝宝的变化|3周2天/);
+ t.ui.destroy();
+});
+
+
+test('新孕情撤销确认在三秒后失效，遮罩和返回仅关闭',async()=>{
+ const realSetTimeout=globalThis.setTimeout;let expire=null;
+ globalThis.setTimeout=(fn,ms,...args)=>ms===3000?(expire=fn,{}) : realSetTimeout(fn,ms,...args);
+ try {
+  const t=setup(s=>{s.cycleProfiles={user:{available:true,name:'玩家',cycle:s.cycle,pregnancyNotice:{id:'one',owner:'user',date:'2025-03-10',source:'manual',floor:null,recorded:true}}};});
+  const calls=[];t.api.changePregnancyNotice=async(...args)=>{calls.push(args);return true;};
+  byText(t.form,'● 新孕情 1').dispatch('click');let card=overlays(t.doc).at(-1);
+  byText(card,'撤销误判').dispatch('click');assert.ok(byText(overlays(t.doc).at(-1),'再点一次撤销'));assert.ok(expire);
+  expire();card=overlays(t.doc).at(-1);assert.ok(byText(card,'撤销误判'));assert.deepEqual(calls,[]);
+  card.dispatch('click',{target:card});assert.equal(overlays(t.doc).length,0);assert.deepEqual(calls,[]);
+  byText(t.form,'● 新孕情 1').dispatch('click');t.doc.fire('keydown',{key:'Escape'});assert.equal(overlays(t.doc).length,0);assert.deepEqual(calls,[]);
+  t.ui.destroy();
+ } finally {globalThis.setTimeout=realSetTimeout;}
 });
