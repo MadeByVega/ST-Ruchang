@@ -2204,12 +2204,12 @@ test('current profile: weather merges people at the same place with the same wea
     t2.ui.destroy();
 });
 
-test('ui.js imports cycle.js, smart.js and weather-context.js with the 0.1.44 cache key', async () => {
+test('ui.js imports cycle.js, smart.js and weather-context.js with the 0.1.45-beta.1 cache key', async () => {
     const { readFile } = await import('node:fs/promises');
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
-    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.44'/);
-    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.44'/);
-    assert.match(src, /from '\.\/smart\.js\?v=0\.1\.44'/);
+    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.45-beta\.1'/);
+    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.45-beta\.1'/);
+    assert.match(src, /from '\.\/smart\.js\?v=0\.1\.45-beta\.1'/);
     assert.doesNotMatch(src, /\?v=0\.1\.(?:[6-9]|1[0123456])'/);
 });
 
@@ -7715,7 +7715,7 @@ test('0.1.27 an opening without a written day reads like the story: no 推算 or
 
 test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newest first, plain words only', async () => {
     const { CHANGELOG } = await import('../ui.js');
-    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.44', '0.1.43', '0.1.42', '0.1.41', '0.1.40', '0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
+    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.45-beta.1', '0.1.44', '0.1.43', '0.1.42', '0.1.41', '0.1.40', '0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
     const all = CHANGELOG.flatMap(x => x[1]).join('');
     // 不含私人信息或技术细节：路径、邮箱、网址、账号句柄、模型名
     assert.doesNotMatch(all, /[A-Za-z]:[\\/]|\/(?:home|Users)\/|@[\w-]+\.\w|https?:\/\/|\bwww\.|@\w{2,}|模型|Claude|GPT|聊天记录/);
@@ -7736,7 +7736,9 @@ test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newe
     assert.equal(ov.findAll(n => hasCls(n, 'rc-title'))[0].textContent, '潮汐月信', 'plugin title has no version');
     fold.open = true; fold.dispatch('toggle');
     ov = overlays(t.doc)[0];
-    const [currentLog, previous, latest, release, ...logs] = ov.findAll(n => hasCls(n, 'rc-log'));
+    const [newLog, currentLog, previous, latest, release, ...logs] = ov.findAll(n => hasCls(n, 'rc-log'));
+    assert.equal(newLog.attributes['data-version'], '0.1.45-beta.1');
+    for (const change of ['第几版', '重新生成']) assert.ok(newLog.textContent.includes(change), change);
     assert.equal(currentLog.attributes['data-version'], '0.1.44');
     for (const change of ['亲密照常记录', '受孕机会', '无需额外确认', '角色最早察觉', '等剧情揭晓', '失败后自动重试', '默认 0 次']) assert.ok(currentLog.textContent.includes(change), change);
     assert.equal(previous.attributes['data-version'], '0.1.43');
@@ -7746,7 +7748,7 @@ test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newe
         assert.ok(latest.textContent.includes(change), change);
     }
     assert.equal(release.attributes['data-version'], '0.1.41');
-    assert.deepEqual(logs.map(n => n.attributes['data-version']), CHANGELOG.slice(4).map(([version]) => version));
+    assert.deepEqual(logs.map(n => n.attributes['data-version']), CHANGELOG.slice(5).map(([version]) => version));
     assert.equal(logs[0].attributes['data-version'], '0.1.40');
     assert.doesNotMatch(fold.textContent, /0\.1\.4[123]-beta/);
     for (const change of ['生日', '不规律', '明天下雨，后天放晴', '亲密记录', '受孕日', '可能计费', '最近 10 轮', '诊断摘要', '共同叙事提示']) {
@@ -8579,6 +8581,74 @@ test('验孕棒一行直接点，亲密与判定可展开，登记文字入口�
     assert.match(judge(), /亲密由本地接手/);
     api.pregnancyDetails = () => ({ status: 'record-off', days: [] }); ui.refresh();
     assert.match(ov().findAll(n => hasCls(n, 'rc-preg-judge'))[0].textContent, /记录亲密.*已关闭/);
+});
+
+test('最近识别显示版次、生成与识别时间、插件版本，旧记录未记录且待返回不借字段', () => {
+    const currentYear = new Date().getFullYear();
+    const previousYear = currentYear - 1;
+    const singleGen = new Date(currentYear, 4, 1, 9, 5).getTime();
+    const singleAt = new Date(currentYear, 4, 1, 9, 6).getTime();
+    const gen = new Date(previousYear, 4, 23, 12, 34).getTime();
+    const at = new Date(previousYear, 4, 23, 13, 5).getTime();
+    const onlyAt = new Date(previousYear, 5, 2, 8, 9).getTime();
+    const history = [
+        { kind: 'ok', floor: 2, position: 0, replyPage: 1, replyCount: 1, replyAt: singleGen, at: singleAt, pluginVersion: '0.1.45-beta.1', rows: [] },
+        { kind: 'ok', floor: 4, position: 1, replyPage: 2, replyCount: 2, replyAt: singleGen, at: singleAt, rows: [] },
+        { kind: 'ok', floor: 6, position: 2, at: onlyAt, rows: [] },
+        { kind: 'ok', floor: 8, position: 3, replyPage: 2, replyCount: 2, replyAt: 0, at: 'bad', pluginVersion: '0.1.45-beta.1', rows: [] },
+        { kind: 'pending', floor: 10, position: 4, replyPage: 2, replyCount: 2, replyAt: gen, at, pluginVersion: '9.9.9', rows: [{ key: 'weather', value: '旧天气', status: 'updated' }] },
+        { kind: 'ok', floor: 12, position: 5, replyPage: 2, replyCount: 2, replyAt: gen, at, pluginVersion: '0.2.0-beta.2', rows: [] },
+    ];
+    const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; s.settings.smartEnabled = true; s.settings.smartAutoEnabled = true; s.weatherChatKey = 'chat-a'; s.smartStatus = history[5]; });
+    api.smartStatusAt = index => history[index];
+    assert.equal(api.calls.length, 0);
+    ui.open('settings');
+    const recent = () => overlays(doc)[0].findAll(n => hasCls(n, 'rc-smart-recent'))[0];
+    const rounds = () => recent().findAll(n => hasCls(n, 'rc-smart-round'));
+    const roundAt = floor => rounds().find(n => n.findAll(x => hasCls(x, 'rc-smart-round-floor'))[0].textContent === floor);
+    const headAt = floor => roundAt(floor).findAll(x => hasCls(x, 'rc-smart-round-head'))[0];
+    recent().open = true; recent().dispatch('toggle');
+    const hSingle = headAt('第 2 楼').textContent;
+    assert.ok(hSingle.includes('生成 5月1日 09:05'));
+    assert.doesNotMatch(hSingle, /第\s*\d+\/\d+\s*版/);
+    const hMulti = headAt('第 12 楼').textContent;
+    assert.ok(hMulti.includes('第 2/2 版'));
+    assert.ok(hMulti.includes(`生成 ${previousYear}年5月23日 12:34`));
+    assert.ok(!hMulti.includes('13:05'));
+    const hAt = headAt('第 6 楼').textContent;
+    assert.ok(hAt.includes(`识别 ${previousYear}年6月2日 08:09`));
+    assert.ok(!hAt.includes('生成'));
+    const hPending = headAt('第 10 楼').textContent;
+    assert.equal(hPending, '第 10 楼识别中▸');
+    assert.doesNotMatch(hPending, /版|生成|\d{1,2}月|\d{1,2}日|9\.9\.9/);
+    const open = floor => { headAt(floor).dispatch('click'); return roundAt(floor); };
+    const metaText = (round, key) => round.findAll(n => n.attributes?.['data-key'] === `meta-${key}`)[0]?.textContent || '';
+    const rSingle = open('第 2 楼');
+    assert.ok(metaText(rSingle, 'reply').includes('只有 1 版'));
+    assert.ok(metaText(rSingle, 'reply').includes('回复版次'));
+    assert.ok(metaText(rSingle, 'reply-at').includes(`生成时间${currentYear}年5月1日 09:05`));
+    assert.ok(metaText(rSingle, 'at').includes(`识别时间${currentYear}年5月1日 09:06`));
+    assert.ok(metaText(rSingle, 'version').includes('v0.1.45-beta.1'));
+    const rMulti = open('第 12 楼');
+    assert.ok(metaText(rMulti, 'reply').includes('第 2 版，共 2 版'));
+    assert.ok(metaText(rMulti, 'reply-at').includes(`生成时间${previousYear}年5月23日 12:34`));
+    assert.ok(metaText(rMulti, 'at').includes(`识别时间${previousYear}年5月23日 13:05`));
+    assert.ok(metaText(rMulti, 'version').includes('v0.2.0-beta.2'));
+    const rOld = open('第 4 楼');
+    assert.ok(metaText(rOld, 'version').includes('未记录'));
+    const rAt = open('第 6 楼');
+    assert.ok(metaText(rAt, 'reply-at').includes('未记录'));
+    assert.ok(!metaText(rAt, 'reply-at').includes('年'));
+    assert.ok(metaText(rAt, 'at').includes(`${previousYear}年6月2日 08:09`));
+    assert.ok(metaText(rAt, 'version').includes('未记录'));
+    const rBad = open('第 8 楼');
+    assert.ok(metaText(rBad, 'reply-at').includes('未记录'));
+    assert.equal(metaText(rBad, 'at'), '');
+    assert.ok(metaText(rBad, 'version').includes('v0.1.45-beta.1'));
+    const rPending = open('第 10 楼');
+    assert.equal(rPending.findAll(n => hasCls(n, 'rc-smart-meta-row')).length, 0);
+    assert.ok(!recent().textContent.includes('9.9.9'));
+    assert.equal(api.calls.length, 0);
 });
 
 test('最近识别竖排列楼号和当前回复结论，点楼号才展开原因，不发送新请求', () => {

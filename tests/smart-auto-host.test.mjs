@@ -29,7 +29,7 @@ test('自动智能识别：每轮有效角色回复一次，串行排队，边�
   .replace("'/script.js'", "'data:text/javascript,export%20function%20isGenerating()%7Breturn%20false%7D'")
   .replace("'/scripts/group-chats.js'", "'data:text/javascript,export%20const%20is_group_generating%3Dfalse'")
   .replace(/'\.\/ui\.js\?v=[^']+'/, "'data:text/javascript,export%20function%20mountUI(api)%7BglobalThis.__smartAutoApi%3Dapi%3Breturn%20%7Brefresh()%7B%7D%7D%7D'");
- for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.44'`,`'${new URL('../'+name+'?v=0.1.44',import.meta.url).href}'`);
+ for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.45-beta.1'`,`'${new URL('../'+name+'?v=0.1.45-beta.1',import.meta.url).href}'`);
  await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
  const api=globalThis.__smartAutoApi;
  const flush=async()=>{for(let i=0;i<15;i++)await Promise.resolve();await new Promise(r=>setTimeout(r,0));for(let i=0;i<15;i++)await Promise.resolve();};
@@ -524,4 +524,132 @@ test('自动智能识别：每轮有效角色回复一次，串行排队，边�
   if(kind==='ok')assert.equal(smartSaved()[0].prefix,messagesHash(active.chat));
   assert.equal(started,1);
  }
+ // RG_SYNTH
+ const rgReply=()=>JSON.stringify({storyDate:'2026-05-23',events:[],playerIntimacy:{happened:false,protection:'unknown',dream:false,conceptionOpportunity:false},intimacy:{happened:false,protection:'unknown',dream:false,conceptionOpportunity:false}});
+ const rgOldFinish=new Date('2026-05-22T01:02:03.004Z');
+ const rgVersion=JSON.parse(await readFile(new URL('../manifest.json',import.meta.url),'utf8')).version;
+ // RG_MAIN
+ await reset('rg-main');autoOn();
+ api.updateSettings({smartRetryCount:2});
+ let rgPrompt='';requestHandler=async({prompt})=>{started++;rgPrompt=prompt;return rgReply();};
+ active.chat.push({mes:'玩家本轮发言',is_user:true,send_date:'P-T'});handlers.sent(1);
+ handlers.generating('normal',{},false);
+ active.chat.push({mes:'',is_user:false,send_date:'SAME-T',gen_finished:rgOldFinish,swipes:['']});
+ handlers.received(2,'normal');handlers.rendered(2);handlers.ended(3);await flush();
+ assert.equal(started,0);
+ // 删旧重建后外部监听器同步前插旧空候选，只发起一次 regenerate 请求。
+ handlers.generating('regenerate',{},false);
+ const i2=active.chat.length-1;active.chat.pop();handlers.deleted(i2);
+ const rgFin=new Date('2026-05-23T04:05:06.789Z');
+ const rgB={mes:'角色新正文B',is_user:false,send_date:'SAME-T',gen_finished:rgFin,swipe_id:0,swipes:['角色新正文B']};
+ active.chat.push(rgB);
+ handlers.received(i2,'regenerate');handlers.rendered(i2,'regenerate');
+ rgB.swipes=['',rgB.mes];rgB.swipe_id=1;
+ rgB.swipe_info=[{gen_finished:rgOldFinish},{gen_finished:rgFin}];
+ assert.equal(rgB.mes,'角色新正文B');assert.equal(rgB.send_date,'SAME-T');assert.equal(rgB.gen_finished,rgFin);
+ handlers.rendered(i2,'regenerate');handlers.ended(active.chat.length);handlers.ended(active.chat.length);await flush();
+ assert.equal(started,1);
+ // 校验主场景结果、当前版次元信息与双方智能判定来源。
+ assert.match(rgPrompt,/玩家本轮发言/);assert.match(rgPrompt,/角色新正文B/);
+ const stMain=api.getState().smartStatus;
+ assert.equal(stMain.kind,'ok');assert.equal(stMain.floor,i2);
+ assert.equal(stMain.replyPage,2);assert.equal(stMain.replyCount,2);assert.equal(stMain.replyAt,rgFin.getTime());
+ assert.equal(stMain.pluginVersion,rgVersion);
+ assert.equal(smartSaved().length,1);assert.equal(active.chatMetadata.ruchang.smartRecent.at(-1).pluginVersion,rgVersion);
+ const rgDetails=stMain.intimacyDetails||[];
+ assert.ok(rgDetails.some(d=>d.actor==='player'&&d.source==='smart'));
+ assert.ok(rgDetails.some(d=>d.actor==='character'&&d.source==='smart'));
+ assert.equal(active.chatMetadata.ruchang.intimacyRecords?.length??0,0);
+ assert.equal(active.chatMetadata.ruchang.pregnancyAttempts?.length??0,0);
+ // 普通下一轮成功，重开聊天后两条日志可回读且无额外请求。
+ const n3=active.chat.length;active.chat.push({mes:'下一轮玩家',is_user:true,send_date:'P2'});handlers.sent(n3);
+ handlers.generating('normal',{},false);
+ active.chat.push({mes:'下一轮角色回复',is_user:false,send_date:'C2',gen_finished:new Date('2026-05-24T00:00:00Z')});
+ handlers.received(n3+1,'normal');handlers.rendered(n3+1);handlers.ended(active.chat.length);await flush();
+ assert.equal(started,2);assert.equal(smartSaved().length,2);
+ const stNext=api.getState().smartStatus;assert.equal(stNext.kind,'ok');assert.equal(stNext.floor,n3+1);
+ assert.equal(stNext.replyPage,1);assert.equal(stNext.replyCount,1);
+ const rgHere=active;active=mk('rg-main-other',[{mes:'别处',is_user:false}]);handlers.chat();
+ active=rgHere;handlers.chat();await flush();
+ assert.equal(started,2);
+ const logOne=api.smartStatusAt(0),logTwo=api.smartStatusAt(1);
+ assert.equal(logOne?.kind,'ok');assert.equal(logOne.replyPage,2);assert.equal(logOne.pluginVersion,rgVersion);
+ assert.equal(logTwo?.kind,'ok');assert.equal(logTwo.replyPage,1);
+ // RG_MULTI
+ await reset('rg-multi');autoOn();
+ requestHandler=async({prompt})=>{started++;rgPrompt=prompt;return rgReply();};
+ const oldPages=['旧版甲','旧版乙','旧版丙'];
+ const oldInfo=[{gen_finished:new Date('2026-05-20T00:00:00Z')},{gen_finished:new Date('2026-05-20T01:00:00Z')},{gen_finished:new Date('2026-05-20T02:00:00Z')}];
+ active.chat[0]={mes:'旧版乙',is_user:false,swipe_id:1,swipes:oldPages.slice(),send_date:'M-T',swipe_info:oldInfo.slice(),gen_finished:oldInfo[2].gen_finished};
+ handlers.chat();handlers.generating('regenerate',{},false);
+ active.chat.pop();handlers.deleted(0);
+ const mFin=new Date('2026-05-23T05:06:07.008Z');
+ const mB={mes:'多旧版新B',is_user:false,send_date:'M-T',gen_finished:mFin,swipe_id:0};
+ active.chat.push(mB);handlers.received(0,'regenerate');
+ mB.swipes=[...oldPages,mB.mes];mB.swipe_id=3;mB.swipe_info=[...oldInfo,{gen_finished:mFin}];
+ handlers.rendered(0,'regenerate');handlers.ended(1);await flush();
+ assert.equal(started,1);assert.match(rgPrompt,/多旧版新B/);
+ const mSt=api.getState().smartStatus;assert.equal(mSt.kind,'ok');
+ assert.equal(mSt.replyPage,4);assert.equal(mSt.replyCount,4);assert.equal(mSt.replyAt,mFin.getTime());
+ // RG_ENDED
+ await reset('rg-ended');autoOn();requestHandler=async()=>{started++;return rgReply();};
+ handlers.generating('regenerate',{},false);
+ active.chat.pop();handlers.deleted(0);
+ const eFin=new Date('2026-05-23T06:00:00.000Z');
+ active.chat.push({mes:'单页初始化B',is_user:false,send_date:'E-T',gen_finished:eFin,swipe_id:0});
+ handlers.received(0,'regenerate');handlers.ended(1);
+ active.chat[0].swipes=['单页初始化B'];active.chat[0].swipe_id=0;
+ await flush();await flush();
+ assert.equal(started,1);
+ const eSt=api.getState().smartStatus;assert.equal(eSt.kind,'ok');
+ assert.equal(eSt.replyPage,1);assert.equal(eSt.replyCount,1);assert.equal(eSt.replyAt,eFin.getTime());
+ // RG_SAME
+ await reset('rg-same');autoOn();requestHandler=async()=>{started++;return rgReply();};
+ active.chat[0]={mes:'同文',is_user:false,swipe_id:1,swipes:['旧一','同文'],send_date:'S-T',swipe_info:[{gen_finished:new Date('2026-05-20T00:00:00Z')},{gen_finished:new Date('2026-05-20T01:00:00Z')}]};
+ handlers.chat();await api.recognizeOnce();
+ const sBefore=started,sSaved=smartSaved().length,sLogs=active.chatMetadata.ruchang.smartRecent.length;
+ handlers.generating('regenerate',{},false);
+ active.chat.pop();handlers.deleted(0);
+ const sFin=new Date('2026-05-23T07:00:00.000Z');
+ const sB={mes:'同文',is_user:false,send_date:'S-T',gen_finished:sFin,swipe_id:0,swipes:['同文']};
+ active.chat.push(sB);handlers.received(0,'regenerate');
+ sB.swipes=['旧一','同文'];sB.swipe_id=1;sB.mes='同文';
+ handlers.swiped(0);handlers.rendered(0,'regenerate');handlers.ended(1);await flush();await flush();
+ assert.equal(started,sBefore);assert.equal(smartSaved().length,sSaved);assert.equal(active.chatMetadata.ruchang.smartRecent.length,sLogs);
+ // RG_DELETE
+ await reset('rg-delete-pending');autoOn();requestHandler=async()=>{started++;return rgReply();};
+ handlers.generating('regenerate',{},false);
+ active.chat.pop();handlers.deleted(0);
+ const dFin=new Date('2026-05-23T08:00:00.000Z');
+ active.chat.push({mes:'删楼重建B',is_user:false,send_date:'D-T',gen_finished:dFin,swipe_id:0});
+ handlers.received(0,'regenerate');
+ active.chat.pop();handlers.deleted(0);
+ active.chat.push({mes:'删楼重建B',is_user:false,send_date:'D-T',gen_finished:dFin,swipe_id:0,swipes:['删楼重建B']});
+ handlers.rendered(0,'regenerate');handlers.ended(1);await flush();
+ assert.equal(started,0);assert.equal(smartSaved().length,0);
+ // RG_STOP
+ await reset('rg-stop');autoOn();requestHandler=async()=>{started++;return rgReply();};
+ handlers.generating('regenerate',{},false);
+ active.chat.pop();handlers.deleted(0);
+ active.chat.push({mes:'停止B',is_user:false,send_date:'X-T',gen_finished:new Date('2026-05-23T08:30:00.000Z'),swipe_id:0});
+ handlers.received(0,'regenerate');handlers.stopped(1);
+ handlers.rendered(0,'regenerate');handlers.ended(1);await flush();
+ assert.equal(started,0);assert.equal(smartSaved().length,0);
+ // RG_LEGACY
+ await reset('rg-legacy');autoOn();requestHandler=async()=>{started++;return rgReply();};
+ const lOld=new Date('2026-05-21T00:00:00.000Z'),lCur=new Date('2026-05-23T09:10:11.012Z'),lWrong=new Date('2026-05-22T00:00:00.000Z');
+ active.chat[0]={mes:'当前二版B',is_user:false,swipe_id:1,swipes:['旧版甲','当前二版B'],send_date:'L-T',gen_finished:lWrong,swipe_info:[{gen_finished:lOld},{gen_finished:lCur}]};
+ handlers.chat();await api.recognizeOnce();
+ const lData=active.chatMetadata.ruchang;lData.smart=[];
+ const lRow=lData.smartRecent.at(-1);delete lRow.pluginVersion;
+ Object.assign(lRow,{kind:'stale',reason:'swipe',pageTarget:'old-page-target',target:'old-target',prefix:'old-prefix'});
+ lData.smartRecent=[lRow];
+ const lFrozen=JSON.stringify(lData);
+ handlers.chat();await flush();
+ const lSt=api.getState().smartStatus;
+ assert.equal(lSt.kind,'stale');assert.equal(lSt.reason,'unmatched');
+ assert.equal(lSt.replyPage,2);assert.equal(lSt.replyCount,2);assert.equal(lSt.replyAt,lCur.getTime());
+ assert.equal(Object.hasOwn(lSt,'pluginVersion'),false);
+ assert.equal(JSON.stringify(lData),lFrozen);
+ assert.equal(started,1);
 });

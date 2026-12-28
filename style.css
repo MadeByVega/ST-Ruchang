@@ -308,13 +308,19 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 .rc-smart-rounds { display: flex; flex-direction: column; }
 .rc-smart-round + .rc-smart-round { border-top: 1px dashed var(--rc-line); }
 .rc-root .rc-btn.rc-smart-round-head {
-    display: flex; align-items: center; gap: 10px; width: 100%; min-height: 34px; padding: 4px 2px;
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: 10px; row-gap: 1px;
+    width: 100%; min-height: 34px; padding: 4px 2px;
     border: 0; border-radius: 0; background: none; color: var(--rc-fg); text-align: left; font-size: 0.92em; cursor: pointer;
 }
-.rc-smart-round-floor { flex: 0 0 auto; min-width: 4.5em; color: var(--rc-muted); white-space: nowrap; }
-.rc-smart-round-s { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.rc-smart-round-floor { grid-column: 1; grid-row: 1; min-width: 4.5em; color: var(--rc-muted); white-space: nowrap; }
+.rc-smart-round-s { grid-column: 2; grid-row: 1; min-width: 0; overflow-wrap: anywhere; }
 .rc-smart-round-s.rc-muted { color: var(--rc-muted); }
-.rc-smart-round-go { flex: 0 0 auto; color: var(--rc-muted); }
+/* 版次与本机时间单独占第二行，长状态或窄屏下各自折行，不挤到箭头 */
+.rc-smart-round-meta { grid-column: 2; grid-row: 2; min-width: 0; color: var(--rc-muted); font-size: 0.88em; overflow-wrap: anywhere; }
+.rc-smart-round-go { grid-column: 3; grid-row: 1; color: var(--rc-muted); white-space: nowrap; }
+/* 按钮全局 nowrap 会被状态与版次时间继承，这里单独放开，楼号与箭头仍不折 */
+.rc-root .rc-btn.rc-smart-round-head .rc-smart-round-s,
+.rc-root .rc-btn.rc-smart-round-head .rc-smart-round-meta { white-space: normal; }
 .rc-smart-round.rc-cur > .rc-smart-round-head .rc-smart-round-floor { color: var(--rc-fg); font-weight: 600; }
 .rc-smart-round-body { display: flex; flex-direction: column; gap: 4px; padding: 2px 2px 8px; }
 .rc-diag-copy-row { gap: 8px; flex-wrap: wrap; }
@@ -328,6 +334,8 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 .rc-smart-result-k { color: var(--rc-fg); }
 .rc-smart-result-s { color: var(--rc-muted); min-width: 0; overflow-wrap: anywhere; }
 .rc-smart-result-v { min-width: 0; overflow-wrap: anywhere; }
+.rc-smart-meta-row > .rc-smart-result-v { grid-column: 2 / -1; }
+.rc-smart-meta-row > .rc-smart-result-v.rc-muted { color: var(--rc-muted); }
 @media (max-width: 380px) { .rc-smart-result-row { grid-template-columns: minmax(64px, auto) 1fr; } .rc-smart-result-v { grid-column: 1 / -1; padding-left: 4px; } }
 /* 各项“告诉角色X”：开关在上，开着时下面选怎么说；日期、天候、纪念日同一写法 */
 .rc-tell-block { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid var(--rc-line); }

@@ -1,11 +1,11 @@
 // 潮汐月信 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.44';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.45-beta.1';
 // 命名空间读取可选导出（如 DEFAULT_LACTATION_DESCRIPTION）：周期模块未提供时不影响加载
-import * as cycleModule from './cycle.js?v=0.1.44';
+import * as cycleModule from './cycle.js?v=0.1.45-beta.1';
 // 命名空间导入：主线的 sceneWeatherPeople 只用于显示分组；缺失时按各人原地区分组。
 // hasSeparateOutdoorScenes(people) 判断这一批人是否确认异地；缺失时只按真实地区保守判断
-import * as weatherContext from './weather-context.js?v=0.1.44';
-import { CUSTOM_PREFIX, smartLimits, smartRetryCount } from './smart.js?v=0.1.44';
+import * as weatherContext from './weather-context.js?v=0.1.45-beta.1';
+import { CUSTOM_PREFIX, smartLimits, smartRetryCount } from './smart.js?v=0.1.45-beta.1';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -191,6 +191,10 @@ const MODULES = [
 ];
 // 更新日志：随插件内置，离线可看；新版本在最前，每版几句用户能懂的话
 export const CHANGELOG = [
+    ['0.1.45-beta.1', [
+        '最近识别在楼号下显示所选回复是第几版（有多版时）和本机生成时间；点开可再查识别时间和当时的插件版本，旧记录缺的信息写“未记录”。',
+        '修复重新生成时保留旧回复，导致当前回复被误判为切换候选而未写入的兼容性问题。',
+    ]],
     ['0.1.44', [
         '亲密照常记录；只有明确存在受孕机会才按概率判孕。新判中的孕期直接生效并提醒你，可点“知道了”或撤销误判，无需额外确认；旧记录和已有判定不重新判定。',
         '新判中孕期可设置角色最早察觉的剧情日，也可等剧情揭晓；玩家查看提醒不会提前告诉角色。',
@@ -4578,6 +4582,47 @@ export function mountUI(api) {
         }
         return parts.join(' · ');
     }
+    // 最近识别的版次与现实时间：只用宿主给出的字段，缺什么就不写什么；时间按本机时区，不是剧情日。
+    // 等待中的记录可能带着上一轮的字段，因此不展示。
+    function smartRoundMeta(st) {
+        if (!st || st.kind === 'pending') return null;
+        const pos = n => Number.isSafeInteger(n) && n > 0;
+        const page = pos(st.replyPage) ? st.replyPage : null;
+        const count = page && pos(st.replyCount) && st.replyCount >= page ? st.replyCount : null;
+        const time = n => {
+            if (typeof n !== 'number' || !Number.isFinite(n) || n <= 0) return null;
+            const d = new Date(n);
+            return Number.isFinite(d.getTime()) ? d : null;
+        };
+        const raw = typeof st.pluginVersion === 'string' ? st.pluginVersion.trim() : '';
+        const version = raw && raw.length <= 40 && !/[\u0000-\u001f\u007f]/.test(raw) ? (/^\d/.test(raw) ? `v${raw}` : raw) : '';
+        const meta = { page, count, replyAt: time(st.replyAt), at: time(st.at), version };
+        return meta.page || meta.replyAt || meta.at || meta.version ? meta : null;
+    }
+    function smartClock(d, withYear) {
+        const p = n => String(n).padStart(2, '0');
+        const year = withYear || d.getFullYear() !== new Date().getFullYear() ? `${d.getFullYear()}年` : '';
+        return `${year}${d.getMonth() + 1}月${d.getDate()}日 ${p(d.getHours())}:${p(d.getMinutes())}`;
+    }
+    function smartRoundMetaLine(meta) {
+        if (!meta) return '';
+        const parts = [];
+        if (meta.page && meta.count > 1) parts.push(`第 ${meta.page}/${meta.count} 版`);
+        else if (meta.page > 1 && !meta.count) parts.push(`第 ${meta.page} 版`);
+        if (meta.replyAt) parts.push(`生成 ${smartClock(meta.replyAt)}`);
+        else if (meta.at) parts.push(`识别 ${smartClock(meta.at)}`);
+        return parts.join(' · ');
+    }
+    function smartRoundMetaRows(meta, body) {
+        if (!meta) return;
+        const row = (key, k, v) => body.appendChild(el('div', { class: 'rc-smart-result-row rc-smart-meta-row', 'data-key': `meta-${key}` },
+            el('span', { class: 'rc-smart-result-k', text: k }),
+            el('span', { class: 'rc-smart-result-v' + (v ? '' : ' rc-muted'), text: v || '未记录' })));
+        if (meta.page) row('reply', '回复版次', meta.count ? (meta.count > 1 ? `第 ${meta.page} 版，共 ${meta.count} 版` : '只有 1 版') : `第 ${meta.page} 版`);
+        row('reply-at', '生成时间', meta.replyAt ? smartClock(meta.replyAt, true) : '');
+        if (meta.at) row('at', '识别时间', smartClock(meta.at, true));
+        row('version', '插件版本', meta.version);
+    }
     function smartRoundBrief(st) {
         if (!st) return '暂无结果';
         if (st.detailUnavailable === true) return '详情不可用';
@@ -4628,11 +4673,13 @@ export function mountUI(api) {
             if (!st) continue;
             const cursorKey = smartRoundCursorKey(st, p), on = cursorKey === openKey;
             const floor = Number.isInteger(st.floor) && st.floor >= 0 ? `第 ${st.floor} 楼` : '楼层未知';
+            const metaLine = smartRoundMetaLine(smartRoundMeta(st));
             const item = el('div', { class: 'rc-smart-round' + (on ? ' rc-cur' : ''), role: 'listitem', 'data-position': String(p) },
-                el('button', { type: 'button', class: 'rc-btn rc-smart-round-head', 'aria-expanded': String(on), 'aria-label': `${floor}：${smartRoundBrief(st)}`,
+                el('button', { type: 'button', class: 'rc-btn rc-smart-round-head', 'aria-expanded': String(on), 'aria-label': `${floor}：${smartRoundBrief(st)}${metaLine ? `，${metaLine}` : ''}`,
                     onclick: () => { ui.smartCursor = on ? null : cursorKey; refresh(); } },
                     el('span', { class: 'rc-smart-round-floor', text: floor }),
                     el('span', { class: 'rc-smart-round-s' + (st.kind === 'failed' ? ' rc-warn' : st.kind === 'ok' ? '' : ' rc-muted'), text: smartRoundBrief(st) }),
+                    metaLine ? el('span', { class: 'rc-smart-round-meta', text: metaLine }) : null,
                     el('span', { class: 'rc-smart-round-go', 'aria-hidden': 'true', text: on ? '▾' : '▸' })));
             if (on) { const detail = el('div', { class: 'rc-smart-round-body' }); smartRoundDetail(st, detail); item.appendChild(detail); }
             list.appendChild(item);
@@ -4647,6 +4694,7 @@ export function mountUI(api) {
         // 等待状态可能仍带着宿主上一轮的字段，不能把旧结果误当成当前回复的详情。
         if (st?.kind === 'pending') return;
         if ((st?.kind==='ok'||st?.kind==='failed') && Number.isSafeInteger(st.retryCount) && st.retryCount>0)body.appendChild(el('small',{class:'rc-hint',text:`请求次数 ${BigInt(st.retryCount)+1n}（首次 1 次，重试 ${st.retryCount} 次）`}));
+        smartRoundMetaRows(smartRoundMeta(st), body);
         if (st?.kind === 'ok' || st?.kind === 'failed') {
             const effective = st.detailVersion === 1 && Array.isArray(st.effectiveRows) ? st.effectiveRows : [];
             const shownEffective = new Set();

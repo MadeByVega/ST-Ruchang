@@ -4,23 +4,25 @@ import * as stScript from '/script.js';
 import * as stGroup from '/scripts/group-chats.js';
 import * as stExtensions from '/scripts/extensions.js';
 import * as stOpenAI from '/scripts/openai.js';
-import * as uiModule from './ui.js?v=0.1.44';
-import { getCycleInfo, projectAutomaticCycleDate, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind, intimacyEvent, pregnancyOpportunityEvent, intimacyOf, intimacyBelongs, smartIntimacyBelongs, cardBirthday } from './cycle.js?v=0.1.44';
-import { addDays, deriveTimeline, deriveTimelineWithMessageDates, openingTimeConstraint, fingerprint, messagesHashPrefixes, legacyFoldMatches, validDate } from './timeline.js?v=0.1.44';
-import { defaults, settings as storedSettings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.44';
-import * as smartModule from './smart.js?v=0.1.44';
-import { createCustomConnections } from './custom-connections.js?v=0.1.44';
-import { currentPregnancySnapshot, currentPregnancyIdentity, changePregnancyNotice, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, judgeIntimacy, tryManualPregnancy, pregnancyDetails, pregnancyOpportunityOwner, pregnancyLossPlan, lossDismissed, dismissLoss, lossAnnounced, announceLoss, messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './pregnancy.js?v=0.1.44';
-import { getDatePromptView } from './date-prompt.js?v=0.1.44';
-import { createUpdateReloadGuard } from './update-reload.js?v=0.1.44';
-import { expectedLines, checkAssembled } from './request-check.js?v=0.1.44';
-import { createUpdateChecker } from './update-check.js?v=0.1.44';
-import { listModels, getSavedProfile } from './models.js?v=0.1.44';
-import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId, cardResidenceRegion, fixedSceneFields } from './weather-context.js?v=0.1.44';
-import { readMemoryScene } from './memory-source.js?v=0.1.44';
-import { cycleSchemeSnapshot, applyCycleSchemeSnapshot, schemeModeOf, firstStartDayOf, firstStartDate } from './cycle-schemes.js?v=0.1.44';
+import * as uiModule from './ui.js?v=0.1.45-beta.1';
+import { getCycleInfo, projectAutomaticCycleDate, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind, intimacyEvent, pregnancyOpportunityEvent, intimacyOf, intimacyBelongs, smartIntimacyBelongs, cardBirthday } from './cycle.js?v=0.1.45-beta.1';
+import { addDays, deriveTimeline, deriveTimelineWithMessageDates, openingTimeConstraint, fingerprint, messagesHashPrefixes, legacyFoldMatches, validDate } from './timeline.js?v=0.1.45-beta.1';
+import { defaults, settings as storedSettings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.45-beta.1';
+import * as smartModule from './smart.js?v=0.1.45-beta.1';
+import { createCustomConnections } from './custom-connections.js?v=0.1.45-beta.1';
+import { currentPregnancySnapshot, currentPregnancyIdentity, changePregnancyNotice, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, judgeIntimacy, tryManualPregnancy, pregnancyDetails, pregnancyOpportunityOwner, pregnancyLossPlan, lossDismissed, dismissLoss, lossAnnounced, announceLoss, messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './pregnancy.js?v=0.1.45-beta.1';
+import { getDatePromptView } from './date-prompt.js?v=0.1.45-beta.1';
+import { createUpdateReloadGuard } from './update-reload.js?v=0.1.45-beta.1';
+import { expectedLines, checkAssembled } from './request-check.js?v=0.1.45-beta.1';
+import { createUpdateChecker } from './update-check.js?v=0.1.45-beta.1';
+import { listModels, getSavedProfile } from './models.js?v=0.1.45-beta.1';
+import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId, cardResidenceRegion, fixedSceneFields } from './weather-context.js?v=0.1.45-beta.1';
+import { readMemoryScene } from './memory-source.js?v=0.1.45-beta.1';
+import { cycleSchemeSnapshot, applyCycleSchemeSnapshot, schemeModeOf, firstStartDayOf, firstStartDate } from './cycle-schemes.js?v=0.1.45-beta.1';
 
 const {recognize,testSmartConnection,buildSmartStatusRows,smartFailureKind,CUSTOM_PREFIX}=smartModule;
+// The version belongs to the running code, not to the currently selected reply.
+const PLUGIN_VERSION='0.1.45-beta.1';
 const context = () => SillyTavern.getContext();
 const customConnections=createCustomConnections(context,()=>stUser.accountsEnabled && !stUser.currentUser ? null : (stUser.getCurrentUserHandle?.() || stUser.currentUser?.handle || 'default-user'));
 const hashMessages = c => prefixOf(c.chat);
@@ -712,7 +714,8 @@ function smartHistory(c,check=smartPrefixCheck(c)){
                     ...(Array.isArray(row.effectiveRows)?{effectiveRows:row.effectiveRows.filter(item=>item.key!=='date')}:{})};
             }
         }
-        rows.push(row);
+        const {replyPage:ignoredPage,replyCount:ignoredCount,replyAt:ignoredReplyAt,...clean}=row;
+        rows.push({...clean,...replyMetadata(m)});
     }
     return rows.map((row,position)=>({...row,position}));
 }
@@ -726,7 +729,7 @@ let smartTesting=0;
 function smartErrorKind(error) {return smartFailureKind(error);}
 function setSmartStatus(c,floor,status) {
     const data=chatData(c),log=smartLog(data);
-    log.push({...status,owner:smartOwner(c),at:Date.now(),floor});
+    log.push({...status,owner:smartOwner(c),at:Date.now(),floor,pluginVersion:PLUGIN_VERSION});
     data.smartRecent=log.slice(-SMART_RECENT_LIMIT);
     c.saveMetadataDebounced();
 }
@@ -742,6 +745,23 @@ function notifySmartFailure(reason='other') {
     }
 }
 const replyPage=m=>m?.swipe_id??m?.swipeId??(m?.swipes?.length>1?null:0);
+function finishedAt(value) {
+    if(value instanceof Date) {const n=value.getTime();return Number.isFinite(n)&&n>0?n:null;}
+    if(typeof value==='number')return Number.isFinite(value)&&value>=100000000000&&value<=8640000000000000?value:null;
+    if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/.test(value))return null;
+    const n=Date.parse(value);return Number.isFinite(n)&&n>0?n:null;
+}
+function replyMetadata(m) {
+    if(!m||typeof m.mes!=='string')return {};
+    const page=replyPage(m),pages=m.swipes;
+    if(!Number.isSafeInteger(page)||page<0)return {};
+    const count=Array.isArray(pages)&&pages.length ? pages.length : 1;
+    if(page>=count || Array.isArray(pages)&&pages.length && (typeof pages[page]!=='string'||pages[page]!==m.mes))return {};
+    const info=Array.isArray(m.swipe_info)?m.swipe_info[page]:null;
+    // A message-level completion time is not attributable to an older swipe.
+    const value=info?.gen_finished ?? (count===1?m.gen_finished:null),at=finishedAt(value);
+    return {replyPage:page+1,replyCount:count,...(at?{replyAt:at}:{})};
+}
 // 反复查看同页时复用标识，仍逐一核对页码、楼号、发言者、正文和时间。
 const replyTokens=new WeakMap();
 function replyToken(message,index) {
@@ -784,11 +804,12 @@ function autoReplyQuiet(type,options,dryRun) {
     return dryRun===true||options?.dryRun===true||AUTO_REPLY_BLOCKED.has(type)||options?.quiet_prompt===true||options?.quiet===true||options?.isDryRun===true;
 }
 function beginAutoGeneration(c,type,options,dryRun) {
+    if(autoRound?.settling?.timer)clearTimeout(autoRound.settling.timer);
     const chat=Array.isArray(c?.chat)?c.chat:[];
     const lastIndex=chat.length-1,last=chat[lastIndex]&&typeof chat[lastIndex]==='object'?chat[lastIndex]:null;
     autoRound={id:++autoRoundSeq,chat:chatKey(c),persona:user_avatar,type,
         baselineLength:chat.length,
-        baselineLast:last?{index:lastIndex,token:replyToken(last,lastIndex),...(type==='swipe'?{
+        baselineLast:last?{index:lastIndex,token:replyToken(last,lastIndex),...(type==='regenerate'?{oldPages:Array.isArray(last.swipes)?last.swipes.slice():[last.mes]}:{}),...(type==='swipe'?{
             body:replyBody(last),page:replyPage(last),next:Math.max(1,last.swipes?.length||0),
         }:{})}:null,
         valid:AUTO_SMART_TYPES.has(type)&&!autoReplyQuiet(type,options,dryRun)&&smartSyncDepth===0,
@@ -852,7 +873,7 @@ function enqueueAutoJob(c,candidate) {
     const roundStart=Math.max(0,messages.findLastIndex(m=>m?.is_user&&!m.is_system&&typeof m.mes==='string'));
     const m=messages.at(-1),settingsSig=smartSettingsSignature(settings(c)),dateControlSig=smartDateControlSignature(c);
     let playerTarget=null;
-    if(['normal','group_chat'].includes(candidate.type)&&waitingPlayerIndex(c)===roundStart){
+    if(['normal','group_chat','regenerate'].includes(candidate.type)&&waitingPlayerIndex(c)===roundStart){
         playerTarget=pendingPlayer={...waitingPlayer,session:autoSession,controlEpoch:smartControlEpoch,settingsSig,dateControlSig,resolved:false};
         waitingPlayer=null;
     } else if(['regenerate','swipe','continue','select','edit'].includes(candidate.type)&&pendingPlayerIndex(c)===roundStart)playerTarget=pendingPlayer;
@@ -894,16 +915,81 @@ function autoJobReason(job,c=context()) {
     return null;
 }
 const autoJobReady=(job,c)=>!autoJobReason(job,c);
+const samePages=(a,b)=>a===null ? !Array.isArray(b) : Array.isArray(b)&&a.length===b.length&&a.every((x,i)=>x===b[i]);
+const emptyPages=pages=>pages==null||(Array.isArray(pages)&&pages.length===0);
+function regeneratePagesMatch(pending,m,round) {
+    if(!m||m.mes!==pending.body||(m.send_date??null)!==pending.sentAt)return false;
+    const pages=m.swipes,page=replyPage(m),old=round?.baselineLast?.oldPages;
+    const unchanged=(samePages(pending.pages,pages)||(emptyPages(pending.pages)&&emptyPages(pages)))&&page===pending.page;
+    const prepended=Array.isArray(old)&&Array.isArray(pages)&&pages.length===old.length+1
+        &&page===old.length&&pages[page]===pending.body&&old.every((value,i)=>pages[i]===value);
+    const initialized=emptyPages(pending.pages)&&Array.isArray(pages)&&pages.length===1
+        &&pages[0]===pending.body&&page===0&&pending.page===0;
+    const singleSlot=Array.isArray(old)&&old.length===1&&Array.isArray(pending.pages)&&pending.pages.length===1
+        &&pending.page===0&&Array.isArray(pages)&&pages.length===1&&page===0
+        &&(pages[0]===old[0]||pages[0]===pending.body);
+    if(!unchanged&&!prepended&&!initialized&&!singleSlot)return false;
+    return singleSlot||!(Array.isArray(pages)&&pages.length&&(typeof pages[page]!=='string'||pages[page]!==pending.body));
+}
+function releaseRegenerate(round,pending) {
+    if(round?.settling===pending)round.settling=null;
+    if(pending)pending.timer=null;
+}
+function scheduleRegenerate(c,round,rendered=false) {
+    const pending=round.settling;if(!pending)return;
+    if(pending.timer) {
+        if(!rendered)return;
+        clearTimeout(pending.timer);
+    }
+    pending.timer=setTimeout(()=>{
+        pending.timer=null;
+        const now=context(),m=now?.chat?.[pending.index];
+        if(autoRound!==round||round.stopped||round.invoked||autoSession!==pending.session||smartControlEpoch!==pending.epoch
+            ||!now?.chatId||autoContextKey(now)!==pending.context||now.chatMetadata!==pending.metadata
+            ||now.chat.length!==pending.length||!m||m.mes!==pending.body||(m.send_date??null)!==pending.sentAt
+            ||!isAutoCharacterReply(now,pending.index)||!autoSettingsEnabled(now)){
+            if(autoRound===round&&!round.invoked)round.stopped=true;
+            releaseRegenerate(round,pending);return;
+        }
+        if(!regeneratePagesMatch(pending,m,round)){
+            if(autoRound===round)round.stopped=true;
+            releaseRegenerate(round,pending);return;
+        }
+        const original={...m,swipe_id:pending.page,swipeId:pending.page};
+        if(smartRoundKey([...now.chat.slice(0,pending.index),original],pending.index+1)!==pending.roundKey){
+            if(autoRound===round)round.stopped=true;
+            releaseRegenerate(round,pending);return;
+        }
+        pending.ready=true;
+        maybeAutoTrigger(now,pending.index,'received','regenerate');
+        if(round.invoked)releaseRegenerate(round,pending);
+    },0);
+}
 function maybeAutoTrigger(c,index,source,incomingType,previousCount=null) {
     if(smartSyncDepth>0)return;
     const key=chatKey(c),round=autoRound&&autoRound.chat===key&&autoRound.persona===user_avatar?autoRound:null;
     if(!round&&source!=='received')return;
     if(round?.invoked)return round.accepted?.index===Number(index)&&round.accepted.token===replyToken(c.chat[index],Number(index));
-    if(round?.closed&&source!=='received')return;
+    if(round?.closed&&source!=='received'&&!round.settling)return;
     const target=source==='received'?(index===undefined||index===null?NaN:Number(index)):(index===undefined||index===null?(Array.isArray(c.chat)?c.chat.length-1:NaN):Number(index));
+    if(round?.type==='regenerate' && round.settling && !round.settling.ready) {
+        if(source==='rendered' && target===round.settling.index)scheduleRegenerate(c,round,true);
+        else if(source==='ended')scheduleRegenerate(c,round,false);
+        return true;
+    }
     const candidate=autoCandidate(c,round,target,source,incomingType,previousCount);
     if(!candidate)return;
     if(!autoSettingsEnabled(c)){if(round)round.invoked=true;return;}
+    if(round?.type==='regenerate' && !round.settling && ['received','rendered','ended'].includes(source)) {
+        const m=c.chat[candidate.index];
+        round.waitBody=replyBody(m);
+        round.settling={index:candidate.index,body:m.mes,sentAt:m.send_date??null,page:replyPage(m),
+            pages:Array.isArray(m.swipes)?m.swipes.slice():null,roundKey:smartRoundKey(c.chat,candidate.index+1),length:c.chat.length,
+            context:autoContextKey(c),metadata:c.chatMetadata,session:autoSession,epoch:smartControlEpoch};
+        if(source==='rendered')scheduleRegenerate(c,round,true);
+        else if(source==='ended'||round.ended)scheduleRegenerate(c,round,false);
+        return true;
+    }
     if(round){round.invoked=true;round.accepted=candidate;}
     enqueueAutoJob(c,candidate);
     return true;
@@ -913,6 +999,10 @@ function maybeAutoTrigger(c,index,source,incomingType,previousCount=null) {
 let selectedTail=null, selectionTimer=null;
 function onSelectedReplyChange(index,type){
     const c=context(),last=c.chat.length-1,n=index==null?last:Number(index),m=c.chat[n];
+    const pending=autoRound?.type==='regenerate'&&!autoRound.invoked?autoRound.settling:null;
+    const pendingMatch=!!pending&&pending.index===n&&regeneratePagesMatch(pending,m,autoRound);
+    const changedPending=!!pending&&pending.index===n&&!pendingMatch;
+    if(changedPending){if(pending.timer)clearTimeout(pending.timer);autoRound.stopped=true;releaseRegenerate(autoRound,pending);}
     const previous=selectedTail;
     messageRevision++;
     const snapshot=refresh();
@@ -922,7 +1012,8 @@ function onSelectedReplyChange(index,type){
         ||!isAutoCharacterReply(c,n)||m.extra?.bbs_omit||!previous||previous.session!==autoSession
         ||previous.index!==n||previous.key!==autoContextKey(c))return;
     const page=replyPage(m),body=replyBody(m);
-    if(previous.page===page&&replyBody(previous)===body)return;
+    if(pendingMatch)return;
+    if(previous.page===page&&replyBody(previous)===body&&!changedPending)return;
     clearTimeout(selectionTimer);
     if(!Number.isSafeInteger(page)||page<0||!smartModule.cleanForSmart(m.mes))return;
     // 新生成前可能先发出新页号（此时尚没有这一页）。它由生成事件处理。
@@ -960,10 +1051,15 @@ function onAutoGenerationEnded(c) {
     },0);
 }
 function onAutoGenerationStopped(c) {
-    if(autoRound&&autoRound.chat===chatKey(c)&&autoRound.persona===user_avatar){autoRound.stopped=true;autoRound.invoked=true;}
+    if(autoRound?.settling?.timer)clearTimeout(autoRound.settling.timer);
+    if(autoRound&&autoRound.chat===chatKey(c)&&autoRound.persona===user_avatar){
+        releaseRegenerate(autoRound,autoRound.settling);
+        autoRound.stopped=true;autoRound.invoked=true;
+    }else if(autoRound?.settling)autoRound.settling.timer=null;
     if(waitingPlayer)finishUnansweredPlayer(c);
 }
 function resetAutoSmart() {
+    if(autoRound?.settling?.timer)clearTimeout(autoRound.settling.timer);
     clearTimeout(selectionTimer);selectionTimer=null;selectedTail=null;
     autoSession++;autoRound=null;autoQueue=[];waitingPlayer=null;cancelPendingPlayer();
 }
@@ -2143,6 +2239,13 @@ function onMessageDeleted(index){
     const shifted=now.chat.length<oldCount,start=known?n:shifted?now.chat.length:null;
     if(start!=null&&now.chatId)for(const job of [activeAutoJob,...autoQueue,...manualSmartRequests]){
         if(job&&job.contextKey===autoContextKey(now)&&(!job.metadata||job.metadata===now.chatMetadata)&&(shifted?job.index>=start:job.index===start))job.retired=true;
+    }
+    const pending=autoRound?.type==='regenerate'&&!autoRound.invoked?autoRound.settling:null;
+    if(pending&&start!=null&&now.chatId&&autoRound.chat===chatKey(now)&&autoRound.persona===user_avatar
+        &&autoContextKey(now)===pending.context&&pending.metadata===now.chatMetadata
+        &&(shifted?pending.index>=start:pending.index===start)){
+        if(pending.timer)clearTimeout(pending.timer);
+        autoRound.stopped=true;releaseRegenerate(autoRound,pending);
     }
     observedCount=now.chat.length;
     if(now.chatId){const d=chatData(now);if(d.dateMode==='manual'&&Number.isInteger(d.manualSince)&&d.manualSince>now.chat.length){d.manualSince=now.chat.length;now.saveMetadataDebounced();}}

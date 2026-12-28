@@ -1,6 +1,6 @@
 // Read explicit current-story pregnancy facts only; no model requests or writes.
-import { messagesHashPrefixes, validDate } from './timeline.js?v=0.1.44';
-import { messageToken } from './intimacy.js?v=0.1.44';
+import { messagesHashPrefixes, validDate } from './timeline.js?v=0.1.45-beta.1';
+import { messageToken } from './intimacy.js?v=0.1.45-beta.1';
 const NUM={零:0,〇:0,一:1,二:2,两:2,三:3,四:4,五:5,六:6,七:7,八:8,九:9,十:10};
 function number(s) {
     if(/^\d+(?:\.5)?$/.test(s))return Number(s);
