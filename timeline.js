@@ -764,7 +764,7 @@ export function deriveTimeline(messages, calibration = null, anchorSource = 'man
         year=parseStoryYear(m.mes,year);
         // Dates supplied by local completion are not original evidence: never
         // turn them into anniversaries or birthday proof.
-        if(state.estimated)continue;
+        if(options?.noEvents===true||state.estimated)continue;
         if (!state.date || state.date!==dateBeforeMemory) continue;
         const eventText=sceneText(m.mes);
         for (const [type,title,pattern] of eventPatterns) if(pattern.test(eventText)&&eventMention(eventText,pattern)) events.push({id:`auto-${type}-${fingerprint(m.send_date || `index:${i}`)}`,title,date:state.date,type,source:'auto'});
@@ -858,29 +858,89 @@ function smartOnlyTimeline(messages,calibration,manualLock,messageDates,options)
     const locked=manualLock&&Number.isInteger(manualLock.index)&&manualLock.index>=0;
     const lockAt=locked?Math.min(manualLock.index,messages.length):null;
     const lockDate=locked&&validDate(manualLock.date)?manualLock.date:null;
-    let date=null,storyTime=null,source='none',lastStoryTimeAdvance=-1;
+    const first=!locked&&options?.firstDate&&validDate(options.firstDate.date)?options.firstDate:null;
+    const firstIndex=first?Math.max(0,Number.isInteger(first.index)?first.index:0):null;
     const messageDateEstimated=messageDates?Array(messages.length).fill(false):null;
     const messageDateEra=messageDates?Array(messages.length).fill(null):null;
+    let date=null,storyTime=null,source='none',lastStoryTimeAdvance=-1,estimated=false,yearKnown=true,precision='unknown',label=null,eraName=null,eraYear=null,eraSeason=null;
+    const clearFill=()=>{estimated=false;yearKnown=true;precision='exact';label=null;eraName=null;eraYear=null;eraSeason=null;};
     for(let i=0;i<messages.length;i++){
         const m=messages[i],item=byFloor.get(i);
         const afterLock=locked&&i>=lockAt;
-        if(!m||m.is_system||m.extra?.bbs_omit||typeof m.mes!=='string'){if(messageDates){messageDates[i]=date;messageDateEstimated[i]=false;messageDateEra[i]=null;}continue;}
-        if(afterLock){if(lockDate&&date!==lockDate){date=lockDate;storyTime=null;}source='manual';}
+        if(!m||m.is_system||m.extra?.bbs_omit||typeof m.mes!=='string'){if(messageDates){messageDates[i]=date;messageDateEstimated[i]=date?estimated:false;messageDateEra[i]=date?eraName:null;}continue;}
+        if(afterLock){if(lockDate&&date!==lockDate){date=lockDate;storyTime=null;clearFill();}source='manual';}
         else if(item&&validDate(item.date)){
-            if(item.date!==date){date=item.date;storyTime=null;lastStoryTimeAdvance=i;}
+            if(item.date!==date){date=item.date;storyTime=null;lastStoryTimeAdvance=i;clearFill();}
             source='smart';
+        } else if(first&&i===firstIndex&&date===null){
+            // First-screen calibration only fills the initial gap; verified smart dates on
+            // this or later floors naturally take over above or in following iterations.
+            date=first.date;storyTime=first.time||null;source='auto';estimated=first.estimated===true;yearKnown=first.yearKnown!==false;
+            precision=first.precision||'exact';label=first.label??null;eraName=first.eraName??null;eraYear=first.eraYear??null;eraSeason=first.eraSeason??null;
+            lastStoryTimeAdvance=i;
         }
         if(item&&typeof item.time==='string'&&item.time.trim())storyTime=item.time.trim();
-        if(messageDates){messageDates[i]=date;messageDateEstimated[i]=false;messageDateEra[i]=null;}
+        if(messageDates){messageDates[i]=date;messageDateEstimated[i]=date?estimated:false;messageDateEra[i]=date?eraName:null;}
     }
-    if(locked&&lockAt===messages.length&&lockDate){date=lockDate;source='manual';}
-    const storyYear=date&&!date.startsWith('000')?date.slice(0,4):null;
-    const output={storyDate:date,storyDatePrecision:date?'exact':'unknown',storyYear,storyEraYear:null,storyEraName:null,storyEraSeason:null,
-        lastStoryTimeAdvance,storyTime,storyDateLabel:null,dateSource:date?source:'none',dateEstimated:false,dateYearKnown:true,events:[],
+    if(locked&&lockAt===messages.length&&lockDate){date=lockDate;source='manual';clearFill();}
+    else if(first&&date===null&&firstIndex>=messages.length){
+        date=first.date;storyTime=first.time||null;source='auto';estimated=first.estimated===true;yearKnown=first.yearKnown!==false;
+        precision=first.precision||'exact';label=first.label??null;eraName=first.eraName??null;eraYear=first.eraYear??null;eraSeason=first.eraSeason??null;
+    }
+    const storyYear=date&&!date.startsWith('000')?(estimated&&!yearKnown?null:date.slice(0,4)):null;
+    const storyDatePrecision=date?(source==='smart'||source==='manual'?'exact':(precision||'unknown')):'unknown';
+    const output={storyDate:date,storyDatePrecision,storyYear,storyEraYear:eraYear??null,storyEraName:eraName??null,storyEraSeason:eraSeason??null,
+        lastStoryTimeAdvance,storyTime,storyDateLabel:date?label:null,dateSource:date?source:'none',dateEstimated:date?estimated:false,
+        dateYearKnown:date?(!estimated||yearKnown||!!eraName):true,events:[],
         ...(messageDates?{messageDateEstimated,messageDateEra}:{})};
     Object.defineProperty(output,'dateCalibration',{value:null,enumerable:false});
     Object.defineProperty(output,'cycleDateCalibration',{value:null,enumerable:false});
     return output;
+}
+function firstDateAnchorFrom(result,extra){
+    if(!result||!validDate(result.storyDate)||result.dateSource==='none')return null;
+    return {date:result.storyDate,time:result.storyTime||null,estimated:result.dateEstimated===true,yearKnown:result.dateYearKnown!==false,
+        precision:result.storyDatePrecision||(result.dateEstimated?'unknown':'exact'),label:result.storyDateLabel??null,
+        eraName:result.storyEraName??null,eraYear:result.storyEraYear??null,eraSeason:result.storyEraSeason??null,...extra};
+}
+/** Selected opening greeting only; returns a date anchor or null when no credible date clue exists. */
+export function openingFirstDate(message,seed=''){
+    if(!message||message.is_user||message.is_system||message.deleted||message.extra?.bbs_omit||typeof message.mes!=='string'||!message.mes.trim())return null;
+    const constraint=openingTimeConstraint(message);
+    if(!constraint||constraint.kind==='relative')return null;
+    const result=deriveTimeline([message],null,'auto',null,false,null,{},null, {autoFill:true,seed:typeof seed==='string'?seed:'',noEvents:true});
+    return firstDateAnchorFrom(result,{index:0,source:'opening'});
+}
+/** Latest valid date/time anchor from already-authorized memory scene; location and weather lines are ignored. */
+export function memoryFirstDate(scene){
+    if(!scene||typeof scene!=='object')return null;
+    const line=(text,prefix)=>{if(typeof text!=='string')return '';for(const raw of text.split(/\r?\n/)){if(new RegExp(`^\\s*${prefix}\\s*[:：]`).test(raw))return raw.trim();}return '';};
+    const parse=(dateLine,timeLine)=>{
+        if(!dateLine)return null;
+        const result=deriveTimeline([{mes:[dateLine,timeLine].filter(Boolean).join('\n'),is_user:false}],null,'auto',null,false,null,{},null, {noEvents:true});
+        return firstDateAnchorFrom(result,{source:'memory'});
+    };
+    const timeLine=line(scene.text,'时间');
+    let anchor=parse(line(scene.text,'日期'),timeLine);
+    if(!anchor&&scene.dateHistory)anchor=parse(line(scene.dateHistory.text,'日期'),timeLine);
+    if(!anchor)return null;
+    const index=Number.isInteger(scene.index)?scene.index:Number.isInteger(scene.dateHistory?.index)?scene.dateHistory.index:0;
+    return index>=0?{...anchor,index}:null;
+}
+/** Bounded recent character-message explicit date anchor for old saves; never scans full history or infers relative progress. */
+export function recentFirstDate(messages,options={}){
+    if(!Array.isArray(messages)||!messages.length)return null;
+    const start=Math.max(0,messages.length-12),excluded=options.excluded;
+    for(let i=messages.length-1;i>=start;i--){
+        const m=messages[i];
+        if(!m||m.is_user||m.is_system||m.deleted||m.extra?.bbs_omit||excluded?.has?.(i))continue;
+        const result=deriveTimeline([m],null,'auto',null,false,null,{},null, {noEvents:true});
+        if(!validDate(result.storyDate))continue;
+        return {date:result.storyDate,time:result.storyTime||null,index:i,source:'history',estimated:result.dateEstimated===true,
+            yearKnown:result.dateYearKnown!==false,precision:result.storyDatePrecision||'exact',label:result.storyDateLabel??null,
+            eraName:result.storyEraName??null,eraYear:result.storyEraYear??null,eraSeason:result.storyEraSeason??null};
+    }
+    return null;
 }
 /** Compact local evidence from the already-authorized round; never returns source prose. */
 export function smartDateEvidence(messages) {

@@ -4,25 +4,28 @@ import * as stScript from '/script.js';
 import * as stGroup from '/scripts/group-chats.js';
 import * as stExtensions from '/scripts/extensions.js';
 import * as stOpenAI from '/scripts/openai.js';
-import * as uiModule from './ui.js?v=0.1.45-beta.3';
-import { getCycleInfo, projectAutomaticCycleDate, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind, intimacyEvent, pregnancyOpportunityEvent, intimacyOf, intimacyBelongs, smartIntimacyBelongs, cardBirthday } from './cycle.js?v=0.1.45-beta.3';
-import { addDays, deriveTimeline, deriveTimelineWithMessageDates, openingTimeConstraint, fingerprint, messagesHashPrefixes, legacyFoldMatches, validDate } from './timeline.js?v=0.1.45-beta.3';
-import { defaults, settings as storedSettings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.45-beta.3';
-import * as smartModule from './smart.js?v=0.1.45-beta.3';
-import { createCustomConnections } from './custom-connections.js?v=0.1.45-beta.3';
-import { currentPregnancySnapshot, currentPregnancyIdentity, changePregnancyNotice, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, judgeIntimacy, tryManualPregnancy, pregnancyDetails, pregnancyOpportunityOwner, pregnancyLossPlan, lossDismissed, dismissLoss, lossAnnounced, announceLoss, messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './pregnancy.js?v=0.1.45-beta.3';
-import { getDatePromptView } from './date-prompt.js?v=0.1.45-beta.3';
-import { createUpdateReloadGuard } from './update-reload.js?v=0.1.45-beta.3';
-import { expectedLines, checkAssembled } from './request-check.js?v=0.1.45-beta.3';
-import { createUpdateChecker } from './update-check.js?v=0.1.45-beta.3';
-import { listModels, getSavedProfile } from './models.js?v=0.1.45-beta.3';
-import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId, cardResidenceRegion, fixedSceneFields } from './weather-context.js?v=0.1.45-beta.3';
-import { readMemoryScene } from './memory-source.js?v=0.1.45-beta.3';
-import { cycleSchemeSnapshot, applyCycleSchemeSnapshot, schemeModeOf, firstStartDayOf, firstStartDate } from './cycle-schemes.js?v=0.1.45-beta.3';
+import * as uiModule from './ui.js?v=0.1.45-beta.4';
+import { getCycleInfo, projectAutomaticCycleDate, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind, intimacyEvent, pregnancyOpportunityEvent, intimacyOf, intimacyBelongs, smartIntimacyBelongs, cardBirthday } from './cycle.js?v=0.1.45-beta.4';
+import { addDays, deriveTimeline, deriveTimelineWithMessageDates, openingTimeConstraint, openingFirstDate, memoryFirstDate, recentFirstDate, fingerprint, messagesHashPrefixes, legacyFoldMatches, validDate } from './timeline.js?v=0.1.45-beta.4';
+import { defaults, settings as storedSettings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.45-beta.4';
+import * as smartModule from './smart.js?v=0.1.45-beta.4';
+import { createCustomConnections } from './custom-connections.js?v=0.1.45-beta.4';
+import { currentPregnancySnapshot, currentPregnancyIdentity, changePregnancyNotice, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, judgeIntimacy, tryManualPregnancy, pregnancyDetails, pregnancyOpportunityOwner, pregnancyLossPlan, lossDismissed, dismissLoss, lossAnnounced, announceLoss, messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './pregnancy.js?v=0.1.45-beta.4';
+import { getDatePromptView } from './date-prompt.js?v=0.1.45-beta.4';
+import { createUpdateReloadGuard } from './update-reload.js?v=0.1.45-beta.4';
+import { expectedLines, checkAssembled } from './request-check.js?v=0.1.45-beta.4';
+import { createUpdateChecker } from './update-check.js?v=0.1.45-beta.4';
+import { listModels, getSavedProfile } from './models.js?v=0.1.45-beta.4';
+import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId, cardResidenceRegion, fixedSceneFields } from './weather-context.js?v=0.1.45-beta.4';
+import { readMemoryScene } from './memory-source.js?v=0.1.45-beta.4';
+import { cycleSchemeSnapshot, applyCycleSchemeSnapshot, schemeModeOf, firstStartDayOf, firstStartDate } from './cycle-schemes.js?v=0.1.45-beta.4';
 
 const {recognize,testSmartConnection,buildSmartStatusRows,smartFailureKind,CUSTOM_PREFIX}=smartModule;
 // The version belongs to the running code, not to the currently selected reply.
-const PLUGIN_VERSION='0.1.45-beta.3';
+const PLUGIN_VERSION='0.1.45-beta.4';
+// One stable account-scoped id for the "smart recognition is now either/or" notice.
+// It intentionally contains no version, chat, card or persona identity.
+const RECOGNITION_UPDATE_SEEN='smart-exclusive-choice-v1';
 const context = () => SillyTavern.getContext();
 const customConnections=createCustomConnections(context,()=>stUser.accountsEnabled && !stUser.currentUser ? null : (stUser.getCurrentUserHandle?.() || stUser.currentUser?.handle || 'default-user'));
 const hashMessages = c => prefixOf(c.chat);
@@ -909,8 +912,8 @@ function autoCandidate(c,round,index,source,incomingType,previousCount) {
     if(Number.isInteger(previousCount)&&n<previousCount)return null;
     return {index:n,token,type:incomingType};
 }
-function smartDateContext(beforeIndex=null) {
-    const c=context(),data=chatData(c),manual=validDate(data.manualDate)?data.manualDate:null;
+function smartDateContext(beforeIndex=null,hash=null) {
+    const c=context(),opts=settings(c),data=chatData(c),manual=validDate(data.manualDate)?data.manualDate:null;
     if(data.dateMode==='manual')return {date:manual,reliable:!!manual,locked:true,memoryRevision};
     const {smart}=validSmartResults(c,data);
     let last=null;
@@ -918,7 +921,168 @@ function smartDateContext(beforeIndex=null) {
         if(beforeIndex!=null&&item.index>=beforeIndex)continue;
         if(validDate(item.storyDate))last=item;
     }
-    return {date:last?last.storyDate:null,reliable:!!last,locked:false,memoryRevision};
+    if(last)return {date:last.storyDate,reliable:true,locked:false,memoryRevision};
+    const anchor=autoSettingsEnabled(c)?firstDateAnchor(c,opts,data,{smart,hash,ignoreSmartFrom:beforeIndex??null}):null;
+    if(anchor&&validDate(anchor.date)&&(beforeIndex==null||anchor.index<beforeIndex-1))
+        return {date:anchor.date,reliable:anchor.estimated!==true,locked:false,firstDate:true,memoryRevision};
+    return {date:null,reliable:false,locked:false,memoryRevision};
+}
+// First-screen calibration in smart-exclusive mode is a runtime projection only:
+// it never writes chat text/metadata and never becomes a local recognition fallback.
+let smartMemoryKey='',smartMemoryScene=null,firstDateScope='',firstDateState=null;
+const unconfirmedReplies=new WeakSet(),sourceSigCache=new WeakMap();
+function anchorSourceSig(message) {
+    if(!message||typeof message!=='object'||typeof message.mes!=='string')return '';
+    const body=message.mes;
+    const meta=JSON.stringify([!!message.is_user,!!message.is_system,message.deleted===true,message.extra?.bbs_omit===true,
+        message.swipe_id??message.swipeId??null,Array.isArray(message.swipes)?message.swipes.length:0,
+        message.send_date??null,message.gen_finished??null,message.extra?.bbs_leaf?.swipe??null,message.extra?.bbs_leaf?.id??null]);
+    const cached=sourceSigCache.get(message);
+    if(cached&&cached.body===body&&cached.meta===meta)return cached.sig;
+    const sig=fingerprint(`${body}\u0000${meta}`);
+    sourceSigCache.set(message,{body,meta,sig});
+    return sig;
+}
+function floorUnconfirmed(c,floor,data) {
+    if(floor<=0)return false;
+    const m=c.chat?.[floor],key=chatKey(c);
+    if(m&&unconfirmedReplies.has(m))return true;
+    if(activeAutoJob&&activeAutoJob.chat===key&&activeAutoJob.index===floor)return true;
+    if(autoQueue.some(job=>job&&job.chat===key&&job.index===floor))return true;
+    const rows=smartLog(data);
+    for(let i=rows.length-1;i>=0;i--){
+        const row=rows[i];if(!row||row.floor!==floor)continue;
+        return row.kind==='failed'||row.kind==='pending'||row.kind==='stale';
+    }
+    return false;
+}
+function memoryPageSig(c) {
+    const chat=Array.isArray(c.chat)?c.chat:[],n=chat.length,parts=[],seen=new Set();
+    for(let i=0;i<Math.min(12,n);i++){seen.add(i);parts.push([i,anchorSourceSig(chat[i])]);}
+    for(let i=Math.max(0,n-12);i<n;i++)if(!seen.has(i))parts.push([i,anchorSourceSig(chat[i])]);
+    return fingerprint(JSON.stringify(parts));
+}
+function smartMemoryFor(c,opts,hash) {
+    if(!c.chatId||!opts.enabled||opts.readMemoryPlugins!==true){smartMemoryKey='';smartMemoryScene=null;return null;}
+    hash??=hashMessages(c);
+    const key=JSON.stringify([chatKey(c),user_avatar??null,hash,memoryPageSig(c),memoryRevision]);
+    if(key!==smartMemoryKey){
+        memoryReading=true;
+        try {smartMemoryScene=readMemoryScene(c);} catch {smartMemoryScene=null;} finally {memoryReading=false;}
+        smartMemoryKey=key;
+    }
+    return smartMemoryScene;
+}
+function legacyLocalDateResult(c,data,item) {
+    if(item?.localOnly===true)return true;
+    if(!item||!Number.isInteger(item.index)||!Array.isArray(data?.smartRecent))return false;
+    const floor=item.index-1,m=c.chat?.[floor],owner=smartOwner(c),targets=new Set([resultTarget(item,m,floor),roundTarget(m,floor)]);
+    return smartLog(data).some(row=>row&&row.kind==='ok'&&row.floor===floor
+        && (!row.owner||row.owner===owner)
+        && (!row.prefix||row.prefix===item.prefix)
+        && (!row.target||targets.has(row.target))
+        && typeof row.pluginVersion==='string'&&row.pluginVersion!==PLUGIN_VERSION
+        && Array.isArray(row.rows)&&row.rows.some(r=>r?.key==='date'&&r?.status==='local'));
+}
+function openingFreshChat(c) {
+    const chat=c.chat;
+    if(!Array.isArray(chat)||!chat.length)return false;
+    const m0=chat[0];
+    if(!m0||m0.is_user||m0.is_system||m0.deleted||m0.extra?.bbs_omit||typeof m0.mes!=='string'||!m0.mes.trim())return false;
+    for(let i=1;i<chat.length;i++){
+        const m=chat[i];
+        if(!m||m.is_system||m.deleted||m.extra?.bbs_omit)continue;
+        return false;
+    }
+    return true;
+}
+function firstDateAnchor(c,opts,data,{smart=null,hash=null,ignoreSmartFrom=null}={}) {
+    const active=opts.enabled!==false&&opts.smartEnabled===true&&opts.smartAutoEnabled===true;
+    if(!active||opts.readMemoryPlugins!==true){smartMemoryKey='';smartMemoryScene=null;}
+    const scope=JSON.stringify([chatKey(c),user_avatar??null,characterIdentity(c),c.name1||c.userName||'',active,opts.readMemoryPlugins===true]);
+    if(scope!==firstDateScope){firstDateScope=scope;firstDateState=null;}
+    if(!active||!c.chatId||!Array.isArray(c.chat)||!c.chat.length)return null;
+    if(data?.dateMode==='manual'){if(firstDateState){firstDateState.anchor=null;firstDateState.checkedKey=null;}return null;}
+    const smartList=smart??validSmartResults(c,data).smart;
+    if(smartList.some(x=>validDate(x.storyDate)&&(ignoreSmartFrom==null||x.index<ignoreSmartFrom))){if(firstDateState){firstDateState.anchor=null;firstDateState.checkedKey=null;}return null;}
+    const noDateSmart=new Set(),validIndexes=new Set();
+    for(const x of smartList){
+        if(!Number.isInteger(x?.index))continue;
+        validIndexes.add(x.index);
+        if(x.index>1&&Object.hasOwn(x,'storyDate')&&x.storyDate===null&&!legacyLocalDateResult(c,data,x))noDateSmart.add(x.index-1);
+    }
+    // A stored result that no longer belongs to this candidate/page still marks
+    // the floor as previously smart-handled: the new body is not an old-save date source.
+    // Old beta.2-and-earlier local-read snapshots are excluded from this marker.
+    for(const x of Array.isArray(data?.smart)?data.smart:[]){
+        if(Number.isInteger(x?.index)&&x.index>1&&!validIndexes.has(x.index)&&Object.hasOwn(x,'storyDate')&&x.storyDate===null&&!legacyLocalDateResult(c,data,x))
+            noDateSmart.add(x.index-1);
+    }
+    if(!firstDateState)firstDateState={openingSig:null,opening:null,anchor:null,checkedKey:null};
+    const m0=c.chat[0],openingSig=m0&&typeof m0.mes==='string'?anchorSourceSig(m0):'';
+    if(firstDateState.openingSig!==openingSig){
+        firstDateState.openingSig=openingSig;
+        firstDateState.opening=m0?openingFirstDate(m0,storyFillSeed(c)):null;
+        firstDateState.anchor=null;firstDateState.checkedKey=null;
+    }
+    const opening=firstDateState.opening,fresh=openingFreshChat(c),memoryAllowed=opts.readMemoryPlugins===true;
+    const withSourceSig=anchor=>anchor?{...anchor,sourceSig:anchorSourceSig(c.chat[anchor.index])}:null;
+    const validAnchor=()=>{
+        const a=firstDateState.anchor;
+        if(!a||!validDate(a.date))return false;
+        if(a.source==='opening')return !!opening&&opening.date===a.date&&opening.time===a.time&&opening.estimated===a.estimated&&opening.precision===a.precision&&opening.label===a.label&&opening.yearKnown===a.yearKnown;
+        if(a.source==='history'){
+            const m=c.chat[a.index];
+            return !!m&&!m.is_user&&!m.is_system&&!m.deleted&&!m.extra?.bbs_omit&&!unconfirmedReplies.has(m)&&!floorUnconfirmed(c,a.index,data)&&!noDateSmart.has(a.index)&&anchorSourceSig(m)===a.sourceSig;
+        }
+        if(a.source==='memory'){
+            if(!memoryAllowed||a.index<0||a.index>=c.chat.length)return false;
+            return !a.sourceSig||anchorSourceSig(c.chat[a.index])===a.sourceSig;
+        }
+        return false;
+    };
+    const memoryAnchor=()=>{
+        if(!memoryAllowed)return null;
+        const scene=smartMemoryFor(c,opts,hash),anchor=memoryFirstDate(scene);
+        if(!anchor)return null;
+        return withSourceSig({...anchor,index:Math.min(Math.max(0,anchor.index),c.chat.length-1),memorySource:scene?.source||null});
+    };
+    const historyAnchor=excluded=>{
+        const anchor=recentFirstDate(c.chat,{excluded});
+        if(!anchor)return null;
+        return withSourceSig({...anchor,index:Math.min(Math.max(0,anchor.index),c.chat.length-1)});
+    };
+    if(fresh){
+        if(validAnchor()&&firstDateState.anchor.source==='opening')return firstDateState.anchor;
+        if(opening){firstDateState.anchor={...opening};firstDateState.checkedKey=null;return firstDateState.anchor;}
+        if(validAnchor()&&firstDateState.anchor.source==='memory')return firstDateState.anchor;
+        firstDateState.anchor=memoryAnchor();firstDateState.checkedKey=null;
+        return firstDateState.anchor;
+    }
+    if(memoryAllowed){
+        if(firstDateState.anchor&&firstDateState.anchor.source==='memory'&&validAnchor())return firstDateState.anchor;
+        // Late memory only fills an empty first screen; it never replaces an existing anchor.
+        if(!firstDateState.anchor||firstDateState.anchor.source==='memory'){
+            const memory=memoryAnchor();
+            if(memory){firstDateState.anchor=memory;firstDateState.checkedKey=null;return memory;}
+        }
+    }
+    if(validAnchor()&&firstDateState.anchor.source==='opening')return firstDateState.anchor;
+    if(validAnchor()&&firstDateState.anchor.source==='history')return firstDateState.anchor;
+    // Exclusions and the negative cache stay inside the same bounded recent window.
+    const tailStart=Math.max(0,c.chat.length-12),excluded=new Set();
+    let tailKey='';
+    for(let i=tailStart;i<c.chat.length;i++){
+        const unconfirmed=i>0&&(floorUnconfirmed(c,i,data)||noDateSmart.has(i));
+        if(unconfirmed)excluded.add(i);
+        tailKey+=`${i}:${anchorSourceSig(c.chat[i])}:${unconfirmed?1:0}|`;
+    }
+    if(firstDateState.checkedKey===tailKey&&firstDateState.anchor===null)return null;
+    const history=historyAnchor(excluded);
+    if(history){firstDateState.anchor=history;firstDateState.checkedKey=null;return history;}
+    const fallback=opening&&opening.estimated===true?{...opening,...(c.chat.length>12?{time:null}:{})}:null;
+    firstDateState.anchor=fallback;firstDateState.checkedKey=fallback?null:tailKey;
+    return fallback;
 }
 function smartDateControlSignature(c) {
     const data=chatData(c);
@@ -939,9 +1103,10 @@ function enqueueAutoJob(c,candidate) {
         playerTarget=pendingPlayer={...waitingPlayer,session:autoSession,controlEpoch:smartControlEpoch,settingsSig,dateControlSig,resolved:false};
         waitingPlayer=null;
     } else if(['regenerate','swipe','continue','select','edit'].includes(candidate.type)&&pendingPlayerIndex(c)===roundStart)playerTarget=pendingPlayer;
+    const prefixHash=prefixOf(messages),dateContext=smartDateContext(messages.length,prefixHash);
     const job={playerTarget,playerIndex:playerTarget?.index??null,chat:chatKey(c),persona:user_avatar,contextKey:autoContextKey(c),index:candidate.index,length:messages.length,token:candidate.token,pageTarget:roundTarget(m,candidate.index),
         page:replyPage(m),body:replyBody(m),sentAt:m.send_date??null,askIntimacy:intimacyOn(settings(c)),
-        roundKey:smartRoundKey(messages,messages.length),prefixHash:prefixOf(messages),type:candidate.type,dateContext:smartDateContext(messages.length),openingTime:firstAutoOpeningTime(c,messages,candidate.type),dateControlSig,
+        roundKey:smartRoundKey(messages,messages.length),prefixHash,type:candidate.type,dateContext,openingTime:firstAutoOpeningTime(c,messages,candidate.type),dateControlSig,
         settingsSig,controlEpoch:smartControlEpoch,session:autoSession,created:++autoJobSeq};
     // 同一保存/切页可能有多个事件；已在队列或请求中的同一版本不能重复排队。
     if([activeAutoJob,...autoQueue].some(x=>x&&!x.reported&&x.session===job.session&&x.contextKey===job.contextKey
@@ -1066,6 +1231,8 @@ function onSelectedReplyChange(index,type){
     const changedPending=!!pending&&pending.index===n&&!pendingMatch;
     if(changedPending){if(pending.timer)clearTimeout(pending.timer);autoRound.stopped=true;releaseRegenerate(autoRound,pending);}
     const previous=selectedTail;
+    if(n>0&&n===last&&m&&!m.is_user&&(!previous||previous.session!==autoSession||previous.index!==n||previous.key!==autoContextKey(c)||previous.page!==replyPage(m)||replyBody(previous)!==replyBody(m)))
+        unconfirmedReplies.add(m);
     messageRevision++;
     const snapshot=refresh();
     const sequence=autoJobSeq;
@@ -1225,7 +1392,7 @@ async function runSmartRecognition(auto, job=null) {
     }
     const connection=smartConnectionSnapshot(opts,custom,saved),retryRoute=retryRouteKey(c,opts,custom,saved);
     const character=c.characters?.[c.characterId],names={user:c.name1||c.userName||'玩家',character:c.name2||character?.name||'角色'};
-    const dateContext=job?.dateContext||smartDateContext(length);
+    const dateContext=job?.dateContext||smartDateContext(length,hash);
     if(manualRequest)manualSmartRequests.add(manualRequest);
     recognizing++;
     try {
@@ -1333,14 +1500,14 @@ function memoryFor(c,opts,hash,roles,smartExclusive=false) {
 function onMemoryChanged(event) {
     if (memoryReading) return;
     const c=context(),opts=settings(c),detail=event?.detail || {};
-    if (!c.chatId || !opts.enabled || opts.readMemoryPlugins!==true || autoSettingsEnabled(c)) return;
+    if (!c.chatId || !opts.enabled || opts.readMemoryPlugins!==true) return;
     if (detail.chatId!=null && String(detail.chatId)!==String(c.chatId)) return;
     const fingerprint=detail.revision==null ? '' : JSON.stringify([chatKey(c),event.type,detail.type,detail.revision]);
     if (fingerprint && fingerprint===memoryEventKey) return;
     memoryEventKey=fingerprint;memoryRevision++;
     if (memoryRefreshPending) return;
     memoryRefreshPending=true;
-    queueMicrotask(()=>{memoryRefreshPending=false;const now=context(),current=settings(now);if(now.chatId && current.enabled && current.readMemoryPlugins===true && !autoSettingsEnabled(now))refresh();});
+    queueMicrotask(()=>{memoryRefreshPending=false;const now=context(),current=settings(now);if(now.chatId && current.enabled && current.readMemoryPlugins===true)refresh();});
 }
 // 读取角色卡生日（默认关）：只读当前单人卡的描述与性格，派生一条只显示的生日，不写入聊天、不改卡、不发给角色。
 // 年份取剧情今天的年份（2 月 29 日在平年用前一个闰年），月历从那年起每年显示；剧情或手动已有同一天的生日、
@@ -1544,12 +1711,14 @@ function state(previous=null) {
     const dateMode=data.dateMode==='manual' ? 'manual' : 'auto';
     const lock=dateMode==='manual' ? {date:validDate(data.manualDate)?data.manualDate:null,index:Number.isInteger(data.manualSince)&&data.manualSince>=0?data.manualSince:c.chat.length} : null;
     const fillSeed=storyFillSeed(c),fillOptions=dateMode==='auto'&&!smartExclusive ? {autoFill:true,seed:fillSeed} : {};
+    const firstDate=smartExclusive?firstDateAnchor(c,opts,data,{smart,hash}):null;
+    const firstDateKey=smartExclusive?(firstDate?[firstDate.date,firstDate.time,firstDate.index,firstDate.source,firstDate.estimated===true,firstDate.yearKnown!==false,firstDate.precision||null,firstDate.label||null,firstDate.eraName||null,firstDate.eraYear||null,firstDate.eraSeason||null,firstDate.memorySource||null]:null):null;
     const smartCalibrationKey=smartExclusive?(firstSmartDate?[firstSmartDate.index,firstSmartDate.storyDate,firstSmartDate.prefix]:null):null;
     const smartTimelineKey=smartExclusive?JSON.stringify(smartResults):null;
-    const key=JSON.stringify([chatKey(c),hash,roles,anchor,anchorSource,lock,memory,birthdayNames,fillOptions,smartCalibrationKey,smartExclusive,smartTimelineKey]);
+    const key=JSON.stringify([chatKey(c),hash,roles,anchor,anchorSource,lock,memory,birthdayNames,fillOptions,smartCalibrationKey,smartExclusive,smartTimelineKey,firstDateKey]);
     const hasChoices=c.chat.at(-1)?.swipes?.length>1;
     const {result,cycleDateCalibration}=timelineVariants.read(dateScope,key,hasChoices,()=>{
-        const cachedTimeline=deriveTimelineWithMessageDates(c.chat,anchor,anchorSource,lock,true,memory,birthdayNames,{...fillOptions,smartOnly:smartExclusive,smartResults});
+        const cachedTimeline=deriveTimelineWithMessageDates(c.chat,anchor,anchorSource,lock,true,memory,birthdayNames,{...fillOptions,smartOnly:smartExclusive,smartResults,...(smartExclusive?{firstDate}: {})});
         const cachedCycleDateCalibration=cachedTimeline.cycleDateCalibration||cachedTimeline.dateCalibration||null;
         return {result:cachedTimeline,cycleDateCalibration:cachedCycleDateCalibration};
     });
@@ -1800,7 +1969,7 @@ function state(previous=null) {
     const personaEvent=personaBirthdayEvent(c,opts,data,events,result.storyDate,names.user,birthdayOverride,birthdayReads);
     if(personaEvent)events.push({...personaEvent,source:'persona'});
     const storyDateLabel=dateMode==='auto' && (result.dateSource==='auto' || !result.storyDate) ? result.storyDateLabel ?? null : null;
-    const model={settings:opts,cycleOwner:owner,cycleProfiles,weatherChatKey:chatKey(c),memorySource:memory?.source || null,personaBirthdayOverride:birthdayOverride,cycleSchemes:cycleSchemes(c).map(({id,name})=>({id,name})),cycleSchemeShared:owner==='user' && playerShared(c),cycleSchemeScope:JSON.stringify([chatKey(c),user_avatar ?? null,owner,owner==='character'?characterIdentity(c):null,cycleMode,owner==='user' && playerShared(c)]),...bindingModel(c),storyCardMessageId:storyCardMessageId(c.chat),storyDate:result.storyDate,storyYear:result.storyYear,storyEraYear:result.storyEraYear,storyDateLabel,storyDatePrecision:result.storyDatePrecision,dateEstimated:result.dateEstimated===true,dateYearKnown:result.dateYearKnown!==false,storyTime:result.storyTime ?? null,pregnancyVariationKey,cycleSharingSuppressed,discoveryPartnerName:partnerName,dateSource:result.dateSource,dateMode,events,birthdayReads,cycle};
+    const model={settings:opts,cycleOwner:owner,cycleProfiles,weatherChatKey:chatKey(c),memorySource:smartExclusive?(firstDate?.source==='memory'?firstDate.memorySource||null:null):(memory?.source || null),personaBirthdayOverride:birthdayOverride,cycleSchemes:cycleSchemes(c).map(({id,name})=>({id,name})),cycleSchemeShared:owner==='user' && playerShared(c),cycleSchemeScope:JSON.stringify([chatKey(c),user_avatar ?? null,owner,owner==='character'?characterIdentity(c):null,cycleMode,owner==='user' && playerShared(c)]),...bindingModel(c),storyCardMessageId:storyCardMessageId(c.chat),storyDate:result.storyDate,storyYear:result.storyYear,storyEraYear:result.storyEraYear,storyDateLabel,storyDatePrecision:result.storyDatePrecision,dateEstimated:result.dateEstimated===true,dateYearKnown:result.dateYearKnown!==false,storyTime:result.storyTime ?? null,pregnancyVariationKey,cycleSharingSuppressed,discoveryPartnerName:partnerName,dateSource:result.dateSource,dateMode,events,birthdayReads,cycle};
     const climate=opts.enabled && opts.weatherEnabled && opts.weatherAuto && climateGeneration?.chat===chatKey(c) ? climateGeneration.hints : [];
     const wk=JSON.stringify([dateScope,key,fillSeed,model.storyDate,model.storyTime,names,card,initialWeatherRegion,data.weatherManual,data.weatherDays,data.weatherRegionManual,data.weatherRegionDays,data.weatherRegionCurrent,smart,smartExclusive,dateMode,opts.enabled,opts.weatherEnabled,opts.weatherAuto,opts.weatherRegion,opts.weatherPlace,opts.weatherCondition,opts.weatherTempEnabled,opts.weatherTemperature,opts.weatherIndoor,climate]);
     if(wk!==weatherKey) {
@@ -1899,8 +2068,44 @@ function unlockRegionWeather(id,field) {
     if(field==='location') {const prior=activeRegionBinding(data.weatherRegionCurrent,day,id);if(prior?.id===id){data.weatherRegionCurrent??=[];data.weatherRegionCurrent.push({startDate:day,value:{sourceId:prior.sourceId,id:prior.sourceId,startDate:day}});}}
     c.saveMetadataDebounced();refresh();
 }
+function hostBusyFlag(source,key) {
+    try {
+        const value=source?.[key];
+        if(value===true)return true;
+        if(typeof value==='function'&&value.call(source)===true)return true;
+    } catch { /* optional host state is unknown, not permanently busy */ }
+    return false;
+}
+function recognitionUpdateBusy(c) {
+    if(recognizing>0||smartSyncDepth>0||autoProcessing||activeAutoJob||autoQueue.length||manualSmartRequests.size||memoryReading||memoryRefreshPending)return true;
+    try {
+        if(hostBusyFlag(stScript,'isGenerating')||hostBusyFlag(stScript,'is_send_press')||hostBusyFlag(stScript,'isChatSaving')||hostBusyFlag(stGroup,'is_group_generating'))return true;
+        if(hostBusyFlag(c,'isGenerating')||hostBusyFlag(c,'isChatSaving')||c?.streamingProcessor)return true;
+    } catch { /* ignore unavailable optional host fields */ }
+    return false;
+}
 const api={
     getState:state,
+    getRecognitionUpdateNotice() {
+        const c=context();
+        if(!c || c.extensionSettings?.ruchang?.recognitionUpdateSeen===RECOGNITION_UPDATE_SEEN)return null;
+        const opts=settings(c);
+        if(opts.enabled===false || opts.onboardingDone!==true)return null;
+        return {smartEnabled:opts.smartEnabled===true && opts.smartAutoEnabled===true,busy:recognitionUpdateBusy(c)};
+    },
+    acknowledgeRecognitionUpdate() {
+        const c=context(),g=globalData(c);
+        if(g.recognitionUpdateSeen===RECOGNITION_UPDATE_SEEN)return true;
+        const had=Object.hasOwn(g,'recognitionUpdateSeen'),previous=g.recognitionUpdateSeen;
+        const revert=()=>{if(had)g.recognitionUpdateSeen=previous;else delete g.recognitionUpdateSeen;};
+        g.recognitionUpdateSeen=RECOGNITION_UPDATE_SEEN;
+        if(typeof c.saveSettingsDebounced!=='function'){revert();return false;}
+        let saved;
+        try {saved=c.saveSettingsDebounced();} catch {revert();return false;}
+        if(saved===false){revert();return false;}
+        if(saved&&typeof saved.then==='function')return saved.then(v=>{if(v===false){revert();return false;}return true;},()=>{revert();return false;});
+        return true;
+    },
     smartStatusAt(position,snapshot){
         const c=context();
         if(!c?.chatId||settings(c).smartEnabled!==true||!Number.isSafeInteger(position)||position<0)return null;
@@ -1999,6 +2204,9 @@ const api={
         const c=context(),g=globalData(c),d=draft && typeof draft==='object' ? draft : {};
         const cycleEnabled=d.cycleEnabled!==false;
         g.settings={...g.settings,onboardingDone:true,cycleEnabled};
+        // Completing or reviewing the guide also consumes this one-time update notice
+        // in the same user-authorized settings save.
+        g.recognitionUpdateSeen=RECOGNITION_UPDATE_SEEN;
         if(!cycleEnabled){c.saveSettingsDebounced();refresh();return null;}
         // The old mixed advanced mode stays as it is unless the guide picks another mode.
         const mode=['regular','advanced','abo','legacy'].includes(d.mode) ? d.mode : 'regular';
@@ -2079,6 +2287,7 @@ const api={
         // 读取范围已固定为当前一轮；旧 smartRounds 保留在原存档但不再影响额度，也不接受修改或迁移。
         if(patch && Object.hasOwn(patch,'smartRounds')) {const {smartRounds:ignored,...rest}=patch;patch=rest;}
         // While a scheme is in use the cycle mode belongs to that scheme; other settings stay global.
+        if(Object.hasOwn(patch||{},'onboardingDone') && patch.onboardingDone===true)globalData(c).recognitionUpdateSeen=RECOGNITION_UPDATE_SEEN;
         const bound=cycleBinding(c).scheme;
         if(bound && patch && (Object.hasOwn(patch,'advancedMode') || Object.hasOwn(patch,'aboMode'))) {
             const {advancedMode,aboMode,...rest}=patch,effective=settings(c),wanted={...effective};
@@ -2413,6 +2622,7 @@ function onNewMessage(index,type,fromUser,smartQueued=false) {
     messageRevision++;const c=context(), key=chatKey(c), n=Number(index);
     if (key!==observedChat) { observedChat=key; observedCount=c.chat.length; refresh(); return; }
     const m=c.chat[n];
+    if(Number.isInteger(n)&&n>0&&n===c.chat.length-1&&m&&!m.is_user)unconfirmedReplies.add(m);
     if (Number.isInteger(n) && n>=observedCount && n===c.chat.length-1 && m && !!m.is_user===fromUser) {
         if(fromUser&&waitingPlayer)finishUnansweredPlayer(c);
         const s=state(),dream=dreamAllowed(c,s.settings),unrecorded=!intimacyOn(s.settings);
@@ -2464,6 +2674,8 @@ function init() {
     if (c.eventTypes.MESSAGE_SENT) c.eventSource.on(c.eventTypes.MESSAGE_SENT,(index)=>onNewMessage(index,'sent',true));
     if (c.eventTypes.MESSAGE_RECEIVED) c.eventSource.on(c.eventTypes.MESSAGE_RECEIVED,(index,type)=>{
         const before=context(),sameChat=!!before&&chatKey(before)===observedChat,previousCount=observedCount;
+        const incoming=Number(index),incomingMessage=before?.chat?.[incoming];
+        if(sameChat&&Number.isInteger(incoming)&&incoming>0&&incomingMessage&&!incomingMessage.is_user)unconfirmedReplies.add(incomingMessage);
         const smartQueued=sameChat&&maybeAutoTrigger(before,index,'received',type,previousCount);
         onNewMessage(index,type,false,smartQueued);
     });

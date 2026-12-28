@@ -846,12 +846,12 @@ test('settings: module toggles, preview, smart recognition one switch writes bot
     const sel = ov.findAll(n => n.tagName === 'SELECT').at(-1);
     assert.deepEqual(sel.children.map(o => o.value), ['', 'p1']);
     for (const gone of ['识别一次', '确认发送']) assert.equal(byText(ov, gone), undefined, gone);
-    assert.doesNotMatch(ov.textContent, /收费|最近 4 条|读取范围|仅在你确认后/);
+    assert.doesNotMatch(ov.textContent, /(?<!不额外)收费|最近 4 条|读取范围|仅在你确认后/);
     const smartInfo = byAria(ov, '说明：智能识别');
     const smartInfoBody = smartInfo.parentNode.findAll(n => hasCls(n, 'rc-info-body'))[0];
     assert.ok(smartInfo.closest('rc-explained'), 'the info button shares the switch row');
     assert.equal(smartInfoBody.hidden, true, 'long explanation is folded');
-    assert.match(smartInfoBody.textContent, /强烈推荐开启.*副 API 推荐 DeepSeek Flash.*日期.*天气.*温度.*纪念日和亲密按各自开关.*模型也可能认错.*没开时用基础本地识别.*生成新回复.*尚未识别的候选页.*保存当前角色回复的正文改动.*本轮玩家输入和角色回复.*发给所选连接.*补识别.*额外发起请求.*可能计费.*有效结果直接复用.*不批量扫描历史.*失败默认不重试.*设置自动重试.*失败或没给出结果时不改用关键词识别.*手动校正.*周期和天气推算照常工作.*首次识别.*校准剧情日期.*不发送开场原文/);
+    assert.match(smartInfoBody.textContent, /强烈推荐开启.*副 API 推荐 DeepSeek Flash.*日期.*天气.*温度.*纪念日和亲密按各自开关.*模型也可能认错.*没开时用基础本地识别.*生成新回复.*尚未识别的候选页.*保存当前角色回复的正文改动.*本轮玩家输入和角色回复.*发给所选连接.*补识别.*额外发起请求.*可能计费.*有效结果直接复用.*不批量扫描历史.*失败默认不重试.*设置自动重试.*失败或没给出结果时不改用关键词识别.*手动校正.*周期和天气推算照常工作.*首次识别.*校准剧情日期.*不发送开场原文.*允许读取记忆插件.*其中的日期/);
     assert.equal(ov.findAll(n => hasCls(n, 'rc-smart-cost'))[0].textContent, '可能计费', 'only the short cost warning stays visible beside the switch');
     const callsBeforeInfo = api.calls.length;
     smartInfo.dispatch('click');
@@ -2204,12 +2204,12 @@ test('current profile: weather merges people at the same place with the same wea
     t2.ui.destroy();
 });
 
-test('ui.js imports cycle.js, smart.js and weather-context.js with the 0.1.45-beta.3 cache key', async () => {
+test('ui.js imports cycle.js, smart.js and weather-context.js with the 0.1.45-beta.4 cache key', async () => {
     const { readFile } = await import('node:fs/promises');
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
-    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.45-beta\.3'/);
-    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.45-beta\.3'/);
-    assert.match(src, /from '\.\/smart\.js\?v=0\.1\.45-beta\.3'/);
+    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.45-beta\.4'/);
+    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.45-beta\.4'/);
+    assert.match(src, /from '\.\/smart\.js\?v=0\.1\.45-beta\.4'/);
     assert.doesNotMatch(src, /\?v=0\.1\.(?:[6-9]|1[0123456])'/);
 });
 
@@ -2406,7 +2406,7 @@ test('smart recognition keeps one short billing warning visible and folds auto-s
     const body = info.parentNode.findAll(n => hasCls(n, 'rc-info-body'))[0];
     assert.ok(info.closest('rc-explained'));
     assert.equal(body.hidden, true);
-    assert.match(body.textContent, /强烈推荐开启.*副 API 推荐 DeepSeek Flash.*日期.*天气.*温度.*纪念日和亲密按各自开关.*模型也可能认错.*没开时用基础本地识别.*生成新回复.*尚未识别的候选页.*保存当前角色回复的正文改动.*本轮玩家输入和角色回复.*发给所选连接.*补识别.*额外发起请求.*可能计费.*有效结果直接复用.*不批量扫描历史.*失败默认不重试.*设置自动重试.*失败或没给出结果时不改用关键词识别.*手动校正.*周期和天气推算照常工作.*首次识别.*校准剧情日期.*不发送开场原文/);
+    assert.match(body.textContent, /强烈推荐开启.*副 API 推荐 DeepSeek Flash.*日期.*天气.*温度.*纪念日和亲密按各自开关.*模型也可能认错.*没开时用基础本地识别.*生成新回复.*尚未识别的候选页.*保存当前角色回复的正文改动.*本轮玩家输入和角色回复.*发给所选连接.*补识别.*额外发起请求.*可能计费.*有效结果直接复用.*不批量扫描历史.*失败默认不重试.*设置自动重试.*失败或没给出结果时不改用关键词识别.*手动校正.*周期和天气推算照常工作.*首次识别.*校准剧情日期.*不发送开场原文.*允许读取记忆插件.*其中的日期/);
     const cost = ov.findAll(n => hasCls(n, 'rc-smart-cost'))[0];
     assert.equal(cost.textContent, '可能计费');
     assert.equal(cost.parentNode, info.closest('rc-explained'), 'the short warning stays in the switch/info row');
@@ -4848,7 +4848,7 @@ test('0.1.13 read memory plugins: own switch, off by default, independent of sma
     assert.ok(!api.calls.some(c => c[0] === 'recognizeOnce'), 'no model call');
     const src = () => overlays(doc)[0].findAll(n => hasCls(n, 'rc-memory-src'))[0].textContent;
     assert.equal(src(), '暂未读到，照常识别', 'no source: does not pretend');
-    assert.match(byAria(overlays(doc)[0], '说明：读取记忆插件').parentNode.findAll(n => hasCls(n, 'rc-info-body'))[0].textContent, /在没开智能识别时用来补充日期、地点和天气.*开启智能识别后不从记忆插件读取这些内容/);
+    assert.match(byAria(overlays(doc)[0], '说明：读取记忆插件').parentNode.findAll(n => hasCls(n, 'rc-info-body'))[0].textContent, /在没开智能识别时用来补充日期、地点和天气.*开启智能识别后.*首次缺少剧情日期时参考其中的日期和时刻.*不用来判断天气、地点或事件.*不额外收费.*只读本地数据/);
     api.raw.memorySource = '通用记忆';
     ui.refresh();
     assert.equal(src(), '已读取：通用记忆');
@@ -7794,7 +7794,7 @@ test('0.1.27 an opening without a written day reads like the story: no 推算 or
 
 test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newest first, plain words only', async () => {
     const { CHANGELOG } = await import('../ui.js');
-    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.45-beta.3', '0.1.45-beta.2', '0.1.45-beta.1', '0.1.44', '0.1.43', '0.1.42', '0.1.41', '0.1.40', '0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
+    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.45-beta.4', '0.1.45-beta.3', '0.1.45-beta.2', '0.1.45-beta.1', '0.1.44', '0.1.43', '0.1.42', '0.1.41', '0.1.40', '0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
     const all = CHANGELOG.flatMap(x => x[1]).join('');
     // 不含私人信息或技术细节：路径、邮箱、网址、账号句柄、模型名
     assert.doesNotMatch(all, /[A-Za-z]:[\\/]|\/(?:home|Users)\/|@[\w-]+\.\w|https?:\/\/|\bwww\.|@\w{2,}|模型|Claude|GPT|聊天记录/);
@@ -7815,7 +7815,9 @@ test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newe
     assert.equal(ov.findAll(n => hasCls(n, 'rc-title'))[0].textContent, '潮汐月信', 'plugin title has no version');
     fold.open = true; fold.dispatch('toggle');
     ov = overlays(t.doc)[0];
-    const [modeLog, newLog, previousLog, currentLog, previous, latest, release, ...logs] = ov.findAll(n => hasCls(n, 'rc-log'));
+    const [updateLog, modeLog, newLog, previousLog, currentLog, previous, latest, release, ...logs] = ov.findAll(n => hasCls(n, 'rc-log'));
+    assert.equal(updateLog.attributes['data-version'], '0.1.45-beta.4');
+    for (const change of ['开场白', '旧聊天', '日期', '记忆插件', '不额外发请求', '参考日期', '重要更新提示', '只看到一次', '不会替你开启']) assert.ok(updateLog.textContent.includes(change), change);
     assert.equal(modeLog.attributes['data-version'], '0.1.45-beta.3');
     for (const change of ['二选一', '状态栏', '强烈推荐', '可能计费', '不再自动改用关键词', '大堂']) assert.ok(modeLog.textContent.includes(change), change);
     assert.equal(newLog.attributes['data-version'], '0.1.45-beta.2');
@@ -7831,7 +7833,7 @@ test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newe
         assert.ok(latest.textContent.includes(change), change);
     }
     assert.equal(release.attributes['data-version'], '0.1.41');
-    assert.deepEqual(logs.map(n => n.attributes['data-version']), CHANGELOG.slice(7).map(([version]) => version));
+    assert.deepEqual(logs.map(n => n.attributes['data-version']), CHANGELOG.slice(8).map(([version]) => version));
     assert.equal(logs[0].attributes['data-version'], '0.1.40');
     assert.doesNotMatch(fold.textContent, /0\.1\.4[123]-beta/);
     for (const change of ['生日', '不规律', '明天下雨，后天放晴', '亲密记录', '受孕日', '可能计费', '最近 10 轮', '诊断摘要', '共同叙事提示']) {
@@ -8989,7 +8991,7 @@ test('最近识别 is separate from connection testing and 故障排查 keeps se
     assert.equal(ov().findAll(n => n.attributes['aria-label'] === '读取范围').length, 0, 'no range selector');
     assert.equal(labelInput(ov(), '轮数'), undefined, 'no custom round draft');
     assert.doesNotMatch(ov().textContent, /最近 4 条|自定义轮数/);
-    assert.match(byAria(ov(), '说明：智能识别').parentNode.textContent, /强烈推荐开启.*副 API 推荐 DeepSeek Flash.*日期.*天气.*温度.*纪念日和亲密按各自开关.*模型也可能认错.*没开时用基础本地识别.*生成新回复.*尚未识别的候选页.*保存当前角色回复的正文改动.*本轮玩家输入和角色回复.*发给所选连接.*补识别.*额外发起请求.*可能计费.*有效结果直接复用.*不批量扫描历史.*失败默认不重试.*设置自动重试.*失败或没给出结果时不改用关键词识别.*手动校正.*周期和天气推算照常工作.*首次识别.*校准剧情日期.*不发送开场原文/);
+    assert.match(byAria(ov(), '说明：智能识别').parentNode.textContent, /强烈推荐开启.*副 API 推荐 DeepSeek Flash.*日期.*天气.*温度.*纪念日和亲密按各自开关.*模型也可能认错.*没开时用基础本地识别.*生成新回复.*尚未识别的候选页.*保存当前角色回复的正文改动.*本轮玩家输入和角色回复.*发给所选连接.*补识别.*额外发起请求.*可能计费.*有效结果直接复用.*不批量扫描历史.*失败默认不重试.*设置自动重试.*失败或没给出结果时不改用关键词识别.*手动校正.*周期和天气推算照常工作.*首次识别.*校准剧情日期.*不发送开场原文.*允许读取记忆插件.*其中的日期/);
     assert.ok(!api.calls.some(c => c[0] === 'updateSettings'), 'opening never rewrites');
     assert.equal(ov().findAll(n => hasCls(n, 'rc-smart-cost'))[0].textContent, '可能计费');
     assert.match(byAria(ov(), '说明：测试连接').parentNode.textContent, /额外.*很短合成请求.*可能产生费用/);
@@ -9051,6 +9053,153 @@ test('最近识别 is separate from connection testing and 故障排查 keeps se
         api.raw.smartStatus = { kind: 'failed', reason }; ui.refresh();
         assert.match(recent().textContent, new RegExp(`失败：${text}`));
     }
+});
+
+// ---------- 重要更新提示（宿主 getRecognitionUpdateNotice / acknowledgeRecognitionUpdate） ----------
+function noticeApi(api, notice) {
+    const state = { notice, acks: 0, failNext: 0, gets: 0 };
+    api.getRecognitionUpdateNotice = () => { state.gets++; return state.notice; };
+    api.acknowledgeRecognitionUpdate = () => {
+        state.acks++;
+        if (state.failNext > 0) { state.failNext--; return false; }
+        state.notice = null;
+        return true;
+    };
+    return state;
+}
+const recNotice = doc => doc.body.findAll(n => hasCls(n, 'rc-recnotice'))[0] || null;
+
+test('重要更新提示：未开智能旧账号显示一次，确认/继续本地关闭并保持开关不变、不重复弹', async () => {
+    const t = setupReal(s => { s.settings.onboardingDone = true; s.settings.smartEnabled = false; s.settings.smartAutoEnabled = false; });
+    const state = noticeApi(t.api, { smartEnabled: false, busy: false });
+    t.ui.refresh();
+    let sheet = recNotice(t.doc);
+    assert.ok(sheet, '未开智能的旧账号看到更新提示');
+    assert.ok(sheet.querySelector('rc-recnotice-local'));
+    assert.ok(sheet.querySelector('rc-recnotice-config'));
+    assert.equal(t.api.raw.settings.smartEnabled, false, '提示不代开智能');
+    assert.equal(state.acks, 1, '弹层真正显示后确认已读');
+    byText(sheet, '继续使用本地识别').dispatch('click');
+    await tick();
+    assert.equal(state.acks, 1, '关闭不重复确认');
+    assert.equal(t.api.raw.settings.smartEnabled, false);
+    assert.deepEqual(t.api.calls, [], '关闭提示不自动改设置或发识别请求');
+    t.ui.refresh(); t.ui.refresh();
+    assert.equal(document.body.findAll(n => hasCls(n, 'rc-recnotice')).length, 0, '已读后刷新不再弹');
+    t.ui.destroy();
+});
+
+test('重要更新提示：已开双开关旧账号为已知晓样式，去配置到设置页智能开关且不代开', async () => {
+    const t = setupReal(s => { s.settings.onboardingDone = true; s.settings.smartEnabled = false; s.settings.smartAutoEnabled = false; });
+    const state = noticeApi(t.api, { smartEnabled: false, busy: false });
+    t.ui.refresh();
+    const sheet = recNotice(t.doc);
+    assert.ok(sheet.querySelector('rc-recnotice-config'));
+    byText(sheet, '去配置智能识别').dispatch('click');
+    await tick();
+    assert.equal(state.acks, 1, '去配置也确认已读');
+    const panel = topDialog(t.doc) || overlays(t.doc)[0];
+    assert.ok(panel && hasCls(panel.querySelector('rc-smart-toggle'), 'rc-smart-toggle'), '打开设置页智能开关');
+    assert.equal(t.api.raw.settings.smartEnabled, false, '不代开智能开关');
+    assert.equal(t.api.raw.settings.smartAutoEnabled, false);
+    assert.deepEqual(t.api.calls, [], '去配置不自动调用 updateSettings');
+    t.ui.destroy();
+
+    const t2 = setupReal(s => { s.settings.onboardingDone = true; s.settings.smartEnabled = true; s.settings.smartAutoEnabled = true; });
+    const state2 = noticeApi(t2.api, { smartEnabled: true, busy: false });
+    t2.ui.refresh();
+    const sheet2 = recNotice(t2.doc);
+    assert.ok(sheet2);
+    assert.ok(sheet2.querySelector('rc-recnotice-ok'));
+    assert.equal(sheet2.querySelector('rc-recnotice-local'), null);
+    assert.equal(sheet2.querySelector('rc-recnotice-config'), null);
+    byText(sheet2, '知道了').dispatch('click');
+    await tick();
+    assert.equal(state2.acks, 1);
+    t2.ui.refresh();
+    assert.equal(recNotice(t2.doc), null);
+    t2.ui.destroy();
+});
+
+test('重要更新提示：busy/输入草稿时让开，关闭失败可重试，原生 Popup 与异步失败回退只弹一次', async () => {
+    const t = setupReal(s => { s.settings.onboardingDone = true; });
+    const state = noticeApi(t.api, { smartEnabled: false, busy: true });
+    t.ui.refresh();
+    assert.equal(recNotice(t.doc), null, 'busy 暂时不弹');
+    state.notice = { smartEnabled: false, busy: false };
+    const previousActive = t.doc.activeElement;
+    const input = t.doc.createElement('input');
+    input.setAttribute('id', 'draft_input');
+    t.doc.activeElement = input;
+    t.ui.refresh();
+    assert.equal(recNotice(t.doc), null, '输入草稿时不打扰');
+    t.doc.activeElement = previousActive;
+    t.ui.refresh();
+    assert.ok(recNotice(t.doc), '让开后显示');
+    t.ui.destroy();
+    assert.equal(document.body.findAll(n => hasCls(n, 'rc-recnotice')).length, 0);
+
+    // 保存失败：关闭时再试一次，不假装已读
+    const tf = setupReal(s => { s.settings.onboardingDone = true; });
+    const failState = noticeApi(tf.api, { smartEnabled: false, busy: false });
+    failState.failNext = 1;
+    tf.ui.refresh();
+    assert.equal(failState.acks, 1, '显示确认尝试一次');
+    tf.ui.refresh();
+    assert.equal(document.body.findAll(n => hasCls(n, 'rc-recnotice')).length, 1, '打开期间刷新不叠加第二层');
+    byText(recNotice(tf.doc), '继续使用本地识别').dispatch('click');
+    await tick();
+    assert.equal(failState.acks, 2, '保存失败后关闭再重试');
+    assert.equal(recNotice(tf.doc), null);
+    tf.ui.destroy();
+
+    // 原生 Popup 正常挂载：真正打开后确认，刷新不再重复
+    const tn = setupReal(s => { s.settings.onboardingDone = true; });
+    const pops = installNativePopup(tn.doc);
+    const nativeState = noticeApi(tn.api, { smartEnabled: true, busy: false });
+    tn.ui.refresh(); await tick();
+    assert.equal(pops.length, 1);
+    assert.ok(pops[0].content.querySelector?.('.rc-recnotice') || pops[0].content.findAll(n => hasCls(n, 'rc-recnotice')).length === 1, '原生 Popup 承载更新提示');
+    assert.equal(nativeState.acks, 0, '仅创建还没确认真正打开时不急着记已读');
+    pops[0].dlg.open = true;
+    await new Promise(r => setTimeout(r, 320));
+    assert.equal(nativeState.acks, 1, '原生真正打开后确认已读');
+    tn.ui.refresh(); await tick();
+    assert.equal(pops.length, 1, '原生打开期间刷新不重复弹');
+    pops[0].complete({});
+    await tick(); await tick();
+    assert.equal(nativeState.acks, 1, '正常关闭不重复确认');
+    tn.ui.refresh(); await tick();
+    assert.equal(pops.created.length, 1, '关闭后刷新不再弹');
+    tn.ui.destroy();
+
+    // 原生未挂载/show 失败：不消费、改走备用 dialog 一次
+    const ta = setupReal(s => { s.settings.onboardingDone = true; });
+    installNativePopup(ta.doc, { failShow: true });
+    const failPopup = noticeApi(ta.api, { smartEnabled: false, busy: false });
+    ta.ui.refresh(); await tick();
+    const layer = ta.doc.body.findAll(n => hasCls(n, 'rc-recnotice-layer'))[0];
+    assert.ok(layer && layer.querySelector('rc-recnotice'), '原生失败后用备用弹层显示一次');
+    assert.equal(failPopup.acks, 1, '备用弹层挂载后才确认');
+    ta.ui.refresh(); await tick();
+    assert.equal(ta.doc.body.findAll(n => hasCls(n, 'rc-recnotice-layer')).length, 1, '回退弹层不重复');
+    byText(layer, '继续使用本地识别').dispatch('click');
+    await tick();
+    assert.equal(ta.doc.body.findAll(n => hasCls(n, 'rc-recnotice-layer')).length, 0);
+    ta.ui.destroy();
+});
+
+test('重要更新提示：新手不叠加，完成引导后由宿主已读契约决定不补弹', async () => {
+    const t = setupReal(s => { s.settings.onboardingDone = false; });
+    let gets = 0;
+    noticeApi(t.api, { smartEnabled: false, busy: false });
+    const orig = t.api.getRecognitionUpdateNotice;
+    t.api.getRecognitionUpdateNotice = () => { gets++; return orig(); };
+    t.ui.refresh();
+    assert.equal(recNotice(t.doc), null, '未完成引导不弹更新提示');
+    assert.ok(obCard(t.doc), '仍走原引导入口');
+    assert.equal(t.api.calls.length, 0, '不写设置、不发请求');
+    t.ui.destroy();
 });
 
 test('0.1.41-beta.4 纪念日卡: the two birthday switches sit together on top, the records below a separator, then 告诉角色纪念日; short read status; derived birthdays noted as not sent; each birthday listed once', async () => {
@@ -9262,7 +9411,7 @@ test('静态原理、示例和范围说明统一收进 ⓘ；周期、天气、�
     assert.match(bodyOf(overlays(doc)[0], '特殊场景')[1].textContent, /梦境、幻境、全息/);
 
     ui.open('settings'); ov = overlays(doc)[0];
-    assert.match(bodyOf(ov, '读取记忆插件')[1].textContent, /没开智能识别时用来补充日期、地点和天气.*开启智能识别后不从记忆插件读取这些内容.*只读本地数据/);
+    assert.match(bodyOf(ov, '读取记忆插件')[1].textContent, /没开智能识别时用来补充日期、地点和天气.*开启智能识别后.*首次缺少剧情日期时参考其中的日期和时刻.*不用来判断天气、地点或事件.*不额外收费.*只读本地数据/);
     const [first, firstBody] = bodyOf(ov, '智能识别');
     first.dispatch('click');
     assert.equal(firstBody.hidden, false);

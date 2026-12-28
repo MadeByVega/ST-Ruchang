@@ -1172,4 +1172,10 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 .rc-sheet.rc-preg-notice { height: auto; max-height: min(86vh, 86dvh); }
 .rc-preg-notice > .rc-head { display: flex; align-items: center; }
 .rc-preg-notice .rc-body { flex: 0 1 auto; overflow-wrap: anywhere; }
+/* 重要更新提示：小卡只占内容高度，按钮放不下时换行 */
+.rc-sheet.rc-recnotice { height: auto; max-height: min(86vh, 86dvh); max-width: 520px; margin: 0 auto; }
+.rc-recnotice > .rc-head { display: flex; align-items: center; }
+.rc-recnotice .rc-body { flex: 0 1 auto; overflow-wrap: anywhere; }
+.rc-recnotice .rc-recnotice-text { margin: 0 0 8px; line-height: 1.6; }
+.rc-recnotice .rc-recnotice-actions { flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .rc-discovery-timing .rc-variation { flex-wrap: wrap; }

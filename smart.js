@@ -1,7 +1,7 @@
-import { validDate, fingerprint, smartDateEvidence, verifiedDateQuote, verifiedRelativeDate, evidenceDateFrom, relativeDateFrom, parseSceneClock, hasBirthdayEvidence, contradictedEvent } from './timeline.js?v=0.1.45-beta.3';
-import { smartWeatherFact, normalizeWeatherFact, withoutIncidentalSky } from './weather.js?v=0.1.45-beta.3';
-import { fixedSceneFields, supportsTemperatureReadings, cityPattern } from './weather-context.js?v=0.1.45-beta.3';
-export { buildSmartStatusRows } from './smart-status.js?v=0.1.45-beta.3';
+import { validDate, fingerprint, smartDateEvidence, verifiedDateQuote, verifiedRelativeDate, evidenceDateFrom, relativeDateFrom, parseSceneClock, hasBirthdayEvidence, contradictedEvent } from './timeline.js?v=0.1.45-beta.4';
+import { smartWeatherFact, normalizeWeatherFact, withoutIncidentalSky } from './weather.js?v=0.1.45-beta.4';
+import { fixedSceneFields, supportsTemperatureReadings, cityPattern } from './weather-context.js?v=0.1.45-beta.4';
+export { buildSmartStatusRows } from './smart-status.js?v=0.1.45-beta.4';
 export const CUSTOM_PREFIX = 'ruchang-custom:';
 const OFFICIAL_FLASH_MODELS=new Set(['deepseek-flash']);
 const OVERRIDE_CHAT_SOURCES=new Set(['openai','openrouter','custom','mistralai','groq','deepseek','xai','chutes','electronhub','nanogpt','aimlapi','moonshot','claude','makersuite']);
@@ -734,7 +734,7 @@ export async function recognize(context, settings, messages, customConnection = 
     const playerInstruction=checkPlayer?' 本轮以独立一行 --- 分隔。第一段是玩家输入，用 playerIntimacy 只判断该段明确发生的事；单纯介绍人物或假名填未发生。最后一段角色回复用 intimacy。同一事件多段复述时不重复记录；各段只按本段新明确的事实填未发生或发生。玩家段仅有非受孕性亲密时 playerIntimacy 可记 happened，但 conceptionOpportunity 为 false；角色回复后才首次明确有受孕机会时，intimacy 记该机会，playerIntimacy 保持原事实，不因是后段就当作复述而漏掉。':'';
     const win=limitSmartRound(round,limits);
     const currentEvidence=smartDateEvidence(win.recent);
-    const opening=weatherScope?.openingTime,openingYearValue=openingYear(opening),contextYear=validDate(weatherScope?.dateContext?.date)?+weatherScope.dateContext.date.slice(0,4):null;
+    const opening=weatherScope?.openingTime,openingYearValue=openingYear(opening),contextYear=weatherScope?.dateContext?.reliable===true&&validDate(weatherScope?.dateContext?.date)?+weatherScope.dateContext.date.slice(0,4):null;
     const compatibleOpening=!openingYearValue||!contextYear||weatherScope?.dateContext?.reliable!==true||openingYearValue===contextYear;
     const useOpening=!!opening&&compatibleOpening&&currentEvidence.kind!=='exact'
         && (weatherScope?.dateContext?.reliable!==true||currentEvidence.kind==='relative'||currentEvidence.kind==='month_day');
@@ -804,17 +804,17 @@ export async function recognize(context, settings, messages, customConnection = 
                 const candidate=relativeDateFrom(baseDate,evidence.value);
                 if(validDate(candidate)&&verifiedRelativeDate(recent,candidate,evidence.value,baseDate)){
                     parsed.storyDate=candidate;
-                    if(contextDate&&baseDate===contextDate)parsed.dateAnchor='date:'+baseDate;
+                    if(contextDate&&baseDate===contextDate&&dateContext.firstDate!==true)parsed.dateAnchor='date:'+baseDate;
                 }
             }else if((evidence.kind==='month_day'||evidence.kind==='exact')&&knownYear){
                 const candidate=evidenceDateFrom(evidence.value,knownYear);
                 if(validDate(candidate)&&verifiedDateQuote(recent,candidate,evidence.value,knownYear)){
                     parsed.storyDate=candidate;
-                    if(contextDate&&knownYear===+contextDate.slice(0,4))parsed.dateAnchor='year:'+knownYear;
+                    if(contextDate&&knownYear===+contextDate.slice(0,4)&&dateContext.firstDate!==true)parsed.dateAnchor='year:'+knownYear;
                 }
             }
         }
-        if(exclusive&&parsed.storyDate&&contextDate&&!parsed.dateAnchor&&parsed.dateEvidence){
+        if(exclusive&&parsed.storyDate&&contextDate&&!parsed.dateAnchor&&parsed.dateEvidence&&dateContext.firstDate!==true){
             const evidence=parsed.dateEvidence;
             if(evidence.kind==='relative'&&verifiedRelativeDate(recent,parsed.storyDate,evidence.value,contextDate))parsed.dateAnchor='date:'+contextDate;
             else if(evidence.kind==='month_day'&&!/\d{4}/.test(String(evidence.value||''))&&verifiedDateQuote(recent,parsed.storyDate,evidence.value,+contextDate.slice(0,4)))parsed.dateAnchor='year:'+contextDate.slice(0,4);

@@ -31,7 +31,7 @@ async function host(t){
   .replace("'/scripts/group-chats.js'",`'${url('export const is_group_generating=false')}'`)
   .replace(/'\.\/ui\.js\?v=[^']+'/,`'${url('export function mountUI(api){globalThis.__exclusiveApi=api;return {refresh(){}}}')}'`)
   .replace(/'\.\/update-check\.js\?v=[^']+'/,`'${url('export function createUpdateChecker(){return {check(){},invalidate(){}}}')}'`)
-  .replace("'./memory-source.js?v=0.1.45-beta.3'",`'${url('export function readMemoryScene(c){return globalThis.__memoryProbe?globalThis.__memoryProbe(c):null}')}'`);
+  .replace("'./memory-source.js?v=0.1.45-beta.4'",`'${url('export function readMemoryScene(c){return globalThis.__memoryProbe?globalThis.__memoryProbe(c):null}')}'`);
  source=source.replace(/'\.\/([a-z-]+\.js)\?v=([^']+)'/g,(_,name,version)=>`'${pathToFileURL(root+name).href}?v=${version}'`)+`\n// exclusive host ${++sequence}`;
  await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
  const api=globalThis.__exclusiveApi;
@@ -145,7 +145,7 @@ test('智能日期锚只用与 state 同筛选的当前页有效快照；无效�
  assert.equal(h.api.getState().smartStatus?.rows?.find(r=>r.key==='date')?.status,'ignored');
 });
 
-test('智能模式不读取记忆插件也不显示已读取，切换回本地恢复且不丢未读缓存状态',async t=>{
+test('智能模式首次日期校准仅在已授权且缺日期时使用记忆，不反复覆盖，未授权不读，切回本地恢复',async t=>{
  const h=await host(t);
  let reads=0;
  globalThis.__memoryProbe=()=>{reads++;return {index:0,text:'日期：2028-05-06\n时间：09:20\n玩家位置：云汀',source:'通用记忆'};};
@@ -153,18 +153,31 @@ test('智能模式不读取记忆插件也不显示已读取，切换回本地�
  h.api.updateSettings({enabled:true,smartEnabled:false,smartAutoEnabled:false,readMemoryPlugins:true});
  h.go(c);
  assert.equal(reads,1);assert.equal(h.api.getState().memorySource,'通用记忆');assert.equal(h.api.getState().storyDate,'2028-05-06');
+ // 未授权（默认关闭）时智能模式完全不读
+ const plain=h.mk('memory-off',[{mes:'普通场景。',is_user:false,send_date:'open'}]);
+ h.api.updateSettings({enabled:true,smartEnabled:true,smartAutoEnabled:true,readMemoryPlugins:false});
+ h.go(plain);
+ assert.equal(reads,1);assert.equal(h.api.getState().memorySource,null);assert.equal(h.api.getState().storyDate,null);
  const beforeSmart=reads;
- h.api.updateSettings({smartEnabled:true,smartAutoEnabled:true});
+ h.api.updateSettings({readMemoryPlugins:true});
  const smartState=h.api.getState();
- assert.equal(reads,beforeSmart,'智能开启不触发记忆读取');
- assert.equal(smartState.memorySource,null);
- assert.notEqual(smartState.storyDate,'2028-05-06');
- h.listeners['st-baibai-book:changed']?.({detail:{chatId:'memory-switch',revision:2,type:'scene'}});
+ assert.equal(reads,beforeSmart+1,'已授权且首屏空白时读取当前聊天记忆作为首次日期');
+ assert.equal(smartState.memorySource,'通用记忆');assert.equal(smartState.storyDate,'2028-05-06');
+ const afterFill=reads;
+ h.listeners['st-baibai-book:changed']?.({detail:{chatId:'memory-off',revision:2,type:'scene'}});
  await new Promise(r=>setTimeout(r,0));
- assert.equal(reads,beforeSmart,'智能开启忽略记忆变化事件');
+ assert.equal(reads,afterFill,'已校准后不因记忆事件反复读取或覆盖');
+ // 已存在有效智能日期时不再拉记忆
+ h.api.updateSettings({smartEnabled:false,smartAutoEnabled:false});
+ const withDate=h.mk('memory-smart-date',[{mes:'普通场景。',is_user:false,send_date:'open'}]);
+ withDate.chatMetadata.ruchang={smart:[{index:1,prefix:messagesHash(withDate.chat),storyDate:'2031-03-04',events:[]}]};
+ h.api.updateSettings({smartEnabled:true,smartAutoEnabled:true,readMemoryPlugins:true});
+ const beforeSmartDate=reads;h.go(withDate);
+ const dated=h.api.getState();
+ assert.equal(reads,beforeSmartDate,'已有有效智能日期不再读取记忆');
+ assert.equal(dated.memorySource,null);assert.equal(dated.storyDate,'2031-03-04');
  h.api.updateSettings({smartAutoEnabled:false});
  const localState=h.api.getState();
- assert.equal(reads,beforeSmart+1,'切回本地重新读取记忆');
  assert.equal(localState.memorySource,'通用记忆');assert.equal(localState.storyDate,'2028-05-06');
 });
 
@@ -394,7 +407,7 @@ test('相对日期按模型证据和前轮锚点换算，不重复推进，锚�
  await h.api.recognizeOnce();
  assert.equal(h.api.getState().storyDate,'2030-01-05','重复识别同轮不重复推进');
  c.chat[0]={mes:'2030-02-04。清晨。',is_user:false,send_date:'open'};h.handlers.chat();
- assert.equal(h.api.getState().storyDate,null,'前文锚点变化后旧相对日失效');
+ assert.equal(h.api.getState().storyDate,'2030-02-04','前文锚点变化后旧相对日失效，首屏改用当前开场明确日期');
  assert.notEqual(h.api.getState().smartStatus.rows?.find(r=>r.key==='date')?.status,'same');
 
  // 仅月日：沿用前一条已确认智能日期的年份。

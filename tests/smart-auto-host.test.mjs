@@ -29,7 +29,7 @@ test('自动智能识别：每轮有效角色回复一次，串行排队，边�
   .replace("'/script.js'", "'data:text/javascript,export%20function%20isGenerating()%7Breturn%20false%7D'")
   .replace("'/scripts/group-chats.js'", "'data:text/javascript,export%20const%20is_group_generating%3Dfalse'")
   .replace(/'\.\/ui\.js\?v=[^']+'/, "'data:text/javascript,export%20function%20mountUI(api)%7BglobalThis.__smartAutoApi%3Dapi%3Breturn%20%7Brefresh()%7B%7D%7D%7D'");
- for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.45-beta.3'`,`'${new URL('../'+name+'?v=0.1.45-beta.3',import.meta.url).href}'`);
+ for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.45-beta.4'`,`'${new URL('../'+name+'?v=0.1.45-beta.4',import.meta.url).href}'`);
  await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
  const api=globalThis.__smartAutoApi;
  const flush=async()=>{for(let i=0;i<15;i++)await Promise.resolve();await new Promise(r=>setTimeout(r,0));for(let i=0;i<15;i++)await Promise.resolve();};
@@ -436,7 +436,7 @@ test('自动智能识别：每轮有效角色回复一次，串行排队，边�
  await api.recognizeOnce();assert.equal(smartSaved()[0].storyDate,'2030-01-05');
  fold(active.chat[0]);handlers.chat();assert.equal(api.getState().storyDate,'2030-01-05');
  assert.notEqual(api.getState().smartStatus.rows.find(row=>row.key==='date').status,'ignored','旧折叠不应让有效日期日志作废');
- active.chat[0]={mes:'2030-02-04。',is_user:false};assert.equal(api.getState().storyDate,null);
+ active.chat[0]={mes:'2030-02-04。',is_user:false};assert.equal(api.getState().storyDate,'2030-02-04','旧相对日失效后首屏使用新开场明确日期');
  const changedDateRow=api.getState().smartStatus.rows?.find(row=>row.key==='date');
  assert.ok(!changedDateRow||!['same','local','updated','received'].includes(changedDateRow.status),'依赖锚点变化后旧相对日不再显示为已采用');
  assert.equal(api.getState().smartStatus.kind,'ok');assert.equal(started,1);

@@ -1,11 +1,11 @@
 // 潮汐月信 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.45-beta.3';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.45-beta.4';
 // 命名空间读取可选导出（如 DEFAULT_LACTATION_DESCRIPTION）：周期模块未提供时不影响加载
-import * as cycleModule from './cycle.js?v=0.1.45-beta.3';
+import * as cycleModule from './cycle.js?v=0.1.45-beta.4';
 // 命名空间导入：主线的 sceneWeatherPeople 只用于显示分组；缺失时按各人原地区分组。
 // hasSeparateOutdoorScenes(people) 判断这一批人是否确认异地；缺失时只按真实地区保守判断
-import * as weatherContext from './weather-context.js?v=0.1.45-beta.3';
-import { CUSTOM_PREFIX, smartLimits, smartRetryCount } from './smart.js?v=0.1.45-beta.3';
+import * as weatherContext from './weather-context.js?v=0.1.45-beta.4';
+import { CUSTOM_PREFIX, smartLimits, smartRetryCount } from './smart.js?v=0.1.45-beta.4';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -191,6 +191,11 @@ const MODULES = [
 ];
 // 更新日志：随插件内置，离线可看；新版本在最前，每版几句用户能懂的话
 export const CHANGELOG = [
+    ['0.1.45-beta.4', [
+        '开启智能识别后，如果还没有保存过剧情日期，会先参考开场白或旧聊天近期写明的日期。允许读取记忆插件时，也可用其中的日期补上首次日期。不用先发消息，也不额外发请求。',
+        '只有月份或季节时，补上的是参考日期。没有任何线索时不乱猜，等剧情写明再定。',
+        '新增重要更新提示，用过潮汐月信的玩家更新后只看到一次。没开智能识别的可直接去设置里看看，已开启的只说明这次的变化。不会替你开启或改动任何设置。',
+    ]],
     ['0.1.45-beta.3', [
         '识别改为智能识别和本地识别二选一。开启智能识别后，每轮剧情（含状态栏）的日期、场景、天气和温度都由智能识别判断，纪念日和亲密按各自开关一起判断。没开时用基础本地识别。',
         '设置页和新手引导强烈推荐开启智能识别，但不会默认打开。开启后每轮会发请求，可能计费。',
@@ -966,7 +971,7 @@ export function mountUI(api) {
             throw err;
         }
         const done = () => { rec.closing = true; onClosed(rec); };
-        Promise.resolve(shown).then(done, err => { report('原生弹窗', err); done(); });
+        Promise.resolve(shown).then(done, err => { rec.error = err; report('原生弹窗', err); done(); });
         return rec;
     }
     function closeNative(rec) {
@@ -4875,7 +4880,7 @@ export function mountUI(api) {
         // 以下是不常改的项：一行淡色小标题与上面的日常设置分开
         out.push(el('div', { class: 'rc-sub rc-more-head', role: 'heading', 'aria-level': '3', text: '更多设置' }));
         out.push(el('div', { class: 'rc-card rc-memory' },
-            explained(toggle('读取记忆插件', memOn, v => setS({ readMemoryPlugins: v })), '读取记忆插件', '装了记录场景的记忆插件时打开，在没开智能识别时用来补充日期、地点和天气。开启智能识别后不从记忆插件读取这些内容。只读本地数据。', 'memory'),
+            explained(toggle('读取记忆插件', memOn, v => setS({ readMemoryPlugins: v })), '读取记忆插件', '装了记录场景的记忆插件时打开，在没开智能识别时用来补充日期、地点和天气。开启智能识别后，只在首次缺少剧情日期时参考其中的日期和时刻，不用来判断天气、地点或事件，也不额外收费，之后照常由智能识别判断。只读本地数据。', 'memory'),
             memOn ? el('small', { class: 'rc-hint rc-memory-src', role: 'status', text: memSrc ? `已读取：${memSrc}` : '暂未读到，照常识别' }) : null));
         const smartOn = s.smartEnabled === true && s.smartAutoEnabled === true;
         ui.smartSource ??= smart.source;
@@ -4905,7 +4910,7 @@ export function mountUI(api) {
         out.push(el('div', { class: 'rc-card rc-smart' },
             el('div', { class: 'rc-explained rc-smart-toggle' },
                 toggle('开启智能识别（强烈推荐）', smartOn, v => setS({ smartEnabled: v, smartAutoEnabled: v })),
-                infoText('智能识别', '强烈推荐开启，副 API 推荐 DeepSeek Flash。开启后，当前一轮剧情（含状态栏）的日期、场景、天气和温度交给所选模型判断，纪念日和亲密按各自开关判断。模型也可能认错，可随时手动校正。没开时用基础本地识别。生成新回复、切到尚未识别的候选页，或保存当前角色回复的正文改动时，会把清理后的本轮玩家输入和角色回复发给所选连接。补识别会额外发起请求，可能计费。已有有效结果直接复用，不批量扫描历史。失败默认不重试，可在识别参数里设置自动重试。失败或没给出结果时不改用关键词识别。手动校正、周期和天气推算照常工作。首次识别可能参考开场时间校准剧情日期，不发送开场原文。', 'smart'),
+                infoText('智能识别', '强烈推荐开启，副 API 推荐 DeepSeek Flash。开启后，当前一轮剧情（含状态栏）的日期、场景、天气和温度交给所选模型判断，纪念日和亲密按各自开关判断。模型也可能认错，可随时手动校正。没开时用基础本地识别。生成新回复、切到尚未识别的候选页，或保存当前角色回复的正文改动时，会把清理后的本轮玩家输入和角色回复发给所选连接。补识别会额外发起请求，可能计费。已有有效结果直接复用，不批量扫描历史。失败默认不重试，可在识别参数里设置自动重试。失败或没给出结果时不改用关键词识别。手动校正、周期和天气推算照常工作。首次识别可能参考开场时间校准剧情日期，不发送开场原文。首次缺少剧情日期时，允许读取记忆插件的也会参考其中的日期。', 'smart'),
                 el('small', { class: 'rc-smart-cost', text: '可能计费' })),
             smart.listErr ? el('small', { class: 'rc-hint rc-warn', role: 'alert', text: smart.listErr }) : null,
             smartOn ? [
@@ -5028,6 +5033,15 @@ export function mountUI(api) {
             if (!row && root?.findAll) row = root.findAll(n => n.attributes?.['data-preg-date'] === date)[0] || null;
             try { (row || q(root, 'rc-preg-judge'))?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); } catch { /* 旧 WebView 忽略 */ }
         }
+        // 从更新提示“去配置智能识别”进来：把智能识别开关滚到面板可见处，只滚动，不改任何设置
+        if (ui.focusSmart && ui.open && ui.tab === 'settings') {
+            ui.focusSmart = false;
+            const root = ui.where === 'inline' ? q(drawer, 'rc-inline') : (popup && !popup.closing ? popup.host : overlay);
+            const go = () => { const t = q(root, 'rc-smart-toggle'); if (connected(t)) { try { t.scrollIntoView?.({ block: 'start', inline: 'nearest' }); } catch { /* 旧 WebView 忽略 */ } } };
+            go();
+            // 弹窗刚打开时排版可能还没完成，下一帧再对齐一次
+            try { globalThis.requestAnimationFrame?.(() => { if (!ui.destroyed && ui.open) go(); }); } catch { /* 忽略 */ }
+        } else if (ui.focusSmart && !ui.open) ui.focusSmart = false;
     }
     function renderPanelInner() {
         const want = ui.open ? ui.where : null;
@@ -5179,6 +5193,155 @@ export function mountUI(api) {
             ui.errors['引导弹窗'] = report('打开引导弹窗', err) + '，可在扩展设置里完成引导';
         }
     }
+
+    // ---------- 重要更新提示：已用过的玩家加载新版后看一次 ----------
+    // 宿主 getRecognitionUpdateNotice() 决定是否该弹（null 不弹），busy 时暂缓；缺接口的旧宿主不弹。
+    // 本次挂载内只呈现一次：真正显示后确认已读，没显示出来不消费。只读状态，不改开关、连接，不发请求
+    let recRec = null, recLayer = null, recTimer = null, recTries = 0, recCheck = null;
+    const REC_RETRY = 5000, REC_MAX_TRIES = 24;
+    // 只在确认已显示后调用。宿主返回 false 或出错时不算保存成功，关闭时还会再试一次
+    function recAck() {
+        if (ui.recAcked || ui.destroyed) return;
+        if (ui.recAcking) { ui.recAckAgain = true; return; }
+        ui.recAcking = true;
+        const fail = err => {
+            ui.recAcking = false;
+            if (err) report('记录更新提示已读', err);
+            if (ui.recAckAgain) { ui.recAckAgain = false; recAck(); }
+        };
+        let r;
+        try { r = api.acknowledgeRecognitionUpdate?.(); } catch (err) { fail(err); return; }
+        Promise.resolve(r).then(v => {
+            if (v === false) { fail(null); return; }
+            ui.recAcking = false; ui.recAckAgain = false; ui.recAcked = true;
+        }, fail);
+    }
+    // 原生弹窗确实挂到页面上才算显示
+    const recMounted = rec => {
+        const d = rec?.p?.dlg;
+        return !!d && connected(d) && (d.open === true || !!d.hasAttribute?.('open'));
+    };
+    function recDisplayed() {
+        if (ui.recDisplayed) return;
+        ui.recDisplayed = true;
+        clearTimeout(recCheck); recCheck = null;
+        recAck();
+    }
+    // 页面上有其他弹窗、正在输入或编辑消息时让开
+    function recPageBusy() {
+        if (doc.hidden === true || (doc.visibilityState && doc.visibilityState !== 'visible')) return true;
+        const a = doc.activeElement;
+        if (a && a.id !== 'send_textarea' && (isField(a) || a.isContentEditable === true)) return true;
+        try {
+            if (doc.querySelector?.('dialog[open], #curEditTextarea, .mes_edit_textarea')) return true;
+            const send = doc.querySelector?.('#send_textarea');
+            if (send && String(send.value ?? '').trim()) return true;
+        } catch { return true; }
+        return false;
+    }
+    function recBlocked(n) {
+        if (n.busy === true || ui.open || popup || overlay || obPopup || pregnancyNoticeLayer || ui.pregNoticeId) return true;
+        if (onboardWanted() || !S().onboardingDone || ui.obReview) return true;
+        if (updateAsk || reloading || pending > 0) return true;
+        const st = statusPushed ? pushedStatus : state?.updateStatus;
+        if (st === 'waiting' || st === 'pending') return true;
+        return hasUnsavedWork() || recPageBusy();
+    }
+    function recRetryLater() {
+        if (recTimer || recTries >= REC_MAX_TRIES || ui.destroyed) return;
+        recTries++;
+        recTimer = setTimeout(() => { recTimer = null; if (!ui.destroyed) renderRecognitionNotice(); }, REC_RETRY);
+    }
+    function renderRecognitionNotice() {
+        if (ui.recShown || ui.recFailed || recRec || recLayer || typeof api.getRecognitionUpdateNotice !== 'function') return;
+        if (!state || S().enabled === false) return;
+        let n = null;
+        try { n = api.getRecognitionUpdateNotice(); } catch (err) { report('读取更新提示', err); ui.recFailed = true; return; }
+        if (!n || typeof n !== 'object') return;
+        if (recBlocked(n)) { recRetryLater(); return; }
+        clearTimeout(recTimer); recTimer = null;
+        showRecognitionNotice(n.smartEnabled === true);
+    }
+    function closeRecognitionNotice(next) {
+        if (!recRec && !recLayer) return;
+        recDisplayed(); // 能点到按钮或按 Esc，说明已经显示
+        ui.recNext = next || null;
+        if (recRec) closeNative(recRec);
+        else if (recLayer) { const node = recLayer; hideLayer(node); if (recLayer === node) recClosed(); } // 旧 WebView 没有 close 事件时补上
+    }
+    function recClosed() {
+        recRec = null; recLayer = null;
+        clearTimeout(recCheck); recCheck = null;
+        if (ui.destroyed) return;
+        if (ui.recDisplayed) recAck(); // 显示时没保存成功的，关闭时再试
+        const next = ui.recNext; ui.recNext = null;
+        if (next === 'smart') { ui.focusSmart = true; openPanel('settings', 'popup'); }
+    }
+    function recognitionNoticeSheet(smart) {
+        const close = () => closeRecognitionNotice();
+        const paras = smart ? [
+            '你已开启智能识别，不用重新配置。',
+            '识别失败时不再自动改用本地识别，重试次数仍按你的设置。',
+            '还没有剧情日期时，会先参考开场白或之前聊天里写明的日期。',
+        ] : [
+            '推荐开启智能识别。在这次的样例对比中，它更准确，能分清复杂剧情、“小雪”这类像天气的人名，以及室内外温度。',
+            '推荐使用 DeepSeek Flash，需要你自己选择。开启后，每轮清理过的对话会发给所选模型，可能计费。',
+            '不开也没关系，本地识别照常可用。',
+        ];
+        const actions = smart
+            ? [btn('知道了', close, 'rc-primary rc-recnotice-ok')]
+            : [btn('继续使用本地识别', close, 'rc-ghost rc-recnotice-local'), btn('去配置智能识别', () => closeRecognitionNotice('smart'), 'rc-primary rc-recnotice-config')];
+        return el('div', { class: 'rc-sheet rc-recnotice', 'data-smart': smart ? 'on' : 'off' },
+            el('div', { class: 'rc-head rc-row' }, el('b', { class: 'rc-title', text: smart ? '潮汐月信已更新' : '潮汐月信 · 识别方式升级' }), el('span', { class: 'rc-grow' }), btn('×', close, 'rc-icon rc-close', '关闭')),
+            el('div', { class: 'rc-body' },
+                ...paras.map(t => el('p', { class: 'rc-recnotice-text', text: t })),
+                el('div', { class: 'rc-row rc-end rc-recnotice-actions' }, ...actions)));
+    }
+    function showRecognitionNotice(smart) {
+        ui.recShown = true;
+        let rec = null;
+        try {
+            rec = openNative(recognitionNoticeSheet(smart), r => {
+                if (recRec !== r || ui.destroyed) return;
+                if (r.error && !ui.recDisplayed) {
+                    // 原生弹窗没显示出来就失败了：不记已读，改用备用弹层一次
+                    recRec = null; ui.recNext = null;
+                    clearTimeout(recCheck); recCheck = null;
+                    try { r.p?.dlg?.remove?.(); } catch { /* 清掉残留，避免与备用弹层重叠 */ }
+                    showRecognitionLayer(smart);
+                    return;
+                }
+                if (!r.error) ui.recDisplayed = true; // 正常关闭说明显示过
+                recClosed();
+            });
+        } catch (err) { report('打开更新提示', err); rec = null; }
+        if (!rec) { showRecognitionLayer(smart); return; }
+        recRec = rec;
+        if (recMounted(rec)) { recDisplayed(); return; }
+        // 还看不出是否挂载：稍后再确认一次，确认不了就等正常关闭时再记
+        recCheck = setTimeout(() => {
+            recCheck = null;
+            if (!ui.destroyed && recRec === rec && !rec.closing && recMounted(rec)) recDisplayed();
+        }, 300);
+    }
+    function showRecognitionLayer(smart) {
+        if (ui.recLayerTried || ui.destroyed) { ui.recFailed = true; return; }
+        ui.recLayerTried = true;
+        try {
+            const title = smart ? '潮汐月信已更新' : '潮汐月信 · 识别方式升级';
+            const node = el('dialog', { class: 'rc-root rc-overlay rc-dialog rc-recnotice-layer', 'aria-modal': 'true', 'aria-label': title, onclick: e => { if (e.target === node) closeRecognitionNotice(); } }, recognitionNoticeSheet(smart));
+            recLayer = node;
+            showLayer(node, () => closeRecognitionNotice(), () => { if (recLayer === node) recClosed(); });
+            if (connected(node)) recDisplayed();
+            else throw new Error('备用弹层未挂载');
+        } catch (err) {
+            if (recLayer) { const node = recLayer; recLayer = null; try { node.remove(); } catch { /* 忽略 */ } }
+            ui.recFailed = true; // 没显示出来：不记已读，下次加载再看
+            report('打开更新提示', err);
+        }
+    }
+    const onRecVisible = () => { if (!ui.destroyed && doc.visibilityState === 'visible') { try { renderRecognitionNotice(); } catch (err) { report('显示更新提示', err); } } };
+    doc.addEventListener?.('visibilitychange', onRecVisible);
 
     // ---------- 魔法棒与扩展设置 ----------
     function renderWand() {
@@ -5389,7 +5552,7 @@ export function mountUI(api) {
         // 共享 ⓘ 的同卡互斥状态每次重绘重新开始，旧节点不再引用
         ui.infoOpen = new Map();
         // 各部件独立渲染：一处异常不会连带入口、面板一起失效；抽屉先建好，内嵌面板与引导才有位置
-        const parts = { 扩展设置: renderDrawer, 细栏: renderBar, 剧情状态栏: renderStoryCard, 面板: renderPanel, 新孕情: renderPregnancyNotice, 引导: renderOnboarding, 魔法棒入口: renderWand };
+        const parts = { 扩展设置: renderDrawer, 细栏: renderBar, 剧情状态栏: renderStoryCard, 面板: renderPanel, 新孕情: renderPregnancyNotice, 引导: renderOnboarding, 更新提示: renderRecognitionNotice, 魔法棒入口: renderWand };
         for (const [name, fn] of Object.entries(parts)) {
             try {
                 fn();
@@ -5583,6 +5746,7 @@ export function mountUI(api) {
         // div 形式的魔法棒项需要自己响应 Enter/空格；button 由浏览器转成 click
         if (n && n.tagName !== 'BUTTON' && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault?.(); runAct(n, e); return; }
         if (e.key === 'Escape' && ui.pregNoticeId) {e.preventDefault?.();closePregnancyNotice();return;}
+        if (e.key === 'Escape' && recLayer) { e.preventDefault?.(); closeRecognitionNotice(); return; }
         // 原生 Popup 自己处理 Esc
         if (e.key === 'Escape' && ui.open && !(ui.where === 'popup' && popup)) closePanel();
     });
@@ -5624,6 +5788,13 @@ export function mountUI(api) {
             clearPushWait();
             clearTimeout(hideTimer);
             closePregnancyNotice();
+            clearTimeout(recTimer); recTimer = null;
+            clearTimeout(recCheck); recCheck = null;
+            doc.removeEventListener?.('visibilitychange', onRecVisible);
+            ui.recNext = null;
+            if (recRec) closeNative(recRec);
+            if (recLayer) hideLayer(recLayer);
+            recRec = recLayer = null;
             for (const r of [popup, obPopup]) closeNative(r);
             hideLayer(overlay);
             for (const n of [bar, wand, drawer]) n?.remove();
