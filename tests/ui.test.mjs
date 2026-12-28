@@ -2204,12 +2204,12 @@ test('current profile: weather merges people at the same place with the same wea
     t2.ui.destroy();
 });
 
-test('ui.js imports cycle.js, smart.js and weather-context.js with the 0.1.44-beta.2 cache key', async () => {
+test('ui.js imports cycle.js, smart.js and weather-context.js with the 0.1.44 cache key', async () => {
     const { readFile } = await import('node:fs/promises');
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
-    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.44-beta\.2'/);
-    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.44-beta\.2'/);
-    assert.match(src, /from '\.\/smart\.js\?v=0\.1\.44-beta\.2'/);
+    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.44'/);
+    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.44'/);
+    assert.match(src, /from '\.\/smart\.js\?v=0\.1\.44'/);
     assert.doesNotMatch(src, /\?v=0\.1\.(?:[6-9]|1[0123456])'/);
 });
 
@@ -7715,7 +7715,7 @@ test('0.1.27 an opening without a written day reads like the story: no 推算 or
 
 test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newest first, plain words only', async () => {
     const { CHANGELOG } = await import('../ui.js');
-    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.44-beta.2', '0.1.44-beta.1', '0.1.43', '0.1.42', '0.1.41', '0.1.40', '0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
+    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.44', '0.1.43', '0.1.42', '0.1.41', '0.1.40', '0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
     const all = CHANGELOG.flatMap(x => x[1]).join('');
     // 不含私人信息或技术细节：路径、邮箱、网址、账号句柄、模型名
     assert.doesNotMatch(all, /[A-Za-z]:[\\/]|\/(?:home|Users)\/|@[\w-]+\.\w|https?:\/\/|\bwww\.|@\w{2,}|模型|Claude|GPT|聊天记录/);
@@ -7736,11 +7736,9 @@ test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newe
     assert.equal(ov.findAll(n => hasCls(n, 'rc-title'))[0].textContent, '潮汐月信', 'plugin title has no version');
     fold.open = true; fold.dispatch('toggle');
     ov = overlays(t.doc)[0];
-    const [currentLog, previousBeta, previous, latest, release, ...logs] = ov.findAll(n => hasCls(n, 'rc-log'));
-    assert.equal(currentLog.attributes['data-version'], '0.1.44-beta.2');
-    for (const change of ['补记以前的剧情', '只补记录不判孕', '最多请求次数', '失败后自动重试', '默认 0 次']) assert.ok(currentLog.textContent.includes(change), change);
-    assert.equal(previousBeta.attributes['data-version'], '0.1.44-beta.1');
-    for (const change of ['亲密照常记录', '明确', '受孕机会', '概率', '无需额外确认', '不重新判定', '角色最早察觉', '等剧情揭晓']) assert.ok(previousBeta.textContent.includes(change), change);
+    const [currentLog, previous, latest, release, ...logs] = ov.findAll(n => hasCls(n, 'rc-log'));
+    assert.equal(currentLog.attributes['data-version'], '0.1.44');
+    for (const change of ['亲密照常记录', '受孕机会', '无需额外确认', '角色最早察觉', '等剧情揭晓', '失败后自动重试', '默认 0 次']) assert.ok(currentLog.textContent.includes(change), change);
     assert.equal(previous.attributes['data-version'], '0.1.43');
     for (const change of ['状态栏优先', '双温', '智能漏答', '当前轮和候选页', '玩家输入', '角色回复', '实际记录', '措施', '相对日/时段', '未闭合思考', '当时来源']) assert.ok(previous.textContent.includes(change), change);
     assert.equal(latest.attributes['data-version'], '0.1.42');
@@ -7748,7 +7746,7 @@ test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newe
         assert.ok(latest.textContent.includes(change), change);
     }
     assert.equal(release.attributes['data-version'], '0.1.41');
-    assert.deepEqual(logs.map(n => n.attributes['data-version']), CHANGELOG.slice(5).map(([version]) => version));
+    assert.deepEqual(logs.map(n => n.attributes['data-version']), CHANGELOG.slice(4).map(([version]) => version));
     assert.equal(logs[0].attributes['data-version'], '0.1.40');
     assert.doesNotMatch(fold.textContent, /0\.1\.4[123]-beta/);
     for (const change of ['生日', '不规律', '明天下雨，后天放晴', '亲密记录', '受孕日', '可能计费', '最近 10 轮', '诊断摘要', '共同叙事提示']) {
@@ -7991,11 +7989,12 @@ test('0.1.41 calendar: intimacy hearts; tap a day to 补记 (up to story today) 
     ui.destroy();
 });
 test('日历只保留逐轮亲密记录与手动补记，不再启动历史回溯', () => {
-    const {doc,ui}=setup(s=>{s.settings.onboardingDone=true;s.intimacy={enabled:true,dream:false,cardAvailable:true,days:{}};});
+    const {doc,ui,api}=setup(s=>{s.settings.onboardingDone=true;s.intimacy={enabled:true,dream:false,cardAvailable:true,days:{}};});
+    let calls=0;api.scanIntimacyHistory=()=>{calls++;};api.reviewIntimacyHistory=()=>{calls++;};
     ui.open('calendar');
     const section=overlays(doc)[0].findAll(n=>n.attributes['data-tell']==='ity')[0];
     assert.match(section.textContent,/记录亲密/);
-    assert.doesNotMatch(section.textContent,/回溯识别|智能复查|同时补判/);
+    assert.doesNotMatch(section.textContent,/回溯识别|智能复查|同时补判|补记以前的剧情|从历史补记|智能复核疑似/);assert.equal(calls,0);
     ui.destroy();
 });
 
@@ -9257,58 +9256,6 @@ test('新孕情撤销确认在三秒后失效，遮罩和返回仅关闭',async(
 });
 
 
-function historyUITest(groups) {
- const t=setup(s=>{s.settings.onboardingDone=true;s.intimacy={enabled:true,dream:false,cardAvailable:true,days:{}};});
- const calls=[];let scanProgress=null,releaseScan=null,reviewStage=false,stale=false;
- t.api.scanIntimacyHistory=onProgress=>{scanProgress=onProgress;return new Promise(resolve=>{releaseScan=resolve;});};
- t.api.cancelIntimacyHistory=id=>{calls.push(['cancel',id]);return true;};
- t.api.historyIntimacyStatus=()=>stale?'stale':'current';
- t.api.historyReviewPlan=()=>({status:'ready',available:!reviewStage,count:reviewStage?0:1,batches:reviewStage?0:1});
- t.api.reviewIntimacyHistory=async(id,onProgress,expected)=>{calls.push(['review',id,expected]);onProgress({done:1,total:1});reviewStage=true;return {status:'complete',id,groups:groups.map(g=>g.date==='2032-05-03'?{...g,source:'smart'}:g),completed:1,total:1};};
- t.api.commitIntimacyHistory=(id,dates)=>{calls.push(['commit',id,dates]);return {status:'complete',count:dates.length};};
- t.ui.refresh();t.ui.open('calendar');const panel=overlays(t.doc)[0];const fold=panel.findAll(n=>n.attributes['data-tell']==='ity')[0];fold.open=true;fold.dispatch('toggle');
- byText(panel,'补记以前的剧情').dispatch('click');
- return {...t,calls,progress:p=>scanProgress(p),finish:()=>releaseScan({status:'complete',id:'session',groups}),invalidate:()=>{stale=true;t.ui.refresh();}};
-}
-const historyGroup=(date,source,floor)=>({date,source,floor,count:1,protection:null,excerpts:['本地合成短句。']});
-
-test('历史查看分阶段更新进度、各组单独全选且负例保持未勾',async()=>{
- const groups=[historyGroup('2032-05-01','story',1),historyGroup('2032-05-02','negative',2),historyGroup('2032-05-03','candidate',3)];
- const t=historyUITest(groups);let panel=overlays(t.doc)[0],node=panel.findAll(n=>n.attributes.role==='status'&&n.textContent.includes('正在查看'))[0];assert.ok(node);
- t.progress({phase:'capture',done:20,total:100});assert.match(node.textContent,/正在准备 第 21/);
- t.progress({phase:'dates',done:0,total:100});assert.match(node.textContent,/正在核对日期 第 1/);
- t.progress({phase:'scan',done:0,total:100});assert.match(node.textContent,/正在查看 第 1/);
- t.finish();await tick();panel=overlays(t.doc)[0];assert.equal(byText(panel,'全选'),undefined);
- const negative=panel.findAll(n=>n.attributes['data-tell']==='history-negative'||n.tagName==='DETAILS'&&n.textContent.includes('智能判定未发生'))[0];
- const neg=panel.findAll(n=>n.attributes['aria-label']==='选择2032-05-02')[0];assert.equal(neg.checked,false);
- const story=panel.findAll(n=>hasCls(n,'rc-history-section')&&n.textContent.includes('本地明确'))[0];byText(story,'本组全不选').dispatch('click');
- assert.equal(overlays(t.doc)[0].findAll(n=>n.attributes['aria-label']==='选择2032-05-02')[0].checked,false);
- assert.ok(negative,'负例折叠单独存在');t.ui.destroy();
-});
-
-test('历史复核保留已勾选的明确与旧智能确认，新确认默认不勾，完成态不说没有结果',async()=>{
- const groups=[historyGroup('2032-05-01','story',1),historyGroup('2032-05-02','smart',2),historyGroup('2032-05-03','candidate',3)];
- const t=historyUITest(groups);t.finish();await tick();let panel=overlays(t.doc)[0];
- let prior=panel.findAll(n=>n.attributes['aria-label']==='选择2032-05-02')[0];prior.checked=true;prior.dispatch('change');
- panel=overlays(t.doc)[0];byText(panel,'智能复核疑似 1 段').dispatch('click');panel=overlays(t.doc)[0];assert.match(panel.textContent,/最多 1 次请求/);
- byText(panel,'发送').dispatch('click');await tick();panel=overlays(t.doc)[0];
- assert.equal(panel.findAll(n=>n.attributes['aria-label']==='选择2032-05-01')[0].checked,true);
- assert.equal(panel.findAll(n=>n.attributes['aria-label']==='选择2032-05-02')[0].checked,true);
- assert.equal(panel.findAll(n=>n.attributes['aria-label']==='选择2032-05-03')[0].checked,false);
- byText(panel,'补记所选 2 天').dispatch('click');panel=overlays(t.doc)[0];assert.match(panel.textContent,/已补记 2 天，只加记录，不判定怀孕/);assert.doesNotMatch(panel.textContent,/没有找到可补记/);
- t.ui.destroy();
-});
-
-test('历史复核迟到结果不能覆盖已失效的页面',async()=>{
- const groups=[historyGroup('2032-05-03','candidate',3)],t=historyUITest(groups);t.finish();await tick();
- let release;t.api.reviewIntimacyHistory=()=>new Promise(resolve=>{release=resolve;});let panel=overlays(t.doc)[0];
- byText(panel,'智能复核疑似 1 段').dispatch('click');byText(overlays(t.doc)[0],'发送').dispatch('click');
- t.invalidate();assert.match(overlays(t.doc)[0].textContent,/聊天有变动/);
- release({status:'complete',groups:[{...groups[0],source:'smart'}],completed:1,total:1});await tick();
- assert.match(overlays(t.doc)[0].textContent,/聊天有变动/);assert.doesNotMatch(overlays(t.doc)[0].textContent,/智能确认 1 天/);t.ui.destroy();
-});
-
-
 test('失败后重试设置默认零、独立说明、非负整数保存与恢复默认',async()=>{
  const t=setup(s=>{s.settings.smartEnabled=true;s.settings.smartAutoEnabled=true;});t.ui.open('settings');
  const panel=()=>overlays(t.doc)[0].findAll(n=>n.attributes['data-tell']==='smart-limits')[0];panel().open=true;panel().dispatch('toggle');
@@ -9329,11 +9276,4 @@ test('最近识别只有实际重试才显示次数和最终结果',()=>{
  assert.match(panel().textContent,/请求次数 3（首次 1 次，重试 2 次）/);
  t.api.raw.smartStatus={kind:'failed',detailVersion:1,retryCount:2,reason:'network',floor:3};t.ui.refresh();assert.match(panel().textContent,/重试 2 次仍失败/);
  t.api.raw.smartStatus={kind:'ok',detailVersion:1,floor:3};t.ui.refresh();assert.doesNotMatch(panel().textContent,/重试 2 次|请求次数 3/);t.ui.destroy();
-});
-
-test('历史复核确认显示含重试的真实最多请求数',async()=>{
- const groups=[historyGroup('2032-05-03','candidate',3)],t=historyUITest(groups);
- t.api.historyReviewPlan=()=>({status:'ready',available:true,count:1,batches:2,retries:1,maxRequests:4});
- t.finish();await tick();let panel=overlays(t.doc)[0];byText(panel,'智能复核疑似 1 段').dispatch('click');panel=overlays(t.doc)[0];
- assert.match(panel.textContent,/将发送 1 段短片段，共 2 批，最多 4 次请求（已含失败后重试），可能产生费用/);t.ui.destroy();
 });

@@ -4,24 +4,21 @@ import * as stScript from '/script.js';
 import * as stGroup from '/scripts/group-chats.js';
 import * as stExtensions from '/scripts/extensions.js';
 import * as stOpenAI from '/scripts/openai.js';
-import * as uiModule from './ui.js?v=0.1.44-beta.2';
-import { getCycleInfo, projectAutomaticCycleDate, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind, intimacyEvent, pregnancyOpportunityEvent, intimacyOf, intimacyBelongs, smartIntimacyBelongs, cardBirthday } from './cycle.js?v=0.1.44-beta.2';
-import { addDays, deriveTimeline, deriveTimelineWithMessageDates, deriveTimelineWithMessageDatesAsync, historyYieldToMain, openingTimeConstraint, fingerprint, messagesHashPrefixes, legacyFoldMatches, validDate } from './timeline.js?v=0.1.44-beta.2';
-import { defaults, settings as storedSettings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.44-beta.2';
-import * as smartModule from './smart.js?v=0.1.44-beta.2';
-import { createCustomConnections } from './custom-connections.js?v=0.1.44-beta.2';
-import { currentPregnancySnapshot, currentPregnancyIdentity, changePregnancyNotice, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, judgeIntimacy, tryManualPregnancy, pregnancyDetails, pregnancyOpportunityOwner, pregnancyLossPlan, lossDismissed, dismissLoss, lossAnnounced, announceLoss, messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './pregnancy.js?v=0.1.44-beta.2';
-import { scanHistory, historyEvidence } from './history-screen.js?v=0.1.44-beta.2';
-import { planHistoryReview, reviewHistory } from './history-review.js?v=0.1.44-beta.2';
-import { historicalMessageVisible, historyMessageToken, historyRemovedDayKey } from './intimacy.js?v=0.1.44-beta.2';
-import { getDatePromptView } from './date-prompt.js?v=0.1.44-beta.2';
-import { createUpdateReloadGuard } from './update-reload.js?v=0.1.44-beta.2';
-import { expectedLines, checkAssembled } from './request-check.js?v=0.1.44-beta.2';
-import { createUpdateChecker } from './update-check.js?v=0.1.44-beta.2';
-import { listModels, getSavedProfile } from './models.js?v=0.1.44-beta.2';
-import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId, cardResidenceRegion, fixedSceneFields } from './weather-context.js?v=0.1.44-beta.2';
-import { readMemoryScene } from './memory-source.js?v=0.1.44-beta.2';
-import { cycleSchemeSnapshot, applyCycleSchemeSnapshot, schemeModeOf, firstStartDayOf, firstStartDate } from './cycle-schemes.js?v=0.1.44-beta.2';
+import * as uiModule from './ui.js?v=0.1.44';
+import { getCycleInfo, projectAutomaticCycleDate, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind, intimacyEvent, pregnancyOpportunityEvent, intimacyOf, intimacyBelongs, smartIntimacyBelongs, cardBirthday } from './cycle.js?v=0.1.44';
+import { addDays, deriveTimeline, deriveTimelineWithMessageDates, openingTimeConstraint, fingerprint, messagesHashPrefixes, legacyFoldMatches, validDate } from './timeline.js?v=0.1.44';
+import { defaults, settings as storedSettings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.44';
+import * as smartModule from './smart.js?v=0.1.44';
+import { createCustomConnections } from './custom-connections.js?v=0.1.44';
+import { currentPregnancySnapshot, currentPregnancyIdentity, changePregnancyNotice, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, judgeIntimacy, tryManualPregnancy, pregnancyDetails, pregnancyOpportunityOwner, pregnancyLossPlan, lossDismissed, dismissLoss, lossAnnounced, announceLoss, messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './pregnancy.js?v=0.1.44';
+import { getDatePromptView } from './date-prompt.js?v=0.1.44';
+import { createUpdateReloadGuard } from './update-reload.js?v=0.1.44';
+import { expectedLines, checkAssembled } from './request-check.js?v=0.1.44';
+import { createUpdateChecker } from './update-check.js?v=0.1.44';
+import { listModels, getSavedProfile } from './models.js?v=0.1.44';
+import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId, cardResidenceRegion, fixedSceneFields } from './weather-context.js?v=0.1.44';
+import { readMemoryScene } from './memory-source.js?v=0.1.44';
+import { cycleSchemeSnapshot, applyCycleSchemeSnapshot, schemeModeOf, firstStartDayOf, firstStartDate } from './cycle-schemes.js?v=0.1.44';
 
 const {recognize,testSmartConnection,buildSmartStatusRows,smartFailureKind,CUSTOM_PREFIX}=smartModule;
 const context = () => SillyTavern.getContext();
@@ -1007,6 +1004,16 @@ function smartConnectionSnapshot(opts,custom,saved) {
     return JSON.stringify([opts?.enabled!==false,opts?.smartEnabled===true,opts?.smartAutoEnabled===true,id,selected,
         opts?.weatherEnabled!==false,opts?.weatherAuto!==false,customPrint,savedPrint]);
 }
+function smartRetryConnection(c,opts) {
+    if(opts.enabled===false || opts.smartEnabled!==true)return null;
+    try {
+        const id=opts.smartProfileId||'',custom=id.startsWith(CUSTOM_PREFIX)?customConnections.resolve(id):null,saved=id&&!custom?getSavedProfile(c,id,stOpenAI):null;
+        if(id && !custom && !saved)return null;
+        if(custom) {const selected=typeof opts.smartModels?.[id]==='string'?opts.smartModels[id].trim():'';if(!custom.key || !(selected||custom.model))return null;smartModule.customEndpoint(custom.url);}
+        if(!id && typeof c.generateRaw!=='function' && !c.ChatCompletionService && !c.TextCompletionService)return null;
+        return {custom,saved};
+    } catch {return null;}
+}
 function retryRouteKey(c,opts,custom,saved) {
     if(opts?.smartProfileId)return smartConnectionSnapshot(opts,custom,saved);
     let model='';try{model=c.getChatCompletionModel?.()||stOpenAI.getChatCompletionModel?.()||c.getTextGenModel?.()||'';}catch{}
@@ -1071,7 +1078,7 @@ async function runSmartRecognition(auto, job=null) {
                     || smartDateControlSignature(now)!==dateControl || currentOpts.enabled===false || currentOpts.smartEnabled!==true)return false;
                 if(auto&&job) {if(autoJobReason(job,now))return false;}
                 else if(manualRequest?.retired || now.chat.length!==length || smartRoundKey(now.chat,length)!==roundKey || replyToken(now.chat[length-1],length-1)!==originalToken || autoContextKey(now)!==statusKey)return false;
-                const route=historyConnection(now,currentOpts);
+                const route=smartRetryConnection(now,currentOpts);
                 return !!route && smartConnectionSnapshot(currentOpts,route.custom,route.saved)===connection && retryRouteKey(now,currentOpts,route.custom,route.saved)===retryRoute;
             } catch {return false;}
         };
@@ -1606,7 +1613,7 @@ function state(previous=null) {
     model.requestCheck=requestCheckChat===chatKey(c) ? requestCheck : null;
     model.updateStatus=reloadGuard?.getStatus() ?? null;
     model.smartStatus=null;
-    Object.defineProperty(model,STATE_INPUT,{value:{chat:c.chat,metadata:c.chatMetadata,length:c.chat.length,scope:dateScope,hashes,hash,roles,check,historyTimeline:{anchor,anchorSource,lock,memory,names:birthdayNames,fillOptions}}});
+    Object.defineProperty(model,STATE_INPUT,{value:{chat:c.chat,metadata:c.chatMetadata,length:c.chat.length,scope:dateScope,hashes,hash,roles,check}});
     if(opts.smartEnabled===true)attachSmartHistory(c,model);
     return model;
 }
@@ -1676,165 +1683,8 @@ function unlockRegionWeather(id,field) {
     if(field==='location') {const prior=activeRegionBinding(data.weatherRegionCurrent,day,id);if(prior?.id===id){data.weatherRegionCurrent??=[];data.weatherRegionCurrent.push({startDate:day,value:{sourceId:prior.sourceId,id:prior.sourceId,startDate:day}});}}
     c.saveMetadataDebounced();refresh();
 }
-// History is an explicit, short-lived preview. No prose is persisted or put in the daily log.
-let historySession=null,historySequence=0;
-const historyYield=historyYieldToMain;
-function historyMessageSnapshot(m) {
-    if(!m)return {message:m};
-    const page=replyPage(m),extra=m.extra||{};
-    return {message:m,body:m.mes,selected:Array.isArray(m.swipes)&&Number.isSafeInteger(page)?m.swipes[page]:undefined,
-        flags:JSON.stringify([m.is_user,m.is_system,m.deleted,m.hidden,m.is_hidden,m.role,m.isTool,m.tool,m.tool_call,!!m.tool_calls,m.tool_call_id,m.toolCallId,!!m.function_call,
-            extra.bbs_hidden,extra.bbs_omit,extra.hidden,extra.is_hidden,extra.isTool,extra.tool,extra.tool_call,extra.placeholder,extra.is_placeholder,extra.isPlaceholder,extra.is_system,extra.type,extra.kind,extra.role,m.send_date,page,Array.isArray(m.swipes)?m.swipes.length:null])};
-}
-function historyScope(c) {
-    const opts=settings(c),user=ownerAccess(c,false,'user').target,character=characterIdentity(c)&&cycleModeOf(opts)!=='regular'?ownerAccess(c,false,'character').target:null;
-    return JSON.stringify([chatKey(c),user_avatar,characterIdentity(c),c.name1,c.name2,c.groupId,cycleModeOf(opts),dreamAllowed(c,opts),intimacyOn(opts),
-        user?.pregnancy?.intimacyList,user?.pregnancy?.intimacyWords,character?.pregnancy?.intimacyList,character?.pregnancy?.intimacyWords,
-        smartSettingsSignature(opts),smartModule.smartLimits(opts),smartModule.smartRetryCount(opts),smartDateControlSignature(c),memoryRevision]);
-}
-function historyCurrent(session) {
-    try {
-        const c=context();return !!session && historySession===session && !session.cancelled && c?.chatId && c.chat===session.chat && c.chatMetadata===session.metadata
-            && c.chat.length===session.length && messageRevision===session.revision && historyScope(c)===session.scope;
-    } catch {return false;}
-}
-function historyExact(session) {
-    if(!historyCurrent(session) || session.captured.length!==session.length)return false;
-    return session.captured.every((old,i)=>{
-        const next=historyMessageSnapshot(session.chat[i]);
-        return old.message===next.message && old.body===next.body && old.selected===next.selected && old.flags===next.flags;
-    });
-}
-function historyGroups(session) {
-    const grouped=new Map();
-    for(const item of session.items||[]) {
-        if(!grouped.has(item.date))grouped.set(item.date,[]);grouped.get(item.date).push(item);
-    }
-    return [...grouped].sort((a,b)=>a[0].localeCompare(b[0])).map(([date,items])=>{
-        const source=items.some(x=>x.source==='story')?'story':items.some(x=>x.source==='smart')?'smart':items.every(x=>x.review==='negative')?'negative':items.some(x=>x.review==='uncertain')?'uncertain':'candidate';
-        const values=items.map(x=>x.protection),protection=values.length&&values.every(x=>x===true)?true:values.length&&values.every(x=>x===false)?false:null;
-        return {date,count:items.length,floor:items[0].floor,source,protection,
-            retries:items.filter(x=>x.retryInfo?.count>0).map(x=>({floor:x.floor,...x.retryInfo})),
-            excerpts:items.flatMap(x=>{const text=historyEvidence(x)?.text;return text?[text]:[];}).slice(0,3)};
-    });
-}
-function historyView(session,status='complete') {return {status,id:session.id,groups:historyGroups(session)};}
-function historyRemoved(data,chatId,persona,date) {
-    return (data.intimacyRemoved||[]).includes(historyRemovedDayKey(chatId,persona,date));
-}
-function historyOccupied(c) {
-    return new Set(currentIntimacy(c).map(item=>item.date).filter(validDate));
-}
-function historyConnection(c,opts) {
-    if(opts.enabled===false || opts.smartEnabled!==true)return null;
-    try {
-        const id=opts.smartProfileId||'',custom=id.startsWith(CUSTOM_PREFIX)?customConnections.resolve(id):null,saved=id&&!custom?getSavedProfile(c,id,stOpenAI):null;
-        if(id && !custom && !saved)return null;
-        if(custom) {const selected=typeof opts.smartModels?.[id]==='string'?opts.smartModels[id].trim():'';if(!custom.key || !(selected||custom.model))return null;smartModule.customEndpoint(custom.url);}
-        if(!id && typeof c.generateRaw!=='function' && !c.ChatCompletionService && !c.TextCompletionService)return null;
-        return {custom,saved};
-    } catch {return null;}
-}
-async function scanIntimacyHistory(onProgress=()=>{}) {
-    const c=requireChat(),s=state();
-    if(!intimacyOn(s.settings))return {status:'off'};
-    if(historySession?.scanning || historySession?.reviewing)return {status:'busy'};
-    if(historySession)historySession.cancelled=true;
-    const source=s[STATE_INPUT],session={id:`history-${++historySequence}`,chat:c.chat,metadata:c.chatMetadata,length:c.chat.length,revision:messageRevision,
-        scope:historyScope(c),captured:[],items:[],scanning:true,cancelled:false,reviewing:false,reviewCancel:false};
-    historySession=session;
-    const progress=(phase,done,total)=>{try{onProgress({phase,done,total});}catch{/* UI progress is advisory */}};
-    try {
-        const messages=[];
-        for(let i=0;i<session.length;i++) {
-            if(i%20===0){if(!historyCurrent(session))return {status:'stale'};progress('capture',i,session.length);await historyYield();}
-            const m=c.chat[i];session.captured.push(historyMessageSnapshot(m));
-            // Only a real BBS fold can contribute its retained story to the replay.
-            messages.push(!historicalMessageVisible(m)?{mes:'',is_system:true}:m.is_system?{...m,is_system:false}:m);
-        }
-        if(!historyCurrent(session))return {status:session.cancelled?'cancelled':'stale'};
-        const t=source.historyTimeline;
-        const timeline=await deriveTimelineWithMessageDatesAsync(messages,t.anchor,t.anchorSource,t.lock,true,t.memory,t.names,{...t.fillOptions,historyDatesOnly:true},
-            {isCurrent:()=>historyCurrent(session),onProgress:p=>progress('dates',p.done,p.total)});
-        const scope=intimacyScope(c),prefix=`${scope.chatId}|${scope.persona}|`,removed=new Set((scope.data.intimacyRemoved||[]).filter(x=>typeof x==='string'&&x.startsWith(prefix)).map(x=>x.slice(prefix.length)));
-        const occupied=historyOccupied(c),names=intimacyNames(c,s),dream=dreamAllowed(c,s.settings);
-        // Older deletions stored the source token rather than a day. Where the
-        // original selected body is still verifiable, exclude its whole day.
-        for(let i=0;i<c.chat.length;i++) {
-            if(i%20===0){if(!historyCurrent(session))return {status:session.cancelled?'cancelled':'stale'};progress('existing',i,c.chat.length);await historyYield();}
-            const m=c.chat[i],date=timeline.messageDates[i];
-            if(historicalMessageVisible(m) && validDate(date) && (removed.has(messageToken(m,i)) || removed.has(historyMessageToken(m,i))))occupied.add(date);
-        }
-        session.items=await scanHistory({messages:c.chat,dates:timeline.messageDates,names,dream,occupiedDates:occupied,removedTokens:removed,
-            detectStory:m=>storyIntimacyEvent(s,m,dream,names),isCurrent:()=>historyCurrent(session),onProgress:(done,total)=>progress('scan',done,total)});
-        if(!historyExact(session))return {status:session.cancelled?'cancelled':'stale'};
-        session.items=session.items.filter(item=>!historyRemoved(scope.data,scope.chatId,scope.persona,item.date));
-        session.scanning=false;return historyView(session);
-    } catch(error) {
-        if(error?.code==='RUCHANG_HISTORY_STALE'||!historyCurrent(session))return {status:session.cancelled?'cancelled':'stale'};
-        throw error;
-    } finally {session.scanning=false;}
-}
-function cancelIntimacyHistory(id) {
-    const session=historySession;if(!session || session.id!==id && id!=null)return false;
-    if(session.reviewing){session.reviewCancel=true;return true;}
-    session.cancelled=true;historySession=null;return true;
-}
-function historyIntimacyStatus(id) {
-    const session=historySession;
-    return session && session.id===id && historyCurrent(session) ? 'current' : 'stale';
-}
-function historyReviewItems(session) {
-    const confirmed=new Set((session.items||[]).filter(x=>x.source==='story'||x.source==='smart').map(x=>x.date));
-    return (session.items||[]).filter(x=>x.source==='candidate' && !x.review && !confirmed.has(x.date));
-}
-function historyReviewPlan(id) {
-    const session=historySession;if(!session || session.id!==id || !historyExact(session))return {status:'stale'};
-    if(session.scanning||session.reviewing)return {status:'busy'};
-    const opts=settings(context()),connection=historyConnection(context(),opts),plan=planHistoryReview(historyReviewItems(session),opts);
-    const retries=smartModule.smartRetryCount(opts),max=BigInt(plan.count)*(BigInt(retries)+1n);
-    const maxRequests=max<=BigInt(Number.MAX_SAFE_INTEGER)?Number(max):max.toString();
-    return {status:'ready',available:!!connection && plan.count>0,count:plan.batches.reduce((n,b)=>n+b.length,0),batches:plan.count,retries,maxRequests,unreviewable:plan.unreviewable};
-}
-async function reviewIntimacyHistory(id,onProgress=()=>{},expected=null) {
-    const session=historySession,plan=historyReviewPlan(id);if(plan.status!=='ready')return plan;
-    if(!plan.available)return {...plan,status:'unavailable'};
-    if(expected && (expected.count!==plan.count || expected.batches!==plan.batches || expected.retries!==plan.retries || expected.maxRequests!==plan.maxRequests))return {status:'changed-plan'};
-    const c=context(),opts=settings(c),connection=historyConnection(c,opts),connectionKey=smartConnectionSnapshot(opts,connection.custom,connection.saved),routeKey=retryRouteKey(c,opts,connection.custom,connection.saved);
-    session.reviewing=true;session.reviewCancel=false;
-    const current=()=>{
-        if(!historyExact(session)||session.reviewCancel)return false;
-        try{const now=context(),currentOpts=settings(now),route=historyConnection(now,currentOpts);return !!route && smartConnectionSnapshot(currentOpts,route.custom,route.saved)===connectionKey && retryRouteKey(now,currentOpts,route.custom,route.saved)===routeKey;}catch{return false;}
-    };
-    try {
-        const result=await reviewHistory({items:historyReviewItems(session),settings:opts,isCurrent:current,onProgress:(done,total)=>{try{onProgress({done,total});}catch{}},
-            request:async batch=>{
-                const out=await smartModule.retrySmartRequest(()=>smartModule.requestIntimacyBatch(c,opts,batch,connection.custom,stOpenAI,connection.saved,current),{retries:plan.retries,isCurrent:current});
-                if(out.retries)Object.defineProperty(out.value,'retryCount',{value:out.retries});return out.value;
-            }});
-        if(!historyExact(session))return {status:'stale'};
-        return {...historyView(session,result.status),completed:result.completed,total:result.total,reason:result.reason};
-    } finally {session.reviewing=false;}
-}
-function commitIntimacyHistory(id,dates) {
-    const session=historySession;
-    if(!session || session.id!==id || !historyExact(session))return {status:'stale',count:0};
-    if(session.scanning||session.reviewing)return {status:'busy',count:0};
-    if(!Array.isArray(dates))throw new TypeError('请选择要补记的日期');
-    const c=context(),{data,chatId,persona}=intimacyScope(c),occupied=historyOccupied(c),selected=new Set(dates),draft={...data,intimacyRecords:[...(data.intimacyRecords||[])]};
-    let count=0;
-    for(const group of historyGroups(session)) {
-        if(!selected.has(group.date)||occupied.has(group.date)||historyRemoved(data,chatId,persona,group.date))continue;
-        const items=session.items.filter(x=>x.date===group.date),item=items.find(x=>x.source==='story')||items.find(x=>x.source==='smart')||items[0];
-        if(item && recordIntimacy(draft,chatId,persona,{date:group.date,token:item.token,source:item.source==='smart'?'smart':'story',protection:group.protection})){count++;occupied.add(group.date);}
-    }
-    session.cancelled=true;historySession=null;
-    if(count){data.intimacyRecords=draft.intimacyRecords;c.saveMetadataDebounced();refresh();}
-    return {status:'complete',count};
-}
 const api={
     getState:state,
-    scanIntimacyHistory, cancelIntimacyHistory, historyIntimacyStatus, historyReviewPlan, reviewIntimacyHistory, commitIntimacyHistory,
     smartStatusAt(position,snapshot){
         const c=context();
         if(!c?.chatId||settings(c).smartEnabled!==true||!Number.isSafeInteger(position)||position<0)return null;

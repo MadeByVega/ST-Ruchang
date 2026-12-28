@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
+import {historyMessageToken} from '../intimacy.js';
 
 test('手动怀孕试算持久化在当前聊天且不污染共享周期',async()=>{
  const handlers={}, injected=new Map(), requests=[];
@@ -24,7 +25,7 @@ test('手动怀孕试算持久化在当前聊天且不污染共享周期',async(
   .replace("'/script.js'",`'data:text/javascript,export%20function%20isGenerating()%7Breturn%20false%7D'`)
   .replace("'/scripts/group-chats.js'",`'data:text/javascript,export%20const%20is_group_generating%3Dfalse'`)
   .replace(/'\.\/ui\.js\?v=[^']+'/,`'data:text/javascript,export%20function%20mountUI(api)%7BglobalThis.__weatherApi%3Dapi%3Breturn%20%7Brefresh()%7B%7D%7D%7D'`);
- for(const name of ['history-screen.js','history-review.js','intimacy.js','cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.44-beta.2'`,`'${new URL('../'+name+'?v=0.1.44-beta.2',import.meta.url).href}'`);
+ for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.44'`,`'${new URL('../'+name+'?v=0.1.44',import.meta.url).href}'`);
  await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
  const api=globalThis.__weatherApi;
  api.updateSettings({personaSharing:true});api.updateCycle({anchorDate:'2025-12-13',length:28,periodLength:5,pregnancy:{enabled:true,mode:'fixed',probability:1,conceivedDate:null}});
@@ -32,6 +33,14 @@ test('手动怀孕试算持久化在当前聊天且不污染共享周期',async(
  assert.equal(api.tryPregnancy().reason,'no-record','the test only reads; nothing to read yet');
  api.addIntimacy('2025-12-26');assert.equal(api.getState().cycle.pregnancy.conceivedDate,'2025-12-26');
  assert.equal(a.chatMetadata.ruchang.pregnancyAttempts[0].date,'2025-12-26');assert.equal(a.chatMetadata.ruchang.intimacyRecords[0].source,'manual');
+ // Already saved by an earlier beta: show and delete it without judging again or touching the manual pregnancy.
+ const oldHistory={chat:a.chatMetadata.ruchang.intimacyRecords[0].chat,persona:'alice',date:'2026-01-09',token:historyMessageToken(a.chat[0],0),source:'story'};
+ a.chatMetadata.ruchang.intimacyRecords.push(oldHistory);
+ const beforeRead=structuredClone(a.chatMetadata.ruchang.intimacyRecords),attempts=structuredClone(a.chatMetadata.ruchang.pregnancyAttempts);
+ assert.ok(api.getState().intimacy.days['2026-01-09']);assert.deepEqual(a.chatMetadata.ruchang.intimacyRecords,beforeRead);
+ assert.deepEqual(a.chatMetadata.ruchang.pregnancyAttempts,attempts);assert.equal(requests.length,0);
+ assert.equal(api.removeIntimacy('2026-01-09'),true);assert.equal(api.getState().intimacy.days['2026-01-09'],undefined);
+ assert.deepEqual(a.chatMetadata.ruchang.pregnancyAttempts,attempts);assert.equal(api.getState().cycle.pregnancy.conceivedDate,'2025-12-26');
  assert.equal(a.chatMetadata.ruchang.pregnancyManual,undefined,'no test record any more');assert.equal(shared.ruchang.personas.alice.pregnancy.conceivedDate,null);
  active=b;handlers.chat();assert.equal(api.getState().cycle.pregnancy.conceivedDate,null);
  const reopened=mk('a',structuredClone(a.chat));reopened.chatMetadata=structuredClone(a.chatMetadata);active=reopened;handlers.chat();assert.equal(api.getState().cycle.pregnancy.conceivedDate,'2025-12-26');

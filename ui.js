@@ -1,11 +1,11 @@
 // 潮汐月信 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.44-beta.2';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.44';
 // 命名空间读取可选导出（如 DEFAULT_LACTATION_DESCRIPTION）：周期模块未提供时不影响加载
-import * as cycleModule from './cycle.js?v=0.1.44-beta.2';
+import * as cycleModule from './cycle.js?v=0.1.44';
 // 命名空间导入：主线的 sceneWeatherPeople 只用于显示分组；缺失时按各人原地区分组。
 // hasSeparateOutdoorScenes(people) 判断这一批人是否确认异地；缺失时只按真实地区保守判断
-import * as weatherContext from './weather-context.js?v=0.1.44-beta.2';
-import { CUSTOM_PREFIX, smartLimits, smartRetryCount } from './smart.js?v=0.1.44-beta.2';
+import * as weatherContext from './weather-context.js?v=0.1.44';
+import { CUSTOM_PREFIX, smartLimits, smartRetryCount } from './smart.js?v=0.1.44';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -191,13 +191,10 @@ const MODULES = [
 ];
 // 更新日志：随插件内置，离线可看；新版本在最前，每版几句用户能懂的话
 export const CHANGELOG = [
-    ['0.1.44-beta.2', [
-        '日历新增“补记以前的剧情”：先查看再选择，只补记录不判孕；智能复核前显示最多请求次数。',
-        '可设置失败后自动重试，默认 0 次；每次重试是一次新请求，可能额外计费。',
-    ]],
-    ['0.1.44-beta.1', [
+    ['0.1.44', [
         '亲密照常记录；只有明确存在受孕机会才按概率判孕。新判中的孕期直接生效并提醒你，可点“知道了”或撤销误判，无需额外确认；旧记录和已有判定不重新判定。',
         '新判中孕期可设置角色最早察觉的剧情日，也可等剧情揭晓；玩家查看提醒不会提前告诉角色。',
+        '可设置失败后自动重试，默认 0 次；每次重试是一次新请求，可能额外计费。',
     ]],
     ['0.1.43', [
         '状态栏优先读取日期、天气和室内外温度；正文明确天气与双温不被智能漏答或冲突回答覆盖。',
@@ -876,7 +873,6 @@ export function mountUI(api) {
         open: false, tab: 'calendar', view: null, selected: null, editing: null, confirmDel: null,
         busy: false, msg: '', pregResult: null, onboardHidden: false, destroyed: false,
         hostError: '', errors: {}, folds: new Set(),
-        ityHistory: null, ityHistoryOp: 0,
         anchor: null, conn: null, confirmConn: null,
         // where：inline=扩展设置抽屉内嵌；popup=酒馆原生 Popup（不可用时退回自建弹层）
         where: 'popup', scrollTo: false, ob: null, notice: '', obNativeFailed: false,
@@ -1189,7 +1185,6 @@ export function mountUI(api) {
     }
     function closePanel() {
         const inlineFocus = ui.where === 'inline' && !!q(drawer, 'rc-inline')?.contains?.(doc.activeElement);
-        dropIntimacyHistory();
         ui.open = false;
         ui.msg = '';
         ui.editing = null; ui.confirmDel = null;
@@ -2356,112 +2351,14 @@ export function mountUI(api) {
         if (story && toDays(date) > toDays(story)) return null;
         return btn('补记亲密', () => act(async () => { await api.addIntimacy(date); ui.ityDel = null; }, '已补记'), 'rc-ghost', '补记这天的一次亲密');
     }
-    function dropIntimacyHistory() {
-        const h=ui.ityHistory;if(!h)return;
-        try{api.cancelIntimacyHistory?.(h.id??null);}catch{/* cancellation is best effort */}
-        ui.ityHistoryOp++;ui.ityHistory=null;
-    }
-    function historyProgress(h,p) {
-        if(ui.ityHistory!==h)return;
-        h.progress=p;
-        const stage=p.phase==='capture'?'正在准备':p.phase==='dates'?'正在核对日期':p.phase==='existing'?'正在核对已有记录':'正在查看';
-        if(h.progressNode)h.progressNode.textContent=h.phase==='reviewing'||h.phase==='stopping'
-            ? `复核中 ${p.done} / ${p.total}` : `${stage} 第 ${Math.min(p.total,p.done+1)} / ${p.total} 楼`;
-    }
-    async function startIntimacyHistory() {
-        dropIntimacyHistory();const h={phase:'scanning',selected:new Set(),limits:{},progress:{done:0,total:0}};ui.ityHistory=h;refresh();
-        try {
-            const result=await api.scanIntimacyHistory(p=>historyProgress(h,p));
-            if(ui.ityHistory!==h){if(result?.id)api.cancelIntimacyHistory?.(result.id);return;}
-            if(result.status!=='complete'){h.phase=result.status==='cancelled'?'cancelled':'stale';refresh();return;}
-            h.id=result.id;h.groups=result.groups||[];h.selected=new Set(h.groups.filter(g=>g.source==='story').map(g=>g.date));
-            h.phase='ready';h.plan=api.historyReviewPlan?.(h.id);refresh();
-        } catch {if(ui.ityHistory===h){h.phase='error';refresh();}}
-    }
-    function stopIntimacyHistory() {
-        const h=ui.ityHistory;if(!h)return;
-        api.cancelIntimacyHistory?.(h.id??null);
-        if(h.phase==='scanning'){ui.ityHistoryOp++;ui.ityHistory={phase:'cancelled'};}
-        else if(h.phase==='reviewing'){h.phase='stopping';}
-        refresh();
-    }
-    async function runHistoryReview(h) {
-        const expected=h.confirm;h.confirm=null;h.phase='reviewing';h.progress={done:0,total:expected.batches};refresh();
-        try {
-            const result=await api.reviewIntimacyHistory(h.id,p=>historyProgress(h,p),expected);
-            if(ui.ityHistory!==h)return;
-            if(result.status==='stale'){h.phase='stale';refresh();return;}
-            if(result.status==='changed-plan'){h.phase='ready';h.plan=api.historyReviewPlan?.(h.id);h.note='复核范围已变化，请重新确认。';refresh();return;}
-            if(result.status==='busy'||result.status==='unavailable'){h.phase='ready';h.plan=api.historyReviewPlan?.(h.id);h.note='当前暂不能复核，本地结果仍可补记。';refresh();return;}
-            const previous=new Map((h.groups||[]).map(g=>[g.date,g.source])),selected=h.selected;
-            h.groups=result.groups||h.groups;
-            // Keep the user's earlier selections; a newly confirmed doubtful day stays unchecked.
-            h.selected=new Set(h.groups.filter(g=>selected.has(g.date) && (g.source==='story' || g.source==='smart' && previous.get(g.date)==='smart')).map(g=>g.date));
-            h.phase='ready';h.note=result.status==='cancelled'?`已停止，前 ${result.completed||0} 批结果已保留，其余仍是疑似。`
-                :result.status==='failed'?`复核未完成，前 ${result.completed||0} 批结果已保留，其余仍是疑似。`:'';
-            h.plan=api.historyReviewPlan?.(h.id);refresh();
-        } catch {if(ui.ityHistory===h){h.phase='ready';h.note='复核未完成，已有结果保留。';h.plan=api.historyReviewPlan?.(h.id);refresh();}}
-    }
-    function historySection(h,label,kind,groups) {
-        if(!groups.length)return null;
-        const limit=h.limits[kind]||20, visible=groups.slice(0,limit);
-        const rows=visible.map(group=>{
-            const checkbox=el('input',{type:'checkbox',checked:h.selected.has(group.date),'aria-label':`选择${group.date}`,onchange:e=>{
-                if(e.target.checked)h.selected.add(group.date);else h.selected.delete(group.date);refresh();}});
-            const measure=group.protection===true?'明写有':group.protection===false?'明写没有':'未写明';
-            const source={story:'本地识别',smart:'智能确认',candidate:'疑似',uncertain:'仍不确定',negative:'智能判定未发生'}[group.source]||'疑似';
-            const same=(h.groups||[]).filter(g=>g.date.slice(5)===group.date.slice(5));
-            const label=same.length>1 ? (hiddenYear()?`${shortDate(group.date)}（第${same.findIndex(g=>g.date===group.date)+1}次）`:fullDate(group.date)) : shortDate(group.date);
-            const line=`${label} · #${group.floor}${group.count>1?` 等 ${group.count} 段`:''} · ${source} · 措施${measure}`;
-            const evidence=group.excerpts?.length ? foldAs(`history-evidence-${group.date}`,'依据',group.excerpts.map(text=>el('div',{class:'rc-hint',text}))) : null;
-            return el('div',{class:'rc-card rc-history-day'},el('label',{class:'rc-row rc-center'},checkbox,el('span',{text:line})),(group.retries||[]).map(r=>el('small',{class:'rc-hint',text:`#${r.floor} 重试 ${r.count} 次${r.outcome==='success'?'后成功':'仍失败'}`})),evidence);
-        });
-        const more=groups.length>limit?btn('再显示 20 天',()=>{h.limits[kind]=limit+20;refresh();},'rc-link'):null;
-        const active=h.phase==='reviewing'||h.phase==='stopping';
-        const header=el('div',{class:'rc-row rc-center rc-between'},el('b',{text:`${label} ${groups.length} 天`}),
-            el('div',{class:'rc-row'},btn(kind==='smart'?'全部勾选':'本组全选',()=>{for(const g of groups)h.selected.add(g.date);refresh();},'rc-link',undefined,active),
-                btn('本组全不选',()=>{for(const g of groups)h.selected.delete(g.date);refresh();},'rc-link',undefined,active)));
-        return kind==='negative'?foldAs('history-negative','智能判定未发生',header,rows,more):el('div',{class:'rc-history-section'},header,rows,more);
-    }
-    function intimacyHistoryBlock() {
-        if(typeof api.scanIntimacyHistory!=='function')return null;
-        const h=ui.ityHistory;
-        if(!h)return btn('补记以前的剧情',()=>void startIntimacyHistory(),'rc-link');
-        if(h.phase==='done')return el('div',{class:'rc-card rc-history'},el('small',{class:'rc-hint',role:'status',text:`已补记 ${h.count} 天，只加记录，不判定怀孕。`}),btn('重新查看',()=>void startIntimacyHistory(),'rc-link'));
-        if(h.phase==='cancelled')return el('div',{class:'rc-card rc-history'},el('small',{class:'rc-hint',text:'已取消，这次查看的结果没有保留。'}),btn('重新查看',()=>void startIntimacyHistory(),'rc-link'));
-        if(h.phase==='stale'||h.phase==='error')return el('div',{class:'rc-card rc-history'},el('small',{class:'rc-hint',text:h.phase==='stale'?'聊天有变动，这次结果作废，请重新查看。':'查看未完成，请重新查看。'}),btn('重新查看',()=>void startIntimacyHistory(),'rc-link'));
-        if(h.phase==='scanning'){
-            const p=el('small',{class:'rc-hint',role:'status',text:`正在查看 第 ${Math.min(h.progress.total,h.progress.done+1)} / ${h.progress.total} 楼`});h.progressNode=p;
-            return el('div',{class:'rc-card rc-history'},p,btn('取消',stopIntimacyHistory,'rc-ghost'));
-        }
-        const groups=h.groups||[],plan=h.plan||{},active=h.phase==='reviewing'||h.phase==='stopping';
-        const sections=[['本地明确','story'],['智能确认','smart'],['疑似','candidate'],['仍不确定','uncertain'],['智能判定未发生','negative']]
-            .map(([label,kind])=>historySection(h,label,kind,groups.filter(g=>g.source===kind)));
-        const p=active?el('small',{class:'rc-hint',role:'status',text:h.phase==='stopping'?'正在停止…':`复核中 ${h.progress.done} / ${h.progress.total}`}):null;
-        if(active)h.progressNode=p;
-        const review=plan.count>0 ? btn(`智能复核疑似 ${plan.count} 段`,()=>{const next=api.historyReviewPlan(h.id);if(next.status!=='ready'){h.phase='stale';refresh();return;}h.plan=next;if(next.available)h.confirm=next;refresh();},'rc-link',undefined,!plan.available||active) : null;
-        const confirm=h.confirm&&!active?el('div',{class:'rc-confirm'},el('span',{text:h.confirm.retries>0?`将发送 ${h.confirm.count} 段短片段，共 ${h.confirm.batches} 批，最多 ${h.confirm.maxRequests} 次请求（已含失败后重试），可能产生费用。`:`将发送 ${h.confirm.count} 段短片段，最多 ${h.confirm.batches} 次请求，可能产生费用。`}),el('div',{class:'rc-row rc-end'},btn('算了',()=>{h.confirm=null;refresh();},'rc-ghost'),btn('发送',()=>void runHistoryReview(h),'rc-primary'))):null;
-        return el('div',{class:'rc-card rc-history'},
-            h.note?el('small',{class:'rc-hint',role:'status',text:h.note}):null,
-            !groups.length?el('small',{class:'rc-hint',text:'没有找到可补记的日子。'}):null,
-            sections,review,plan.count>0&&!plan.available?el('small',{class:'rc-hint',text:'可先开启智能识别并完成连接设置；本地结果仍可补记。'}):null,
-            plan.unreviewable>0?el('small',{class:'rc-hint',text:`有 ${plan.unreviewable} 段超出当前识别参数，仍可在本地核对。`}):null,
-            confirm,p,active?btn('取消',stopIntimacyHistory,'rc-ghost'):null,
-            groups.length?btn(`补记所选 ${h.selected.size} 天`,()=>{
-                if(active)return;const result=api.commitIntimacyHistory(h.id,[...h.selected]);
-                if(result.status==='stale'){h.phase='stale';refresh();return;}
-                if(result.status==='complete'){ui.ityHistory={phase:'done',count:result.count};refresh();}
-            },'rc-primary',undefined,active||!h.selected.size):null);
-    }
     // 亲密记录：日历上只留一个开关。开着时已有记录就画心形和图例，关着时都藏起来（不删数据）。
     function intimacyFold(ity) {
         if (!ity) return null;
         const on = ity.enabled === true;
-        const fold=rowFold('ity', '亲密记录', on ? '开' : '关', on,
-            explained(toggle('记录亲密', on, v => {if(!v)dropIntimacyHistory();setS({ intimacyRecord: v });}), '亲密记录', '只记日期和措施，点月历上的日子可补记或删除。', 'intimacy'),
+        return rowFold('ity', '亲密记录', on ? '开' : '关', on,
+            explained(toggle('记录亲密', on, v => setS({ intimacyRecord: v })), '亲密记录', '只记日期和措施，点月历上的日子可补记或删除。', 'intimacy'),
             on && str(ity.smartNote) ? el('small', { class: 'rc-hint rc-ity-smart', role: 'status', text: str(ity.smartNote) }) : null,
-            specialScenes(),on ? intimacyHistoryBlock() : null);
-        fold.addEventListener('toggle',()=>{if(!fold.open)dropIntimacyHistory();});return fold;
+            specialScenes());
     }
     // 月历点开某一天：复用“查看判定”的只读数据，写出这天的来源、阶段、措施、实际概率和是否判定。
     // 不给怀没怀上、不给随机数；缺数据、未开启、记录关闭或不同档案都不出现，免得误导。
@@ -4627,7 +4524,7 @@ export function mountUI(api) {
             el('div',{class:'rc-row rc-center rc-smart-retry'},
                 field('失败后自动重试（次）',el('input',{class:'rc-input',type:'text',inputmode:'numeric','aria-label':'失败后自动重试（次）',autocomplete:'off',value:value('retries'),
                     oninput:e=>{ui.smartLimitDraft={...ui.smartLimitDraft,retries:e.target.value};error.hidden=true;}})),
-                infoText('失败后自动重试','首次识别失败后再自动试几次。0 为不重试，1 表示再试一次。只在断网、超时或服务临时出错时重试。密钥、余额、设置、限流、返回格式不对、空答或截断，以及已取消、换卡、改楼时都会停下。每次重试都是一次单独请求，可能另外计费，超时的那次也可能已计费。当轮识别只重试这一轮，历史补记只重试失败的那批，测试连接不自动重试。','smart-retry')),
+                infoText('失败后自动重试','首次识别失败后再自动试几次。0 为不重试，1 表示再试一次。只在断网、超时或服务临时出错时重试。密钥、余额、设置、限流、返回格式不对、空答或截断，以及已取消、换卡、改楼时都会停下。每次重试都是一次单独请求，可能另外计费，超时的那次也可能已计费。当轮识别只重试这一轮，测试连接不自动重试。','smart-retry')),
             error,
             el('div', { class: 'rc-row rc-end' },
                 btn('恢复默认', () => write({ ...SMART_LIMIT_DEFAULTS }, '已恢复默认识别参数'), 'rc-ghost'),
@@ -5490,8 +5387,7 @@ export function mountUI(api) {
         // 周期作用域换了（同一聊天换玩家人设、换编辑档案、开关进阶模式、换聊天）：丢掉旧作用域的周期草稿、确认与临时结果；
         // 日历、天候等与周期无关的状态不在这里清
         const cs = scopeOf(state);
-        if(ui.ityHistory?.id && api.historyIntimacyStatus?.(ui.ityHistory.id)==='stale') {api.cancelIntimacyHistory?.(ui.ityHistory.id);ui.ityHistory={phase:'stale'};}
-        if (ui.cycleScope !== undefined && cs !== ui.cycleScope) {if(ui.ityHistory){api.cancelIntimacyHistory?.(ui.ityHistory.id??null);ui.ityHistory={phase:'stale'};}clearOwnerLocal();}
+        if (ui.cycleScope !== undefined && cs !== ui.cycleScope) clearOwnerLocal();
         ui.cycleScope = cs;
         // 我的方案：换玩家人设或方案列表里不再有被确认的那条时，取消旧确认与名称草稿
         const pk = personaKey(state);
@@ -5660,8 +5556,7 @@ export function mountUI(api) {
         updateStatus: pushUpdateStatus,
         refreshStoryCard,
         destroy() {
-            dropIntimacyHistory();
-            ui.destroyed = true;
+                ui.destroyed = true;
             doc.removeEventListener?.('input', onFieldInput, true);
             doc.removeEventListener?.('change', onFieldChange, true);
             dirtyFields.clear();

@@ -1,4 +1,4 @@
-import { fingerprint, validDate } from './timeline.js?v=0.1.44-beta.2';
+import { fingerprint, validDate } from './timeline.js?v=0.1.44';
 
 // 亲密记录：只记“哪一天、来自哪条消息（发送者+时间+正文的散列）、有没有明确的避孕措施”，不存正文。
 // 剧情记录跟着原消息走：消息被改写、翻页换掉或撤回后就看不到；玩家补记的记录一直有效，删掉才消失。
@@ -44,7 +44,6 @@ export const isManualToken = token => typeof token === 'string' && token.startsW
 const protectionOf = value => (value === true || value === false ? value : null);
 const scoped = (chatId, persona) => r => !!r && typeof r === 'object' && r.chat === chatId && r.persona === persona;
 const removedKey = (chatId, persona, token) => `${chatId}|${persona}|${token}`;
-export const historyRemovedDayKey=(chatId,persona,date)=>removedKey(chatId,persona,`history-day:${date}`);
 const SOURCES = new Set(['story', 'smart', 'manual']);
 
 /**
@@ -119,6 +118,6 @@ export function removeIntimacyDay(data, chat, chatId, persona, date, legacy = []
     const drop = new Set(tokens);
     data.intimacyRecords = (Array.isArray(data.intimacyRecords) ? data.intimacyRecords : []).filter(r => !(scoped(chatId, persona)(r) && drop.has(r.token)));
     const story = tokens.filter(t => !isManualToken(t)).map(t => removedKey(chatId, persona, t));
-    data.intimacyRemoved = [...new Set([...(Array.isArray(data.intimacyRemoved) ? data.intimacyRemoved : []), ...story, historyRemovedDayKey(chatId,persona,date)])];
+    if (story.length) data.intimacyRemoved = [...new Set([...(Array.isArray(data.intimacyRemoved) ? data.intimacyRemoved : []), ...story])];
     return tokens;
 }

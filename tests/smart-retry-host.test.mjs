@@ -94,24 +94,6 @@ test('重试等待时无事件改楼或改次数，不发下一次也不写过�
  }
 });
 
-test('历史复核只重试失败批次，计费上限与结果摘要准确',async t=>{
- speedRetry(t);const {api,mk,go}=await host(t),c=mk('retry-history');c.chat=[{mes:'2031年5月1日。',is_user:false,send_date:'start'},{mes:'两人一夜缠绵。',is_user:false,send_date:'candidate'}];go(c);
- api.updateSettings({smartEnabled:true,smartAutoEnabled:false,smartRetryCount:1});
- const prompts=[];c.generateRaw=async({prompt})=>{prompts.push(prompt);if(prompts.length===1)throw new Error('network');return JSON.stringify({items:[{index:0,happened:true,belongs:true,dream:false,protection:'unknown'}]});};
- const scan=await api.scanIntimacyHistory(),plan=api.historyReviewPlan(scan.id);assert.deepEqual([plan.count,plan.batches,plan.retries,plan.maxRequests],[1,1,1,2]);
- const result=await api.reviewIntimacyHistory(scan.id,()=>{},plan);assert.equal(result.status,'complete');assert.equal(prompts.length,2);assert.equal(prompts[0],prompts[1]);
- assert.deepEqual(result.groups[0].retries,[{floor:1,count:1,outcome:'success'}]);
-});
-
-test('历史计费上限避免数值溢出；次数变化后旧确认不能发送',async t=>{
- const {api,mk,go}=await host(t),c=mk('retry-budget');c.chat=[{mes:'2031年5月1日。',is_user:false,send_date:'start'},{mes:'两人一夜缠绵。',is_user:false,send_date:'candidate'}];go(c);
- api.updateSettings({smartEnabled:true,smartAutoEnabled:false,smartRetryCount:Number.MAX_SAFE_INTEGER});let calls=0;c.generateRaw=async()=>{calls++;return reply();};
- const scan=await api.scanIntimacyHistory(),plan=api.historyReviewPlan(scan.id);assert.equal(plan.maxRequests,'9007199254740992');
- assert.throws(()=>api.updateSettings({smartRetryCount:Number.MAX_SAFE_INTEGER+1}),/请填 0 或正整数/);
- api.updateSettings({smartRetryCount:1});assert.equal((await api.reviewIntimacyHistory(scan.id,()=>{},plan)).status,'stale');assert.equal(calls,0);
-});
-
-
 test('单次超时后可重试，原请求迟到不能再次写入',async t=>{
  const real=globalThis.setTimeout;t.mock.method(globalThis,'setTimeout',(fn,ms,...args)=>real(fn,ms===300?0:ms===1000?10:ms,...args));
  const {api,mk,go,say,flush}=await host(t),c=mk('retry-timeout');go(c);api.updateSettings({smartEnabled:true,smartAutoEnabled:false,smartRetryCount:1,smartTimeoutSeconds:1});say(c,'合成回复。');
@@ -119,25 +101,6 @@ test('单次超时后可重试，原请求迟到不能再次写入',async t=>{
  await api.recognizeOnce();assert.equal(calls,2);assert.equal(meta(c).smartRecent.length,1);assert.equal(meta(c).smartRecent[0].retryCount,1);
  const snapshot=JSON.stringify(meta(c).smart);release(reply());await flush();assert.equal(JSON.stringify(meta(c).smart),snapshot);assert.equal(meta(c).smartRecent.length,1);
 });
-
-test('历史已有成功批次不重发，仅当前失败批次重试',async t=>{
- speedRetry(t);const {api,mk,go}=await host(t),c=mk('retry-current-batch');
- c.chat=[{mes:'2031年5月1日。',is_user:false,send_date:'start'},...Array.from({length:5},(_,i)=>({mes:`${i?'次日。':''}两人一夜缠绵。`,is_user:false,send_date:`part-${i}`}))];go(c);
- api.updateSettings({smartEnabled:true,smartAutoEnabled:false,smartRetryCount:1});
- const prompts=[];c.generateRaw=async({prompt})=>{prompts.push(prompt);if(prompts.length===2)throw new Error('network');const rows=JSON.parse(prompt.split('records：').at(-1));return JSON.stringify({items:rows.map(({index})=>({index,happened:true,belongs:true,dream:false,protection:'unknown'}))});};
- const scan=await api.scanIntimacyHistory(),plan=api.historyReviewPlan(scan.id);assert.deepEqual([plan.batches,plan.maxRequests],[2,4]);
- const result=await api.reviewIntimacyHistory(scan.id,()=>{},plan);assert.equal(result.status,'complete');assert.equal(prompts.length,3);assert.notEqual(prompts[0],prompts[1]);assert.equal(prompts[1],prompts[2]);
- assert.equal(result.groups.filter(g=>g.retries.some(r=>r.count===1)).length,1);
-});
-
-test('历史重试间隔中主动取消不发下一次',async t=>{
- const real=globalThis.setTimeout;let wake;t.mock.method(globalThis,'setTimeout',(fn,ms,...args)=>ms===300?(wake=fn,0):real(fn,ms,...args));
- const {api,mk,go,flush}=await host(t),c=mk('cancel-retry');c.chat=[{mes:'2031年5月1日。',is_user:false,send_date:'start'},{mes:'两人一夜缠绵。',is_user:false,send_date:'candidate'}];go(c);
- api.updateSettings({smartEnabled:true,smartAutoEnabled:false,smartRetryCount:1});let calls=0;c.generateRaw=async()=>{calls++;throw new Error('network');};
- const scan=await api.scanIntimacyHistory(),plan=api.historyReviewPlan(scan.id),pending=api.reviewIntimacyHistory(scan.id,()=>{},plan);await flush();assert.ok(wake);
- api.cancelIntimacyHistory(scan.id);wake();const stopped=await pending;assert.equal(stopped.status,'cancelled');assert.equal(calls,1);assert.equal(stopped.completed,0);
-});
-
 
 test('纯上游 503 在宿主中仍按设置重试一次',async t=>{
  speedRetry(t);const {api,mk,go,say}=await host(t),c=mk('pure-503');go(c);

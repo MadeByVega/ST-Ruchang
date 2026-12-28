@@ -1,10 +1,10 @@
-import { discoveryInstruction } from './discovery.js?v=0.1.44-beta.2';
-import { SPECIAL_PRESETS, CHARACTER_TEMPLATES } from './profile-copy.js?v=0.1.44-beta.2';
-import { getAboSettings, getAboProfile, getAboContext, getAboPhase } from './abo-cycle.js?v=0.1.44-beta.2';
-export { getAboSettings, getAboProfile } from './abo-cycle.js?v=0.1.44-beta.2';
-export { SPECIAL_PRESETS, ABO_PRESETS, CHARACTER_TEMPLATES, CHARACTER_DISCOVERY_TEXTS } from './profile-copy.js?v=0.1.44-beta.2';
-export { DEFAULT_DISCOVERY_TEXTS } from './discovery.js?v=0.1.44-beta.2';
-export { cardBirthday } from './card-birthday.js?v=0.1.44-beta.2';
+import { discoveryInstruction } from './discovery.js?v=0.1.44';
+import { SPECIAL_PRESETS, CHARACTER_TEMPLATES } from './profile-copy.js?v=0.1.44';
+import { getAboSettings, getAboProfile, getAboContext, getAboPhase } from './abo-cycle.js?v=0.1.44';
+export { getAboSettings, getAboProfile } from './abo-cycle.js?v=0.1.44';
+export { SPECIAL_PRESETS, ABO_PRESETS, CHARACTER_TEMPLATES, CHARACTER_DISCOVERY_TEXTS } from './profile-copy.js?v=0.1.44';
+export { DEFAULT_DISCOVERY_TEXTS } from './discovery.js?v=0.1.44';
+export { cardBirthday } from './card-birthday.js?v=0.1.44';
 
 // Fictional story simulation. All dates are story dates in UTC day units.
 const DAY = 86400000;
@@ -570,11 +570,6 @@ function intimacyBody(text) {
     const blocks = [...visible.matchAll(/<content(?:\s[^<>]*?)?>([\s\S]*?)(?:<\/content\s*>|$)/gi)];
     return (blocks.length ? blocks.map(m => m[1]).join('\n\n') : visible).replace(/<[^>\n]{0,200}>/g, '\n').trim();
 }
-// Historical screening uses the same exclusion and BBS recovery rules as daily detection.
-export function historyIntimacyBody(text) {
-    return [...storyLines(intimacyBody(text))].map(({line,section}) => section ? `【${section}】${line}` : line).join('\n');
-}
-export function historySpecialScene(text) { return nowIsSpecialScene(text); }
 const META_LINE_RE = /^\s*(?:\b(?:system|assistant|developer|prompt|instructions?|example)\s*[:：]|(?:NOW|NEXT|CAL|日期|时间|地点|位置|天气|气温|草稿|内心草稿|思考|状态(?:栏|卡)?|场景(?:卡)?|GM(?:变量|笔记|暗线|调度))\s*[|｜:：]|(?:系统提示|提示词|系统指令|角色设定|示例|举例|例如|输出格式|格式要求|注意事项)\s*[:：]?)/i;
 const INTIMACY_NAME = '[\\u4e00-\\u9fff·A-Za-z]{1,6}?';
 // 只认明确的场景标题、入场和场内叙述；剧本、副本、异世界本身不代表非现实。

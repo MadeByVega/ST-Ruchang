@@ -146,15 +146,15 @@ function priorityClock(text, current=null) {
 }
 // A complete end tag that clearly crosses a day is the current floor's
 // endpoint. In other cases the existing body/GM precedence is unchanged.
-function crossDayEndState(text,previous,historyFast=false) {
+function crossDayEndState(text,previous) {
     const raw=withoutNonCurrentDateSources(String(text || '').replace(/<!--[\s\S]*?-->|```[\s\S]*?```|~~~[\s\S]*?~~~/g,''));
     let chosen=null;
     for(const match of raw.matchAll(/<bbs_end(?:\s[^>]*)?>([\s\S]*?)<\/bbs_end>/gi)) {
         let before=previous;
-        for(const part of sceneParts(raw.slice(0,match.index)))before=historyFast&&!HISTORY_DATE_SIGNAL.test(part)?{...before,explicit:false,enrich:false}:advanceScene(before,part);
+        for(const part of sceneParts(raw.slice(0,match.index)))before=advanceScene(before,part);
         const parts=sceneParts(`日期：${match[1]}`);
-        if(!parts.some(part=>(!historyFast || HISTORY_DATE_SIGNAL.test(part)) && (fictionalDate(part)?.date || parseOrdinaryDate(part,null,true))))continue;
-        let end=before;for(const part of parts)end=historyFast&&!HISTORY_DATE_SIGNAL.test(part)?{...end,explicit:false,enrich:false}:advanceScene(end,part);
+        if(!parts.some(part=>fictionalDate(part)?.date || parseOrdinaryDate(part,null,true)))continue;
+        let end=before;for(const part of parts)end=advanceScene(end,part);
         if(before.date && end.date && end.date>before.date)chosen=end;
     }
     return chosen;
@@ -164,16 +164,15 @@ export function parseSceneClock(text) {
     for (const part of sceneParts(text)) clock=clockFromPart(part)||clock;
     return priorityClock(text)||clock;
 }
-function parseStoryYearClean(cleaned, base = null) {
+export function parseStoryYear(text, base = null) {
     let year=base;
-    for (const clause of cleaned.split(/[。！？!?\n；;，,]/)) {
+    for (const clause of sceneDateText(text).split(/[。！？!?\n；;，,]/)) {
         if (/(回忆|回想|想起|曾经|当年|过去|那一年|往事|明年|明天|后天|未来|计划|打算|将来|预计|remembered|recalled|flashback|years? ago|next year|future|plan(?:ned)?)/i.test(clause)) continue;
         const m=clause.match(/(?:现在|目前|当前|今年|当下|剧情背景|故事背景|故事发生在|剧情发生在|剧情设定在|背景年份|年份|时间|公元)\s*(?:是|为|在|：|:)?\s*(\d{4})\s*年?|(?:current year|this year|story (?:is set|takes place) in|year)\s*(?:is|:)?\s*(\d{4})\b/i);
         if (m && +(m[1]||m[2])>0) year=m[1]||m[2];
     }
     return year;
 }
-export function parseStoryYear(text, base = null) { return parseStoryYearClean(sceneDateText(text),base); }
 function parseOrdinaryDate(text, base = null, prepared = false) {
     // Ignore clearly retrospective spans rather than advancing the plot from them.
     const parts = prepared ? [text] : sceneParts(text);
@@ -349,15 +348,14 @@ function hasVisibleStoryText(text){
     return cleaned.replace(/[\s\u3000]+/g,'').length>0;
 }
 const DATE_CONTEXT_REJECT=/(?:出生|生于|诞生|去世|逝世|卒于|故于|年龄|年纪|周岁|岁|毕业|入学|入职|退休|结婚|离婚|相识|认识|相处|交往|恋爱|周年|在一起|过去|经历|求学|就读|任职|生涯|活了|漫长|这些年|多年|那一年|小时候|童年|年轻时|上学|大学|回忆|回想|想起|曾经|当年|往事|计划|打算|将来|未来|预计|预期|明年|明天|后天|电话|新闻|报道)/;
-function currentHolidayKeysClean(cleaned,historyFast=false) {
+function currentHolidayKeys(text) {
     const found=new Set();
-    for(const sentence of cleaned.split(/[。！？!?\n；;]+/)) {
+    for(const sentence of sceneDateText(text).split(/[。！？!?\n；;]+/)) {
         const rejected=DATE_CONTEXT_REJECT.test(sentence)||HOLIDAY_NON_CURRENT.test(sentence);
-        for(const part of partsOfClean(sentence)){if(historyFast&&!HISTORY_HOLIDAY_SIGNAL.test(part))continue;const holiday=fixedHolidayClue(part);if(holiday&&(!rejected||HOLIDAY_CURRENT_MARKER.test(part)))found.add(`${holiday.month}-${holiday.day}`);}
+        for(const part of partsOfClean(sentence)){const holiday=fixedHolidayClue(part);if(holiday&&(!rejected||HOLIDAY_CURRENT_MARKER.test(part)))found.add(`${holiday.month}-${holiday.day}`);}
     }
     return found;
 }
-function currentHolidayKeys(text) { return currentHolidayKeysClean(sceneDateText(text)); }
 function fictionalYearClue(part){
     const raw=String(part||'').normalize('NFKC');
     const m=raw.match(/((?![零〇一二两三四五六七八九十百元])[\u4e00-\u9fff]{2,8}?)\s*([\d零〇一二三四五六七八九十百元]{1,8})年(?:\s*[·・]?\s*(?:(正|腊|冬|[\d一二两三四五六七八九十]{1,3})月|(初|仲|暮|孟|季)?([春夏秋冬])))?/);
@@ -662,11 +660,7 @@ function openingMemoryCycleCalibration(messages,memoryScene,dateCalibration) {
     }
     return dateCalibration;
 }
-// A conservative opt-in history fast path: anything resembling a number,
-// calendar word or holiday still takes the complete parser.
-const HISTORY_DATE_SIGNAL=/[\p{N}年月日号周天期]|次日|翌日|平安夜|圣诞|元旦|情人节|[\uFF10-\uFF19\uFF21-\uFF3A\uFF41-\uFF5A]|day|week|month|year|christmas|valentine/iu;
-const HISTORY_HOLIDAY_SIGNAL=/平安夜|圣诞|元旦|情人节|[\uFF21-\uFF3A\uFF41-\uFF5A]|christmas|new\s+year|valentine/iu;
-function* deriveTimelineSteps(messages, calibration = null, anchorSource = 'manual', manualLock = null, anchorValidated = false, memoryScene = null, names = {}, messageDates = null, options = {}) {
+export function deriveTimeline(messages, calibration = null, anchorSource = 'manual', manualLock = null, anchorValidated = false, memoryScene = null, names = {}, messageDates = null, options = {}) {
     let state={date:null,fiction:null,label:null,precision:'unknown'}, year=null, storyTime=null, source='none', anchorEra=null, lastStoryTimeAdvance=-1, dateCalibration=null; const events=[];
     const anchored = calibration && Number.isInteger(calibration.index) && calibration.index>=0 && calibration.index<=messages.length && validDate(calibration.date) && (anchorValidated || calibration.prefix === messagesHash(messages.slice(0, calibration.index)));
     const locked=manualLock && Number.isInteger(manualLock.index) && manualLock.index>=0;
@@ -686,23 +680,16 @@ function* deriveTimelineSteps(messages, calibration = null, anchorSource = 'manu
         dateCalibration={temporaryDate:before.date,actualDate:after.date,index,kind};
     };
     for (let i=0;i<messages.length;i++) {
-        yield i;
         const afterLock=locked && i>=lockAt;
         if (afterLock && i===lockAt) setAnchor(lockDate,'manual');
         else if (!afterLock && anchored && i===calibration.index) setAnchor(calibration.date,anchorSource);
-        const m=messages[i]; if (!m || m.is_system || m.extra?.bbs_omit) continue;
-        const body=m.mes;if(typeof body!=='string')continue;
-        const fast=options?.historyDatesOnly===true,cleaned=fast?sceneDateText(body):null;
-        const visible=fast ? (fill&&!filledStart ? hasVisibleStoryText(body) : false) : hasVisibleStoryText(body);
-        const parts=fast?partsOfClean(cleaned):sceneParts(body);
-        const hasFullBodyDate=parts.some(part=>(!fast || HISTORY_DATE_SIGNAL.test(part)) && hasExplicitDatePart(part));
-        const holidayKeys=fast?currentHolidayKeysClean(cleaned,true):currentHolidayKeys(body);
-        const leadingAnchor=fast&&!/\d/.test(body)?null:leadingDatedStatus(body);
+        const m=messages[i]; if (!m || m.is_system || m.extra?.bbs_omit || typeof m.mes !== 'string') continue;
+        const visible=hasVisibleStoryText(m.mes),parts=sceneParts(m.mes),hasFullBodyDate=parts.some(hasExplicitDatePart),holidayKeys=currentHolidayKeys(m.mes),leadingAnchor=leadingDatedStatus(m.mes);
         if(fill&&!filledStart&&visible){
             filledStart=true;
             if(!state.date&&!parts.some(hasExplicitDatePart)){
                 const clueItems=[];
-                for(const sentence of sceneDateText(body).split(/[。！？!?\n；;]+/))
+                for(const sentence of sceneDateText(m.mes).split(/[。！？!?\n；;]+/))
                     for(const part of partsOfClean(sentence))clueItems.push({part,context:sentence});
                 const seeded=inferredStartState(clueParts(clueItems),fill.seed);
                 if(seeded){state=seeded;source='auto';}
@@ -710,14 +697,8 @@ function* deriveTimelineSteps(messages, calibration = null, anchorSource = 'manu
         }
         const startState=state;
         let bodyDate=false, bodyPreciseDate=false, bodyClock=false;
-        const lockConflict=afterLock && parts.some(part=>{if(fast&&!HISTORY_DATE_SIGNAL.test(part))return false;const fact=fictionalDate(part), explicit=parseOrdinaryDate(part,null,true);return !!fact || (!!explicit && explicit!==lockDate) || parseOrdinaryDate(part,lockDate,true)!==lockDate;});
+        const lockConflict=afterLock && parts.some(part=>{const fact=fictionalDate(part), explicit=parseOrdinaryDate(part,null,true);return !!fact || (!!explicit && explicit!==lockDate) || parseOrdinaryDate(part,lockDate,true)!==lockDate;});
         for(const part of parts) {
-            if(fast&&!HISTORY_DATE_SIGNAL.test(part)) {
-                const clock=clockFromPart(part);
-                if(clock){bodyClock=true;if(!afterLock || !lockConflict && state.date===lockDate)storyTime=clock;}
-                if(!afterLock)state={...state,explicit:false,enrich:false};
-                continue;
-            }
             const beforePart=state;
             const suppressRelative=anchoredNarrativeRelative(part,leadingAnchor),partHoliday=fixedHolidayClue(part),allowHoliday=!hasFullBodyDate&&(!partHoliday||holidayKeys.has(`${partHoliday.month}-${partHoliday.day}`));
             let next=suppressRelative?state:advanceScene(state,part,allowHoliday); const clock=clockFromPart(part), fiction=fictionalDate(part);
@@ -741,9 +722,9 @@ function* deriveTimelineSteps(messages, calibration = null, anchorSource = 'manu
                 if(clock) storyTime=clock;
             } else if(!lockConflict && clock && (!next.explicit || (!next.fiction && next.date===lockDate)) && next.date===lockDate) storyTime=clock;
         }
-        const endState=afterLock || fast && !/<bbs_end\b/i.test(body) ? null : crossDayEndState(body,startState,fast);
+        const endState=afterLock ? null : crossDayEndState(m.mes,startState);
         if(endState) {if(state.date!==endState.date && !bodyClock)storyTime=null;state=endState;source='auto';bodyDate=true;bodyPreciseDate=true;}
-        const preferredClock=priorityClock(body,state);
+        const preferredClock=priorityClock(m.mes,state);
         if(preferredClock && !lockConflict) {storyTime=preferredClock;bodyClock=true;}
         const dateBeforeMemory=state.date;
         const currentMemory=memoryScene?.index===i ? memoryScene
@@ -779,13 +760,12 @@ function* deriveTimelineSteps(messages, calibration = null, anchorSource = 'manu
             if(memoryClock && !bodyClock && (!bodyDate || compatible || enrich) && (!afterLock || compatible)) storyTime=memoryClock;
         }
         if(messageDates){messageDates[i]=state.date;messageDateEstimated[i]=!!state.estimated;messageDateEra[i]=state.fiction?.era||null;}
-        year=fast ? (/\d{4}/.test(body)?parseStoryYearClean(cleaned,year):year) : parseStoryYear(body,year);
-        if(fast)continue;
+        year=parseStoryYear(m.mes,year);
         // Dates supplied by local completion are not original evidence: never
         // turn them into anniversaries or birthday proof.
         if(state.estimated)continue;
         if (!state.date || state.date!==dateBeforeMemory) continue;
-        const eventText=sceneText(body);
+        const eventText=sceneText(m.mes);
         for (const [type,title,pattern] of eventPatterns) if(pattern.test(eventText)&&eventMention(eventText,pattern)) events.push({id:`auto-${type}-${fingerprint(m.send_date || `index:${i}`)}`,title,date:state.date,type,source:'auto'});
         const birthday=eventText.includes('生日')&&birthdayPerson(eventText,m,names);
         if(birthday) events.push({id:`auto-birthday-${fingerprint(m.send_date || `index:${i}`)}`,title:`${birthday}的生日`,date:state.date,type:'birthday',source:'auto'});
@@ -799,13 +779,6 @@ function* deriveTimelineSteps(messages, calibration = null, anchorSource = 'manu
     Object.defineProperty(output,'dateCalibration',{value:dateCalibration,enumerable:false});
     Object.defineProperty(output,'cycleDateCalibration',{value:openingMemoryCycleCalibration(messages,memoryScene,dateCalibration),enumerable:false});
     return output;
-}
-
-// The ordinary path remains synchronous and consumes the very same per-message
-// algorithm; history can yield between floors without copying the conversation.
-export function deriveTimeline(messages, calibration = null, anchorSource = 'manual', manualLock = null, anchorValidated = false, memoryScene = null, names = {}, messageDates = null, options = {}) {
-    const steps=deriveTimelineSteps(messages,calibration,anchorSource,manualLock,anchorValidated,memoryScene,names,messageDates,options);
-    for(;;){const next=steps.next();if(next.done)return next.value;}
 }
 
 const SMART_DATE_BLOCKED=/(?:生日|纪念日|周年|出生|预产期|截止|到期|期限|回忆|回想|想起|曾经|当年|往事|计划|打算|将来|未来|预计|预期|梦里|梦中|梦境|梦见|梦到|做梦|示例|例如|假设|假如|如果)/i;
@@ -886,40 +859,4 @@ export function deriveTimelineWithMessageDates(messages, calibration = null, anc
     Object.defineProperty(output,'dateCalibration',{value:result.dateCalibration,enumerable:false});
     Object.defineProperty(output,'cycleDateCalibration',{value:result.cycleDateCalibration,enumerable:false});
     return output;
-}
-
-// Prefer task-queue yields over timer clamping; each one still returns to the UI.
-export function historyYieldToMain() {
-    if(typeof globalThis.scheduler?.yield==='function')return globalThis.scheduler.yield();
-    if(typeof globalThis.MessageChannel==='function')return new Promise(resolve=>{
-        const channel=new globalThis.MessageChannel();
-        channel.port1.onmessage=()=>{channel.port1.close();channel.port2.close();resolve();};channel.port2.postMessage(0);
-    });
-    return new Promise(resolve=>setTimeout(resolve,0));
-}
-
-export async function deriveTimelineWithMessageDatesAsync(messages, calibration = null, anchorSource = 'manual', manualLock = null, anchorValidated = false, memoryScene = null, names = {}, options = {}, control = {}) {
-    const messageDates=Array(messages.length).fill(null);
-    const steps=deriveTimelineSteps(messages,calibration,anchorSource,manualLock,anchorValidated,memoryScene,names,messageDates,options);
-    const valid=()=>typeof control.isCurrent!=='function'||control.isCurrent();
-    const report=done=>{try{control.onProgress?.({done,total:messages.length});}catch{/* progress must not alter the scan */}};
-    let done=0,last=Date.now();report(0);
-    await historyYieldToMain();
-    if(!valid())throw Object.assign(new Error('历史回溯已取消或失效'),{code:'RUCHANG_HISTORY_STALE'});
-    for(;;){
-        const next=steps.next();
-        if(next.done){
-            if(!valid())throw Object.assign(new Error('历史回溯已取消或失效'),{code:'RUCHANG_HISTORY_STALE'});
-            const result=next.value,output={...result,messageDates};
-            Object.defineProperty(output,'dateCalibration',{value:result.dateCalibration,enumerable:false});
-            Object.defineProperty(output,'cycleDateCalibration',{value:result.cycleDateCalibration,enumerable:false});
-            report(messages.length);return output;
-        }
-        done=next.value;
-        if(done&&((done%20===0)||Date.now()-last>=12)){
-            report(done);await historyYieldToMain();
-            if(!valid())throw Object.assign(new Error('历史回溯已取消或失效'),{code:'RUCHANG_HISTORY_STALE'});
-            last=Date.now();
-        }
-    }
 }
