@@ -1,11 +1,11 @@
 // 潮汐月信 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.45-beta.2';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.45-beta.3';
 // 命名空间读取可选导出（如 DEFAULT_LACTATION_DESCRIPTION）：周期模块未提供时不影响加载
-import * as cycleModule from './cycle.js?v=0.1.45-beta.2';
+import * as cycleModule from './cycle.js?v=0.1.45-beta.3';
 // 命名空间导入：主线的 sceneWeatherPeople 只用于显示分组；缺失时按各人原地区分组。
 // hasSeparateOutdoorScenes(people) 判断这一批人是否确认异地；缺失时只按真实地区保守判断
-import * as weatherContext from './weather-context.js?v=0.1.45-beta.2';
-import { CUSTOM_PREFIX, smartLimits, smartRetryCount } from './smart.js?v=0.1.45-beta.2';
+import * as weatherContext from './weather-context.js?v=0.1.45-beta.3';
+import { CUSTOM_PREFIX, smartLimits, smartRetryCount } from './smart.js?v=0.1.45-beta.3';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -191,6 +191,12 @@ const MODULES = [
 ];
 // 更新日志：随插件内置，离线可看；新版本在最前，每版几句用户能懂的话
 export const CHANGELOG = [
+    ['0.1.45-beta.3', [
+        '识别改为智能识别和本地识别二选一。开启智能识别后，每轮剧情（含状态栏）的日期、场景、天气和温度都由智能识别判断，纪念日和亲密按各自开关一起判断。没开时用基础本地识别。',
+        '设置页和新手引导强烈推荐开启智能识别，但不会默认打开。开启后每轮会发请求，可能计费。',
+        '智能识别失败或没给出结果时，不再自动改用关键词识别，重试仍按你的设置。手动校正、周期和天气推算照常工作。',
+        '开启智能识别时，状态栏写明大堂等室内场所和温度的，按当前场景分清室内外读数，减少对调或串值。',
+    ]],
     ['0.1.45-beta.2', [
         '地区始终可在天候面板查看和校正；“显示”里不再单列地区开关。细栏、剧情状态栏和告诉角色的天候只写天气和温度，不附地区名，自己写的模板不受影响。',
         '修复“小雪”“小雨”这类也可能是人名的词被误当成天气，以及部分 NOW 场景里地区、天气和温度漏读的问题。',
@@ -2362,7 +2368,7 @@ export function mountUI(api) {
         if (!ity) return null;
         const on = ity.enabled === true;
         return rowFold('ity', '亲密记录', on ? '开' : '关', on,
-            explained(toggle('记录亲密', on, v => setS({ intimacyRecord: v })), '亲密记录', '只记日期和措施，点月历上的日子可补记或删除。', 'intimacy'),
+            explained(toggle('记录亲密', on, v => setS({ intimacyRecord: v })), '亲密记录', '只记日期和措施，点月历上的日子可补记或删除。开启智能识别时关掉这项，就不再识别亲密，也不会按新剧情自动判孕。已有孕期和手动登记不变。没开智能识别时，允许怀孕的仍可按本地规则判孕。', 'intimacy'),
             on && str(ity.smartNote) ? el('small', { class: 'rc-hint rc-ity-smart', role: 'status', text: str(ity.smartNote) }) : null,
             specialScenes());
     }
@@ -3276,7 +3282,7 @@ export function mountUI(api) {
         const c = C(), preg = c.pregnancy && typeof c.pregnancy === 'object' ? c.pregnancy : {};
         const setPreg = patch => setC({ pregnancy: { ...preg, ...patch } });
         return [el('div', { class: 'rc-sub rc-words-head', text: '亲密补充识别词' }),
-            el('small', { class: 'rc-hint rc-words-help', text: '只给本地识别补漏：没开智能识别，或这一轮智能识别失败、没给出亲密结果时，本地规则才会用到它。智能识别已经判定“没有发生”的，填了也不会改。常见写法已内置，留空即可；某张卡的说法总是漏记时，再把那个词填进来。' }),
+            el('small', { class: 'rc-hint rc-words-help', text: '只在没开智能识别时给基础本地识别补漏。开启智能识别后不使用，识别失败或没给出亲密结果时也不会用它补判。常见写法已内置，留空即可。某张卡的说法总是漏记时，再把那个词填进来。' }),
             intimacyWordsBox(preg, setPreg)];
     }
     // 孕期意外：默认关；打开后每一胎在孕早期判一次，抽中就定好日子，剧情到那天才发生
@@ -4523,7 +4529,7 @@ export function mountUI(api) {
         };
         return rowFold('smart-limits', '识别参数', `正文 ${limits.inputChars} 字 · 输出 ${limits.maxTokens} Token · ${limits.timeoutSeconds} 秒`, false,
             el('div', { class: 'rc-smart-limit-info' }, infoText('识别参数',
-                '正文上限决定每次最多把多少清理后的本轮剧情发给所选连接，超长时只保留后段；调大可能增加输入费用。输出上限只限制识别结果的长度，不影响角色回复。超时后放弃本次等待，重试用尽后由本地识别接手。默认值：正文 20000 字符、输出 2048 Token、超时 180 秒。', 'smart')),
+                '正文上限决定每次最多把多少清理后的本轮剧情发给所选连接，超长时只保留后段，调大可能增加输入费用。输出上限只限制识别结果的长度，不影响角色回复。超时后放弃本次等待，重试用尽仍失败也不会改用本地识别。默认值：正文 20000 字符、输出 2048 Token、超时 180 秒。', 'smart')),
             el('div', { class: 'rc-row rc-smart-limit-fields' }, SMART_LIMIT_FIELDS.slice(0,3).map(([key, , label]) =>
                 field(label, el('input', { class: 'rc-input', type: 'text', inputmode: 'numeric', 'aria-label': label, autocomplete: 'off', value: value(key),
                     oninput: e => { ui.smartLimitDraft = { ...ui.smartLimitDraft, [key]: e.target.value }; error.hidden = true; } })))),
@@ -4869,8 +4875,8 @@ export function mountUI(api) {
         // 以下是不常改的项：一行淡色小标题与上面的日常设置分开
         out.push(el('div', { class: 'rc-sub rc-more-head', role: 'heading', 'aria-level': '3', text: '更多设置' }));
         out.push(el('div', { class: 'rc-card rc-memory' },
-            explained(toggle('读取记忆插件', memOn, v => setS({ readMemoryPlugins: v })), '读取记忆插件', '装了记录场景的记忆插件时打开，用来补充日期、地点和天气。只读本地数据。', 'memory'),
-            memOn ? el('small', { class: 'rc-hint rc-memory-src', role: 'status', text: memSrc ? `已读取：${memSrc}` : '暂未读到，照常用本地识别' }) : null));
+            explained(toggle('读取记忆插件', memOn, v => setS({ readMemoryPlugins: v })), '读取记忆插件', '装了记录场景的记忆插件时打开，在没开智能识别时用来补充日期、地点和天气。开启智能识别后不从记忆插件读取这些内容。只读本地数据。', 'memory'),
+            memOn ? el('small', { class: 'rc-hint rc-memory-src', role: 'status', text: memSrc ? `已读取：${memSrc}` : '暂未读到，照常识别' }) : null));
         const smartOn = s.smartEnabled === true && s.smartAutoEnabled === true;
         ui.smartSource ??= smart.source;
         const browseSource = ui.smartSource === 'custom' ? 'custom' : 'tavern';
@@ -4898,8 +4904,8 @@ export function mountUI(api) {
         // 智能识别不折叠：连接方式平级浏览；只有显式选用的真实连接能够改模型或测试
         out.push(el('div', { class: 'rc-card rc-smart' },
             el('div', { class: 'rc-explained rc-smart-toggle' },
-                toggle('允许智能识别（副 API，推荐 DeepSeek Flash）', smartOn, v => setS({ smartEnabled: v, smartAutoEnabled: v })),
-                infoText('智能识别', '生成新回复、切到尚未识别的候选页，或保存当前角色回复的正文改动时，会把本轮玩家输入和角色回复发给所选连接。补识别会额外发起请求，可能计费。已有有效结果直接复用，不批量扫描历史。失败默认不重试，可在识别参数里设置失败后自动重试；用尽次数后由本地规则接手。首次识别可能参考开场时间校准剧情日期，不发送开场原文。', 'smart'),
+                toggle('开启智能识别（强烈推荐）', smartOn, v => setS({ smartEnabled: v, smartAutoEnabled: v })),
+                infoText('智能识别', '强烈推荐开启，副 API 推荐 DeepSeek Flash。开启后，当前一轮剧情（含状态栏）的日期、场景、天气和温度交给所选模型判断，纪念日和亲密按各自开关判断。模型也可能认错，可随时手动校正。没开时用基础本地识别。生成新回复、切到尚未识别的候选页，或保存当前角色回复的正文改动时，会把清理后的本轮玩家输入和角色回复发给所选连接。补识别会额外发起请求，可能计费。已有有效结果直接复用，不批量扫描历史。失败默认不重试，可在识别参数里设置自动重试。失败或没给出结果时不改用关键词识别。手动校正、周期和天气推算照常工作。首次识别可能参考开场时间校准剧情日期，不发送开场原文。', 'smart'),
                 el('small', { class: 'rc-smart-cost', text: '可能计费' })),
             smart.listErr ? el('small', { class: 'rc-hint rc-warn', role: 'alert', text: smart.listErr }) : null,
             smartOn ? [
@@ -5126,16 +5132,16 @@ export function mountUI(api) {
             details) : null;
         const bdays = el('div', { class: 'rc-ob-sub rc-ob-bdays', hidden: !draft.feat.calendarEnabled },
             feat('cardBirthday', '读取角色卡生日'), feat('personaBirthday', '读取我的人设生日'));
-        // 识别方式：默认本地；智能识别这里只说明发送范围、接收方与可能计费，不替用户打开
+        // 识别方式：推荐开启智能识别，这里只说明发送范围、接收方与可能计费，不替用户打开
         const s = S(), smartEnabled = s.smartEnabled === true && s.smartAutoEnabled === true;
         const smartLine = el('div', { class: 'rc-ob-smart' },
             el('small', { class: 'rc-hint', text: smartEnabled
-                ? '智能识别：已开启。本轮对话会发给所选模型，可能计费。'
-                : '智能识别：已关闭。开启后将本轮对话发给所选模型，可能计费。' }),
+                ? '智能识别已开启，清理后的本轮对话会发给所选模型识别，可能计费。'
+                : '智能识别未开启，目前用基础本地识别。强烈推荐开启，开启后清理后的本轮对话会发给所选模型识别，可能计费。' }),
             smartEnabled ? null : btn('去配置', () => openPanel('settings', where === 'inline' ? 'inline' : 'popup'), 'rc-link'));
         return el('div', { class: 'rc-sheet rc-onboard', 'aria-label': '潮汐月信 引导' },
             el('div', { class: 'rc-big', text: '潮汐月信' }),
-            el('p', { class: 'rc-desc', text: '按剧情记日期、天气、纪念日和周期。默认本地识别，不额外调用模型；以后都能在各页改。' }),
+            el('p', { class: 'rc-desc', text: '按剧情记日期、天气、纪念日和周期，以后都能在各页改。' }),
             el('div', { class: 'rc-ob-feats' },
                 feat('weatherEnabled', '天气与温度'),
                 feat('calendarEnabled', '纪念日与生日'),

@@ -1,7 +1,7 @@
-import {deriveRegions,weatherRegionId,nowField,explicitSkyChange} from './weather-regions.js?v=0.1.45-beta.2';
-export {weatherRegionId} from './weather-regions.js?v=0.1.45-beta.2';
-import {parseDate, parseSceneClock, messagesHash, validDate} from './timeline.js?v=0.1.45-beta.2';
-import {simulateWeather,smartWeatherFact,noSmartSkyHere,withoutIncidentalSky} from './weather.js?v=0.1.45-beta.2';
+import {deriveRegions,weatherRegionId,nowField,explicitSkyChange} from './weather-regions.js?v=0.1.45-beta.3';
+export {weatherRegionId} from './weather-regions.js?v=0.1.45-beta.3';
+import {parseDate, parseSceneClock, messagesHash, validDate} from './timeline.js?v=0.1.45-beta.3';
+import {simulateWeather,smartWeatherFact,noSmartSkyHere,withoutIncidentalSky} from './weather.js?v=0.1.45-beta.3';
 
 const clean=v=>typeof v==='string' ? v.trim().slice(0,80) : '';
 const absent=/回忆|回想|想起|曾经|曾在|曾去|曾到|以前|从前|早年|当年|往事|梦见|梦中|做梦|计划|打算|准备(?:去|到|在|前往)|想去|(?:没有|并未|不|未曾|尚未|如果|假如)(?:在|到达|来到|抵达|去|前往)|将来|天气预报|预报|预计|预测|明天(?:去|到|会|要|见)|电话|视频通话|短信|出生|原籍|remembered|recalled|flashback|dream(?:ed|ing)?|planned|want to|born in|next (?:day|week)|tomorrow|phone|called|texted/i;
@@ -56,7 +56,7 @@ function currentClauses(text) {
     return output;
 }
 const weatherPattern=/暴风雪|暴雨|雷阵雨|雷雨|阵雨|小雨|中雨|大雨|细雨|下雨|雨天|春雨|秋雨|晴朗|晴天|多云|阴天|阴沉|大雪|小雪|下起了?雪|下雪|雪天|雾天|起雾|大雾|晨雾|薄雾|浓雾|沙尘暴|雨夹雪|(?:thunderstorms?|heavy rain|light rain|showers?|rain(?:y|ing)?|sunny|clear skies|cloudy|overcast|snow(?:y|ing)?|fog(?:gy)?|sleet)\b/i;
-const cityPattern=/(北京|上海|广州|深圳|杭州|南京|苏州|成都|重庆|武汉|西安|天津|长沙|青岛|厦门|哈尔滨|香港|澳门|台北|东京|京都|大阪|首尔|曼谷|伦敦|巴黎|纽约|洛杉矶|悉尼|新加坡|Singapore|Beijing|Shanghai|Guangzhou|Shenzhen|Hangzhou|Chengdu|Chongqing|Tokyo|Kyoto|Osaka|Seoul|Bangkok|London|Paris|New York|Los Angeles|Sydney)/gi;
+export const cityPattern=/(北京|上海|广州|深圳|杭州|南京|苏州|成都|重庆|武汉|西安|天津|长沙|青岛|厦门|哈尔滨|香港|澳门|台北|东京|京都|大阪|首尔|曼谷|伦敦|巴黎|纽约|洛杉矶|悉尼|新加坡|Singapore|Beijing|Shanghai|Guangzhou|Shenzhen|Hangzhou|Chengdu|Chongqing|Tokyo|Kyoto|Osaka|Seoul|Bangkok|London|Paris|New York|Los Angeles|Sydney)/gi;
 const placePattern=/(?:在|住在|现居(?:于)?|居住于|到了|来到|进入|走进|走入|身处|位于|抵达|at|in|inside|arrived at)\s*(?:了|the\s+)?([\u4e00-\u9fa5A-Za-z0-9·' -]{0,22}?(?:咖啡馆|咖啡店|商场|购物中心|百货商店|商店|餐厅|饭店|客栈|酒馆|茶馆|书店|医院|学校|学院|皇宫|王宫|宫殿|府邸|庭院|花园|公园|街道|车站|机场|旅馆|酒店|公寓|房子|家中|家里|公司|办公室|图书馆|森林|山庄|客厅|卧室|厨房|书房|房间|寝殿|寝宫|厢房|大殿|cafe|restaurant|hotel|apartment|house|home|office|park|school|palace|library|forest|bedroom|kitchen|living room|room))(?:里|内)?(?=$|[\s，,。；;！!、]|醒来|醒着)/i;
 // Automatic place values must be locations, not fragments of movement or expulsion.
 const departurePattern=/(?:被[^，。！？；;\n]{0,12}?)?(?:请出|请离|赶出|带离|带出|驱逐出|轰出|撵出|拖出|赶走|请走)(?:了)?|离开|走出|离去|(?:出去|出门|去)逛街|出去购物|left\b/i;
@@ -94,18 +94,88 @@ function backgroundRegions(clauses) {
         return [...mapped][0]||[...openings][0]||'';
     };
 }
-// 室内地点标签不能跨状态栏字段或室外标签借温度；提取与排除室温共用同一条边界。
-const indoorReading=/(?:室内|屋里|房间内|房间里|indoors?|room temperature)(?:(?!室外|户外|屋外|外面|窗外|outdoors?|outside)[^\d+\-零下｜|，,;；。\r\n]){0,15}(零下|minus\s*)?([+-]?\d{1,2}(?:\.\d+)?)\s*(?:°\s*c|℃|摄氏度|度|celsius)/gi;
-function tempOf(s) {
-    s=String(s).replace(indoorReading,'').replace(/(?:体温|发烧|body temperature)[^\d+\-]{0,8}[+-]?\d{1,2}(?:\.\d+)?\s*(?:°\s*c|℃|摄氏度|度|celsius)/gi,'');
-    const m=s.match(/(?:室外|户外|外面|气温|温度|温暖|寒冷|temperature|outdoors?|outside)[^\d+\-零下]{0,12}(零下|minus\s*)?([+-]?\d{1,2}(?:\.\d+)?)(?:\s*°?\s*(?:c(?:elsius)?|℃|摄氏度|度))|([+-]?\d{1,2}(?:\.\d+)?)\s*(?:°\s*c|℃|摄氏度)(?=[^\d]|$)/i);
-    if(!m)return null; const n=Number(m[2]??m[3])*(m[1]?-1:1); return n>=-80&&n<=60?n:null;
+// 只解析带单位的明示读数，并按原文明确的室内/室外标签或天气语境分类；语义归属交给智能识别。
+const temperatureToken=/(?<![\d.])(零下|minus\s*)?([+-]?\d{1,2}(?:\.\d+)?)\s*(?:℃|°\s*c|摄氏度|度|celsius)(?![\d.])/gi;
+const readingFieldSep=/[｜|，,;；。\r\n/／·]/;
+const indoorTag=/(?:室内|屋内|房间内|房间里|房内|室温|车内|车厢内|舱内|花房|温室|客厅|卧室|书房|房间|indoors?|room temperature)/gi;
+const outdoorTag=/(?:室外|户外|露天|外面|outdoors?|outside)/gi;
+const skyContext=/(?:雨后|夜色|清晨|早晨|傍晚|夜间|深夜|凌晨)/;
+const skyWordContext=/(?:晴|阴|多云|雨夹雪|小雨|中雨|大雨|暴雨|细雨|阵雨|雷阵雨|雷雨|小雪|大雪|暴风雪|雨|雪|雾)(?=$|[\s，,｜|（(℃+\-零下\d]|天|朗|后|夜|色|温|暖|寒|凉|热|微|转)/;
+const readingIgnoreBefore=/(?:体温|body temperature|发烧|水温|热水|冷水|温水|开水|洗澡水|浴缸|泳池|饮用水|茶水|饮料|饮品|热饮|冷饮|咖啡(?!馆|厅|店)|热茶|奶茶|牛奶|食物|饭菜|热汤|浓汤|汤(?!臣)|粥|面包|烤肉|火锅|烤箱|油温|锅温|设定|设置|设为|设成|设定为|调到|调至|调成|定在|开到|开至|打到|预设|目标|温控器?|遥控器?|恒温器|控制器|档位|出风口|送风口|回风口|排风口|进风口|风口|机器|设备)[^，。；;｜|\d]{0,5}$/i;
+const readingIgnoreAfter=/^\s*(?:的)?(?:体温|热水|冷水|温水|开水|洗澡水|浴缸|泳池|饮用水|茶水|饮料|饮品|热饮|冷饮|咖啡|热茶|奶茶|牛奶|食物|饭菜|热汤|浓汤|汤|粥|面包|烤肉|火锅|水(?!果|平|泥|电)|设定|设置|出风口|送风口|回风口|排风口|风口)/i;
+const readingRangeBefore=/(?:零下|minus\s*|[+-])?\d{1,2}(?:\.\d+)?\s*(?:℃|°\s*c|摄氏度|度|celsius)?\s*(?:[-~～—–至到]|to)\s*$/i;
+const readingRangeAfter=/^\s*(?:[-~～—–至到]|to)\s*(?:零下|minus\s*|[+-])?\d{1,2}(?:\.\d+)?\s*(?:℃|°\s*c|摄氏度|度|celsius)/i;
+export function sceneTemperatureReadings(text) {
+    const source=String(text||''),found=[];let prevEnd=0;
+    for(const match of source.matchAll(temperatureToken)) {
+        const between=source.slice(prevEnd,match.index);
+        let cut=-1;for(const ch of '｜|，,;；。\r\n/／·')cut=Math.max(cut,between.lastIndexOf(ch));
+        const fieldStart=cut>=0?prevEnd+cut+1:(prevEnd>0?prevEnd:0);
+        const before=source.slice(fieldStart,match.index);
+        const rawBefore=source.slice(Math.max(0,match.index-16),match.index);
+        const rawAfter=source.slice(match.index+match[0].length);
+        const after=rawAfter.split(readingFieldSep,1)[0].slice(0,16);
+        const value=match[1]?-Math.abs(Number(match[2])):Number(match[2]);
+        const lastOutdoor=[...before.matchAll(outdoorTag)].at(-1)?.index??-1;
+        const lastIndoor=[...before.matchAll(indoorTag)].at(-1)?.index??-1;
+        let previousField='';
+        if(!before.trim()){
+            const prior=source.slice(0,fieldStart);
+            let priorCut=-1;for(const ch of '｜|，,;；。\r\n/／·')priorCut=Math.max(priorCut,prior.lastIndexOf(ch,Math.max(0,fieldStart-2)));
+            previousField=prior.slice(priorCut+1,Math.max(priorCut+1,fieldStart-1));
+        }
+        let kind='unlabelled';
+        if(lastOutdoor>=0&&lastOutdoor>lastIndoor)kind='outdoor';
+        else if(lastIndoor>=0)kind='indoor';
+        else if(/气温\s*[:：]?\s*$/.test(before))kind='outdoor';
+        else if(skyContext.test(before)||skyWordContext.test(before)||(!before.trim()&&(skyContext.test(previousField)||skyWordContext.test(previousField))))kind='sky';
+        const invalid=readingIgnoreBefore.test(before)||readingIgnoreAfter.test(after)||readingRangeBefore.test(rawBefore)||readingRangeAfter.test(rawAfter);
+        found.push({value,kind,valid:!invalid&&Number.isFinite(value)&&Math.abs(value)<=90});
+        prevEnd=match.index+match[0].length;
+    }
+    return found;
 }
-function indoorOf(s) {
-    const m=s.matchAll(indoorReading).next().value;
-    if(!m)return null;
-    const n=Number(m[2])*(m[1]?-1:1);
-    return n>=-90&&n<=60?n:null;
+export function supportsTemperatureReadings(text,temperature,indoorTemperature) {
+    const tokens=sceneTemperatureReadings(text).filter(t=>t.valid);
+    return {
+        temperature:typeof temperature==='number'&&Number.isFinite(temperature)&&tokens.some(t=>t.value===temperature&&t.kind!=='indoor'),
+        indoorTemperature:typeof indoorTemperature==='number'&&Number.isFinite(indoorTemperature)&&tokens.some(t=>t.value===indoorTemperature&&t.kind!=='outdoor'&&t.kind!=='sky')
+    };
+}
+const standardSky='暴风雪|暴雨|雷阵雨|雷雨|阵雨|小雨|中雨|大雨|细雨|下雨|雨天|春雨|秋雨|晴朗|晴天|多云|阴天|阴沉|大雪|小雪|下起了?雪|下雪|雪天|雾天|起雾|大雾|晨雾|薄雾|浓雾|沙尘暴|雨夹雪|雨后初晴|雨后夜色|雨后|阴闷|雨停|晴|阴|雨|雪|雾';
+const standardSkyEnd='(?=$|[^\\u4e00-\\u9fa5]|零下|[+-]?\\d|室外|室内|屋内|夜|初|幕|微|清|寒|暖|凉|热)';
+const standardSkyStart=new RegExp(`^(?:(?:窗外|室外|户外|外面|天空)\\s*(?:的|天气|天候)?\\s*)?(?:${standardSky})${standardSkyEnd}`);
+const standardSkyOutdoor=new RegExp(`^(?:窗外|室外|户外|外面|天空)(?:(?!先是|先下|后来|没多久|一会儿|忽然|突然|转|变)[^｜|\\d]){0,10}(?:${standardSky})(?=$|[\\s，,（(℃+\\-零下\\d])`);
+const standardSkyCompact=/^(?:室外|户外)[^｜|]{0,18}(?:阴闷|雨停)/;
+function standardWeather(line,weather) {
+    if(!weather)return false;
+    for(const raw of String(line||'').split(/[｜|·/／]/)) {
+        const seg=raw.trim().replace(/^["'“”「」『』]+/,'');
+        if(!seg||!seg.includes(weather))continue;
+        if(new RegExp(`^(?:天气|天候)\\s*[：:]?\\s*(?:${standardSky})${standardSkyEnd}`).test(seg))return true;
+        if(standardSkyStart.test(seg)||standardSkyOutdoor.test(seg)||standardSkyCompact.test(seg))return true;
+    }
+    return false;
+}
+function readingStrength(line,fact) {
+    const tokens=sceneTemperatureReadings(line).filter(t=>t.valid);
+    return {
+        weather:standardWeather(line,fact?.weather),
+        temperature:Number.isFinite(fact?.temperature)&&tokens.some(t=>(t.kind==='outdoor'||t.kind==='sky')&&t.value===fact.temperature),
+        indoorTemperature:Number.isFinite(fact?.indoorTemperature)&&tokens.some(t=>t.kind==='indoor'&&t.value===fact.indoorTemperature)
+    };
+}
+function temperatureValues(s) {
+    const tokens=sceneTemperatureReadings(s).filter(t=>t.valid);
+    const outdoor=tokens.find(t=>t.kind==='outdoor');
+    const sky=tokens.find(t=>t.kind==='sky');
+    const free=tokens.filter(t=>t.kind==='unlabelled');
+    const outside=outdoor?outdoor.value:sky?sky.value:free.length===1?free[0].value:null;
+    const inside=tokens.find(t=>t.kind==='indoor')?.value??null;
+    return {
+        temperature:outside!==null&&outside>=-80&&outside<=60?outside:null,
+        indoorTemperature:inside!==null&&inside>=-90&&inside<=60?inside:null
+    };
 }
 // Accept arbitrary fictional names only where the text marks a location field or
 // uses a structured scene line. Free prose must contain a bounded place form.
@@ -367,7 +437,10 @@ export function fixedSceneFields(text) {
     const line=currentClauses(text).map(nowField).filter(Boolean).at(-1);
     if(!line)return null;
     const {region,weather,temperature,indoorTemperature}=factOf(line);
-    return {date:parseDate(line,null),region:outdoorRegion(region),weather,temperature,indoorTemperature};
+    const date=parseDate(line,null),strength=readingStrength(line,{weather,temperature,indoorTemperature});
+    const fields={date,region:outdoorRegion(region),weather,temperature,indoorTemperature};
+    Object.defineProperty(fields,'reliable',{value:{date:!!date,region:!!fields.region,...strength},enumerable:false});
+    return fields;
 }
 function factOf(s) {
     const cities=[...s.matchAll(cityPattern)].filter(m=>{
@@ -396,7 +469,7 @@ function factOf(s) {
     const stoppedRain=!foreignWeather&&/雨停了?|雨已停|停止下雨/i.test(s);
     const noRain=!foreignWeather&&/(?:没|没有|未|不)(?:有)?(?:下|在下)?雨|不再下雨|not (?:raining|snowing)/i.test(s);
     // 有些状态栏把天气夹在室外标签和读数之间，如“室外雨20.9℃”。
-    const shortWeather=s.match(/(?:^|[｜|\s]|天气[：:]\s*)(晴|阴|雨|雪|雾)(?=$|[｜|\s\]】])/)
+    const shortWeather=s.match(/(?:^|[｜|\s]|天气[：:]\s*)(晴|阴|雨|雪|雾)(?=$|[｜|\s\]】]|零下|[+-]?\d)/)
         || s.match(/(?:室外|户外)\s*[:：]?\s*(晴|阴|雨|雪|雾|多云)(?=\s*(?:零下|[+-])?\d{1,2}(?:\.\d+)?\s*(?:℃|°\s*c|摄氏度|度))/i);
     // 猜测、将要、担心的天气不是眼前的（“看样子快要下雨了”“恐怕要下雪”）
     const sky=s.search(/雨|雪|晴|阴|雾|云|雷|rain|snow/i);
@@ -404,11 +477,10 @@ function factOf(s) {
     const weather=foreignWeather||guessed?null:explicitSkyChange(s)||(/(?:雨停(?:了)?|雨已停|停止下雨)[^。！？；\n]{0,12}(?:转晴|放晴)/i.test(s)?'晴':/(?:雨停(?:了)?|雨已停|停止下雨)[^。！？；\n]{0,12}(?:转阴|转多云|转为阴|转为多云)/i.test(s)?(/多云/.test(s)?'多云':'阴'):/雨过天晴|转晴|放晴/i.test(s)?'晴':stoppedRain?'雨停':noRain?null:/下起了?雨|下雨了|突如其来的雨|(?:雨点|雨滴).{0,12}(?:砸|落|打|拍|敲)/.test(s)?'雨':observedSky(s)||shortWeather?.[1]||null);
     const regionalClimate=regionClimateOf(s);
     const fixed=/^\s*NOW\s*[｜|：:]/i.test(s);
-    // 只在状态栏的温度字段内认室内场所，不能把日期斜线、高低温、人体温度当成室内外。
-    const readings=fixed?s.replace(/((?:℃|°\s*c|摄氏度)\s*[/／]\s*|[｜|·]\s*)(?:车内|车厢内|舱内|屋内|房内|室温|花房|温室|客厅|卧室|书房|房间)(?=(?:恒温|半敞|半开|内|温度|约|[:：\s])*(?:零下|[+\-\d]))/gi,'$1室内'):s;
     const afterRainClear=fixed&&!foreignWeather&&!guessed&&/(?:[｜|·]|天气[:：]?|室外)\s*雨后初晴/.test(s);
     const afterRain=fixed&&!foreignWeather&&!guessed&&/(?:[｜|·]|天气[:：]?|室外)\s*雨后(?=夜色|清晨|傍晚|微凉|潮湿|室外|[\s｜|·\d+\-]|$)/.test(s);
-    return {region:city,place:roomPattern.test(place)?'':place,room,leaveRoom,departure,weather:weather||(afterRainClear?'晴':afterRain?'雨后':null),noRain,temperature:foreignWeather?null:tempOf(readings),indoorTemperature:indoorOf(readings),climateHint:regionalClimate?.type||climateHintOf(s),climateRegion:regionalClimate?.region||''};
+    const temps=temperatureValues(s);
+    return {region:city,place:roomPattern.test(place)?'':place,room,leaveRoom,departure,weather:weather||(afterRainClear?'晴':afterRain?'雨后':null),noRain,temperature:foreignWeather?null:temps.temperature,indoorTemperature:temps.indoorTemperature,climateHint:regionalClimate?.type||climateHintOf(s),climateRegion:regionalClimate?.region||''};
 }
 const RESIDENCE_FORBIDDEN=/(?:出生|故乡|家乡|老家|原籍|籍贯|祖籍|学校|学院|大学|工作|公司|任职|上班|曾住|住过|曾经|曾在|以前|过去|原先|未来|将来|计划|准备|即将|打算|想去|配角|玩家|用户|示例|例如|比如|不再|并非|不是|尚未|没有)/i;
 const RESIDENCE_FIELD=/(?:目前|现在|当前)?\s*(常住地区|常住城市|常住地|现居地区|现居城市|现居地|居住地|现居(?:于)?|现住(?:在|于)?|常住(?:在|于)?|居住于|住在)\s*(?:[：:是为]|在|于)?\s*(.+)$/i;
@@ -866,11 +938,21 @@ export function effectiveWeatherOptions(options) {
 export function deriveWeatherEngine(args={}) {
     args={...args,options:effectiveWeatherOptions(args.options)};
     const geography=storyGeography(args.options.weatherAuto===false?'':args.card);
-    const regional=deriveRegions(args,{currentClauses,factOf,sceneSeason,outdoorRegion,splitAutoLocation,messagesHash,geography});
+    const regional=deriveRegions(args,{currentClauses,factOf,sceneSeason,outdoorRegion,splitAutoLocation,messagesHash,geography,readingStrength});
+    const smartOnly=args.options?.smartOnly===true;
     let legacy=null;const old=()=>legacy ||= deriveLegacyWeatherEngine(args);
+    const smartPeople=snapshot=>{
+        const scene=snapshot?.regions?.[0];if(!scene)return [];
+        const base={region:scene.region,place:scene.place,room:scene.room,weather:scene.weather,temperature:scene.temperature,
+            temperatureMin:scene.temperatureMin,temperatureMax:scene.temperatureMax,indoorTemperature:scene.indoorTemperature,
+            simulated:scene.simulated,locks:scene.locks,climate:scene.climate,dayOverride:scene.dayOverride,
+            outdoorGroupId:scene.id,outdoorLocationKind:scene.region?'region':scene.place?'place':null,
+            hasHiddenPlace:scene.hasHiddenPlace,sharedOutdoor:true,weatherDate:snapshot.date,temperatureDate:snapshot.date,indoorDate:snapshot.date};
+        return ['user','character'].map(id=>({...base,id,name:id==='user'?(args.names?.user||'玩家'):(args.names?.character||'角色')}));
+    };
     const combine=(snapshot,current)=>{
         const result={...snapshot};
-        Object.defineProperty(result,'people',{enumerable:true,get:()=>current?old().current.people:old().forDate(snapshot.date).people});
+        Object.defineProperty(result,'people',{enumerable:true,get:()=>smartOnly?smartPeople(snapshot):current?old().current.people:old().forDate(snapshot.date).people});
         return result;
     };
     return {current:combine(regional.current,true),forDate(date){return combine(regional.forDate(date),false);},

@@ -1,5 +1,5 @@
-import {parseDate,parseSceneClock,validDate,fingerprint,addDays} from './timeline.js?v=0.1.45-beta.2';
-import {simulateWeather,smartWeatherFact,noSmartSkyHere,withoutIncidentalSky} from './weather.js?v=0.1.45-beta.2';
+import {parseDate,parseSceneClock,validDate,fingerprint,addDays} from './timeline.js?v=0.1.45-beta.3';
+import {simulateWeather,smartWeatherFact,noSmartSkyHere,withoutIncidentalSky} from './weather.js?v=0.1.45-beta.3';
 
 const safeName=value=>typeof value==='string'?value.trim().slice(0,80):'';
 const regionKey=value=>safeName(value).normalize('NFKC').toLocaleLowerCase();
@@ -270,15 +270,16 @@ export function deriveRegions(args,tools) {
   if(!msg || msg.is_system || msg.extra?.bbs_omit || typeof msg.mes!=='string'){
    weatherTextCache.delete(msg);precedingPlayerFacts=null;continue;
   }
-  const parsed=options.weatherAuto===false?null:weatherText(msg,tools);
+  const smartOnly=options.smartOnly===true;
+  const parsed=smartOnly||options.weatherAuto===false?null:weatherText(msg,tools);
   const directions=parsed?.directions;
-  const {lines:clauses,now,info,locations}=parsed?.scene??sceneClauses([]);
-  const memoryTexts=options.weatherAuto===false || msg.is_user ? [] : [memoryScene?.index===i?memoryScene.text:'',memoryScene?.dateHistory?.index===i?memoryScene.dateHistory.text:'',memoryScene?.locationTail?.index===i?memoryScene.locationTail.text:''].filter(x=>typeof x==='string' && x);
+  const {lines:clauses,now,info,locations}=smartOnly?{lines:[],now:[],info:[],locations:new Map()}:parsed?.scene??sceneClauses([]);
+  const memoryTexts=smartOnly||options.weatherAuto===false || msg.is_user ? [] : [memoryScene?.index===i?memoryScene.text:'',memoryScene?.dateHistory?.index===i?memoryScene.dateHistory.text:'',memoryScene?.locationTail?.index===i?memoryScene.locationTail.text:''].filter(x=>typeof x==='string' && x);
   const memoryText=memoryTexts.join('\n'),memoryDate=memoryText?parseDate(memoryText,null):null,bodyDate=parsed?.bodyDate??null;
   const snapshots=smartByIndex.get(i+1)||[],smartDate=[...snapshots].reverse().find(x=>validDate(x.storyDate))?.storyDate;
   const timelineDate=options.weatherAuto!==false && Array.isArray(messageDates) && i<messageDates.length && validDate(messageDates[i]) ? messageDates[i] : null;
-  let next=smartDate || timelineDate || (!parsed?date:date==null?bodyDate:parseDate(msg.mes,date));
-  if(!smartDate && !bodyDate && next===date && memoryDate)next=memoryDate;
+  let next=smartDate || timelineDate || (smartOnly?date:(!parsed?date:date==null?bodyDate:parseDate(msg.mes,date)));
+  if(!smartOnly && !smartDate && !bodyDate && next===date && memoryDate)next=memoryDate;
   if(next && next!==date) {
    const rewind=validDate(date) && next<date;save();
    if(rewind) {
@@ -289,12 +290,27 @@ export function deriveRegions(args,tools) {
    } else {time=null;season=null;}
    date=next;
   }
-  const fixedNow=now.length?parsed.facts.get(now.at(-1))?.fact:null;
+  const fixedNow=!smartOnly&&now.length?parsed.facts.get(now.at(-1))?.fact:null;
+  const fixedStrength=fixedNow&&typeof tools.readingStrength==='function'?tools.readingStrength(now.at(-1),fixedNow):{weather:!!(fixedNow&&fixedNow.weather),temperature:!!(fixedNow&&fixedNow.temperature!=null),indoorTemperature:!!(fixedNow&&fixedNow.indoorTemperature!=null)};
+  const weakLocal=new Map();
+  const trackWeak=(id,p,fact,clause,evidence,forceStrength=null)=>{
+   const strength=forceStrength||{weather:!!evidence?.weather,temperature:!!evidence?.temperature,indoorTemperature:!!evidence?.indoorTemperature};
+   const entry=weakLocal.get(id)||{};
+   for(const key of ['weather','temperature','indoorTemperature']){
+    if(fact[key]===null||fact[key]===undefined)continue;
+    const dateKey=key==='weather'?'weatherDate':key==='temperature'?'temperatureDate':'indoorDate';
+    if(strength[key]){delete entry[key];weakLocal.set(id,entry);continue;}
+    const marker=entry[key];
+    const keepExisting=key!=='weather'||forceStrength===fixedStrength;
+    if(keepExisting&&p[key]!==null&&p[key]!==undefined&&!(marker&&marker.date===p[dateKey]&&marker.value===p[key])){fact[key]=null;continue;}
+    entry[key]={date,value:fact[key]};weakLocal.set(id,entry);
+   }
+  };
   const noSky=noSmartSkyHere(smartByIndex,i+1);
   const period=[...clauses].reverse().map(clause=>clause.match(TIME_WORD)?.[0]).find(Boolean);
-  const nowClock=parsed?.clock||period||((memoryText&&(!bodyDate||bodyDate===memoryDate))?parseSceneClock(memoryText):null);
+  const nowClock=smartOnly?null:parsed?.clock||period||((memoryText&&(!bodyDate||bodyDate===memoryDate))?parseSceneClock(memoryText):null);
   if(nowClock)time=nowClock;
-  const localSeason=sceneSeason(clauses);if(localSeason)season=localSeason;
+  const localSeason=smartOnly?null:sceneSeason(clauses);if(localSeason)season=localSeason;
   const mentioned=[],seen=new Map(),strong=new Map(),mark=id=>{if(!mentioned.includes(id))mentioned.push(id);};let last=null;
   const note=(id,fact,evidence)=>{const fields=seen.get(id)||new Set();for(const k of ['region','place','room','weather','temperature','indoorTemperature'])if(fact[k]!==null&&fact[k]!==undefined&&fact[k]!=='')fields.add(k);if(fact.noRain)fields.add('weather');seen.set(id,fields);
    const protectedFields=strong.get(id)||new Map();for(const k of ['weather','temperature','indoorTemperature']){
@@ -317,7 +333,7 @@ export function deriveRegions(args,tools) {
    return actor.endsWith(secondary)?(splitVoice?'other':'player'):'';
   });
   const hasPlayer=subjects.includes('player');let separateRoom=false,sharedCity=false;
-  for(const [clauseIndex,clause] of clauses.entries()) {
+  for(const [clauseIndex,clause] of (smartOnly?[]:clauses).entries()) {
    const marked=locations.get(clause);
    // 下文会按当前视角更新温度和地点，不能改写复用的结果。
    const localText=parsed.facts.get(clause),fact={...localText?.fact};
@@ -337,7 +353,8 @@ export function deriveRegions(args,tools) {
     if(degrees && fact.temperature==null && +degrees[1]>=-80 && +degrees[1]<=60)fact.temperature=+degrees[1];
    }
    const evidence=strongObservation(clause,fact,!!sky);
-   if(noSky&&!now.includes(clause)&&!evidence.weather&&fact.weather!=='雨停')fact.weather=null;
+   const isNowClause=now.includes(clause);
+   if(noSky&&!evidence.weather&&fact.weather!=='雨停'&&(!isNowClause||!fixedStrength.weather))fact.weather=null;
    if(name){
     last=ensure(name);
     const before=clause.slice(0,Math.max(0,clause.lastIndexOf(name))).trim();
@@ -354,18 +371,18 @@ export function deriveRegions(args,tools) {
      if(fact.temperature==null && provisional.temperatureDate===date)fact.temperature=provisional.temperature;
      const index=mentioned.indexOf('region:scene');if(index>=0)mentioned.splice(index,1);
     }
-    mark(last.id);setFact(last,{...fact,region:name},date);note(last.id,{...fact,region:name},evidence);continue;
+    mark(last.id);const applied={...fact,region:name};trackWeak(last.id,last,applied,clause,evidence,isNowClause?fixedStrength:null);setFact(last,applied,date);note(last.id,applied,evidence);continue;
    }
    const control=!separateRoom&&localText?.control;if(control)controls.set(last?.id||prior||'region:scene',control);
    if(fact.region || fact.place || fact.room) {
     if(!last && active.length>1)continue;
     const destination=last || (active.length===1?states.get(active[0]):null) || ensure('');
-    setFact(destination,{...fact,region:''},date);note(destination.id,fact,evidence);last=destination;mark(destination.id);continue;
+    const applied={...fact,region:''};trackWeak(destination.id,destination,applied,clause,evidence,isNowClause?fixedStrength:null);setFact(destination,applied,date);note(destination.id,applied,evidence);last=destination;mark(destination.id);continue;
    }
    if(fact.weather || fact.noRain || fact.temperature!=null || fact.indoorTemperature!=null) {
     if(!last && active.length>1)continue;
     const destination=last || (active.length===1?states.get(active[0]):null) || ensure('');
-    setFact(destination,fact,date);note(destination.id,fact,evidence);last=destination;mark(destination.id);
+    const applied={...fact};trackWeak(destination.id,destination,applied,clause,evidence,isNowClause?fixedStrength:null);setFact(destination,applied,date);note(destination.id,applied,evidence);last=destination;mark(destination.id);
    }
   }
   const anchor=focus.at(-1)||metadata.at(-1)||playerScene||arrival;
@@ -376,11 +393,11 @@ export function deriveRegions(args,tools) {
   }
   // Only an explicit, non-negated mention of heating or cooling in this scene
   // shapes the derived room temperature; nothing is inferred from the season.
-  if(options.weatherAuto!==false && active.length===1 && states.has(active[0])) {
+  if(!smartOnly&&options.weatherAuto!==false && active.length===1 && states.has(active[0])) {
    const control=controls.get(active[0])||(mentioned.length<2&&!elsewhere.size&&!sharedCity?climateControlOf(clauses):null);
    if(control)states.get(active[0]).climateControl={kind:control,date};
   }
-  if(options.weatherAuto!==false && memoryText) {
+  if(!smartOnly&&options.weatherAuto!==false && memoryText) {
    const lines=memoryText.split(/\r?\n/),locationLine=lines.find(line=>/^场景位置\s*[：:]/.test(line)) || lines.find(line=>/^玩家位置\s*[：:]/.test(line));
    const locationFact=locationLine?factOf(locationLine):null,region=outdoorRegion(locationFact?.region||'');
    const bodyIds=[...seen.keys()].filter(id=>seen.get(id)?.has('region'));
@@ -398,8 +415,24 @@ export function deriveRegions(args,tools) {
    }
   }
   for(const snapshot of snapshots) {
-   const list=Array.isArray(snapshot.weatherRegions)?snapshot.weatherRegions:
-       !Object.hasOwn(snapshot,'weatherRegions') && Array.isArray(snapshot.weatherPeople)?snapshot.weatherPeople:[];
+   const answer=Array.isArray(snapshot.weatherRegions)?snapshot.weatherRegions:
+       !Object.hasOwn(snapshot,'weatherRegions') && Array.isArray(snapshot.weatherPeople)?snapshot.weatherPeople:null;
+   const list=answer||[];
+   const rawList=list.filter(item=>item&&typeof item==='object');
+   const matchesScene=rawList.length>0&&rawList.some(item=>{
+    if(!item.region)return true;
+    if(active.length!==1)return false;
+    return weatherRegionId(outdoorRegion(splitAutoLocation(item.region).region))===active[0];
+   });
+   if(matchesScene)for(const [id,fields] of weakLocal){
+    if(!active.includes(id))continue;
+    const p=states.get(id);if(!p)continue;
+    for(const key of ['temperature','indoorTemperature']){
+     const weak=fields[key];if(!weak)continue;
+     const dateKey=key==='temperature'?'temperatureDate':'indoorDate';
+     if(rawList.some(item=>Object.hasOwn(item,key)&&item[key]===null)&&p[key]===weak.value&&p[dateKey]===weak.date){p[key]=null;p[dateKey]=null;}
+    }
+   }
    // Old snapshots may contain both locations in either order. Never mix the
    // other city's readings into a local scene, even if it was returned first.
    const choices=list.filter(item=>item&&typeof item==='object').map(item=>{
@@ -411,7 +444,7 @@ export function deriveRegions(args,tools) {
    let pick=match||(!fixed?choices[0]:choices.length===1&&!choices[0].region&&mentioned.length<=1&&!elsewhere.size?choices[0]:null);
    // 老记录未经过新结果的地区核验。未知地区但已读到本轮本地事实时，
    // 不能凭一条旧记录把它搬到原文没有出现过的城市。
-   const sceneFacts=active[0]==='region:scene'&&(strong.get('region:scene')?.size||
+   const sceneFacts=active[0]==='region:scene'&&(strong.get('region:scene')?.size||weakLocal.size||
     (!msg.is_user&&precedingPlayerFacts?.date===date&&precedingPlayerFacts.fields.get('region:scene')?.size));
    if(pick?.region&&sceneFacts){
     const recentClauses=[...clauses,...(!msg.is_user&&messages[i-1]?.is_user?tools.currentClauses(messages[i-1].mes):[])];
@@ -438,9 +471,9 @@ export function deriveRegions(args,tools) {
    if(sharedCity){delete supplement.indoorTemperature;delete supplement.place;delete supplement.room;}
    // 旧回包也只能补空。显式状态栏不能被模型的另一组数值、场所或空判断抹掉。
    if(fixedNow){
-    if(fixedNow.weather||fixedNow.noRain)delete supplement.weather;
-    if(fixedNow.temperature!=null)delete supplement.temperature;
-    if(fixedNow.indoorTemperature!=null){delete supplement.indoorTemperature;delete supplement.place;delete supplement.room;}
+    if(fixedNow.noRain||(fixedStrength.weather&&fixedNow.weather))delete supplement.weather;
+    if(fixedStrength.temperature&&fixedNow.temperature!=null)delete supplement.temperature;
+    if(fixedStrength.indoorTemperature&&fixedNow.indoorTemperature!=null){delete supplement.indoorTemperature;delete supplement.place;delete supplement.room;}
    }
    setFact(dest,supplement,date);
    active=[dest.id];

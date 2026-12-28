@@ -134,7 +134,7 @@ async function host() {
  const say=(c,mes)=>{c.chat.push({mes,is_user:true,send_date:`${c.chatId}-${c.chat.length}`});handlers.sent(c.chat.length-1);return api.getState();};
  return {api,mk,go,say,prompts,setReply:r=>{reply=r;}};
 }
-const yesReply=(protection='no',dream=false)=>JSON.stringify({storyDate:null,events:[],intimacy:{happened:true,protection,dream}});
+const yesReply=(protection='no',dream=false)=>JSON.stringify({storyDate:'2026-03-10',dateEvidence:{kind:'exact',value:'2026-03-10'},events:[],intimacy:{happened:true,protection,dream}});
 const meta=c=>c.chatMetadata.ruchang;
 
 test('0.1.41 真实宿主：本地没认出时智能识别补上并按那天判；本地明确的、玩家删过的优先；不另发请求、不带卡设',async()=>{
@@ -169,17 +169,23 @@ test('0.1.41 真实宿主：本地没认出时智能识别补上并按那天判�
 
 test('0.1.41 真实宿主：模型说在梦里，只有这张卡开了“梦里的也算”才记；没给、给错有单独一行说明',async()=>{
  const {api,mk,go,say,setReply}=await host();
- const a=mk('a','a.png','2026-03-10');go(a);api.updateSettings({smartEnabled:true});
- say(a,'梦里他们缠绵了一夜。');
+ const a=mk('a','a.png','2026-03-10');go(a);api.updateSettings({smartEnabled:true,smartAutoEnabled:true});
+ say(a,'2026-03-10。梦里他们缠绵了一夜。');
  setReply(yesReply('unknown',true));await api.recognizeOnce();
  let s=api.getState();
  assert.deepEqual(s.intimacy.days,{});assert.equal(s.intimacy.smartNote,'上次是梦境、幻境等特殊场景，这张卡未开启计入，没有记录。');
  api.setCardDream(true);await api.recognizeOnce();
  s=api.getState();assert.equal(s.intimacy.days['2026-03-10'].smart,1);assert.equal(s.intimacy.smartNote,'');
+ setReply('{"storyDate":"2026-03-10","dateEvidence":{"kind":"exact","value":"2026-03-10"},"events":[]}');await api.recognizeOnce();
+ assert.match(api.getState().intimacy.smartNote,/智能识别没给出亲密结果，这一轮未记录亲密/);
+ setReply('{"storyDate":"2026-03-10","dateEvidence":{"kind":"exact","value":"2026-03-10"},"events":[],"intimacy":[1]}');await api.recognizeOnce();
+ assert.match(api.getState().intimacy.smartNote,/格式不对，这一轮未记录亲密/);
+ // 旧单开关存档只保留梦境提醒说明，不把旧智能结果接进真实模式。
+ const legacy=mk('legacy','legacy.png','2026-03-10');go(legacy);api.updateSettings({smartEnabled:true,smartAutoEnabled:false});
+ setReply(yesReply('unknown',true));await api.recognizeOnce();
+ assert.equal(api.getState().intimacy.smartNote,'上次是梦境、幻境等特殊场景，这张卡未开启计入，没有记录。');
  setReply('{"storyDate":null,"events":[]}');await api.recognizeOnce();
- assert.match(api.getState().intimacy.smartNote,/没给出亲密结果/);
- setReply('{"storyDate":null,"events":[],"intimacy":[1]}');await api.recognizeOnce();
- assert.match(api.getState().intimacy.smartNote,/读不懂/);
+ assert.match(api.getState().intimacy.smartNote,/照本地识别记/);
  api.updateSettings({smartEnabled:false});assert.equal(api.getState().intimacy.smartNote,'','smart off: no note');
 });
 

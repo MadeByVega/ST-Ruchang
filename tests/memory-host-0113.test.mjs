@@ -21,8 +21,8 @@ test('记忆补充默认不读，缓存及事件刷新有界，手动日期和�
   .replace("'/script.js'",`'data:text/javascript,export%20function%20isGenerating()%7Breturn%20false%7D'`)
   .replace("'/scripts/group-chats.js'",`'data:text/javascript,export%20const%20is_group_generating%3Dfalse'`)
   .replace(/'\.\/ui\.js\?v=[^']+'/,`'data:text/javascript,export%20function%20mountUI(api)%7BglobalThis.__memoryHostApi%3Dapi%3Breturn%20%7Brefresh()%7B%7D%7D%7D'`)
-  .replace("'./memory-source.js?v=0.1.45-beta.2'",`'data:text/javascript,export%20function%20readMemoryScene(c)%7Breturn%20globalThis.__memoryProbe(c)%7D'`);
- for(const name of ['cycle-schemes.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.45-beta.2'`,`'${new URL('../'+name+'?v=0.1.45-beta.2',import.meta.url).href}'`);
+  .replace("'./memory-source.js?v=0.1.45-beta.3'",`'data:text/javascript,export%20function%20readMemoryScene(c)%7Breturn%20globalThis.__memoryProbe(c)%7D'`);
+ for(const name of ['cycle-schemes.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.45-beta.3'`,`'${new URL('../'+name+'?v=0.1.45-beta.3',import.meta.url).href}'`);
  await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
  const api=globalThis.__memoryHostApi, emit=(type,revision,chatId='a')=>listeners[type]({type,detail:{type:'scene',revision,chatId}});
  assert.equal(api.getState().settings.readMemoryPlugins,false);assert.equal(reads,0);
@@ -41,6 +41,7 @@ test('记忆补充默认不读，缓存及事件刷新有界，手动日期和�
  active=b;handlers.chat();assert.equal(api.getState().memorySource,null);assert.match(api.getState().storyDate,/^2000-\d{2}-\d{2}$/);assert.equal(api.getState().dateEstimated,true);assert.equal(api.getState().dateYearKnown,false);assert.doesNotMatch(api.getState().storyDateLabel,/2000/);
  api.updateSettings({readMemoryPlugins:false});const stopped=reads;emit('st-baibai-book:changed',6,'b');await Promise.resolve();api.getState();assert.equal(reads,stopped);
  assert.equal(a.chat[0].mes,'我们坐在窗边。');assert.equal(requests,0);
+ api.updateSettings({smartEnabled:true,smartAutoEnabled:true});
  const birth=mk('birth',[{mes:'2026-01-10。今天是小满的生日。',is_user:false,send_date:'birthday'}]);
  birth.chatMetadata.ruchang={smart:[{index:1,prefix:messagesHash(birth.chat),events:[{id:'smart-birthday',title:'小满生日',date:'2026-01-10',type:'birthday',source:'auto'}]}],
   events:[{id:'manual-birthday',title:'小满生日',date:'2026-01-10',type:'birthday',source:'manual'}],overrides:{},tombstones:[]};
@@ -48,6 +49,7 @@ test('记忆补充默认不读，缓存及事件刷新有界，手动日期和�
  api.saveEvent({...birth.chatMetadata.ruchang.smart[0].events[0],title:'小满的庆生日'});
  birthdays=api.getState().events.filter(e=>e.type==='birthday');assert.equal(birthdays.length,2);assert.ok(birthdays.some(e=>e.title==='小满的庆生日'));
  api.deleteEvent('smart-birthday');birthdays=api.getState().events.filter(e=>e.type==='birthday');assert.deepEqual(birthdays.map(e=>e.id),['manual-birthday']);
+ api.updateSettings({smartEnabled:false,smartAutoEnabled:false});
  const group=mk('group',[{mes:'2026-01-10。今天是我的生日。',is_user:false}]);group.groupId=9;group.name2='群聊';active=group;handlers.chat();
  assert.equal(api.getState().events.some(e=>e.type==='birthday'),false);
  group.chat[0]={mes:'2026-01-10。今天是我的生日。',is_user:true};handlers.chat();

@@ -63,13 +63,13 @@ test('手动当轮网络失败后只重试原输入，成功摘要记录实际�
  assert.equal(meta(c).smartRecent.at(-1).kind,'ok');assert.equal(meta(c).smartRecent.at(-1).retryCount,1);
 });
 
-test('自动当轮用尽重试后只本地接手一次并留下失败次数',async t=>{
+test('自动当轮用尽重试后不本地接手，只留下失败次数',async t=>{
  speedRetry(t);const {api,mk,go,handlers,flush}=await host(t),c=mk('retry-fallback');go(c);
  api.updateSettings({smartEnabled:true,smartAutoEnabled:true,smartRetryCount:1});api.updateCycle({enabled:true,pregnancy:{enabled:true,mode:'fixed',probability:0}});
  let calls=0;c.generateRaw=async()=>{calls++;throw new Error('network');};
  handlers.generating('normal',{},false);c.chat.push({mes:'我们发生了关系。',is_user:false,send_date:'new'});handlers.received(1,'normal');handlers.rendered(1);handlers.ended(2);
- for(let i=0;i<5;i++)await flush();assert.equal(calls,2);assert.equal(meta(c).intimacyRecords.length,1);assert.equal(meta(c).pregnancyAttempts.length,1);
- assert.equal(meta(c).smartRecent.at(-1).kind,'failed');assert.equal(meta(c).smartRecent.at(-1).retryCount,1);
+ for(let i=0;i<5;i++)await flush();assert.equal(calls,2);assert.equal((meta(c).intimacyRecords||[]).length,0);assert.equal((meta(c).pregnancyAttempts||[]).length,0);
+ assert.equal(meta(c).smartRecent.at(-1).kind,'failed');assert.equal(meta(c).smartRecent.at(-1).retryCount,1);assert.equal(meta(c).smartRecent.at(-1).localFallback,undefined);
 });
 
 test('鉴权、余额、限流、主动取消与格式错误都只发一次，连接测试也不重试',async t=>{

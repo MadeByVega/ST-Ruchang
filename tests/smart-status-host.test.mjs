@@ -43,24 +43,24 @@ const sample='<mise-en-scene>\nNOW｜示例城·2031/06/11 18:45·小雨 室外1
 
 test('诊断：模型措施与正文冲突时，日志应反映实际记录',async t=>{
  const h=await host(t),c=h.mk('protection');h.go(c);h.api.updateSettings({smartEnabled:true,smartAutoEnabled:true});
- h.setHandler(async()=>JSON.stringify({events:[],intimacy:{happened:true,protection:'no',dream:false}}));
+ h.setHandler(async()=>JSON.stringify({storyDate:'2031-06-11',dateEvidence:{kind:'exact',value:'2031-06-11'},events:[],intimacy:{happened:true,protection:'no',dream:false}}));
  await h.finish('我们发生了关系。全程戴套，内射在套里。');
  const record=meta(c).intimacyRecords?.[0],status=h.api.getState().smartStatus,row=all(status).find(x=>x.key==='protection');
- assert.equal(record?.protection,true,'先确认实际记录采用正文措施');
- assert.equal(row?.value,'有措施','日志应显示真正记录的措施，不应照搬模型的相反答案');
- assert.deepEqual(status.intimacyDetails,[{actor:'character',source:'smart',verdict:'recorded',modelVerdict:'yes',modelProtection:false,recordedProtection:true,recordSource:'smart'}]);
+ assert.equal(record?.protection,false,'智能模式下模型明确措施不被本地关键词改写');
+ assert.equal(row?.value,'无措施','日志应显示模型实际记录的措施');
+ assert.deepEqual(status.intimacyDetails,[{actor:'character',source:'smart',verdict:'recorded-no-opportunity',modelVerdict:'yes',modelProtection:false,recordedProtection:false,recordSource:'smart'}]);
  await h.api.recognizeOnce();
  const again=h.api.getState().smartStatus.intimacyDetails[0];
- assert.equal(again.verdict,'exists');assert.equal(again.recordedProtection,true);assert.equal(again.modelProtection,false);
+ assert.equal(again.verdict,'exists');assert.equal(again.recordedProtection,false);assert.equal(again.modelProtection,false);
 });
 
 test('玩家输入和角色回复分别记录判断来源，不把本地回退混成智能否定',async t=>{
  const h=await host(t),c=h.mk('two-segments');h.go(c);h.api.updateSettings({smartEnabled:true,smartAutoEnabled:true});
- h.setHandler(async()=>JSON.stringify({events:[],intimacy:{happened:false,protection:'unknown',dream:false}}));
+ h.setHandler(async()=>JSON.stringify({storyDate:'2031-06-11',dateEvidence:{kind:'exact',value:'2031-06-11'},events:[],intimacy:{happened:false,protection:'unknown',dream:false}}));
  c.chat.push({mes:'合成输入。',is_user:true,send_date:'input'});h.handlers.sent(1);
  await h.finish('后来一起散步。');
  assert.deepEqual(h.api.getState().smartStatus.intimacyDetails,[
-  {actor:'player',source:'local',verdict:'none',modelVerdict:'missing'},
+  {actor:'player',source:'smart',verdict:'missing',modelVerdict:'missing'},
   {actor:'character',source:'smart',verdict:'none',modelVerdict:'none'},
  ]);
  assert.doesNotMatch(JSON.stringify(meta(c).smartRecent),/合成输入|一起散步/,'诊断只保存枚举，不保存原文');
@@ -74,8 +74,8 @@ test('同轮双方显式假名只绑定当前实际发生的角色段，不把�
  for(const [id,playerYes,roleYes,expected,text] of [['both',true,true,1,reply],['role',false,true,1,reply],['no',false,false,0,reply],['player-only-mistake',true,false,0,reply],['deny-after',false,true,1,deniedAfter],['neutral-prefix',false,true,1,neutralPrefix]]){
   const c=h.mk('aliases-'+id);h.go(c);h.api.updateSettings({enabled:true,smartEnabled:true,smartAutoEnabled:true});
   h.api.updateCycle({enabled:true,anchorDate:'2032-06-01',length:28,periodLength:5,pregnancy:{enabled:true,mode:'fixed',probability:1}});
-  const answer=flag=>({happened:flag,protection:'unknown',dream:false});
-  h.setHandler(async()=>JSON.stringify({events:[],playerIntimacy:answer(playerYes),intimacy:answer(roleYes)}));
+  const answer=flag=>({happened:flag,protection:'unknown',dream:false,conceptionOpportunity:flag});
+  h.setHandler(async()=>JSON.stringify({storyDate:'2032-06-11',dateEvidence:{kind:'exact',value:'2032-06-11'},events:[],playerIntimacy:answer(playerYes),intimacy:answer(roleYes)}));
   c.chat.push({mes:intro,is_user:true,send_date:'input'});h.handlers.sent(1);await h.finish(text);
   const records=meta(c).intimacyRecords||[];assert.equal(records.length,expected,id);
   if(expected){assert.match(records[0].token,/^character:/,id);assert.equal(records[0].date,'2032-06-11',id);assert.equal(meta(c).pregnancyAttempts?.length,1,id);assert.equal(meta(c).pregnancyAttempts[0].conceived,true,id);}else assert.equal(meta(c).pregnancyAttempts?.length||0,0,id);
@@ -116,16 +116,16 @@ test('假名只用于有明确双方身份和本轮行为的归属，否定、�
 
 test('假名归属的中性前缀不丢弃正文明确措施',async t=>{
  const h=await host(t),c=h.mk('alias-neutral-protection');h.go(c);h.api.updateSettings({enabled:true,smartEnabled:true,smartAutoEnabled:true});
- h.setHandler(async()=>JSON.stringify({events:[],playerIntimacy:{happened:false,protection:'unknown',dream:false},intimacy:{happened:true,protection:'no',dream:false}}));
+ h.setHandler(async()=>JSON.stringify({storyDate:'2032-06-11',dateEvidence:{kind:'exact',value:'2032-06-11'},events:[],playerIntimacy:{happened:false,protection:'unknown',dream:false},intimacy:{happened:true,protection:'no',dream:false}}));
  c.chat.push({mes:'我是假面舞会上的白鸽，他是用假名到场的灰狼。',is_user:true,send_date:'input'});h.handlers.sent(1);
  await h.finish('2032年6月11日。两人互不认识，白鸽与灰狼发生了关系，全程戴套。');
  const record=meta(c).intimacyRecords?.[0],detail=h.api.getState().smartStatus.intimacyDetails[1];
- assert.equal(record?.protection,true);assert.equal(detail.modelProtection,false);assert.equal(detail.recordedProtection,true);
+ assert.equal(record?.protection,false);assert.equal(detail.modelProtection,false);assert.equal(detail.recordedProtection,false);
 });
 
 test('假名介绍之外玩家段明确写出行为时仍按玩家段记录',async t=>{
  const h=await host(t),c=h.mk('alias-player-action');h.go(c);h.api.updateSettings({enabled:true,smartEnabled:true,smartAutoEnabled:true});
- h.setHandler(async()=>JSON.stringify({events:[],playerIntimacy:{happened:true,protection:'unknown',dream:false},intimacy:{happened:false,protection:'unknown',dream:false}}));
+ h.setHandler(async()=>JSON.stringify({storyDate:'2032-06-11',dateEvidence:{kind:'exact',value:'2032-06-11'},events:[],playerIntimacy:{happened:true,protection:'unknown',dream:false},intimacy:{happened:false,protection:'unknown',dream:false}}));
  c.chat.push({mes:'2032年6月11日。我是假面舞会上的白鸽，他是用假名到场的灰狼。我们发生了关系。',is_user:true,send_date:'input'});h.handlers.sent(1);
  await h.finish('之后我们各自回家。');const records=meta(c).intimacyRecords||[];
  assert.equal(records.length,1);assert.match(records[0].token,/^user:/);assert.equal(records[0].date,'2032-06-11');
@@ -133,7 +133,7 @@ test('假名介绍之外玩家段明确写出行为时仍按玩家段记录',asy
 
 test('记录存在但措施未知时不把默认选项说成明确措施',async t=>{
  const h=await host(t),c=h.mk('unknown-protection');h.go(c);h.api.updateSettings({smartEnabled:true,smartAutoEnabled:true});
- h.setHandler(async()=>JSON.stringify({events:[],intimacy:{happened:true,protection:'unknown',dream:false}}));
+ h.setHandler(async()=>JSON.stringify({storyDate:'2031-06-11',dateEvidence:{kind:'exact',value:'2031-06-11'},events:[],intimacy:{happened:true,protection:'unknown',dream:false}}));
  await h.finish('我们一夜缠绵。');
  const detail=h.api.getState().smartStatus.intimacyDetails[0];
  assert.equal(detail.verdict,'recorded-no-opportunity');assert.equal(detail.modelProtection,null);assert.equal(detail.recordedProtection,null);
@@ -142,9 +142,9 @@ test('记录存在但措施未知时不把默认选项说成明确措施',async 
 
 test('模型后来明确否定时已有亲密记录仍可核对，不显示为没有记录',async t=>{
  const h=await host(t),c=h.mk('retained-intimacy');h.go(c);h.api.updateSettings({smartEnabled:true,smartAutoEnabled:true});
- h.setHandler(async()=>JSON.stringify({events:[],intimacy:{happened:true,protection:'yes',dream:false}}));
+ h.setHandler(async()=>JSON.stringify({storyDate:'2031-06-11',dateEvidence:{kind:'exact',value:'2031-06-11'},events:[],intimacy:{happened:true,protection:'yes',dream:false}}));
  await h.finish('我们一夜缠绵。');assert.equal(meta(c).intimacyRecords[0].protection,true);
- h.setHandler(async()=>JSON.stringify({events:[],intimacy:{happened:false,protection:'unknown',dream:false}}));
+ h.setHandler(async()=>JSON.stringify({storyDate:'2031-06-11',dateEvidence:{kind:'exact',value:'2031-06-11'},events:[],intimacy:{happened:false,protection:'unknown',dream:false}}));
  await h.api.recognizeOnce();const detail=h.api.getState().smartStatus.intimacyDetails[0];
  assert.equal(detail.verdict,'none');assert.equal(detail.modelVerdict,'none');assert.equal(detail.recordSource,'smart');assert.equal(detail.recordedProtection,true);
  assert.equal(meta(c).intimacyRecords.length,1);
@@ -222,11 +222,11 @@ test('手动识别中的回复被删除并重建为同一标识时，成功和�
 });
 
 test('手动识别期间删除无关的新尾楼不影响原回复结果',async t=>{
- const h=await host(t),c=h.mk('manual-unrelated-delete',[{mes:'2031-06-11。',is_user:false},{mes:'合成回复',is_user:false,send_date:'stamp'}]);h.go(c);
- h.api.updateSettings({enabled:true,smartEnabled:true,smartAutoEnabled:false});
+ const h=await host(t),c=h.mk('manual-unrelated-delete',[{mes:'2031-06-11。',is_user:false},{mes:'合成回复。第一次留下纪念。',is_user:false,send_date:'stamp'}]);h.go(c);
+ h.api.updateSettings({enabled:true,smartEnabled:true,smartAutoEnabled:true});
  let release;h.setHandler(()=>new Promise(resolve=>{release=resolve;}));const pending=h.api.recognizeOnce();await h.flush();
  c.chat.push({mes:'临时输入',is_user:true,send_date:'temporary'});h.handlers.sent(2);c.chat.pop();h.handlers.deleted(2);
- release(JSON.stringify({events:[{title:'原回复事件',date:'2031-06-11',type:'other'}]}));await pending;
+ release(JSON.stringify({events:[{title:'原回复事件',date:'2031-06-11',type:'other',evidence:'第一次留下纪念'}]}));await pending;
  assert.equal(meta(c).smart.length,1);assert.equal(h.api.getState().smartStatus.kind,'ok');
  assert.ok(h.api.getState().events.some(e=>e.title==='原回复事件'));
 });
@@ -260,14 +260,14 @@ test('前一楼失败返回时已有新回复，不把后面的日期天候写�
 });
 
 test('诊断：BBS 折叠和恢复候选页时，识别结果和详情保持对应；正文改动应作废',async t=>{
- const h=await host(t),c=h.mk('fold',[{mes:'旧内容',is_user:false},{mes:'本轮输入',is_user:true},{mes:'本轮回复',is_user:false,send_date:'stamp',swipe_id:0,swipes:['本轮回复','另一页']}]);h.go(c);
- h.api.updateSettings({enabled:true,smartEnabled:true,smartAutoEnabled:false});
- h.setHandler(async()=>JSON.stringify({events:[{title:'合成事件',date:'2031-06-11',type:'other'}]}));
+ const h=await host(t),c=h.mk('fold',[{mes:'旧内容',is_user:false},{mes:'本轮输入',is_user:true},{mes:'本轮回复。第一次合成事件。',is_user:false,send_date:'stamp',swipe_id:0,swipes:['本轮回复。第一次合成事件。','另一页']}]);h.go(c);
+ h.api.updateSettings({enabled:true,smartEnabled:true,smartAutoEnabled:true});
+ h.setHandler(async()=>JSON.stringify({events:[{title:'合成事件',date:'2031-06-11',type:'other',evidence:'第一次合成事件'}]}));
  await h.api.recognizeOnce();const saved=JSON.stringify(meta(c).smart);assert.ok(h.api.getState().events.some(e=>e.title==='合成事件'));assert.ok(all(h.api.getState().smartStatus).length);
  c.chat[0].is_system=true;c.chat[0].extra={bbs_hidden:true};h.handlers.chat();
  assert.equal(h.api.getState().smartStatus.kind,'ok');assert.ok(all(h.api.getState().smartStatus).length);assert.equal(JSON.stringify(meta(c).smart),saved);
  c.chat[2].mes='另一页';c.chat[2].swipe_id=1;h.handlers.swiped(2);assert.equal(h.api.getState().smartStatus.kind,'stale');
- c.chat[2].mes='本轮回复';c.chat[2].swipe_id=0;h.handlers.swiped(2);assert.equal(h.api.getState().smartStatus.kind,'ok');
+ c.chat[2].mes='本轮回复。第一次合成事件。';c.chat[2].swipe_id=0;h.handlers.swiped(2);assert.equal(h.api.getState().smartStatus.kind,'ok');
  c.chat[1].mes+='变化';assert.equal(h.api.getState().smartStatus.kind,'stale');assert.ok(!h.api.getState().events.some(e=>e.title==='合成事件'));
 });
 

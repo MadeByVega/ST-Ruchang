@@ -1,4 +1,4 @@
-import {weatherWord} from './weather.js?v=0.1.45-beta.2';
+import {weatherWord} from './weather.js?v=0.1.45-beta.3';
 const record=value=>value&&typeof value==='object'&&!Array.isArray(value)?value:null;
 const text=value=>typeof value==='string'?value.trim().slice(0,80):'';
 const row=(key,status,value='')=>({key,value:typeof value==='string'?value.slice(0,48):'',status});
@@ -137,17 +137,19 @@ function protectionRow(intimacyDetails,enabled) {
 }
 // Snapshot actual values separately from model output; do not identify a prior
 // value as local when it might have come from an earlier smart result.
+const fixedReliable=(fixed,key)=>!fixed?.reliable||fixed.reliable[key]!==false;
 function effectiveRows(before,after,opts,fixed){
  const out=[];
  if(opts.enabled!==false&&after.date&&!after.dateEstimated){
-  const source=after.dateMode==='manual'?'manual':fixed?.date===after.date?'fixed':before.date===after.date&&!before.dateEstimated?'existing':'current';
+  const source=after.dateMode==='manual'?'manual':fixedReliable(fixed,'date')&&fixed?.date===after.date?'fixed':before.date===after.date&&!before.dateEstimated?'existing':'current';
   out.push({key:'date',value:monthDay(after.date),source});
  }
  if(opts.enabled===false||opts.weatherEnabled===false||opts.weatherAuto===false||after.regions?.length!==1)return out;
  const scene=after.regions[0],prior=before.regions?.length===1?before.regions[0]:null;
  for(const [key,enabled] of [['weather',opts.weatherCondition!==false],['outdoor',opts.weatherTempEnabled!==false&&opts.weatherTemperature!==false],['indoor',opts.weatherTempEnabled!==false&&opts.weatherIndoor!==false]]){
   const value=scene[key];if(!enabled||value===null||value==='')continue;
-  const fixedValue=key==='weather'?weatherWord(fixed?.weather):temperature(key==='outdoor'?fixed?.temperature:fixed?.indoorTemperature);
+  const field=key==='weather'?'weather':key==='outdoor'?'temperature':'indoorTemperature';
+  const fixedValue=fixedReliable(fixed,field)?(key==='weather'?weatherWord(fixed?.weather):temperature(key==='outdoor'?fixed?.temperature:fixed?.indoorTemperature)):null;
   // The weather engine explicitly reports simulation, including when an old
   // indoor lock belongs to a different room and did not actually take effect.
   const source=scene.simulated[key]?'simulated':scene.locks[key]?'manual':fixedValue!==null&&fixedValue!==''&&fixedValue===value?'fixed':prior&&!prior.simulated[key]&&prior[key]===value?'existing':'current';
@@ -181,16 +183,17 @@ export function buildSmartStatusRows({result,before,after,settings,intimacyDetai
   const scene=current.regions?.[0];
   for(const item of rows){
    if(item.status==='disabled'||item.status==='locked')continue;
-   if(item.key==='date'&&fixed.date){
+   if(item.key==='date'&&fixed.date&&fixedReliable(fixed,'date')){
     if(prior.dateMode==='manual'||current.dateMode==='manual')item.status='locked';
     else if(current.date===fixed.date&&!current.dateEstimated)item.status='local';
     else item.status='ignored';
     item.value=monthDay(fixed.date);continue;
    }
    if(!scene)continue;
-   if(item.key==='region'&&fixed.region&&scene.region===fixed.region&&!scene.locks.location){item.status='local';item.value='1处';continue;}
+   if(item.key==='region'&&fixed.region&&fixedReliable(fixed,'region')&&scene.region===fixed.region&&!scene.locks.location){item.status='local';item.value='1处';continue;}
    if(!['weather','outdoor','indoor'].includes(item.key))continue;
-   const key=item.key;
+   const key=item.key,field=key==='weather'?'weather':key==='outdoor'?'temperature':'indoorTemperature';
+   if(!fixedReliable(fixed,field))continue;
    const value=key==='weather'?weatherWord(fixed.weather):temperature(key==='outdoor'?fixed.temperature:fixed.indoorTemperature);
    if(value===''||value===null)continue;
    if(scene.locks[key]){item.status='locked';continue;}

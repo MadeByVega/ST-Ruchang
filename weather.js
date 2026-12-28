@@ -186,7 +186,7 @@ const SKY_WEATHER_CONTINUATION=/^(?:暮色|夜色|天气|天候|气温|室外|�
 const SKY_PLACE_NAMES=[...aliases.keys()].filter(name=>name.length>=2).sort((a,b)=>b.length-a.length);
 function skyWeatherAfter(right){
     const raw=right.trim(),tail=right.trimStart();
-    if(/^\s*(?:零下|[+-])?\d{1,2}(?:\.\d+)?\s*(?:℃|°\s*c|摄氏度)/i.test(right))return true;
+    if(/^\s*[（(]?\s*(?:零下|[+-])?\d{1,2}(?:\.\d+)?\s*(?:℃|°\s*c|摄氏度)/i.test(right))return true;
     return SKY_WEATHER_SUFFIX.test(tail)||SKY_WEATHER_STOP_SUFFIX.test(raw);
 }
 function skyWeatherExplicit(left,right,fullBefore){
@@ -267,6 +267,16 @@ export function smartWeatherFact(value) {
     // 保留原文中的天气词，供智能结果核对出处；不把细雨推断为某个雨量等级。
     const parts=word.split('转');
     return parts.length<=2 && parts.every(skyWord)?word:null;
+}
+// 模型偶把气象修饰词拼在标准天气词前；只允许窄修饰前缀+原天气枚举，不扫描任意短语。
+const WEATHER_MODIFIER_PREFIX=/^(?:倒春寒|寒潮|较强|强|弱|阵性|短时|局部|零星|持续|冻|冷|绵绵|蒙蒙)*/;
+export function normalizeWeatherFact(value) {
+    const exact=smartWeatherFact(value);if(exact)return exact;
+    const raw=typeof value==='string'?value.trim():'';
+    if(!raw||raw.length>24)return null;
+    const rest=raw.replace(WEATHER_MODIFIER_PREFIX,'');
+    if(!rest||rest===raw)return null;
+    return smartWeatherFact(rest)||null;
 }
 export function weatherWord(value) {
     const word=smartWeatherFact(value);

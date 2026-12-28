@@ -31,7 +31,7 @@ async function host(){
   .replace("'/scripts/group-chats.js'","'data:text/javascript,export%20const%20is_group_generating%3Dfalse'")
   .replace(/'\.\/ui\.js\?v=[^']+'/,"'data:text/javascript,export%20function%20mountUI(api)%7BglobalThis.__cycleCalibrationApi%3Dapi%3Breturn%20%7Brefresh()%7B%7D%7D%7D'");
  globalThis.__cycleTimelineCalls=0;
- const timelineUrl=new URL('../timeline.js?v=0.1.45-beta.2',import.meta.url).href;
+ const timelineUrl=new URL('../timeline.js?v=0.1.45-beta.3',import.meta.url).href;
  const timelineWrapper=`data:text/javascript,${encodeURIComponent(`import * as timeline from "${timelineUrl}";export * from "${timelineUrl}";export function deriveTimelineWithMessageDates(...args){globalThis.__cycleTimelineCalls++;return timeline.deriveTimelineWithMessageDates(...args);}`)}`;
  source=source.replace(/'\.\/timeline\.js\?v=[^']+'/,`'${timelineWrapper}'`);
  source=source.replace(/'\.\/([a-z-]+\.js)\?v=([^']+)'/g,(match,name,version)=>`'${new URL('../'+name+'?v='+version,import.meta.url).href}'`)+`\n// ${Math.random()}`;
@@ -63,15 +63,17 @@ test('无记忆无智能：首次正文校准平移普通不规律周期，后�
 test('无证据智能日期不接管；既有智能锚点仍兼容并缓存影子时间线',async()=>{
  const h=await host(),chat=h.mk('smart',[{mes:'普通开场。',is_user:false}]);h.go(chat);h.configure();
  let state=h.api.getState(),before=cycleShape(state),storedCycle=JSON.stringify(chat.chatMetadata.ruchang.cycle);
- h.api.updateSettings({smartEnabled:true});await h.api.recognizeOnce();state=h.api.getState();
- assert.equal(state.dateEstimated,true);assert.notEqual(state.storyDate,'2032-05-20');assert.deepEqual(cycleShape(state),before);
+ h.api.updateSettings({smartEnabled:true,smartAutoEnabled:true});await h.api.recognizeOnce();state=h.api.getState();
+ assert.equal(state.storyDate,null);assert.notEqual(state.storyDate,'2032-05-20');
  assert.equal(JSON.stringify(chat.chatMetadata.ruchang.cycle),storedCycle);assert.equal(h.modelCalls,1);
  chat.chatMetadata.ruchang.smart=[{index:1,prefix:messagesHash(chat.chat),storyDate:'2032-05-20',events:[]}];h.handlers.edited?.();state=h.api.getState();
- assert.equal(state.storyDate,'2032-05-20');assert.equal(state.dateEstimated,false);assert.deepEqual(cycleShape(state),before,'existing saved smart anchors remain compatible');
+ assert.equal(state.storyDate,'2032-05-20');assert.equal(state.dateEstimated,false);
+ const anchoredCycle=cycleShape(state);assert.equal(JSON.stringify(chat.chatMetadata.ruchang.cycle),storedCycle,'smart anchor projection does not rewrite stored cycle');
  const cachedCalls=h.timelineCalls;for(let i=0;i<5;i++)h.api.getState();assert.equal(h.timelineCalls,cachedCalls,'cached state does not rebuild the smart shadow');
- chat.chat.push({mes:'继续叙事。',is_user:false});h.handlers.received?.(1,'normal');h.api.getState();assert.ok(h.timelineCalls>cachedCalls,'message change invalidates both cached timelines');
+ chat.chat.push({mes:'继续叙事。',is_user:false});h.handlers.received?.(1,'normal');state=h.api.getState();assert.equal(state.storyDate,'2032-05-20');assert.deepEqual(cycleShape(state),anchoredCycle);assert.ok(h.timelineCalls>cachedCalls,'message change invalidates both cached timelines');
  const refreshedCalls=h.timelineCalls;for(let i=0;i<3;i++)h.api.getState();assert.equal(h.timelineCalls,refreshedCalls,'new cache remains stable');
- h.api.updateSettings({smartEnabled:false});assert.deepEqual(cycleShape(h.api.getState()),before,'saved smart fact remains stable when the switch closes');
+ h.api.updateSettings({smartEnabled:false,smartAutoEnabled:false});assert.deepEqual(cycleShape(h.api.getState()),before,'saved smart fact stays out of local mode when the switch closes');
+ assert.equal(h.api.getState().dateEstimated,true);assert.notEqual(h.api.getState().storyDate,'2032-05-20');
  const personaA=cycleShape(h.api.getState());h.persona.setAvatar('persona-b.png');h.handlers.persona?.();h.persona.setAvatar('persona-a.png');h.handlers.persona?.();
  assert.deepEqual(cycleShape(h.api.getState()),personaA,'switching away and back is deterministic');
  chat.chatMetadata.ruchang.smart=[];h.handlers.edited?.();state=h.api.getState();assert.equal(state.dateEstimated,true);assert.deepEqual(cycleShape(state),before);
