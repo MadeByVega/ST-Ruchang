@@ -1,11 +1,11 @@
 // 潮汐月信 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.45-beta.6';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.45-beta.7';
 // 命名空间读取可选导出（如 DEFAULT_LACTATION_DESCRIPTION）：周期模块未提供时不影响加载
-import * as cycleModule from './cycle.js?v=0.1.45-beta.6';
+import * as cycleModule from './cycle.js?v=0.1.45-beta.7';
 // 命名空间导入：主线的 sceneWeatherPeople 只用于显示分组；缺失时按各人原地区分组。
 // hasSeparateOutdoorScenes(people) 判断这一批人是否确认异地；缺失时只按真实地区保守判断
-import * as weatherContext from './weather-context.js?v=0.1.45-beta.6';
-import { CUSTOM_PREFIX, smartLimits, smartRetryCount } from './smart.js?v=0.1.45-beta.6';
+import * as weatherContext from './weather-context.js?v=0.1.45-beta.7';
+import { CUSTOM_PREFIX, smartLimits, smartRetryCount } from './smart.js?v=0.1.45-beta.7';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -193,6 +193,11 @@ const MODULES = [
 const FIRST_START_INFO = '只填几号，月份由月信按剧情日期自己选。第一次从剧情今天往前最近的这一天起算，当月没有这一天，就用当月最后一天起算。之后按设定的周期天数推算。留空自动安排。';
 // 更新日志：随插件内置，离线可看；新版本在最前，每版几句用户能懂的话
 export const CHANGELOG = [
+    ['0.1.45-beta.7', [
+        '修复开启智能识别和读取记忆后，首轮结束或切到别的聊天再回来时，开场记忆地点丢失、当天天气和室温被重算的问题。现在只按当前聊天和所选候选对应的有效开场信息来还原天气起点，不拿最新楼冒充开场；全新启动并载入已有存档时也能只读还原。',
+        '首次识别开启天候时，可能附带当前选中的开场白、角色卡、已启用的内嵌世界书里与开场地点相关的片段，以及获准读取的记忆开场地点；这些只用于本次地点判断，有长度和条数上限，不发送未选候选、禁用条目或无关整本内容，关闭读取记忆时不读也不附带。',
+        '明确写出的天气、移动转场、手动校正和换日推算仍然优先；迟到记忆不会覆盖已经明确的移动或天气，换候选或切换聊天不会串用别处的地点。',
+    ]],
     ['0.1.45-beta.6', [
         '智能识别开启时，开场白里写明的当前位置只作为天气的起始位置，不会多发一次请求；没有明确地点就不猜城市，自动天气照常运行。读取记忆插件的玩家位置只作开场参考，切聊天、换候选或迟到的记忆不会串用。',
         '首轮识别会带上当前开场白、角色卡和已启用的内嵌世界书里与开场场所相关的地点资料，只用于判断地点；禁用条目和无关内容不会整本发出，也不会拿来影响日期、纪念日和亲密判断。',
@@ -4917,7 +4922,7 @@ export function mountUI(api) {
         // 以下是不常改的项：一行淡色小标题与上面的日常设置分开
         out.push(el('div', { class: 'rc-sub rc-more-head', role: 'heading', 'aria-level': '3', text: '更多设置' }));
         out.push(el('div', { class: 'rc-card rc-memory' },
-            explained(toggle('读取记忆插件', memOn, v => setS({ readMemoryPlugins: v })), '读取记忆插件', '装了记录场景的记忆插件时打开，在没开智能识别时用来补充日期、地点和天气。开启智能识别后，只在首次缺少剧情日期时参考其中的日期和时刻，不用来判断天气、地点或事件，也不额外收费，之后照常由智能识别判断。只读本地数据。', 'memory'),
+            explained(toggle('读取记忆插件', memOn, v => setS({ readMemoryPlugins: v })), '读取记忆插件', '装了记录场景的记忆插件时打开。没开智能识别时用来补充日期、地点和天气。开启智能识别后，首次缺少剧情日期时参考其中的日期和时刻；开启天候时，也会从当前聊天和所选候选对应的有效开场信息里只读还原开场地点，作为天气起点，开场本身已写明日期时仍不读取记忆位置。它不会把最新楼当成开场，切聊天或换候选不会串用，迟到的记忆不覆盖已经明确的移动和天气，也不额外发请求或产生费用。开启天候的首次识别可能把这些开场地点连同相关开场、角色卡和已启用内嵌世界书的少量相关片段附在本次请求里，只用于判断地点。不用来判断事件、亲密或之后的剧情。关闭时不读取。只读本地数据。', 'memory'),
             memOn ? el('small', { class: 'rc-hint rc-memory-src', role: 'status', text: memSrc ? `已读取：${memSrc}` : '暂未读到，照常识别' }) : null));
         const smartOn = s.smartEnabled === true && s.smartAutoEnabled === true;
         ui.smartSource ??= smart.source;
@@ -4947,7 +4952,7 @@ export function mountUI(api) {
         out.push(el('div', { class: 'rc-card rc-smart' },
             el('div', { class: 'rc-explained rc-smart-toggle' },
                 toggle('开启智能识别（强烈推荐）', smartOn, v => setS({ smartEnabled: v, smartAutoEnabled: v })),
-                infoText('智能识别', '强烈推荐开启，副 API 推荐 DeepSeek Flash。开启后，当前一轮剧情（含状态栏）的日期、场景、天气和温度交给所选模型判断，纪念日和亲密按各自开关判断。模型也可能认错，可随时手动校正。没开时用基础本地识别。生成新回复、切到尚未识别的候选页，或保存当前角色回复的正文改动时，会把清理后的本轮玩家输入和角色回复发给所选连接。补识别会额外发起请求，可能计费。已有有效结果直接复用，不批量扫描历史。失败默认不重试，可在识别参数里设置自动重试。失败或没给出结果时不改用关键词识别。手动校正、周期和天气推算照常工作。首次识别可能参考开场时间校准剧情日期，不发送开场原文。首次缺少剧情日期时，允许读取记忆插件的也会参考其中的日期。', 'smart'),
+                infoText('智能识别', '强烈推荐开启，副 API 推荐 DeepSeek Flash。开启后，当前一轮剧情（含状态栏）的日期、场景、天气和温度交给所选模型判断，纪念日和亲密按各自开关判断。模型也可能认错，可随时手动校正。没开时用基础本地识别。生成新回复、切到尚未识别的候选页，或保存当前角色回复的正文改动时，会把清理后的本轮玩家输入和角色回复发给所选连接。补识别会额外发起请求，可能计费。已有有效结果直接复用，不批量扫描历史。失败默认不重试，可在识别参数里设置自动重试。失败或没给出结果时不改用关键词识别。手动校正、周期和天气推算照常工作。首次识别可能参考开场时间校准剧情日期；开启天候时，可能附带当前选中的开场白、角色卡、已启用的内嵌世界书里与开场地点相关的少量片段，以及获准读取的记忆开场地点，只用于判断地点，不发送未选候选、禁用条目或无关整本内容，开场自带明确日期时不读取记忆位置，关闭读取记忆时不附带。首次缺少剧情日期时，允许读取记忆插件的也会参考其中的日期和时刻。', 'smart'),
                 el('small', { class: 'rc-smart-cost', text: '可能计费' })),
             smart.listErr ? el('small', { class: 'rc-hint rc-warn', role: 'alert', text: smart.listErr }) : null,
             smartOn ? [

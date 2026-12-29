@@ -4,25 +4,26 @@ import * as stScript from '/script.js';
 import * as stGroup from '/scripts/group-chats.js';
 import * as stExtensions from '/scripts/extensions.js';
 import * as stOpenAI from '/scripts/openai.js';
-import * as uiModule from './ui.js?v=0.1.45-beta.6';
-import { getCycleInfo, projectAutomaticCycleDate, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind, intimacyEvent, pregnancyOpportunityEvent, intimacyOf, intimacyBelongs, smartIntimacyBelongs, cardBirthday } from './cycle.js?v=0.1.45-beta.6';
-import { addDays, deriveTimeline, deriveTimelineWithMessageDates, openingTimeConstraint, openingFirstDate, memoryFirstDate, recentFirstDate, fingerprint, messagesHashPrefixes, legacyFoldMatches, validDate } from './timeline.js?v=0.1.45-beta.6';
-import { defaults, settings as storedSettings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.45-beta.6';
-import * as smartModule from './smart.js?v=0.1.45-beta.6';
-import { createCustomConnections } from './custom-connections.js?v=0.1.45-beta.6';
-import { currentPregnancySnapshot, currentPregnancyIdentity, changePregnancyNotice, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, judgeIntimacy, tryManualPregnancy, pregnancyDetails, pregnancyOpportunityOwner, pregnancyLossPlan, lossDismissed, dismissLoss, lossAnnounced, announceLoss, messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './pregnancy.js?v=0.1.45-beta.6';
-import { getDatePromptView } from './date-prompt.js?v=0.1.45-beta.6';
-import { createUpdateReloadGuard } from './update-reload.js?v=0.1.45-beta.6';
-import { expectedLines, checkAssembled } from './request-check.js?v=0.1.45-beta.6';
-import { createUpdateChecker } from './update-check.js?v=0.1.45-beta.6';
-import { listModels, getSavedProfile } from './models.js?v=0.1.45-beta.6';
-import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId, cardResidenceRegion, fixedSceneFields, openingLocationOf, openingLocationFromScene } from './weather-context.js?v=0.1.45-beta.6';
-import { readMemoryScene } from './memory-source.js?v=0.1.45-beta.6';
-import { cycleSchemeSnapshot, applyCycleSchemeSnapshot, schemeModeOf, firstStartDayOf, firstStartDate } from './cycle-schemes.js?v=0.1.45-beta.6';
+import * as uiModule from './ui.js?v=0.1.45-beta.7';
+import { getCycleInfo, projectAutomaticCycleDate, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind, intimacyEvent, pregnancyOpportunityEvent, intimacyOf, intimacyBelongs, smartIntimacyBelongs, cardBirthday } from './cycle.js?v=0.1.45-beta.7';
+import { addDays, deriveTimeline, deriveTimelineWithMessageDates, openingTimeConstraint, openingFirstDate, memoryFirstDate, recentFirstDate, fingerprint, messagesHashPrefixes, legacyFoldMatches, validDate } from './timeline.js?v=0.1.45-beta.7';
+import { defaults, settings as storedSettings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.45-beta.7';
+import * as smartModule from './smart.js?v=0.1.45-beta.7';
+import { createCustomConnections } from './custom-connections.js?v=0.1.45-beta.7';
+import { currentPregnancySnapshot, currentPregnancyIdentity, changePregnancyNotice, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, judgeIntimacy, tryManualPregnancy, pregnancyDetails, pregnancyOpportunityOwner, pregnancyLossPlan, lossDismissed, dismissLoss, lossAnnounced, announceLoss, messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './pregnancy.js?v=0.1.45-beta.7';
+import { getDatePromptView } from './date-prompt.js?v=0.1.45-beta.7';
+import { createUpdateReloadGuard } from './update-reload.js?v=0.1.45-beta.7';
+import { expectedLines, checkAssembled } from './request-check.js?v=0.1.45-beta.7';
+import { createUpdateChecker } from './update-check.js?v=0.1.45-beta.7';
+import { listModels, getSavedProfile } from './models.js?v=0.1.45-beta.7';
+import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId, cardResidenceRegion, fixedSceneFields, openingLocationOf, openingLocationFromScene } from './weather-context.js?v=0.1.45-beta.7';
+import * as memorySource from './memory-source.js?v=0.1.45-beta.7';
+import { cycleSchemeSnapshot, applyCycleSchemeSnapshot, schemeModeOf, firstStartDayOf, firstStartDate } from './cycle-schemes.js?v=0.1.45-beta.7';
+const readMemoryScene=memorySource.readMemoryScene;
 
 const {recognize,testSmartConnection,buildSmartStatusRows,smartFailureKind,CUSTOM_PREFIX}=smartModule;
 // The version belongs to the running code, not to the currently selected reply.
-const PLUGIN_VERSION='0.1.45-beta.6';
+const PLUGIN_VERSION='0.1.45-beta.7';
 // One stable account-scoped id for the "smart recognition is now either/or" notice.
 // It intentionally contains no version, chat, card or persona identity.
 const RECOGNITION_UPDATE_SEEN='smart-exclusive-choice-v1';
@@ -977,7 +978,11 @@ function smartMemoryFor(c,opts,hash) {
     }
     return smartMemoryScene;
 }
-let openingMemoryKey='',openingMemoryScene=null,openingMemoryRevision=-1;
+// Bounded opening-scene cache: only accepted opening locations stay stable for
+// this opening candidate without growing across chats. Invalid or location-less
+// floor-0 reads are never cached, so a later valid opening can still be used.
+const OPENING_MEMORY_CACHE_LIMIT=8;
+const openingMemoryScenes=new Map();
 function openingCandidateSignature(c) {
     const m=c.chat?.[0];
     if(!m||m.is_user||m.is_system||m.deleted||m.extra?.bbs_omit||typeof m.mes!=='string'||!m.mes.trim())return '';
@@ -996,47 +1001,29 @@ function openingBindingSignature(c,messages,type='normal') {
     }
     return '';
 }
-function openingSceneOpen(c) {
-    const chat=c.chat;
-    if(!Array.isArray(chat)||!chat.length||!openingCandidateSignature(c))return false;
-    for(let i=1;i<chat.length;i++){
-        const m=chat[i];
-        if(!m||m.is_system||m.deleted||m.extra?.bbs_omit)continue;
-        if(!m.is_user)return false;
-    }
-    return true;
-}
-function openingMemoryLocation(c,opts,hash) {
+function openingMemoryLocation(c,opts) {
     if(!c.chatId||!opts.enabled||opts.readMemoryPlugins!==true||!Array.isArray(c.chat)||!c.chat.length)return null;
     const sig=openingCandidateSignature(c);if(!sig)return null;
-    const key=JSON.stringify([chatKey(c),user_avatar??null,sig]);
-    const fresh=openingSceneOpen(c);
     // Preserve the existing no-read boundary when the opening already supplies an explicit date.
-    const openingDated=!!openingTimeConstraint(c.chat[0]);
-    const hasSmart=Array.isArray(chatData(c).smart)&&chatData(c).smart.length>0;
-    if(key!==openingMemoryKey){
-        if(!fresh||openingDated||hasSmart){openingMemoryKey='';openingMemoryScene=null;openingMemoryRevision=-1;return null;}
-        const scene=smartMemoryFor(c,opts,hash);
-        openingMemoryKey=key;openingMemoryRevision=memoryRevision;
-        openingMemoryScene=scene&&scene.index===0?scene:null;
-    }else if(fresh&&!openingDated&&!hasSmart&&!openingMemoryScene&&openingMemoryRevision!==memoryRevision){
-        const scene=smartMemoryFor(c,opts,hash);
-        openingMemoryRevision=memoryRevision;
-        openingMemoryScene=scene&&scene.index===0?scene:null;
-    }else if(!fresh&&!openingMemoryScene){
-        // Late memory never overrides an already progressing plot, and never triggers another read.
-        return null;
+    if(openingTimeConstraint(c.chat[0]))return null;
+    const key=JSON.stringify([chatKey(c),user_avatar??null,sig]);
+    let scene=openingMemoryScenes.get(key);
+    if(!scene){
+        scene=typeof memorySource.readOpeningMemoryScene==='function'?memorySource.readOpeningMemoryScene(c):null;
+        if(!scene||scene.index!==0)return null;
     }
-    const scene=openingMemoryScene;
-    if(!scene)return null;
     const location=openingLocationFromScene(scene);
     if(!location)return null;
+    if(!openingMemoryScenes.has(key)){
+        if(openingMemoryScenes.size>=OPENING_MEMORY_CACHE_LIMIT)openingMemoryScenes.delete(openingMemoryScenes.keys().next().value);
+        openingMemoryScenes.set(key,scene);
+    }
     return {...location,...(Array.isArray(scene.locationPath)&&scene.locationPath.length?{locationPath:scene.locationPath.slice(0,8)}:{})};
 }
 function openingWeatherLocation(c,opts,hash) {
     if(!c.chatId||!opts.enabled||opts.weatherEnabled===false||opts.weatherAuto===false||!Array.isArray(c.chat)||!c.chat.length)return null;
     const opening=openingLocationOf(c.chat[0]);
-    const memory=openingMemoryLocation(c,opts,hash);
+    const memory=openingMemoryLocation(c,opts);
     if(!opening&&!memory)return null;
     const merged={};
     if(opening)Object.assign(merged,opening);
@@ -1058,7 +1045,7 @@ function openingCardEntries(c) {
 }
 function openingPlaceMaterial(c,messages,opts,hash) {
     const opening=openingLocationOf(messages?.[0]);
-    const memory=openingMemoryLocation(c,opts,hash);
+    const memory=openingMemoryLocation(c,opts);
     const character=c.characters?.[c.characterId];
     const names={user:c.name1||c.userName||'玩家',character:c.name2||character?.name||'角色'};
     const cardFields=[character?.description,character?.personality,character?.scenario,character?.data?.description,character?.data?.scenario,character?.data?.personality].filter(x=>typeof x==='string'&&x.trim());

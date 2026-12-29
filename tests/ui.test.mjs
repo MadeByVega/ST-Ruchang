@@ -851,7 +851,7 @@ test('settings: module toggles, preview, smart recognition one switch writes bot
     const smartInfoBody = smartInfo.parentNode.findAll(n => hasCls(n, 'rc-info-body'))[0];
     assert.ok(smartInfo.closest('rc-explained'), 'the info button shares the switch row');
     assert.equal(smartInfoBody.hidden, true, 'long explanation is folded');
-    assert.match(smartInfoBody.textContent, /强烈推荐开启.*副 API 推荐 DeepSeek Flash.*日期.*天气.*温度.*纪念日和亲密按各自开关.*模型也可能认错.*没开时用基础本地识别.*生成新回复.*尚未识别的候选页.*保存当前角色回复的正文改动.*本轮玩家输入和角色回复.*发给所选连接.*补识别.*额外发起请求.*可能计费.*有效结果直接复用.*不批量扫描历史.*失败默认不重试.*设置自动重试.*失败或没给出结果时不改用关键词识别.*手动校正.*周期和天气推算照常工作.*首次识别.*校准剧情日期.*不发送开场原文.*允许读取记忆插件.*其中的日期/);
+    assert.match(smartInfoBody.textContent, /强烈推荐开启.*副 API 推荐 DeepSeek Flash.*日期.*天气.*温度.*纪念日和亲密按各自开关.*模型也可能认错.*没开时用基础本地识别.*生成新回复.*尚未识别的候选页.*保存当前角色回复的正文改动.*本轮玩家输入和角色回复.*发给所选连接.*补识别.*额外发起请求.*可能计费.*有效结果直接复用.*不批量扫描历史.*失败默认不重试.*设置自动重试.*失败或没给出结果时不改用关键词识别.*手动校正.*周期和天气推算照常工作.*首次识别.*校准剧情日期.*开启天候时.*开场白.*角色卡.*内嵌世界书.*少量片段.*记忆开场地点.*不发送未选候选.*开场自带明确日期时不读取记忆位置.*关闭读取记忆时不附带.*允许读取记忆插件.*其中的日期/);
     assert.equal(ov.findAll(n => hasCls(n, 'rc-smart-cost'))[0].textContent, '可能计费', 'only the short cost warning stays visible beside the switch');
     const callsBeforeInfo = api.calls.length;
     smartInfo.dispatch('click');
@@ -2204,12 +2204,12 @@ test('current profile: weather merges people at the same place with the same wea
     t2.ui.destroy();
 });
 
-test('ui.js imports cycle.js, smart.js and weather-context.js with the 0.1.45-beta.6 cache key', async () => {
+test('ui.js imports cycle.js, smart.js and weather-context.js with the 0.1.45-beta.7 cache key', async () => {
     const { readFile } = await import('node:fs/promises');
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
-    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.45-beta\.6'/);
-    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.45-beta\.6'/);
-    assert.match(src, /from '\.\/smart\.js\?v=0\.1\.45-beta\.6'/);
+    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.45-beta\.7'/);
+    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.45-beta\.7'/);
+    assert.match(src, /from '\.\/smart\.js\?v=0\.1\.45-beta\.7'/);
     assert.doesNotMatch(src, /\?v=0\.1\.(?:[6-9]|1[0123456])'/);
 });
 
@@ -2406,7 +2406,7 @@ test('smart recognition keeps one short billing warning visible and folds auto-s
     const body = info.parentNode.findAll(n => hasCls(n, 'rc-info-body'))[0];
     assert.ok(info.closest('rc-explained'));
     assert.equal(body.hidden, true);
-    assert.match(body.textContent, /强烈推荐开启.*副 API 推荐 DeepSeek Flash.*日期.*天气.*温度.*纪念日和亲密按各自开关.*模型也可能认错.*没开时用基础本地识别.*生成新回复.*尚未识别的候选页.*保存当前角色回复的正文改动.*本轮玩家输入和角色回复.*发给所选连接.*补识别.*额外发起请求.*可能计费.*有效结果直接复用.*不批量扫描历史.*失败默认不重试.*设置自动重试.*失败或没给出结果时不改用关键词识别.*手动校正.*周期和天气推算照常工作.*首次识别.*校准剧情日期.*不发送开场原文.*允许读取记忆插件.*其中的日期/);
+    assert.match(body.textContent, /强烈推荐开启.*副 API 推荐 DeepSeek Flash.*日期.*天气.*温度.*纪念日和亲密按各自开关.*模型也可能认错.*没开时用基础本地识别.*生成新回复.*尚未识别的候选页.*保存当前角色回复的正文改动.*本轮玩家输入和角色回复.*发给所选连接.*补识别.*额外发起请求.*可能计费.*有效结果直接复用.*不批量扫描历史.*失败默认不重试.*设置自动重试.*失败或没给出结果时不改用关键词识别.*手动校正.*周期和天气推算照常工作.*首次识别.*校准剧情日期.*开启天候时.*开场白.*角色卡.*内嵌世界书.*少量片段.*记忆开场地点.*不发送未选候选.*开场自带明确日期时不读取记忆位置.*关闭读取记忆时不附带.*允许读取记忆插件.*其中的日期/);
     const cost = ov.findAll(n => hasCls(n, 'rc-smart-cost'))[0];
     assert.equal(cost.textContent, '可能计费');
     assert.equal(cost.parentNode, info.closest('rc-explained'), 'the short warning stays in the switch/info row');
@@ -4848,7 +4848,7 @@ test('0.1.13 read memory plugins: own switch, off by default, independent of sma
     assert.ok(!api.calls.some(c => c[0] === 'recognizeOnce'), 'no model call');
     const src = () => overlays(doc)[0].findAll(n => hasCls(n, 'rc-memory-src'))[0].textContent;
     assert.equal(src(), '暂未读到，照常识别', 'no source: does not pretend');
-    assert.match(byAria(overlays(doc)[0], '说明：读取记忆插件').parentNode.findAll(n => hasCls(n, 'rc-info-body'))[0].textContent, /在没开智能识别时用来补充日期、地点和天气.*开启智能识别后.*首次缺少剧情日期时参考其中的日期和时刻.*不用来判断天气、地点或事件.*不额外收费.*只读本地数据/);
+    assert.match(byAria(overlays(doc)[0], '说明：读取记忆插件').parentNode.findAll(n => hasCls(n, 'rc-info-body'))[0].textContent, /没开智能识别时用来补充日期、地点和天气.*开启智能识别后.*首次缺少剧情日期时参考其中的日期和时刻.*开启天候时.*有效开场信息.*还原开场地点.*作为天气起点.*开场本身已写明日期时仍不读取记忆位置.*最新楼.*不额外发请求.*不用来判断事件、亲密或之后的剧情.*关闭时不读取.*只读本地数据/);
     api.raw.memorySource = '通用记忆';
     ui.refresh();
     assert.equal(src(), '已读取：通用记忆');
@@ -7794,7 +7794,7 @@ test('0.1.27 an opening without a written day reads like the story: no 推算 or
 
 test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newest first, plain words only', async () => {
     const { CHANGELOG } = await import('../ui.js');
-    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.45-beta.6', '0.1.45-beta.5', '0.1.45-beta.4', '0.1.45-beta.3', '0.1.45-beta.2', '0.1.45-beta.1', '0.1.44', '0.1.43', '0.1.42', '0.1.41', '0.1.40', '0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
+    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.45-beta.7', '0.1.45-beta.6', '0.1.45-beta.5', '0.1.45-beta.4', '0.1.45-beta.3', '0.1.45-beta.2', '0.1.45-beta.1', '0.1.44', '0.1.43', '0.1.42', '0.1.41', '0.1.40', '0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
     const all = CHANGELOG.flatMap(x => x[1]).join('');
     // 不含私人信息或技术细节：路径、邮箱、网址、账号句柄、模型名
     assert.doesNotMatch(all, /[A-Za-z]:[\\/]|\/(?:home|Users)\/|@[\w-]+\.\w|https?:\/\/|\bwww\.|@\w{2,}|模型|Claude|GPT|聊天记录/);
@@ -7815,9 +7815,11 @@ test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newe
     assert.equal(ov.findAll(n => hasCls(n, 'rc-title'))[0].textContent, '潮汐月信', 'plugin title has no version');
     fold.open = true; fold.dispatch('toggle');
     ov = overlays(t.doc)[0];
-    const [updateLog, beta5Log, beta4Log, modeLog, newLog, previousLog, currentLog, previous, latest, release, ...logs] = ov.findAll(n => hasCls(n, 'rc-log'));
-    assert.equal(updateLog.attributes['data-version'], '0.1.45-beta.6');
-    for (const change of ['开场白', '天气', '起始位置', '不会多发一次请求', '没有明确地点', '不猜城市', '世界书', '地点资料', '日期', '纪念日', '亲密', '补齐城市', '不会重抽', '换到下一日', '真实转场', '目的地']) assert.ok(updateLog.textContent.includes(change), change);
+    const [updateLog, beta6Log, beta5Log, beta4Log, modeLog, newLog, previousLog, currentLog, previous, latest, release, ...logs] = ov.findAll(n => hasCls(n, 'rc-log'));
+    assert.equal(updateLog.attributes['data-version'], '0.1.45-beta.7');
+    for (const change of ['开场记忆', '天气', '室温', '最新楼', '全新启动', '首次识别', '开场白', '角色卡', '世界书', '记忆开场地点', '关闭读取记忆', '迟到记忆', '移动', '候选']) assert.ok(updateLog.textContent.includes(change), change);
+    assert.equal(beta6Log.attributes['data-version'], '0.1.45-beta.6');
+    for (const change of ['开场白', '天气', '起始位置', '不会多发一次请求', '没有明确地点', '不猜城市', '世界书', '地点资料', '日期', '纪念日', '亲密', '补齐城市', '不会重抽', '换到下一日', '真实转场', '目的地']) assert.ok(beta6Log.textContent.includes(change), change);
     assert.equal(beta5Log.attributes['data-version'], '0.1.45-beta.5');
     for (const change of ['默认起算日', '方案', '几号', '月份', '自动起算', '玩家输入', '角色回复', '单独判断', '今天']) assert.ok(beta5Log.textContent.includes(change), change);
     assert.equal(beta4Log.attributes['data-version'], '0.1.45-beta.4');
@@ -7837,7 +7839,7 @@ test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newe
         assert.ok(latest.textContent.includes(change), change);
     }
     assert.equal(release.attributes['data-version'], '0.1.41');
-    assert.deepEqual(logs.map(n => n.attributes['data-version']), CHANGELOG.slice(10).map(([version]) => version));
+    assert.deepEqual(logs.map(n => n.attributes['data-version']), CHANGELOG.slice(11).map(([version]) => version));
     assert.equal(logs[0].attributes['data-version'], '0.1.40');
     assert.doesNotMatch(fold.textContent, /0\.1\.4[123]-beta/);
     for (const change of ['生日', '不规律', '明天下雨，后天放晴', '亲密记录', '受孕日', '可能计费', '最近 10 轮', '诊断摘要', '共同叙事提示']) {
@@ -9167,7 +9169,7 @@ test('最近识别 is separate from connection testing and 故障排查 keeps se
     assert.equal(ov().findAll(n => n.attributes['aria-label'] === '读取范围').length, 0, 'no range selector');
     assert.equal(labelInput(ov(), '轮数'), undefined, 'no custom round draft');
     assert.doesNotMatch(ov().textContent, /最近 4 条|自定义轮数/);
-    assert.match(byAria(ov(), '说明：智能识别').parentNode.textContent, /强烈推荐开启.*副 API 推荐 DeepSeek Flash.*日期.*天气.*温度.*纪念日和亲密按各自开关.*模型也可能认错.*没开时用基础本地识别.*生成新回复.*尚未识别的候选页.*保存当前角色回复的正文改动.*本轮玩家输入和角色回复.*发给所选连接.*补识别.*额外发起请求.*可能计费.*有效结果直接复用.*不批量扫描历史.*失败默认不重试.*设置自动重试.*失败或没给出结果时不改用关键词识别.*手动校正.*周期和天气推算照常工作.*首次识别.*校准剧情日期.*不发送开场原文.*允许读取记忆插件.*其中的日期/);
+    assert.match(byAria(ov(), '说明：智能识别').parentNode.textContent, /强烈推荐开启.*副 API 推荐 DeepSeek Flash.*日期.*天气.*温度.*纪念日和亲密按各自开关.*模型也可能认错.*没开时用基础本地识别.*生成新回复.*尚未识别的候选页.*保存当前角色回复的正文改动.*本轮玩家输入和角色回复.*发给所选连接.*补识别.*额外发起请求.*可能计费.*有效结果直接复用.*不批量扫描历史.*失败默认不重试.*设置自动重试.*失败或没给出结果时不改用关键词识别.*手动校正.*周期和天气推算照常工作.*首次识别.*校准剧情日期.*开启天候时.*开场白.*角色卡.*内嵌世界书.*少量片段.*记忆开场地点.*不发送未选候选.*开场自带明确日期时不读取记忆位置.*关闭读取记忆时不附带.*允许读取记忆插件.*其中的日期/);
     assert.ok(!api.calls.some(c => c[0] === 'updateSettings'), 'opening never rewrites');
     assert.equal(ov().findAll(n => hasCls(n, 'rc-smart-cost'))[0].textContent, '可能计费');
     assert.match(byAria(ov(), '说明：测试连接').parentNode.textContent, /额外.*很短合成请求.*可能产生费用/);
@@ -9587,7 +9589,7 @@ test('静态原理、示例和范围说明统一收进 ⓘ；周期、天气、�
     assert.match(bodyOf(overlays(doc)[0], '特殊场景')[1].textContent, /梦境、幻境、全息/);
 
     ui.open('settings'); ov = overlays(doc)[0];
-    assert.match(bodyOf(ov, '读取记忆插件')[1].textContent, /没开智能识别时用来补充日期、地点和天气.*开启智能识别后.*首次缺少剧情日期时参考其中的日期和时刻.*不用来判断天气、地点或事件.*不额外收费.*只读本地数据/);
+    assert.match(bodyOf(ov, '读取记忆插件')[1].textContent, /没开智能识别时用来补充日期、地点和天气.*开启智能识别后.*首次缺少剧情日期时参考其中的日期和时刻.*开启天候时.*有效开场信息.*还原开场地点.*作为天气起点.*开场本身已写明日期时仍不读取记忆位置.*最新楼.*不额外发请求.*不用来判断事件、亲密或之后的剧情.*关闭时不读取.*只读本地数据/);
     const [first, firstBody] = bodyOf(ov, '智能识别');
     first.dispatch('click');
     assert.equal(firstBody.hidden, false);

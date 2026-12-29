@@ -31,7 +31,7 @@ async function host(t){
   .replace("'/scripts/group-chats.js'",`'${url('export const is_group_generating=false')}'`)
   .replace(/'\.\/ui\.js\?v=[^']+'/,`'${url('export function mountUI(api){globalThis.__exclusiveApi=api;return {refresh(){}}}')}'`)
   .replace(/'\.\/update-check\.js\?v=[^']+'/,`'${url('export function createUpdateChecker(){return {check(){},invalidate(){}}}')}'`)
-  .replace("'./memory-source.js?v=0.1.45-beta.6'",`'${url('export function readMemoryScene(c){return globalThis.__memoryProbe?globalThis.__memoryProbe(c):null}')}'`);
+  .replace("'./memory-source.js?v=0.1.45-beta.7'",`'${url('export function readMemoryScene(c){return globalThis.__memoryProbe?globalThis.__memoryProbe(c):null}')}'`);
  source=source.replace(/'\.\/([a-z-]+\.js)\?v=([^']+)'/g,(_,name,version)=>`'${pathToFileURL(root+name).href}?v=${version}'`)+`\n// exclusive host ${++sequence}`;
  await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
  const api=globalThis.__exclusiveApi;
@@ -167,7 +167,7 @@ test('智能模式首次日期校准仅在已授权且缺日期时使用记忆�
  h.listeners['st-baibai-book:changed']?.({detail:{chatId:'memory-off',revision:2,type:'scene'}});
  await new Promise(r=>setTimeout(r,0));
  assert.equal(reads,afterFill,'已校准后不因记忆事件反复读取或覆盖');
- // 已存在有效智能日期时不再拉记忆
+ // 已存在有效智能日期时不再为日期拉记忆，也不改变智能日期或来源
  h.api.updateSettings({smartEnabled:false,smartAutoEnabled:false});
  const withDate=h.mk('memory-smart-date',[{mes:'普通场景。',is_user:false,send_date:'open'}]);
  withDate.chatMetadata.ruchang={smart:[{index:1,prefix:messagesHash(withDate.chat),storyDate:'2031-03-04',events:[]}]};

@@ -1,4 +1,4 @@
-import { advanceDateForTimeRange, parseDate } from './timeline.js?v=0.1.45-beta.6';
+import { advanceDateForTimeRange, parseDate } from './timeline.js?v=0.1.45-beta.7';
 // Read only current-chat, current-floor scene facts; no plugin-owned state is modified.
 const LIMIT=12, ORIGIN_LIMIT=12;
 const num='[0-9零〇一二两三四五六七八九十百元]';
@@ -134,41 +134,54 @@ function locationConflict(chat,from,to,names=[]) {
     }
     return false;
 }
+function sceneFromMessage(chat,chatId,index,api,playerName,sceneCache) {
+    if(sceneCache.has(index))return sceneCache.get(index);
+    const message=chat[index];
+    if(!message || message.is_user || message.is_system || message.extra?.bbs_omit || typeof message.mes!=='string' || !message.mes.trim()){sceneCache.set(index,null);return null;}
+    let scene=null;
+    if(api?.apiVersion===1 && typeof api.getFloor==='function') {
+        try {
+            const floor=api.getFloor(index), memory=record(floor?.memory),selected=message.swipe_id;
+            const explicitSwipes=[floor?.swipe_id,floor?.swipeId,memory?.swipe_id,memory?.swipeId]
+                .filter(value=>value!==undefined&&value!==null);
+            // An explicit API binding remains authoritative. A matching leaf
+            // must never override a missing, malformed or conflicting one.
+            const swipeValid=explicitSwipes.length
+                ? explicitSwipes.every(value=>value===selected)
+                : (!Array.isArray(message.swipes)||message.swipes.length<=1||currentLeafBindsMemory(message,memory));
+            if(floor?.apiVersion===1 && String(floor.chat?.id)===String(chatId) && floor.chat?.length===chat.length && floor.floor===index && ['assistant','character','ai'].includes(floor.role) && !floor.omitted && memory?.valid===true && swipeValid) {
+                const delta=record(memory.delta) || {};
+                const current={...memory,time:delta.time ?? memory.time,location:delta.location ?? memory.location,locationPath:delta.locationPath ?? memory.locationPath};
+                const text=fields(current,true,playerName),range=overnightStart(current);
+                if(text){
+                    scene={index,text,source:'柏宝书',...(range?{rangeStartDate:range.date,rangeExplicitEnd:range.explicit}:{})};
+                    const path=Array.isArray(current.locationPath)&&current.locationPath.length<=8?current.locationPath.map(location):null;
+                    if(path&&path.every(Boolean))Object.defineProperty(scene,'locationPath',{value:path,enumerable:false});
+                }
+            }
+        } catch { /* Other extensions are optional. */ }
+    }
+    if(!scene) {const found=generic(message,chatId,playerName);if(found){scene={index,text:found.text,source:'通用记忆',...(found.range?{rangeStartDate:found.range.date,rangeExplicitEnd:found.range.explicit}:{})};if(found.locationPath)Object.defineProperty(scene,'locationPath',{value:found.locationPath,enumerable:false});}}
+    sceneCache.set(index,scene);return scene;
+}
+// Opening-only read: validate just floor 0 against the current chat and selected
+// swipe/leaf binding. Never substitute the latest floor for the opening.
+export function readOpeningMemoryScene(context) {
+    try {
+        const chat=context?.chat, chatId=context?.chatId;
+        if(!chatId || !Array.isArray(chat) || !chat.length)return null;
+        const scene=sceneFromMessage(chat,chatId,0,globalThis.STBaiBaiBook,context.name1 || context.userName || '',new Map());
+        return scene && scene.index===0 ? scene : null;
+    } catch { /* A malformed foreign value cannot break the current chat. */ }
+    return null;
+}
 export function readMemoryScene(context) {
     try {
         const chat=context?.chat, chatId=context?.chatId;
         if(!chatId || !Array.isArray(chat))return null;
         const api=globalThis.STBaiBaiBook,first=Math.max(0,chat.length-LIMIT),names=[context.name1 || context.userName,context.name2],sceneCache=new Map();
-        const sceneAt=index=>{
-            if(sceneCache.has(index))return sceneCache.get(index);
-            const message=chat[index];
-            if(!message || message.is_user || message.is_system || message.extra?.bbs_omit || typeof message.mes!=='string' || !message.mes.trim()){sceneCache.set(index,null);return null;}
-            let scene=null;
-            if(api?.apiVersion===1 && typeof api.getFloor==='function') {
-                try {
-                    const floor=api.getFloor(index), memory=record(floor?.memory),selected=message.swipe_id;
-                    const explicitSwipes=[floor?.swipe_id,floor?.swipeId,memory?.swipe_id,memory?.swipeId]
-                        .filter(value=>value!==undefined&&value!==null);
-                    // An explicit API binding remains authoritative. A matching leaf
-                    // must never override a missing, malformed or conflicting one.
-                    const swipeValid=explicitSwipes.length
-                        ? explicitSwipes.every(value=>value===selected)
-                        : (!Array.isArray(message.swipes)||message.swipes.length<=1||currentLeafBindsMemory(message,memory));
-                    if(floor?.apiVersion===1 && String(floor.chat?.id)===String(chatId) && floor.chat?.length===chat.length && floor.floor===index && ['assistant','character','ai'].includes(floor.role) && !floor.omitted && memory?.valid===true && swipeValid) {
-                        const delta=record(memory.delta) || {};
-                        const current={...memory,time:delta.time ?? memory.time,location:delta.location ?? memory.location,locationPath:delta.locationPath ?? memory.locationPath};
-                        const text=fields(current,true,context.name1 || context.userName || ''),range=overnightStart(current);
-                        if(text){
-                            scene={index,text,source:'柏宝书',...(range?{rangeStartDate:range.date,rangeExplicitEnd:range.explicit}:{})};
-                            const path=Array.isArray(current.locationPath)&&current.locationPath.length<=8?current.locationPath.map(location):null;
-                            if(path&&path.every(Boolean))Object.defineProperty(scene,'locationPath',{value:path,enumerable:false});
-                        }
-                    }
-                } catch { /* Other extensions are optional. */ }
-            }
-            if(!scene) {const found=generic(message,chatId,context.name1 || context.userName || '');if(found){scene={index,text:found.text,source:'通用记忆',...(found.range?{rangeStartDate:found.range.date,rangeExplicitEnd:found.range.explicit}:{})};if(found.locationPath)Object.defineProperty(scene,'locationPath',{value:found.locationPath,enumerable:false});}}
-            sceneCache.set(index,scene);return scene;
-        };
+        const playerName=context.name1 || context.userName || '';
+        const sceneAt=index=>sceneFromMessage(chat,chatId,index,api,playerName,sceneCache);
         let latest=null,previousDate=null,originDate=null,place=null,lastVisible=null;
         for(let index=chat.length-1;index>=first;index--) {
             const message=chat[index];
