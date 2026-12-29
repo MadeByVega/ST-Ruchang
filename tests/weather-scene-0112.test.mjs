@@ -37,7 +37,7 @@ test('同城室外相容可补温度，零值有效，室内及房间从不共�
 test('提示合并重复天气，未知地点不被写成已知地点，模板和关闭开关仍生效',()=>{
  const people=sameScene(),state={weather:{people},settings:{weatherMode:'notice'}};
  const actual=getWeatherPromptView(state,'notice').actual;
- assert.equal(actual.includes('小满：首尔，晴，室外7.2℃'),true);assert.equal(actual.includes('丁紫棠：室外信息相同'),true);
+ assert.equal(actual.includes('小满：首尔，晴，室外7℃'),true);assert.equal(actual.includes('丁紫棠：室外信息相同'),true);
  assert.equal(actual.includes('丁紫棠：首尔'),false);assert.equal((actual.match(/晴/g)||[]).length,1);
  const custom=getWeatherPromptView({...state,settings:{weatherMode:'custom',weatherTemplate:'天候记录：{内容}'}},'custom').actual;assert.equal(custom.startsWith('天候记录：'),true);
  assert.equal(getWeatherPromptView({...state,settings:{weatherMode:'notice',weatherInject:false}},'notice').actual,'');

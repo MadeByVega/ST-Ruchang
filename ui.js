@@ -1,11 +1,11 @@
 // 潮汐月信 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.48-beta.1';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.48';
 // 命名空间读取可选导出（如 DEFAULT_LACTATION_DESCRIPTION）：周期模块未提供时不影响加载
-import * as cycleModule from './cycle.js?v=0.1.48-beta.1';
+import * as cycleModule from './cycle.js?v=0.1.48';
 // 命名空间导入：主线的 sceneWeatherPeople 只用于显示分组；缺失时按各人原地区分组。
 // hasSeparateOutdoorScenes(people) 判断这一批人是否确认异地；缺失时只按真实地区保守判断
-import * as weatherContext from './weather-context.js?v=0.1.48-beta.1';
-import { CUSTOM_PREFIX, smartLimits, smartRetryCount, smartFailureText } from './smart.js?v=0.1.48-beta.1';
+import * as weatherContext from './weather-context.js?v=0.1.48';
+import { CUSTOM_PREFIX, smartLimits, smartRetryCount, smartFailureText } from './smart.js?v=0.1.48';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -207,8 +207,11 @@ const MODULES = [
 const FIRST_START_INFO = '只填几号，月份由月信按剧情日期自己选。第一次从剧情今天往前最近的这一天起算，当月没有这一天，就用当月最后一天起算。之后按设定的周期天数推算。留空自动安排。';
 // 更新日志：随插件内置，离线可看；新版本在最前，每版几句用户能懂的话
 export const CHANGELOG = [
-    ['0.1.48-beta.1', [
+    ['0.1.48', [
         '关闭纪念日功能时，选中日期仍可手动添加、查看和修改当天的手动记录，也可以确认后删除。关闭期间不会自动记录或告诉角色。',
+        '更容易认出‘过了三天’这样的时间变化。玩家和角色讲到同一次跳日时，只算一次。',
+        '开启智能识别后，月信会在角色回复前先读你的新消息，更新当天的天气、周期和纪念日。回复后再读本轮对话，通常每轮共两次识别，可能多等一会儿并产生额外费用。',
+        '天候温度改为显示整数，发给角色的温度也一样。零下保留负号。',
     ]],
     ['0.1.47', [
         '智能识别没有返回正文时，会尽量区分只有思考、输出达到上限和接口过滤或拒绝。原因不明时会如实提示。',
@@ -600,8 +603,8 @@ function hostOf(url) {
 // ---------- 天候显示（只用宿主已按开关过滤的 state.weather，不读聊天、不猜测） ----------
 const str = v => (typeof v === 'string' ? v.trim() : '');
 const tempOf = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
-// 默认摄氏取整，不出现 -0；并列读数若取整后撞成同温，保留有意义的小数。
-const roundTemp = v => { const t = tempOf(v); return t == null ? null : (Math.round(t) || 0); };
+// 显示和注入统一按度数四舍五入为整数（负温按绝对值四舍五入），不出现 -0。
+const roundTemp = v => { const t = tempOf(v); if (t == null) return null; const r = Math.sign(t) * Math.floor(Math.abs(t) + 0.5); return r === 0 ? 0 : r; };
 /** 摄氏度短写：18°；没有值为空串。 */
 export function tempText(v) {
     const t = roundTemp(v);
@@ -619,11 +622,7 @@ export function rangeText(p) {
 }
 /** 日历、预览与细栏统一写“室内 22°　室外 14°”；缺哪项就省略，标签和值不拆行。 */
 export function tempPair(indoor, outdoor) {
-    let i = tempText(indoor), o = tempText(outdoor);
-    if (i && i === o && indoor !== outdoor) {
-        i = `${Number(indoor.toFixed(1))}°`;
-        o = `${Number(outdoor.toFixed(1))}°`;
-    }
+    const i = tempText(indoor), o = tempText(outdoor);
     return [i ? `室内 ${i}` : '', o ? `室外 ${o}` : ''].filter(Boolean).join('　');
 }
 export function tempCompact(indoor, outdoor) { return tempPair(indoor, outdoor); }
@@ -5739,7 +5738,7 @@ export function mountUI(api) {
         out.push(el('div', { class: 'rc-card rc-smart' },
             el('div', { class: 'rc-explained rc-smart-toggle' },
                 toggle('开启智能识别（强烈推荐）', smartOn, v => setS({ smartEnabled: v, smartAutoEnabled: v })),
-                infoText('智能识别', '强烈推荐开启，副 API 推荐 DeepSeek Flash。开启后，当前一轮剧情（含状态栏）的日期、场景、天气和温度交给所选模型判断，纪念日和亲密按各自开关判断。模型也可能认错，可随时手动校正。没开时用基础本地识别。生成新回复、切到尚未识别的候选页，或保存当前角色回复的正文改动时，会把清理后的本轮玩家输入和角色回复发给所选连接。补识别会额外发起请求，可能计费。已有有效结果直接复用，不批量扫描历史。失败默认不重试，可在识别参数里设置自动重试。失败或没给出结果时不改用关键词识别。手动校正、周期和天气推算照常工作。首次识别可能参考开场时间校准剧情日期；开启天候时，可能附带当前选中的开场白、角色卡、已启用的内嵌世界书里与开场地点相关的少量片段，以及获准读取的记忆开场地点，只用于判断地点，不发送未选候选、禁用条目或无关整本内容，开场自带明确日期时不读取记忆位置，关闭读取记忆时不附带。首次缺少剧情日期时，允许读取记忆插件的也会参考其中的日期和时刻。', 'smart'),
+                infoText('智能识别', '强烈推荐开启，副 API 推荐 DeepSeek Flash。开启后，当前一轮剧情（含状态栏）的日期、场景、天气和温度交给所选模型判断，纪念日和亲密按各自开关判断。模型也可能认错，可随时手动校正。没开时用基础本地识别。正常新玩家消息生成角色前会先等一次精简识别：只发这条玩家新消息和必要的当前基准日期（有可靠日期时才发送日期），不带历史或私密档案、周期或纪念日原文，只判断玩家本轮明确写出的日期、时刻、地点和天候变化，不判亲密也不写事件；结果只用于本次生成前临时注入时间、天气、周期和纪念日，不落盘，失败或超时不会卡住主聊天，也不会改用本地关键词或旧状态。角色回复后还会把清理后的本轮玩家输入和角色回复完整识别一次，同轮玩家推进只计一次。生成新回复、切到尚未识别的候选页，或保存当前角色回复的正文改动时，会把清理后的本轮玩家输入和角色回复发给所选连接。前置等待和补识别会额外发起请求，可能计费；角色回复后的完整识别每轮一次。已有有效结果直接复用，不批量扫描历史。失败默认不重试，可在识别参数里设置自动重试。失败或没给出结果时不改用关键词识别。手动校正、周期和天气推算照常工作。首次识别可能参考开场时间校准剧情日期；开启天候时，可能附带当前选中的开场白、角色卡、已启用的内嵌世界书里与开场地点相关的少量片段，以及获准读取的记忆开场地点，只用于判断地点，不发送未选候选、禁用条目或无关整本内容，开场自带明确日期时不读取记忆位置，关闭读取记忆时不附带。首次缺少剧情日期时，允许读取记忆插件的也会参考其中的日期和时刻。', 'smart'),
                 el('small', { class: 'rc-smart-cost', text: '可能计费' })),
             smart.listErr ? el('small', { class: 'rc-hint rc-warn', role: 'alert', text: smart.listErr }) : null,
             smartOn ? [
@@ -6117,8 +6116,8 @@ export function mountUI(api) {
         const smartLine = el('div', { class: 'rc-ob-smart', 'data-smart': smartEnabled ? 'on' : 'off' },
             el('b', { class: 'rc-ob-smart-k', text: smartEnabled ? '智能识别已开启' : '推荐开启智能识别' }),
             el('small', { class: 'rc-hint', text: smartEnabled
-                ? '每轮清理过的对话会发给所选模型，可能计费。'
-                : '更分得清人物和地点、计划和已经发生的事，识别后可手动校正。每轮清理过的对话会发给你选的模型，可能计费。' }),
+                ? '每轮会发两次：玩家发送后先等一次只含玩家新消息与必要剧情日期基准的精简识别，角色回复后再完整识别一次，可能计费；前置失败、超时或排队超时照常生成。'
+                : '更分得清人物和地点、计划和已经发生的事，识别后可手动校正。开启后正常每轮会发两次：玩家发送后先等一次只含玩家新消息与必要剧情日期基准的精简识别，角色回复后再完整识别一次，可能计费；前置失败、超时或排队超时照常生成。' }),
             smartEnabled ? null : btn('去配置智能识别', goSmart, 'rc-primary rc-ob-smart-go'));
         // 三组：记什么、周期、其他；每组一个小标题，组间一条细线
         const sec = (key, title, ...kids) => el('section', { class: 'rc-ob-sec', 'data-sec': key, 'aria-label': title },

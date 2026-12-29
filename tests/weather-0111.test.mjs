@@ -24,13 +24,15 @@ test('日温范围随室外温度开关过滤，不增加到提示词',()=>{
 });
 
 
-test('当前剧情日与日历一致，保留小数、零和智能日期',()=>{
- for(const value of [-1.3,0]) {
+test('当前剧情日与日历一致，内部保留小数、零和智能日期，角色注入按整数显示',()=>{
+ for(const [value,shown] of [[-1.3,-1],[0,0]]) {
   const messages=[{mes:`2026-01-10。丁紫棠在首尔。上午。室外气温${value}℃。`}];
   const engine=deriveWeatherEngine({messages,storyDate:'2026-01-10',names,seed:'chat'});
   const current=engine.current.people.find(p=>p.id==='character'),day=engine.forDate('2026-01-10').people.find(p=>p.id==='character');
   assert.equal(current.temperature,value);assert.equal(day.temperature,value);assert.equal(engine.current.time,engine.forDate('2026-01-10').time);
-  assert.equal(getWeatherPromptView({weather:engine.current,settings:{weatherMode:'notice'}},'notice').actual.includes(`室外${value}℃`),true);
+  const actual=getWeatherPromptView({weather:engine.current,settings:{weatherMode:'notice'}},'notice').actual;
+  assert.equal(actual.includes(`室外${shown}℃`),true);
+  assert.equal(actual.includes(`室外${value}℃`),value===shown);
  }
  const messages=[{mes:'丁紫棠在首尔。下雨了。室外气温-1.3℃。'}];
  const smart=[{index:1,prefix:messagesHash(messages),storyDate:'2026-01-10'}];

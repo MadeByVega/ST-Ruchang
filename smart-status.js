@@ -1,4 +1,4 @@
-import {weatherWord} from './weather.js?v=0.1.48-beta.1';
+import {weatherWord,displayTemperature} from './weather.js?v=0.1.48';
 const record=value=>value&&typeof value==='object'&&!Array.isArray(value)?value:null;
 const text=value=>typeof value==='string'?value.trim().slice(0,80):'';
 const row=(key,status,value='')=>({key,value:typeof value==='string'?value.slice(0,48):'',status});
@@ -16,7 +16,7 @@ function monthDay(value) {
  return month>=1&&month<=12&&day>=1&&day<=days[month-1]?`${month}月${day}日`:'';
 }
 function temperature(value) {return typeof value==='number'&&Number.isFinite(value)&&value>=-90&&value<=60?Math.round(value*10)/10:null;}
-const tempText=value=>`${Object.is(value,-0)?0:value}°`;
+const tempText=value=>{const rounded=displayTemperature(value);return rounded==null?'':`${rounded}°`;};
 function resultWeather(result) {
  const source=record(result);
  if(!source)return [];

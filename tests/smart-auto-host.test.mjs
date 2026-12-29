@@ -4,7 +4,9 @@ import {readFile} from 'node:fs/promises';
 import {messagesHash,fingerprint} from '../timeline.js';
 
 test('自动智能识别：每轮有效角色回复一次，串行排队，边界与失败安全',async()=>{
- const handlers={},listeners={},shared={},notices=[];let active,requestHandler=null,started=0,activeRequests=0,maxActive=0;
+ const handlers={},listeners={},shared={},notices=[],prePassPrompts=[];let active,requestHandler=null,started=0,activeRequests=0,maxActive=0;
+ // 前置轻量识别在本文件之外由 0148 专项测试验证；这里由合成宿主即时答完，避免干扰原有后置识别计数。
+ const isPrepass=prompt=>typeof prompt==='string'&&prompt.includes('玩家新消息：\n');
  const defaultRequest=async({prompt})=>{started++;activeRequests++;maxActive=Math.max(maxActive,activeRequests);try{return JSON.stringify({storyDate:'2026-05-22',events:[]});}finally{activeRequests--;}};
  const mk=(id,chat,extra={})=>{
   const ctx={chatId:id,characterId:0,groupId:null,characters:[{name:'阿舟',avatar:'card.png'}],name1:'小满',name2:'阿舟',chat,chatMetadata:{},extensionSettings:shared,
@@ -12,7 +14,7 @@ test('自动智能识别：每轮有效角色回复一次，串行排队，边�
    eventTypes:{CHAT_CHANGED:'chat',MESSAGE_SENT:'sent',MESSAGE_RECEIVED:'received',MESSAGE_DELETED:'deleted',PERSONA_CHANGED:'persona',GENERATION_STARTED:'generating',GENERATION_ENDED:'ended',GENERATION_STOPPED:'stopped',CHARACTER_MESSAGE_RENDERED:'rendered',USER_MESSAGE_RENDERED:'userrendered',MESSAGE_EDITED:'edited',MESSAGE_SWIPED:'swiped',MESSAGE_UPDATED:'updated',WORLD_INFO_ACTIVATED:'world'},
    eventSource:{on:(k,fn)=>handlers[k]=fn,makeLast:(k,fn)=>handlers[k]=fn},
    saveSettingsDebounced(){},saveMetadataDebounced(){},setExtensionPrompt(){},
-   generateRaw:opts=>requestHandler?requestHandler(opts):defaultRequest(opts),...extra};
+   generateRaw:opts=>isPrepass(opts?.prompt)?(prePassPrompts.push(opts.prompt),Promise.resolve(JSON.stringify({storyDate:null,storyTime:null,weatherRegions:[]}))):(requestHandler?requestHandler(opts):defaultRequest(opts)),...extra};
   return ctx;
  };
  globalThis.SillyTavern={getContext:()=>active};
@@ -29,12 +31,12 @@ test('自动智能识别：每轮有效角色回复一次，串行排队，边�
   .replace("'/script.js'", "'data:text/javascript,export%20function%20isGenerating()%7Breturn%20false%7D'")
   .replace("'/scripts/group-chats.js'", "'data:text/javascript,export%20const%20is_group_generating%3Dfalse'")
   .replace(/'\.\/ui\.js\?v=[^']+'/, "'data:text/javascript,export%20function%20mountUI(api)%7BglobalThis.__smartAutoApi%3Dapi%3Breturn%20%7Brefresh()%7B%7D%7D%7D'");
- for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.48-beta.1'`,`'${new URL('../'+name+'?v=0.1.48-beta.1',import.meta.url).href}'`);
+ for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.48'`,`'${new URL('../'+name+'?v=0.1.48',import.meta.url).href}'`);
  await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
  const api=globalThis.__smartAutoApi;
  const flush=async()=>{for(let i=0;i<15;i++)await Promise.resolve();await new Promise(r=>setTimeout(r,0));for(let i=0;i<15;i++)await Promise.resolve();};
  const autoOn=()=>api.updateSettings({enabled:true,smartEnabled:true,smartAutoEnabled:true,smartProfileId:'',smartModels:{}});
- const reset=async id=>{active=mk(id,[{mes:'旧回复',is_user:false}]);handlers.chat();started=0;activeRequests=0;maxActive=0;notices.length=0;requestHandler=null;};
+ const reset=async id=>{active=mk(id,[{mes:'旧回复',is_user:false}]);handlers.chat();started=0;activeRequests=0;maxActive=0;notices.length=0;prePassPrompts.length=0;requestHandler=null;};
  const smartSaved=()=>active.chatMetadata.ruchang?.smart||[];
  autoOn();
 

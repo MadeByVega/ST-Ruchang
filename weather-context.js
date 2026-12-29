@@ -1,7 +1,7 @@
-import {deriveRegions,weatherRegionId,nowField,explicitSkyChange} from './weather-regions.js?v=0.1.48-beta.1';
-export {weatherRegionId} from './weather-regions.js?v=0.1.48-beta.1';
-import {parseDate, parseSceneClock, messagesHash, validDate, stripHiddenSceneBlocks} from './timeline.js?v=0.1.48-beta.1';
-import {simulateWeather,smartWeatherFact,noSmartSkyHere,withoutIncidentalSky} from './weather.js?v=0.1.48-beta.1';
+import {deriveRegions,weatherRegionId,nowField,explicitSkyChange} from './weather-regions.js?v=0.1.48';
+export {weatherRegionId} from './weather-regions.js?v=0.1.48';
+import {parseDate, parseSceneClock, messagesHash, validDate, stripHiddenSceneBlocks} from './timeline.js?v=0.1.48';
+import {simulateWeather,smartWeatherFact,noSmartSkyHere,withoutIncidentalSky,displayTemperature} from './weather.js?v=0.1.48';
 
 const clean=v=>typeof v==='string' ? v.trim().slice(0,80) : '';
 const absent=/回忆|回想|想起|曾经|曾在|曾去|曾到|以前|从前|早年|当年|往事|梦见|梦中|做梦|计划|打算|准备(?:去|到|在|前往)|想去|(?:没有|并未|不|未曾|尚未|如果|假如)(?:在|到达|来到|抵达|去|前往)|将来|天气预报|预报|预计|预测|明天(?:去|到|会|要|见)|电话|视频通话|短信|出生|原籍|remembered|recalled|flashback|dream(?:ed|ing)?|planned|want to|born in|next (?:day|week)|tomorrow|phone|called|texted/i;
@@ -1227,8 +1227,8 @@ export function getWeatherPromptView(state,mode) {
     if(Array.isArray(state?.weather?.regions)) {
         const facts=weatherPromptRegions(state.weather,s).map(region=>{
             const temperature=[
-                s.weatherIndoor!==false && Number.isFinite(region.indoorTemperature)?`室内${region.indoorTemperature}℃`:'',
-                s.weatherTemperature!==false && Number.isFinite(region.temperature)?`室外${region.temperature}℃`:'',
+                s.weatherIndoor!==false && Number.isFinite(region.indoorTemperature)?`室内${displayTemperature(region.indoorTemperature)}℃`:'',
+                s.weatherTemperature!==false && Number.isFinite(region.temperature)?`室外${displayTemperature(region.temperature)}℃`:'',
             ].filter(Boolean).join(' ');
             const items=[s.weatherCondition===false?'':sceneWeatherLabel(region.weather),temperature].filter(Boolean);
             return items.length ? `当前场景：${items.join('，')}` : '';
@@ -1243,8 +1243,8 @@ export function getWeatherPromptView(state,mode) {
     for(const p of people){
         const provenShared=!!playerGroup&&p.outdoorGroupId===playerGroup;
         const showOutdoor=separate||!playerHasOutdoor||p===player||provenShared;
-        const outdoor=showOutdoor?[p.weather,Number.isFinite(p.temperature)?`室外${p.temperature}℃`:''].filter(Boolean):[];
-        const own=[s.weatherRegion===false?'':cleanAutoLocation(p.region),s.weatherIndoor!==false&&Number.isFinite(p.indoorTemperature)?`室内${p.indoorTemperature}℃`:''].filter(Boolean);
+        const outdoor=showOutdoor?[p.weather,Number.isFinite(p.temperature)?`室外${displayTemperature(p.temperature)}℃`:''].filter(Boolean):[];
+        const own=[s.weatherRegion===false?'':cleanAutoLocation(p.region),s.weatherIndoor!==false&&Number.isFinite(p.indoorTemperature)?`室内${displayTemperature(p.indoorTemperature)}℃`:''].filter(Boolean);
         if(!outdoor.length&&!own.length)continue;
         const group=typeof p.outdoorGroupId==='string'&&p.outdoorGroupId?`group:${p.outdoorGroupId}`:
             !Object.hasOwn(p,'outdoorGroupId')&&p.sceneRegion?`region:${p.sceneRegion}`:null;

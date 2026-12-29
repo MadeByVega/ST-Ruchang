@@ -278,6 +278,12 @@ export function normalizeWeatherFact(value) {
     if(!rest||rest===raw)return null;
     return smartWeatherFact(rest)||null;
 }
+/** Presentation-only integer degree rounding (half away from zero, never -0). */
+export function displayTemperature(value) {
+    if (typeof value !== 'number' || !Number.isFinite(value)) return null;
+    const rounded = Math.sign(value) * Math.floor(Math.abs(value) + 0.5);
+    return rounded === 0 ? 0 : rounded;
+}
 export function weatherWord(value) {
     const word=smartWeatherFact(value);
     return word?word.split('转').map(skyWord).join('转'):'';

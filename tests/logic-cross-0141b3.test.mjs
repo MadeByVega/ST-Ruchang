@@ -19,7 +19,9 @@ async function host(t) {
   chat:[{mes:`${DATE}。`,is_user:false,send_date:`${id}-0`}],chatMetadata:{},extensionSettings:shared,mainApi:'openai',
   eventTypes:{CHAT_CHANGED:'chat',MESSAGE_SENT:'sent',MESSAGE_RECEIVED:'received',MESSAGE_DELETED:'deleted',MESSAGE_EDITED:'edited',MESSAGE_UPDATED:'updated',MESSAGE_SWIPED:'swiped',PERSONA_CHANGED:'persona',GENERATION_STARTED:'generating',GENERATION_ENDED:'ended',GENERATION_STOPPED:'stopped',CHARACTER_MESSAGE_RENDERED:'rendered',USER_MESSAGE_RENDERED:'userrendered'},
   eventSource:{on:(key,fn)=>handlers[key]=fn,makeLast:(key,fn)=>handlers[key]=fn},saveSettingsDebounced(){},saveMetadataDebounced(){},setExtensionPrompt(){},extensionPrompts:{},
-  generateRaw:async({prompt})=>{prompts.push(prompt);modelReplies.push(JSON.parse(reply));return reply;}});
+  generateRaw:async({prompt})=>{
+   if(typeof prompt==='string'&&prompt.includes('玩家新消息：\n'))return JSON.stringify({storyDate:null,storyTime:null,weatherRegions:[]});
+   prompts.push(prompt);modelReplies.push(JSON.parse(reply));return reply;}});
  const ctx={active:mk('boot')};ctx.active.chatId=undefined;ctx.active.chat=[];
  globalThis.SillyTavern={getContext:()=>ctx.active};
  globalThis.document={readyState:'complete',addEventListener(){},removeEventListener(){},querySelector(){return null;},querySelectorAll(){return [];}};
@@ -169,7 +171,9 @@ test('玩家先写明的事件也由同一请求判断，不会在角色回答�
  const no={happened:false,protection:'unknown',dream:false};
  for(const [id,player,source] of [['yes',{happened:true,protection:'yes',dream:false,conceptionOpportunity:true},'smart'],['no',no,null],['omitted',undefined,null]]){
   const c=mk('player-first-'+id);go(c);api.updateSettings({smartEnabled:true,smartAutoEnabled:true});api.updateCycle(cycle('actor',0));
-  const sent=[];c.generateRaw=async({prompt})=>{sent.push(prompt);return JSON.stringify({storyDate:DATE,dateEvidence:{kind:'exact',value:DATE},events:[],intimacy:no,playerIntimacy:player});};
+  const sent=[];c.generateRaw=async({prompt})=>{
+   if(prompt.includes('玩家新消息：\n')){assert.doesNotMatch(prompt,/playerIntimacy|"intimacy"|"events"/);return JSON.stringify({storyDate:null,storyTime:null,weatherRegions:[]});}
+   sent.push(prompt);return JSON.stringify({storyDate:DATE,dateEvidence:{kind:'exact',value:DATE},events:[],intimacy:no,playerIntimacy:player});};
   say(c,'我们发生了关系。',true);assert.equal(meta(c).pregnancyAttempts?.length||0,0);
   await finishAuto(c,handlers,flush,'normal','后来我们一起去散步。');
   assert.equal(sent.length,1);assert.match(sent[0],/playerIntimacy/);assert.match(sent[0],/我们发生了关系。/);
@@ -189,7 +193,9 @@ test('玩家目标随未决普通回复移交给重生成或划页替代，完�
  for(const [type,player,records] of [['regenerate',{happened:true,protection:'no',dream:false,conceptionOpportunity:true},1],['swipe',no,0],['continue',{happened:true,protection:'no',dream:false,conceptionOpportunity:true},1]]){
   const c=mk('player-transfer-'+type);go(c);api.updateSettings({smartEnabled:true,smartAutoEnabled:true});api.updateCycle(cycle('transfer',0));
   const prompts=[],releases=[];
-  c.generateRaw=({prompt})=>{prompts.push(prompt);return new Promise(resolve=>releases.push(resolve));};
+  c.generateRaw=({prompt})=>{
+   if(prompt.includes('玩家新消息：\n'))return Promise.resolve(JSON.stringify({storyDate:null,storyTime:null,weatherRegions:[]}));
+   prompts.push(prompt);return new Promise(resolve=>releases.push(resolve));};
   say(c,'我们发生了关系，没有采取避孕措施。',true);
   handlers.generating('normal',{},false);c.chat.push({mes:`${DATE}。第一版普通回复。`,is_user:false,send_date:'same-reply',swipe_id:0,swipes:[`${DATE}。第一版普通回复。`]});
   handlers.received(2,'normal');handlers.rendered(2,'normal');handlers.ended(3);await flush();
@@ -203,7 +209,9 @@ test('玩家目标随未决普通回复移交给重生成或划页替代，完�
   releases.shift()(JSON.stringify({storyDate:DATE,dateEvidence:{kind:'exact',value:DATE},events:[],intimacy:no,playerIntimacy:player}));await flush();
   assert.equal(meta(c).intimacyRecords?.length||0,records,type);
   if(records)assert.match(meta(c).intimacyRecords[0].token,/^user:/);
-  c.generateRaw=async({prompt})=>{prompts.push(prompt);return JSON.stringify({storyDate:DATE,dateEvidence:{kind:'exact',value:DATE},events:[],intimacy:no,playerIntimacy:{happened:true,protection:'no',dream:false,conceptionOpportunity:true}});};
+  c.generateRaw=async({prompt})=>{
+   if(prompt.includes('玩家新消息：\n'))return JSON.stringify({storyDate:null,storyTime:null,weatherRegions:[]});
+   prompts.push(prompt);return JSON.stringify({storyDate:DATE,dateEvidence:{kind:'exact',value:DATE},events:[],intimacy:no,playerIntimacy:{happened:true,protection:'no',dream:false,conceptionOpportunity:true}});};
   await finishAuto(c,handlers,flush,'continue','续写完成。');
   assert.equal(prompts.length,3);assert.doesNotMatch(prompts[2],/playerIntimacy/);
   assert.equal(meta(c).intimacyRecords?.length||0,records,type);

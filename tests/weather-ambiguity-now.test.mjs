@@ -96,7 +96,7 @@ test('NOW 复合地点承接前文香港，状态栏本地字段完整且不捏�
     };
     const before=rowState(),after=rowState([{...result,index:chat.length}]);
     const rows=buildSmartStatusRows({result,before,after,settings:{...opts,calendarEnabled:false,intimacyRecord:false}});
-    for(const [key,value] of [['date','4月2日'],['weather','雾'],['outdoor','18.1°'],['indoor','22°']]){
+    for(const [key,value] of [['date','4月2日'],['weather','雾'],['outdoor','18°'],['indoor','22°']]){
         const row=rows.find(r=>r.key===key);
         assert.equal(row?.status,'local',key);assert.equal(row?.value,value,key);
     }

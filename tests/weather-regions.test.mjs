@@ -16,8 +16,8 @@ test('过去的雨天不改变当前晴雨，状态栏阴闷和后续真实降�
  }
  const now='NOW｜书房·2026/1/3 19:15·室外18.6℃阴闷室内23℃';
  const story=['那只猫是从雨天里抱回来的。\n'+now];
- assert.match(view(['天气：晴。',now]),/当前场景：阴，室外18.6℃/);
- assert.match(view(story),/当前场景：阴，室外18.6℃/);
+ assert.match(view(['天气：晴。',now]),/当前场景：阴，室外19℃/);
+ assert.match(view(story),/当前场景：阴，室外19℃/);
  assert.match(view([...story,'外头下大雨了。']),/当前场景：大雨/);
  assert.match(view([...story,'外头下大雨了。','雨过天晴。']),/当前场景：晴/);
  assert.match(view(['今天是雨天。']),/当前场景：雨/);

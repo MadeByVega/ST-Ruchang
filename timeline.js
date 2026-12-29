@@ -876,14 +876,84 @@ function parseEvidenceDate(quote,knownYear) {
     }
     return {date:parsed,hasYear};
 }
-// 模型能认出本地格式表之外的写法时，核对原句和年月日；只写月日时须有可靠年份。
+const CN_MONTH={正:1,冬:11,腊:12};
+const CN_DIGIT={一:1,二:2,三:3,四:4,五:5,六:6,七:7,八:8,九:9,十:10};
+function chineseDayNumber(value) {
+    const s=String(value||'').replace(/[日号]$/,'');
+    if(/^\d{1,2}$/.test(s))return +s;
+    if(s==='初十')return 10;
+    if(/^初[一二三四五六七八九]$/.test(s))return CN_DIGIT[s[1]];
+    if(s==='十')return 10;
+    if(/^十[一二三四五六七八九]$/.test(s))return 10+CN_DIGIT[s[1]];
+    if(s==='二十'||s==='廿')return 20;
+    if(/^二十[一二三四五六七八九]$/.test(s)||/^廿[一二三四五六七八九]$/.test(s))return 20+CN_DIGIT[s.at(-1)];
+    if(s==='三十'||s==='卅')return 30;
+    if(/^三十[一二三四五六七八九]$/.test(s)||/^卅[一二三四五六七八九]$/.test(s))return 30+CN_DIGIT[s.at(-1)];
+    if(/^[一二三四五六七八九十]$/.test(s))return CN_DIGIT[s];
+    return null;
+}
+/**
+ * Extract the unique date designated by the model inside its own evidence quote.
+ * It never scans the rest of the story; surrounding words/punctuation are ignored,
+ * conflicting/invalid dates fail closed.
+ */
+function evidenceDateInfo(quote,knownYear) {
+    if(typeof quote!=='string'||!quote.trim())return {date:null,hasYear:false};
+    const text=quote.normalize('NFKC').replace(/\s+/g,'').replace(/[。！？!?；;]+$/,'');
+    if(!text)return {date:null,hasYear:false};
+    const spans=[],found=[];let invalid=false,hasYear=false,unresolved=false;
+    const yearValue=knownYear!=null&&Number.isFinite(+knownYear)&&+knownYear>0?+knownYear:null;
+    const add=(start,end,date,explicitYear=false)=>{
+        if(spans.some(([a,b])=>start<b&&end>a))return;
+        spans.push([start,end]);
+        if(explicitYear)hasYear=true;
+        if(!date){unresolved=true;return;}
+        if(!validDate(date)){invalid=true;return;}
+        found.push(date);
+    };
+    // Full numeric year-month-day, including Chinese 年月日 and ISO-like forms.
+    for(const m of text.matchAll(/(?<!\d)(\d{4})(?:年|[-/.])(\d{1,2})(?:月|[-/.])(\d{1,2})(?:日|号)?(?!\d)/g)){
+        add(m.index,m.index+m[0].length,dateOf(+m[1],+m[2],+m[3]),true);
+    }
+    const monthNames='january|february|march|april|may|june|july|august|september|october|november|december';
+    for(const m of text.matchAll(new RegExp(`(?<![A-Za-z0-9])(?:(\\d{4}),?)?(${monthNames})(\\d{1,2})(?:st|nd|rd|th)?(?:,?(\\d{4}))?(?![A-Za-z0-9])`,'gi'))){
+        const year=m[1]||m[4];
+        add(m.index,m.index+m[0].length,year?dateOf(+year,months.indexOf(m[2].toLowerCase())+1,+m[3]):yearValue?dateOf(yearValue,months.indexOf(m[2].toLowerCase())+1,+m[3]):null,!!year);
+    }
+    for(const m of text.matchAll(new RegExp(`(?<![A-Za-z0-9])(\\d{1,2})(?:st|nd|rd|th)?(${monthNames})(?:,?(\\d{4}))?(?![A-Za-z0-9])`,'gi'))){
+        const year=m[3];
+        add(m.index,m.index+m[0].length,year?dateOf(+year,months.indexOf(m[2].toLowerCase())+1,+m[1]):yearValue?dateOf(yearValue,months.indexOf(m[2].toLowerCase())+1,+m[1]):null,!!year);
+    }
+    // Numeric month-day with day marker (e.g. 3月1日 inside 今天是3月1日).
+    for(const m of text.matchAll(/(?<![\d年])(\d{1,2})月(\d{1,2})[日号]/g)){
+        add(m.index,m.index+m[0].length,yearValue?dateOf(yearValue,+m[1],+m[2]):null,false);
+    }
+    // Ancient/Chinese numeral month-day (e.g. 八月十五, 腊月初八, 十二月三十一日).
+    const cnMonth='正|冬|腊|十一|十二|[一二三四五六七八九十]';
+    const cnDay='初[一二三四五六七八九十]|十[一二三四五六七八九]?|二十[一二三四五六七八九]?|廿[一二三四五六七八九]?|三十[一二三四五六七八九]?|卅[一二三四五六七八九]?|[一二三四五六七八九十]|\\d{1,2}';
+    for(const m of text.matchAll(new RegExp(`(${cnMonth})月(${cnDay})[日号]?`,'g'))){
+        const month=CN_MONTH[m[1]]??num(m[1]);
+        const day=chineseDayNumber(m[2]);
+        add(m.index,m.index+m[0].length,yearValue&&month&&day?dateOf(yearValue,month,day):null,false);
+    }
+    if(!found.length&&!invalid&&!unresolved&&spans.length===0){
+        const parsed=parseEvidenceDate(quote,knownYear);
+        if(parsed.date){found.push(parsed.date);hasYear=hasYear||parsed.hasYear;}
+        else if(!/^[\s。！？!?；;]*$/.test(quote))return {date:null,hasYear:false};
+    }
+    if(invalid||unresolved)return {date:null,hasYear:false};
+    const unique=[...new Set(found)];
+    if(unique.length!==1)return {date:null,hasYear:false};
+    return {date:unique[0],hasYear};
+}
+// 模型能认出本地格式表之外的写法时，核对模型指认的原句片段和年月日；只写月日时须有可靠年份。
 export function verifiedDateQuote(messages,candidate,quote,knownYear) {
     if(!validDate(candidate)||typeof quote!=='string'||!quote.trim())return false;
     const normalize=s=>s.normalize('NFKC').replace(/\s+/g,'');
     const snippet=normalize(quote).replace(/[。！？!?；;]+$/,'');
     if(!snippet)return false;
-    const parsed=parseEvidenceDate(quote,knownYear);
-    if(!parsed.date||(!parsed.hasYear&&!knownYear)||parsed.date!==candidate)return false;
+    const info=evidenceDateInfo(quote,knownYear);
+    if(!info.date||(!info.hasYear&&!knownYear)||info.date!==candidate)return false;
     return messages.some(m=>!m.is_system&&sceneDateText(m.mes).split(/[。！？!?；;\n]/).some(sentence=>{
         if(SMART_DATE_BLOCKED.test(sentence)||ignored.test(sentence)||/不是|并非|假设|旧信|日记|档案|出生/.test(sentence))return false;
         const line=normalize(sentence),at=line.indexOf(snippet);
@@ -894,8 +964,8 @@ export function verifiedDateQuote(messages,candidate,quote,knownYear) {
     }));
 }
 export function evidenceDateFrom(quote,knownYear) {
-    const parsed=parseEvidenceDate(quote,knownYear);
-    return parsed.date&&(parsed.hasYear||(knownYear!=null&&Number.isFinite(+knownYear)&&+knownYear>0))?parsed.date:null;
+    const info=evidenceDateInfo(quote,knownYear);
+    return info.date&&(info.hasYear||(knownYear!=null&&Number.isFinite(+knownYear)&&+knownYear>0))?info.date:null;
 }
 export function relativeDateFrom(baseDate,quote) {
     if(!validDate(baseDate)||typeof quote!=='string'||!quote.trim())return null;
@@ -903,6 +973,33 @@ export function relativeDateFrom(baseDate,quote) {
     if(!snippet||snippet.length>32)return null;
     const next=parseOrdinaryDate(snippet,baseDate,true);
     return validDate(next)&&next!==baseDate?next:null;
+}
+/** Calendar arithmetic for model-declared relative progress; no local wording parsing. */
+export function relativeAdvanceFrom(baseDate,amount,unit) {
+    if(!validDate(baseDate)||!Number.isInteger(amount)||amount<1||amount>1000)return null;
+    if(unit==='day')return addDays(baseDate,amount);
+    if(unit==='week')return addDays(baseDate,amount*7);
+    const y=+baseDate.slice(0,4),m=+baseDate.slice(5,7),d=+baseDate.slice(8,10);
+    const daysIn=(year,month)=>new Date(Date.UTC(year,month,0)).getUTCDate();
+    if(unit==='month'){
+        const total=m-1+amount,year=y+Math.floor(total/12),month=total%12+1;
+        if(year>9999)return null;
+        return dateOf(year,month,Math.min(d,daysIn(year,month)));
+    }
+    if(unit==='year'){
+        const year=y+amount;
+        if(year>9999)return null;
+        return dateOf(year,m,Math.min(d,daysIn(year,m)));
+    }
+    return null;
+}
+/** Only verifies that the model-quoted progress wording exists in this round's visible text. */
+export function verifiedRelativeAdvance(messages,quote) {
+    if(typeof quote!=='string')return false;
+    const normalize=s=>s.normalize('NFKC').replace(/\s+/g,'').replace(/[。！？!?；;]+$/,'');
+    const snippet=normalize(quote);
+    if(!snippet||snippet.length>32)return false;
+    return (Array.isArray(messages)?messages:[]).some(m=>m&&!m.is_system&&typeof m.mes==='string'&&normalize(m.mes).includes(snippet));
 }
 export function verifiedRelativeDate(messages,candidate,quote,baseDate) {
     if(!validDate(candidate)||!validDate(baseDate)||typeof quote!=='string'||!quote.trim())return false;

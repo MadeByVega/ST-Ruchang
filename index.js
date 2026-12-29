@@ -4,26 +4,26 @@ import * as stScript from '/script.js';
 import * as stGroup from '/scripts/group-chats.js';
 import * as stExtensions from '/scripts/extensions.js';
 import * as stOpenAI from '/scripts/openai.js';
-import * as uiModule from './ui.js?v=0.1.48-beta.1';
-import { getCycleInfo, projectAutomaticCycleDate, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind, intimacyEvent, pregnancyOpportunityEvent, intimacyOf, intimacyBelongs, smartIntimacyBelongs, cardBirthday } from './cycle.js?v=0.1.48-beta.1';
-import { addDays, deriveTimeline, deriveTimelineWithMessageDates, openingTimeConstraint, openingFirstDate, memoryFirstDate, recentFirstDate, fingerprint, messagesHashPrefixes, legacyFoldMatches, validDate, stripHiddenSceneBlocks } from './timeline.js?v=0.1.48-beta.1';
-import { defaults, settings as storedSettings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.48-beta.1';
-import * as smartModule from './smart.js?v=0.1.48-beta.1';
-import { createCustomConnections } from './custom-connections.js?v=0.1.48-beta.1';
-import { currentPregnancySnapshot, currentPregnancyIdentity, changePregnancyNotice, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, judgeIntimacy, tryManualPregnancy, pregnancyDetails, pregnancyOpportunityOwner, pregnancyLossPlan, lossDismissed, dismissLoss, lossAnnounced, announceLoss, messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './pregnancy.js?v=0.1.48-beta.1';
-import { getDatePromptView } from './date-prompt.js?v=0.1.48-beta.1';
-import { createUpdateReloadGuard } from './update-reload.js?v=0.1.48-beta.1';
-import { expectedLines, checkAssembled } from './request-check.js?v=0.1.48-beta.1';
-import { createUpdateChecker } from './update-check.js?v=0.1.48-beta.1';
-import { listModels, getSavedProfile } from './models.js?v=0.1.48-beta.1';
-import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId, cardResidenceRegion, fixedSceneFields, openingLocationOf, openingLocationFromScene } from './weather-context.js?v=0.1.48-beta.1';
-import * as memorySource from './memory-source.js?v=0.1.48-beta.1';
-import { cycleSchemeSnapshot, applyCycleSchemeSnapshot, schemeModeOf, firstStartDayOf, firstStartDate } from './cycle-schemes.js?v=0.1.48-beta.1';
+import * as uiModule from './ui.js?v=0.1.48';
+import { getCycleInfo, projectAutomaticCycleDate, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind, intimacyEvent, pregnancyOpportunityEvent, intimacyOf, intimacyBelongs, smartIntimacyBelongs, cardBirthday } from './cycle.js?v=0.1.48';
+import { addDays, deriveTimeline, deriveTimelineWithMessageDates, openingTimeConstraint, openingFirstDate, memoryFirstDate, recentFirstDate, fingerprint, messagesHashPrefixes, legacyFoldMatches, validDate, stripHiddenSceneBlocks } from './timeline.js?v=0.1.48';
+import { defaults, settings as storedSettings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.48';
+import * as smartModule from './smart.js?v=0.1.48';
+import { createCustomConnections } from './custom-connections.js?v=0.1.48';
+import { currentPregnancySnapshot, currentPregnancyIdentity, changePregnancyNotice, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, judgeIntimacy, tryManualPregnancy, pregnancyDetails, pregnancyOpportunityOwner, pregnancyLossPlan, lossDismissed, dismissLoss, lossAnnounced, announceLoss, messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './pregnancy.js?v=0.1.48';
+import { getDatePromptView } from './date-prompt.js?v=0.1.48';
+import { createUpdateReloadGuard } from './update-reload.js?v=0.1.48';
+import { expectedLines, checkAssembled } from './request-check.js?v=0.1.48';
+import { createUpdateChecker } from './update-check.js?v=0.1.48';
+import { listModels, getSavedProfile } from './models.js?v=0.1.48';
+import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId, cardResidenceRegion, fixedSceneFields, openingLocationOf, openingLocationFromScene } from './weather-context.js?v=0.1.48';
+import * as memorySource from './memory-source.js?v=0.1.48';
+import { cycleSchemeSnapshot, applyCycleSchemeSnapshot, schemeModeOf, firstStartDayOf, firstStartDate } from './cycle-schemes.js?v=0.1.48';
 const readMemoryScene=memorySource.readMemoryScene;
 
 const {recognize,testSmartConnection,buildSmartStatusRows,smartFailureKind,smartFailureText,CUSTOM_PREFIX}=smartModule;
 // The version belongs to the running code, not to the currently selected reply.
-const PLUGIN_VERSION='0.1.48-beta.1';
+const PLUGIN_VERSION='0.1.48';
 // One stable account-scoped id for the "smart recognition is now either/or" notice.
 // It intentionally contains no version, chat, card or persona identity.
 const RECOGNITION_UPDATE_SEEN='anniversary-birthdays-v2';
@@ -595,6 +595,275 @@ const AUTO_REPLY_BLOCKED=new Set(['quiet','first_message','impersonate','command
 let smartSyncDepth=0,smartControlEpoch=0,autoSession=0,autoRound=null,autoRoundSeq=0,autoJobSeq=0,autoQueue=[],autoProcessing=false;
 const smartIdleWaiters=[];
 const manualSmartRequests=new Set();
+// ---------- lightweight pre-generation recognition (player message only, non-persistent projection) ----------
+let provisionalPrepass=null,prepassFlow=null,prepassInFlightPromise=null,prepassDeferred=null,failedPrepass=null,pendingRenderWait=null,knownUserTail=null,projectionMode=false;
+const prepassCache=new Map(),PREPASS_CACHE_LIMIT=16,smartIdleResolvers=[];
+const PREPASS_PLACEHOLDER=/^(?:\.{2,3}|…+|·+|\[?(?:正在生成|生成中|generating|loading)(?:中|\.{2,3}|…)?\]?)$/i;
+function smartIdleReady(){return recognizing===0&&!autoProcessing&&!activeAutoJob&&!autoQueue.length&&!prepassInFlightPromise;}
+function releaseSmartIdleWaiters(){if(!smartIdleReady())return;while(smartIdleResolvers.length)smartIdleResolvers.shift()();}
+function waitForSmartIdle(){if(smartIdleReady())return Promise.resolve();return new Promise(resolve=>smartIdleResolvers.push(resolve));}
+function isPreReplyPlaceholder(m){return !m||(!m.is_user&&!m.is_system&&(typeof m.mes!=='string'||!m.mes.trim()||PREPASS_PLACEHOLDER.test(m.mes.trim())));}
+function tailStillPlayer(c,index,token){
+    const chat=c?.chat;if(!Array.isArray(chat)||!Number.isInteger(index)||index<0||index>=chat.length)return false;
+    const m=chat[index];if(!m||!m.is_user||m.is_system||m.is_deleted||m.deleted||m.extra?.bbs_omit||replyToken(m,index)!==token)return false;
+    return chat.length===index+1||(chat.length===index+2&&isPreReplyPlaceholder(chat[index+1]));
+}
+function prepassTailValid(c,flow){
+    if(tailStillPlayer(c,flow.index,flow.token))return true;
+    if(flow.reuseRound&&Array.isArray(c?.chat)&&c.chat.length===flow.index+2){
+        const reply=c.chat[flow.index+1];
+        return !!reply&&!reply.is_user&&!reply.is_system&&!reply.deleted&&!reply.extra?.bbs_omit;
+    }
+    return false;
+}
+function markKnownUserTail(c,index,m){knownUserTail={chat:chatKey(c),persona:user_avatar,contextKey:autoContextKey(c),index,token:replyToken(m,index)};}
+function isNewUserTail(c,index,m){
+    const t=knownUserTail;
+    return !t||t.chat!==chatKey(c)||t.persona!==user_avatar||t.contextKey!==autoContextKey(c)||t.index!==index||t.token!==replyToken(m,index);
+}
+function syncKnownUserTail(c){const chat=Array.isArray(c?.chat)?c.chat:[];for(let i=chat.length-1;i>=0;i--){const m=chat[i];if(m&&m.is_user&&!m.is_system&&typeof m.mes==='string'&&m.mes.trim()){markKnownUserTail(c,i,m);return;}}knownUserTail=null;}
+function clearProvisionalPrepass(){provisionalPrepass=null;failedPrepass=null;pendingRenderWait=null;}
+function cycleSendsToCharacter(c,opts,data){
+    if(!opts||opts.enabled===false||opts.injectEnabled===false||opts.cycleEnabled===false)return false;
+    const telling=['notice','care','custom'];
+    const sends=cycle=>{
+        if(!cycle)return false;
+        if(cycle.enabled===false)return false;
+        return telling.includes(cycle.mode||'notice');
+    };
+    if(sends(data?.cycle||{enabled:true,mode:'notice'}))return true;
+    if(cycleModeOf(opts)!=='regular'){
+        const id=characterIdentity(c);if(!id)return false;
+        const record=c.chatMetadata?.ruchang?.characterCycleProfiles?.[id];
+        if(record&&sends(record.cycle))return true;
+    }
+    return false;
+}
+function prepassInputs(c,index,m,{allowNotTail=false}={}){
+    if(!c?.chatId||!autoSettingsEnabled(c))return null;
+    if(!Number.isInteger(index)||index<0||(!allowNotTail&&index!==c.chat.length-1))return null;
+    if(!m||!m.is_user||m.is_system||m.deleted||m.is_deleted||m.extra?.bbs_omit||typeof m.mes!=='string'||!m.mes.trim())return null;
+    if(!smartModule.cleanForSmart(m.mes))return null;
+    const opts=settings(c),data=chatData(c);
+    const needs=smartModule.prepassNeeds(opts,{cycleSends:cycleSendsToCharacter(c,opts,data),manualDate:data.dateMode==='manual'});
+    if(!needs.any)return null;
+    return {opts,data,needs,token:replyToken(m,index)};
+}
+function currentPrepassFlow(c){
+    const flow=provisionalPrepass;
+    if(!flow||!flow.result||!c?.chatId||!autoSettingsEnabled(c))return null;
+    const opts=settings(c);
+    if(flow.controlEpoch!==smartControlEpoch||flow.chat!==chatKey(c)||flow.persona!==user_avatar||flow.contextKey!==autoContextKey(c))return null;
+    if(flow.settingsSig!==smartSettingsSignature(opts)||flow.dateControlSig!==smartDateControlSignature(c))return null;
+    if(!prepassTailValid(c,flow))return null;
+    return flow;
+}
+function activePrepassFor(c){return currentPrepassFlow(c)?.result||null;}
+function prepassCurrent(flow,c){
+    if(!flow||!c?.chatId||!autoSettingsEnabled(c))return false;
+    const opts=settings(c);
+    if(flow.controlEpoch!==smartControlEpoch||flow.chat!==chatKey(c)||flow.persona!==user_avatar||flow.contextKey!==autoContextKey(c))return false;
+    if(flow.settingsSig!==smartSettingsSignature(opts)||flow.dateControlSig!==smartDateControlSignature(c))return false;
+    return prepassTailValid(c,flow);
+}
+function prepassApplyCurrent(flow,c){return prepassFlow===flow&&!flow?.cancelled&&!!flow?.result&&prepassCurrent(flow,c);}
+function prepassFailureSuppressesInjection(c){
+    const flow=failedPrepass;
+    return !!flow&&!flow.reuseRound&&prepassCurrent(flow,c);
+}
+function prepassDeadline(c){
+    const seconds=smartModule.smartLimits(settings(c)).timeoutSeconds;
+    return Date.now()+Math.min(seconds,20)*1000;
+}
+function markPrepassFailed(c,index,m,input){
+    const opts=settings(c);
+    const flow={key:null,tailKey:null,chat:chatKey(c),persona:user_avatar,contextKey:autoContextKey(c),index,token:replyToken(m,index),
+        settingsSig:smartSettingsSignature(opts),dateControlSig:smartDateControlSignature(c),controlEpoch:smartControlEpoch,
+        needs:input?.needs||{},result:null,status:'failed',promise:Promise.resolve(null),reuseRound:false,cancelled:false};
+    prepassFlow=flow;provisionalPrepass=null;failedPrepass=flow;pendingRenderWait=null;
+    if(prepassCurrent(flow,c))publishState(state());
+    return flow.promise;
+}
+function cancelPrepassFlow(){
+    if(prepassFlow)prepassFlow.cancelled=true;
+    if(prepassDeferred){prepassDeferred.cancelled=true;prepassDeferred.cancel?.();prepassDeferred=null;}
+    provisionalPrepass=null;failedPrepass=null;pendingRenderWait=null;
+}
+function startPrepassNow(c,index,m,deadline=Infinity){
+    const input=prepassInputs(c,index,m);if(!input)return null;
+    const remainingMs=Number.isFinite(deadline)?deadline-Date.now():null;
+    if(remainingMs!==null&&remainingMs<=0)return markPrepassFailed(c,index,m,input);
+    const {opts,needs,token}=input;
+    const baseContext=smartDateContext(c.chat.length,prefixOf(c.chat));
+    const baseKey=JSON.stringify([baseContext.date??null,baseContext.reliable===true,baseContext.locked===true]);
+    const settingsSig=smartSettingsSignature(opts),dateControlSig=smartDateControlSignature(c),controlEpoch=smartControlEpoch;
+    const key=JSON.stringify([chatKey(c),user_avatar??null,autoContextKey(c),index,token,settingsSig,dateControlSig,controlEpoch,baseKey,needs.date,needs.weather]);
+    const tailKey=JSON.stringify([chatKey(c),user_avatar??null,autoContextKey(c),index,token,settingsSig,dateControlSig,controlEpoch,needs.date,needs.weather]);
+    if(prepassFlow&&!prepassFlow.cancelled&&prepassFlow.key===key&&prepassFlow.status==='pending'&&prepassFlow.promise)return prepassFlow.promise;
+    if(prepassFlow&&!prepassFlow.cancelled&&prepassFlow.key===key&&prepassFlow.status==='ok'&&prepassFlow.result){
+        if(prepassCurrent(prepassFlow,c)&&!provisionalPrepass){provisionalPrepass=prepassFlow;failedPrepass=null;publishState(state());}
+        return prepassFlow.promise;
+    }
+    if(prepassCache.has(key)){
+        const result=prepassCache.get(key);
+        if(!Object.hasOwn(result,'index'))Object.defineProperty(result,'index',{value:index+1,configurable:true,enumerable:false});
+        const flow={key,tailKey,chat:chatKey(c),persona:user_avatar,contextKey:autoContextKey(c),index,token,settingsSig,dateControlSig,controlEpoch,baseContext,needs,result,status:'ok',promise:Promise.resolve(result),reuseRound:false,cancelled:false};
+        prepassFlow=flow;failedPrepass=null;
+        if(prepassCurrent(flow,c)){provisionalPrepass=flow;publishState(state());}
+        return flow.promise;
+    }
+    const flow={key,tailKey,chat:chatKey(c),persona:user_avatar,contextKey:autoContextKey(c),index,token,settingsSig,dateControlSig,controlEpoch,baseContext,needs,result:null,status:'pending',promise:null,reuseRound:false,cancelled:false};
+    let custom=null,saved=null;
+    try {
+        custom=opts.smartProfileId?.startsWith(CUSTOM_PREFIX)?customConnections.resolve(opts.smartProfileId):null;
+        saved=opts.smartProfileId&&!custom?getSavedProfile(c,opts.smartProfileId,stOpenAI):null;
+    } catch {
+        flow.status='failed';flow.promise=Promise.resolve(null);prepassFlow=flow;
+        if(prepassCurrent(flow,c)){provisionalPrepass=null;failedPrepass=flow;publishState(state());}
+        return flow.promise;
+    }
+    const names={user:c.name1||c.userName||'玩家',character:c.name2||c.characters?.[c.characterId]?.name||'角色'};
+    prepassFlow=flow;failedPrepass=null;
+    flow.promise=(async()=>{
+        try {
+            let request;
+            const requestBudget=Number.isFinite(deadline)?Math.max(1,deadline-Date.now()):undefined;
+            const scope={baseContext,names,needDate:needs.date,needWeather:needs.weather,...(requestBudget!==undefined?{timeoutMs:requestBudget}:{})};
+            smartSyncDepth++;
+            try {request=smartModule.recognizePrepass(context(),opts,m,scope,custom,stOpenAI,saved);}
+            finally {smartSyncDepth--;}
+            const raw=await request;
+            if(flow.cancelled)return null;
+            const result=raw&&typeof raw==='object'?raw:{storyDate:null,storyTime:null,weatherRegions:[]};
+            Object.defineProperty(result,'index',{value:flow.index+1,configurable:true,enumerable:false});
+            flow.result=result;flow.status='ok';
+            prepassCache.delete(key);
+            if(prepassCache.size>=PREPASS_CACHE_LIMIT)prepassCache.delete(prepassCache.keys().next().value);
+            prepassCache.set(key,result);
+            const now=context();
+            if(prepassApplyCurrent(flow,now)){
+                provisionalPrepass=flow;failedPrepass=null;
+                publishState(state());
+            }
+            return result;
+        } catch (error) {
+            if(flow.cancelled)return null;
+            flow.status='failed';flow.error=error;
+            const now=context();
+            if(prepassFlow===flow&&prepassCurrent(flow,now)&&!flow.reuseRound){
+                provisionalPrepass=null;failedPrepass=flow;
+                publishState(state());
+            }
+            return null;
+        } finally {
+            if(prepassFlow===flow)prepassInFlightPromise=null;
+            releaseSmartIdleWaiters();
+        }
+    })();
+    prepassInFlightPromise=flow.promise;
+    return flow.promise;
+}
+function startPrepass(c,index,m,{reuse=false,deadline=null}={}){
+    if(smartSyncDepth>0)return null;
+    if(reuse)return reusePrepassProjection(c);
+    const input=prepassInputs(c,index,m);if(!input)return null;
+    if(deadline==null)deadline=prepassDeadline(c);
+    const {opts,needs,token}=input;
+    const tailKey=JSON.stringify([chatKey(c),user_avatar??null,autoContextKey(c),index,token,smartSettingsSignature(opts),smartDateControlSignature(c),smartControlEpoch,needs.date,needs.weather]);
+    if(prepassDeferred&&!prepassDeferred.cancelled&&prepassDeferred.tailKey===tailKey)return prepassDeferred.promise;
+    if(prepassInFlightPromise&&prepassFlow&&!prepassFlow.cancelled&&prepassFlow.tailKey===tailKey)return prepassInFlightPromise;
+    if(prepassFlow&&!prepassFlow.cancelled&&prepassFlow.tailKey===tailKey&&prepassFlow.status==='ok'&&prepassFlow.result)return startPrepassNow(c,index,m,deadline);
+    if(!smartIdleReady()){
+        const deferred={tailKey,chat:chatKey(c),persona:user_avatar,contextKey:autoContextKey(c),index,token,promise:null,cancelled:false,settled:false,cancel:null};
+        let resolveDeferred;
+        deferred.promise=new Promise(resolve=>{resolveDeferred=resolve;});
+        let timer=null;
+        const settle=value=>{
+            if(deferred.settled)return;
+            deferred.settled=true;
+            if(timer)clearTimeout(timer);
+            if(prepassDeferred===deferred)prepassDeferred=null;
+            resolveDeferred(value);
+        };
+        deferred.cancel=()=>{deferred.cancelled=true;settle(null);};
+        const expire=()=>{
+            if(deferred.settled||deferred.cancelled)return;
+            deferred.cancelled=true;
+            const now=context();
+            if(now?.chatId&&autoSettingsEnabled(now)&&chatKey(now)===deferred.chat&&user_avatar===deferred.persona&&autoContextKey(now)===deferred.contextKey){
+                const cur=now.chat?.[deferred.index];
+                if(cur&&replyToken(cur,deferred.index)===deferred.token&&tailStillPlayer(now,deferred.index,deferred.token)){
+                    markPrepassFailed(now,deferred.index,cur,input);
+                }
+            }
+            settle(null);
+        };
+        const remaining=Number.isFinite(deadline)?deadline-Date.now():null;
+        if(remaining!==null&&remaining<=0){expire();return deferred.promise;}
+        prepassDeferred=deferred;
+        if(remaining!==null)timer=setTimeout(expire,remaining);
+        waitForSmartIdle().then(()=>{
+            if(deferred.cancelled||deferred.settled)return;
+            const now=context();
+            if(!now?.chatId||!autoSettingsEnabled(now)||chatKey(now)!==deferred.chat||user_avatar!==deferred.persona||autoContextKey(now)!==deferred.contextKey){settle(null);return;}
+            const cur=now.chat?.[deferred.index];
+            if(!cur||!tailStillPlayer(now,deferred.index,deferred.token)){settle(null);return;}
+            if(Number.isFinite(deadline)&&deadline-Date.now()<=0){expire();return;}
+            if(timer){clearTimeout(timer);timer=null;}
+            const pending=startPrepassNow(now,deferred.index,cur,deadline);
+            Promise.resolve(pending).then(value=>settle(value),()=>settle(null));
+        }).catch(()=>settle(null));
+        return deferred.promise;
+    }
+    return startPrepassNow(c,index,m,deadline);
+}
+function lastRoundPlayer(chat){
+    if(!Array.isArray(chat))return null;
+    for(let i=chat.length-1;i>=0;i--){const m=chat[i];if(m&&m.is_user&&!m.is_system&&!m.deleted&&!m.extra?.bbs_omit&&typeof m.mes==='string'&&m.mes.trim())return {index:i,message:m};}
+    return null;
+}
+function reusePrepassProjection(c){
+    if(!c?.chatId||!autoSettingsEnabled(c))return null;
+    const chat=Array.isArray(c.chat)?c.chat:[],found=lastRoundPlayer(chat);
+    if(!found)return null;
+    const {index,message:m}=found;
+    if(!prepassTailValid(c,{index,token:replyToken(m,index),reuseRound:true}))return null;
+    const input=prepassInputs(c,index,m,{allowNotTail:true});if(!input)return null;
+    const {opts,needs,token}=input;
+    const baseContext=smartDateContext(index+1,prefixOf(chat.slice(0,index+1)));
+    const baseKey=JSON.stringify([baseContext.date??null,baseContext.reliable===true,baseContext.locked===true]);
+    const settingsSig=smartSettingsSignature(opts),dateControlSig=smartDateControlSignature(c),controlEpoch=smartControlEpoch;
+    const key=JSON.stringify([chatKey(c),user_avatar??null,autoContextKey(c),index,token,settingsSig,dateControlSig,controlEpoch,baseKey,needs.date,needs.weather]);
+    let flow=null;
+    if(prepassFlow&&!prepassFlow.cancelled&&prepassFlow.key===key&&prepassFlow.status==='ok'&&prepassFlow.result)flow=prepassFlow;
+    else if(prepassCache.has(key)){
+        const result=prepassCache.get(key);
+        if(!Object.hasOwn(result,'index'))Object.defineProperty(result,'index',{value:index+1,configurable:true,enumerable:false});
+        flow={key,chat:chatKey(c),persona:user_avatar,contextKey:autoContextKey(c),index,token,settingsSig,dateControlSig,controlEpoch,baseContext,needs,result,status:'ok',promise:Promise.resolve(result),reuseRound:true};
+    }
+    if(!flow)return null;
+    flow.reuseRound=true;prepassFlow=flow;failedPrepass=null;provisionalPrepass=flow;
+    return flow.promise;
+}
+function prepassForRound(c,messages){
+    const opts=settings(c);
+    if(opts.enabled===false||opts.smartEnabled!==true||opts.smartAutoEnabled!==true)return null;
+    const chat=Array.isArray(messages)?messages:[],found=lastRoundPlayer(chat);
+    if(!found)return null;
+    const {index,message:m}=found;
+    const raw=c.chatMetadata?.ruchang;
+    if(!raw||raw.dateMode==='manual')return null;
+    const needs=smartModule.prepassNeeds(opts,{cycleSends:cycleSendsToCharacter(c,opts,raw),manualDate:false});
+    if(!needs.date)return null;
+    const token=replyToken(m,index);
+    const baseContext=smartDateContext(index+1,prefixOf(chat.slice(0,index+1)));
+    const baseKey=JSON.stringify([baseContext.date??null,baseContext.reliable===true,baseContext.locked===true]);
+    const settingsSig=smartSettingsSignature(opts),dateControlSig=smartDateControlSignature(c),controlEpoch=smartControlEpoch;
+    const key=JSON.stringify([chatKey(c),user_avatar??null,autoContextKey(c),index,token,settingsSig,dateControlSig,controlEpoch,baseKey,needs.date,needs.weather]);
+    if(prepassFlow&&!prepassFlow.cancelled&&prepassFlow.key===key&&prepassFlow.status==='ok'&&prepassFlow.result)return {result:prepassFlow.result,baseContext,key,index,token};
+    if(prepassCache.has(key))return {result:prepassCache.get(key),baseContext,key,index,token};
+    return null;
+}
 function autoSettingsEnabled(c) {
     const opts=settings(c);
     return opts.enabled!==false&&opts.smartEnabled===true&&opts.smartAutoEnabled===true;
@@ -1384,6 +1653,7 @@ function maybeAutoTrigger(c,index,source,incomingType,previousCount=null) {
 let selectedTail=null, selectionTimer=null;
 function onSelectedReplyChange(index,type){
     const c=context(),last=c.chat.length-1,n=index==null?last:Number(index),m=c.chat[n];
+    clearProvisionalPrepass();
     const pending=autoRound?.type==='regenerate'&&!autoRound.invoked?autoRound.settling:null;
     const pendingMatch=!!pending&&pending.index===n&&regeneratePagesMatch(pending,m,autoRound);
     const changedPending=!!pending&&pending.index===n&&!pendingMatch;
@@ -1449,6 +1719,9 @@ function resetAutoSmart() {
     if(autoRound?.settling?.timer)clearTimeout(autoRound.settling.timer);
     clearTimeout(selectionTimer);selectionTimer=null;selectedTail=null;
     autoSession++;autoRound=null;autoQueue=[];waitingPlayer=null;cancelPendingPlayer();
+    if(prepassFlow)prepassFlow.cancelled=true;
+    if(prepassDeferred){prepassDeferred.cancelled=true;prepassDeferred.cancel?.();prepassDeferred=null;}
+    clearProvisionalPrepass();prepassFlow=null;prepassInFlightPromise=null;
 }
 // 恢复默认设置会重置的通用开关；其余（连接、模型、模板、方案、周期模式、共享、梦境卡、引导状态）原样保留
 const RESET_KEYS=['enabled','timeEnabled','dateMode','calendarEnabled','cycleEnabled','barEnabled','storyCardEnabled','remindersEnabled','injectEnabled',
@@ -1465,6 +1738,7 @@ async function processAutoQueue() {
         while(autoQueue.length){
             const job=autoQueue.shift();
             activeAutoJob=job;
+            if(prepassInFlightPromise)await Promise.resolve(prepassInFlightPromise).catch(()=>null);
             if(recognizing>0)await new Promise(resolve=>smartIdleWaiters.push(resolve));
             // runSmartRecognition checks the snapshot immediately before dispatch.
             // Avoid serializing the full history again twice on long chats.
@@ -1475,6 +1749,7 @@ async function processAutoQueue() {
     } finally {
         autoProcessing=false;
         if(autoQueue.length)kickAutoQueue();
+        releaseSmartIdleWaiters();
     }
 }
 function smartConnectionSnapshot(opts,custom,saved) {
@@ -1504,6 +1779,7 @@ function retryRouteKey(c,opts,custom,saved) {
     return fingerprint(JSON.stringify([c.mainApi,model,chat.chat_completion_source,chat.reverse_proxy,chat.custom_url,text.type,text.server_urls]));
 }
 async function runSmartRecognition(auto, job=null) {
+    if(!auto&&prepassInFlightPromise)await Promise.resolve(prepassInFlightPromise).catch(()=>null);
     const c=requireChat();
     if(auto&&job)prepareJobPlayer(job,c);
     const length=job?job.length:c.chat.length;
@@ -1567,9 +1843,10 @@ async function runSmartRecognition(auto, job=null) {
             } catch {return false;}
         };
         const openingLocationMaterial=firstAutoOpeningMaterial(c,messages,job?.type||'normal',hash);
+        const prepassContext=prepassForRound(c,messages);
         const execute=()=>{
             smartSyncDepth++;
-            try {return recognize(c,opts,messages,custom,stOpenAI,saved,{identity:{user:names.user,character:c.groupId!=null?'':names.character},dateContext,openingTime:job?.openingTime||firstAutoOpeningTime(c,messages,'normal'),openingLocation:openingLocationMaterial,playerTurn:job?.playerIndex!=null,onExcerpt:({inputChars,truncated})=>{prepared={inputChars,...(truncated?{truncated:true}:{})};}});}
+            try {return recognize(c,opts,messages,custom,stOpenAI,saved,{identity:{user:names.user,character:c.groupId!=null?'':names.character},dateContext,openingTime:job?.openingTime||firstAutoOpeningTime(c,messages,'normal'),openingLocation:openingLocationMaterial,playerTurn:job?.playerIndex!=null,prepass:prepassContext,onExcerpt:({inputChars,truncated})=>{prepared={inputChars,...(truncated?{truncated:true}:{})};}});}
             finally {smartSyncDepth--;}
         };
         const result=retryLimit>0 ? (await smartModule.retrySmartRequest(execute,{retries:retryLimit,isCurrent:current,onRetry:n=>{retryCount=n;}})).value : await execute();
@@ -1626,6 +1903,7 @@ async function runSmartRecognition(auto, job=null) {
         if(manualRequest)manualSmartRequests.delete(manualRequest);
         recognizing--;
         if(!recognizing){while(smartIdleWaiters.length)smartIdleWaiters.shift()();}
+        releaseSmartIdleWaiters();
     }
 }
 let memoryKey='', memoryScene=null, memoryRevision=0, memoryEventKey='', memoryRefreshPending=false, memoryReading=false;
@@ -1836,6 +2114,11 @@ function stateForRender() {
         ? f.state : state();
 }
 function state(previous=null) {
+    const previousProjection=projectionMode;
+    projectionMode=!!activePrepassFor(context());
+    try {return stateCore(previous);} finally {projectionMode=previousProjection;}
+}
+function stateCore(previous=null) {
     const c=context(),opts=settings(c),owner=selectedOwner(c),birthdayOverride=readPersonaBirthdayOverride(c);
     const cycleMode=cycleModeOf(opts),dual=cycleMode!=='regular',allowsCustom=dual && cycleMode!=='abo';
     const boundScheme=cycleBinding(c).scheme;
@@ -1843,7 +2126,7 @@ function state(previous=null) {
     const dateScope=JSON.stringify([chatKey(c),user_avatar ?? null,characterIdentity(c)]);
     if(dateScope!==pregnancyDateScope){pregnancyDateScope=dateScope;pregnancyDateCache={user:null,character:null};}
     if (!c.chatId) {memoryFor(c,opts,null,null,smartExclusive);timelineVariants.clear();weatherVariants.clear();weatherKey='';weatherEngine=null;weatherMonths.clear();return {settings:opts,cycleOwner:'user',cycleProfiles:{user:{id:'user',name:c.name1||c.userName||'玩家',available:false,cycle:{},cycleInfo:null,pregnancyVariationKey:null,cycleSharingSuppressed:false,discoveryPartnerName:'角色'},character:{id:'character',name:c.name2||'角色',available:false,cycle:{enabled:false},cycleInfo:null,pregnancyVariationKey:null,cycleSharingSuppressed:false,discoveryPartnerName:c.name1||c.userName||'玩家'}},weatherChatKey:'',memorySource:null,personaBirthdayOverride:birthdayOverride,cycleSchemes:cycleSchemes(c).map(({id,name})=>({id,name})),cycleSchemeShared:false,cycleSchemeScope:null,discoveryPartnerName:'角色',defaultBackgroundGuidance:DEFAULT_BACKGROUND_GUIDANCE,backgroundGuidance:'',storyCardMessageId:null,storyDate:null,storyYear:null,storyEraYear:null,storyDateLabel:null,dateEstimated:false,dateYearKnown:true,storyTime:null,dateSource:'none',dateMode:'auto',events:[],cycle:{},cycleInfo:null,weather:{date:null,time:null,people:[]},preview:'',requestCheck:null,updateStatus:reloadGuard?.getStatus() ?? null,...bindingModel(c)};}
-    syncBoundScheme(c);
+    if(!projectionMode)syncBoundScheme(c);
     const data=chatData(c), cal=data.calibration,prior=previous?.[STATE_INPUT];
     // Reuse only inside the same synchronous cycle edit, before invoking host
     // save callbacks. All independent reads still hash the live conversation.
@@ -1859,7 +2142,16 @@ function state(previous=null) {
     const openingWeatherStart=smartExclusive?openingWeatherLocation(c,opts,hash):null;
     const birthdayNames={user:names.user,character:c.groupId!=null?'':names.character};
     const ownerKey=smartOwner(c),recent=smartLog(data),check=smartPrefixCheck(c,hashes),snapshotSet=validSmartResults(c,data,{hashes,recent,ownerKey,check});
-    const smart=snapshotSet.smart;
+    const provisionalFlow=projectionMode?currentPrepassFlow(c):null;
+    const provisional=provisionalFlow?.result||null;
+    const smart=snapshotSet.smart.slice().filter(x=>!provisionalFlow?.reuseRound||x.index<=provisionalFlow.index);
+    if(provisional){
+        const manual=data.dateMode==='manual';
+        const storyDate=manual?null:(validDate(provisional.storyDate)?provisional.storyDate:null);
+        const storyTime=manual?null:(typeof provisional.storyTime==='string'?provisional.storyTime:null);
+        const weatherRegions=Array.isArray(provisional.weatherRegions)?provisional.weatherRegions:[];
+        if(storyDate||storyTime||weatherRegions.length)smart.push({index:provisional.index,storyDate,storyTime,weatherRegions,events:[]});
+    }
     const smartResults=smartExclusive?smart.filter(x=>validDate(x.storyDate)||typeof x.storyTime==='string').map(x=>({floor:x.index-1,date:validDate(x.storyDate)?x.storyDate:null,time:typeof x.storyTime==='string'?x.storyTime:null})):[];
     const smartDates=smart.filter(x=>validDate(x.storyDate)),lastDate=smartDates.at(-1),firstSmartDate=[...smartDates].sort((a,b)=>a.index-b.index)[0]||null;
     const validCal=cal && Number.isInteger(cal.index) && cal.index>=0 && cal.index<=c.chat.length && cal.prefix===hashes.get(cal.index) && validDate(cal.date) ? cal : null;
@@ -1869,7 +2161,7 @@ function state(previous=null) {
     const useSmart=smartExclusive && lastDate && (!legacy || !validCal || lastDate.index>validCal.index);
     const anchor=useSmart ? {date:lastDate.storyDate,index:lastDate.index,prefix:lastDate.prefix} : (legacy ? validCal : null);
     const anchorSource=useSmart ? 'smart' : 'manual';
-    if(legacy) { const old=deriveTimeline(c.chat,anchor,anchorSource,null,true); data.dateMode='manual';data.manualDate=old.storyDate;data.manualSince=c.chat.length;c.saveMetadataDebounced(); }
+    if(legacy&&!projectionMode) { const old=deriveTimeline(c.chat,anchor,anchorSource,null,true); data.dateMode='manual';data.manualDate=old.storyDate;data.manualSince=c.chat.length;c.saveMetadataDebounced(); }
     const dateMode=data.dateMode==='manual' ? 'manual' : 'auto';
     const lock=dateMode==='manual' ? {date:validDate(data.manualDate)?data.manualDate:null,index:Number.isInteger(data.manualSince)&&data.manualSince>=0?data.manualSince:c.chat.length} : null;
     const fillSeed=storyFillSeed(c),fillOptions=dateMode==='auto'&&!smartExclusive ? {autoFill:true,seed:fillSeed} : {};
@@ -1944,7 +2236,7 @@ function state(previous=null) {
         }
         // Advanced data remains stored; the ordinary view never exposes or changes it.
         // A scheme switched pregnancy off while one was ongoing: apply it once nothing is active.
-        if(id==='user' && baseCycle.pregnancyOffPending===true && opts.enabled && opts.cycleEnabled && baseCycle.enabled!==false) {
+        if(id==='user' && baseCycle.pregnancyOffPending===true && opts.enabled && opts.cycleEnabled && baseCycle.enabled!==false && !projectionMode) {
             if(baseCycle.pregnancy?.enabled!==true)delete baseCycle.pregnancyOffPending;
             else if(!pregnancySnapshot.identity && !story?.identity) {
                 baseCycle.pregnancy.enabled=false;delete baseCycle.pregnancyOffPending;story=null;
@@ -1995,8 +2287,8 @@ function state(previous=null) {
                     // An automatically filled story date is only used for now; the start is fixed on a real date.
                     if(date && result.dateEstimated)cycle.initialAnchorDate=date;
                     else if(date) {
-                        baseCycle.initialAnchor={day:startDay,date};cycle.initialAnchorDate=date;
-                        access.shared ? c.saveSettingsDebounced() : c.saveMetadataDebounced();
+                        cycle.initialAnchorDate=date;
+                        if(!projectionMode){baseCycle.initialAnchor={day:startDay,date};access.shared ? c.saveSettingsDebounced() : c.saveMetadataDebounced();}
                     }
                 }
             }
@@ -2008,8 +2300,8 @@ function state(previous=null) {
                 // An automatically filled story date is only used for now; the start is fixed on a real date.
                 if(date && result.dateEstimated)cycle.initialAnchorDate=date;
                 else if(date) {
-                    baseCycle.initialAnchor={day:startDay,date};cycle.initialAnchorDate=date;
-                    access.shared ? c.saveSettingsDebounced() : c.saveMetadataDebounced();
+                    cycle.initialAnchorDate=date;
+                    if(!projectionMode){baseCycle.initialAnchor={day:startDay,date};access.shared ? c.saveSettingsDebounced() : c.saveMetadataDebounced();}
                 }
             }
         }
@@ -2050,7 +2342,7 @@ function state(previous=null) {
         // 预告过的日子存下来：之后剧情一下跳过 12 周，也按那天结算，不会悄悄消失
         const announcedDate=lossOn && pregnancyIdentity ? lossAnnounced(profileData,lossChat,persona,pregnancyIdentity) : null;
         const lossPlan=!lossOn ? null : announcedDate ? {date:announcedDate,identity:pregnancyIdentity} : pregnancyLossPlan(cycle,coreInfo,pregnancyIdentity,cycleDate);
-        if(lossPlan && !lossDismissed(profileData,lossChat,persona,lossPlan.identity)) {
+        if(lossPlan && !lossDismissed(profileData,lossChat,persona,lossPlan.identity) && !projectionMode) {
             if(cycleDate<lossPlan.date) {
                 if(!announcedDate){announceLoss(profileData,lossChat,persona,lossPlan.identity,lossPlan.date);c.saveMetadataDebounced();}
                 // 只给界面看的派生状态：不可枚举，界面摊开回写孕期设置时不会把它存进档案
@@ -2064,7 +2356,7 @@ function state(previous=null) {
         let rootLactation=lactationRecord(profileData,c,persona);
         // A saved natural-probability result really disappears when its source
         // message is removed; inference alone must never erase other records.
-        if(rootLactation && !rootLactation.postpartum && typeof rootLactation.pregnancyKey==='string'
+        if(!projectionMode && rootLactation && !rootLactation.postpartum && typeof rootLactation.pregnancyKey==='string'
             && rootLactation.pregnancyKey.startsWith('["attempt",') && rootLactation.pregnancyKey!==pregnancySnapshot.identity) {
             putLactation(profileData,c,rootLactation.inferred || null,persona);c.saveMetadataDebounced();rootLactation=lactationRecord(profileData,c,persona);
         }
@@ -2192,6 +2484,7 @@ function state(previous=null) {
     model.defaultBackgroundGuidance=DEFAULT_BACKGROUND_GUIDANCE;
     model.backgroundGuidance=lines.length ? configured : '';
     model.preview=[...lines,model.backgroundGuidance].filter(Boolean).join('\n');
+    if(prepassFailureSuppressesInjection(c))model.preview='';
     model.requestCheck=requestCheckChat===chatKey(c) ? requestCheck : null;
     model.updateStatus=reloadGuard?.getStatus() ?? null;
     model.smartStatus=null;
@@ -2842,9 +3135,9 @@ const api={
     },
 };
 
-function onChatChanged() { messageRevision++;const c=context(); timelineVariants.clear();weatherVariants.clear();weatherKey='';climateGeneration=null;resetAutoSmart();observedChat=chatKey(c); observedCount=c.chat.length; requestCheck=null; requestCheckChat=null; activeRequest=null; refresh(); }
+function onChatChanged() { messageRevision++;const c=context(); timelineVariants.clear();weatherVariants.clear();weatherKey='';climateGeneration=null;resetAutoSmart();syncKnownUserTail(c);observedChat=chatKey(c); observedCount=c.chat.length; requestCheck=null; requestCheckChat=null; activeRequest=null; refresh(); }
 function onMessageDeleted(index){
-    messageRevision++;const now=context(),oldCount=observedCount;
+    messageRevision++;clearProvisionalPrepass();const now=context(),oldCount=observedCount;
     const n=typeof index==='number'?index:typeof index==='string'&&/^\d+$/.test(index)?Number(index):null,known=Number.isSafeInteger(n)&&n>=0;
     const shifted=now.chat.length<oldCount,start=known?n:shifted?now.chat.length:null;
     if(start!=null&&now.chatId)for(const job of [activeAutoJob,...autoQueue,...manualSmartRequests]){
@@ -2864,8 +3157,26 @@ function onMessageDeleted(index){
 function expectedFor(s) { return expectedLines(s,(kind,mode,profile)=>kind==='date' ? getDatePromptView(s,mode) : kind==='weather'?getWeatherPromptView(s,mode):getPromptView(withCycleDates(profile ? {...s,...profile,cycleOwner:profile.id,cyclePromptDates:s.cyclePromptDates} : {...s,cyclePromptDates:s.cyclePromptDates}),kind,mode)); }
 function showRequestCheck() { try { view?.refresh(); } catch { /* 核对结果不能影响生成 */ } }
 function onGenerationStarted(type,options,dryRun) {
+    if(smartSyncDepth>0)return;
     const c=context();
+    const prepassEligible=!dryRun&&!autoReplyQuiet(type,options)&&type==='normal'&&!prepassInFlightPromise&&!prepassDeferred&&autoSettingsEnabled(c);
     beginAutoGeneration(c,type,options,dryRun);
+    if(prepassEligible){
+        const chat=Array.isArray(c.chat)?c.chat:[],index=chat.length-1,m=chat[index];
+        if(Number.isInteger(index)&&index>=0&&m&&m.is_user&&!m.is_system&&!m.deleted&&!m.extra?.bbs_omit&&typeof m.mes==='string'&&m.mes.trim()&&isNewUserTail(c,index,m)){
+            markKnownUserTail(c,index,m);
+            startPrepass(c,index,m,{deadline:prepassDeadline(c)});
+        }
+    }
+    if(!dryRun&&!autoReplyQuiet(type,options)){
+        if(type==='regenerate'||type==='swipe'){
+            clearProvisionalPrepass();
+            reusePrepassProjection(c);
+        }else if(type==='continue'){
+            // Continue keeps the already-confirmed reply state; never reapply the player-only projection.
+            clearProvisionalPrepass();
+        }
+    }
     climateGeneration=!dryRun && type!=='quiet' && !options?.quiet_prompt && !recognizing && ['normal','regenerate','swipe','continue','group_chat'].includes(type)
         ? {chat:chatKey(c),collecting:true,captured:false,hints:[]} : null;
     const refreshed=refresh();
@@ -2899,8 +3210,45 @@ function onWorldInfoActivated(entries) {
     try {run.hints=worldClimateHints(entries.filter(e=>e && e.disabled!==true && e.disable!==true));} catch {run.hints=[];}
     if(run.hints.length)refresh();
 }
+function queuePrepassForTail(c,n,m){
+    if(!c?.chatId||!autoSettingsEnabled(c)||smartSyncDepth>0)return null;
+    const flow=prepassFlow,token=replyToken(m,n);
+    if(flow&&!flow.cancelled&&flow.chat===chatKey(c)&&flow.persona===user_avatar&&flow.index===n&&flow.token===token){
+        if(flow.result&&flow.status==='ok'&&prepassCurrent(flow,c)&&!provisionalPrepass){provisionalPrepass=flow;failedPrepass=null;publishState(state());}
+        if(flow.status==='pending'||flow.status==='ok')return flow.promise?Promise.resolve(flow.promise):null;
+        if(flow.status==='failed')return null;
+    }
+    if(!isNewUserTail(c,n,m))return null;
+    if(!m.mes.trim()||!smartModule.cleanForSmart(m.mes)||isPreReplyPlaceholder(m))return null;
+    markKnownUserTail(c,n,m);
+    return startPrepass(c,n,m,{deadline:prepassDeadline(c)});
+}
+function onMessageSent(index) {
+    const c=context(),n=Number(index),chat=Array.isArray(c?.chat)?c.chat:[],m=chat[n];
+    const tailOk=Number.isInteger(n)&&n===chat.length-1&&m&&m.is_user&&!m.is_system&&!m.deleted&&!m.extra?.bbs_omit&&typeof m.mes==='string';
+    onNewMessage(n,'sent',true);
+    if(!tailOk||!autoSettingsEnabled(c)||smartSyncDepth>0)return;
+    const waiting=queuePrepassForTail(c,n,m);
+    if(!waiting)return;
+    // ST release emits USER_MESSAGE_RENDERED after the bubble is shown and awaits it
+    // before prompt assembly. Start here but do not block bubble insertion; older
+    // hosts without that event keep awaiting MESSAGE_SENT as the fallback.
+    if(c.eventTypes?.USER_MESSAGE_RENDERED){
+        pendingRenderWait={chat:chatKey(c),persona:user_avatar,contextKey:autoContextKey(c),index:n,token:replyToken(m,n),promise:waiting};
+        return;
+    }
+    return Promise.resolve(waiting).then(()=>undefined,()=>undefined);
+}
+function onUserMessageRendered(index) {
+    refreshLateMessage();
+    const c=context(),n=Number(index),chat=Array.isArray(c?.chat)?c.chat:[],m=chat[n];
+    const pending=pendingRenderWait;
+    if(!pending||!m||!m.is_user||pending.chat!==chatKey(c)||pending.persona!==user_avatar||pending.contextKey!==autoContextKey(c)||pending.index!==n||pending.token!==replyToken(m,n))return;
+    return Promise.resolve(pending.promise).then(()=>undefined,()=>undefined);
+}
 function onNewMessage(index,type,fromUser,smartQueued=false) {
     messageRevision++;const c=context(), key=chatKey(c), n=Number(index);
+    if(!fromUser)clearProvisionalPrepass();
     if (key!==observedChat) { observedChat=key; observedCount=c.chat.length; refresh(); return; }
     const m=c.chat[n];
     if(Number.isInteger(n)&&n>0&&n===c.chat.length-1&&m&&!m.is_user)unconfirmedReplies.add(m);
@@ -2933,7 +3281,7 @@ function onNewMessage(index,type,fromUser,smartQueued=false) {
     observedCount=c.chat.length; refresh();
 }
 function init() {
-    const c=context(); globalData(c); observedChat=chatKey(c); observedCount=c.chat.length; view=uiModule.mountUI(api);
+    const c=context(); globalData(c); observedChat=chatKey(c); observedCount=c.chat.length; syncKnownUserTail(c); view=uiModule.mountUI(api);
     globalThis.window?.addEventListener?.('st-baibai-book:ready',onMemoryChanged);
     globalThis.window?.addEventListener?.('st-baibai-book:changed',onMemoryChanged);
     let extensionName=''; try { extensionName=decodeURIComponent(new URL(import.meta.url).pathname.split('/').at(-2) || ''); } catch { /* 不确定扩展目录时不会自动刷新 */ }
@@ -2952,7 +3300,7 @@ function init() {
     const firstCheck=setTimeout(()=>updateChecker.check(),15000); firstCheck?.unref?.();
     const periodicCheck=setInterval(()=>updateChecker.check(),6*60*60*1000); periodicCheck?.unref?.();
     if (c.eventTypes.CHAT_CHANGED) c.eventSource.on(c.eventTypes.CHAT_CHANGED,onChatChanged);
-    if (c.eventTypes.MESSAGE_SENT) c.eventSource.on(c.eventTypes.MESSAGE_SENT,(index)=>onNewMessage(index,'sent',true));
+    if (c.eventTypes.MESSAGE_SENT) c.eventSource.on(c.eventTypes.MESSAGE_SENT,(index)=>onMessageSent(index));
     if (c.eventTypes.MESSAGE_RECEIVED) c.eventSource.on(c.eventTypes.MESSAGE_RECEIVED,(index,type)=>{
         const before=context(),sameChat=!!before&&chatKey(before)===observedChat,previousCount=observedCount;
         const incoming=Number(index),incomingMessage=before?.chat?.[incoming];
@@ -2961,13 +3309,13 @@ function init() {
         onNewMessage(index,type,false,smartQueued);
     });
     if (c.eventTypes.MESSAGE_DELETED) c.eventSource.on(c.eventTypes.MESSAGE_DELETED,onMessageDeleted);
-    if (c.eventTypes.PERSONA_CHANGED) c.eventSource.on(c.eventTypes.PERSONA_CHANGED,()=>{messageRevision++;resetAutoSmart();requestCheck=null;requestCheckChat=null;activeRequest=null;refresh();});
+    if (c.eventTypes.PERSONA_CHANGED) c.eventSource.on(c.eventTypes.PERSONA_CHANGED,()=>{messageRevision++;resetAutoSmart();syncKnownUserTail(context());requestCheck=null;requestCheckChat=null;activeRequest=null;refresh();});
     if (c.eventTypes.GENERATION_STARTED) c.eventSource.on(c.eventTypes.GENERATION_STARTED,onGenerationStarted);
     if (c.eventTypes.WORLD_INFO_ACTIVATED) c.eventSource.on(c.eventTypes.WORLD_INFO_ACTIVATED,onWorldInfoActivated);
     if(c.eventTypes.GENERATION_ENDED) c.eventSource.on(c.eventTypes.GENERATION_ENDED,()=>{activeRequest=null;if(climateGeneration)climateGeneration.collecting=false;refreshLateMessage();onAutoGenerationEnded(context());});
-    if(c.eventTypes.GENERATION_STOPPED) c.eventSource.on(c.eventTypes.GENERATION_STOPPED,()=>{activeRequest=null;if(climateGeneration)climateGeneration.collecting=false;refreshLateMessage();onAutoGenerationStopped(context());});
+    if(c.eventTypes.GENERATION_STOPPED) c.eventSource.on(c.eventTypes.GENERATION_STOPPED,()=>{cancelPrepassFlow();activeRequest=null;if(climateGeneration)climateGeneration.collecting=false;refreshLateMessage();onAutoGenerationStopped(context());refresh();});
     if(c.eventTypes.CHARACTER_MESSAGE_RENDERED) c.eventSource.on(c.eventTypes.CHARACTER_MESSAGE_RENDERED,(index,type)=>{refreshLateMessage();maybeAutoTrigger(context(),index,'rendered',type);});
-    if(c.eventTypes.USER_MESSAGE_RENDERED) c.eventSource.on(c.eventTypes.USER_MESSAGE_RENDERED,refreshLateMessage);
+    if(c.eventTypes.USER_MESSAGE_RENDERED) c.eventSource.on(c.eventTypes.USER_MESSAGE_RENDERED,(index)=>onUserMessageRendered(index));
     if(c.eventTypes.MORE_MESSAGES_LOADED)c.eventSource.on(c.eventTypes.MORE_MESSAGES_LOADED,refreshStoryCard);
     for(const key of ['MESSAGE_EDITED','MESSAGE_UPDATED']) {
         if(c.eventTypes[key]) c.eventSource.on(c.eventTypes[key],index=>onSelectedReplyChange(index,'edit'));

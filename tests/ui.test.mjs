@@ -1068,7 +1068,9 @@ test('panel opens without story date or open chat (host no-chat state)', () => {
         byText(d, tab).dispatch('click');
         assert.equal(topDialog(doc), d, tab + ' keeps same dialog');
         const explanatory = d.textContent.replace('失败默认不重试，可在识别参数里设置自动重试。', '')
-            .replace('失败或没给出结果时不改用关键词识别。', '');
+            .replace('失败或没给出结果时不改用关键词识别。', '')
+            .replace('前置失败或超时照常生成。', '')
+            .replace('失败或超时不会卡住主聊天，也不会改用本地关键词或旧状态。', '');
         assert.doesNotMatch(explanatory, /无法显示|失败/, tab);
     }
 });
@@ -2207,12 +2209,12 @@ test('current profile: weather merges people at the same place with the same wea
     t2.ui.destroy();
 });
 
-test('ui.js imports cycle.js, smart.js and weather-context.js with the 0.1.48-beta.1 cache key', async () => {
+test('ui.js imports cycle.js, smart.js and weather-context.js with the 0.1.48 cache key', async () => {
     const { readFile } = await import('node:fs/promises');
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
-    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.48-beta\.1'/);
-    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.48-beta\.1'/);
-    assert.match(src, /from '\.\/smart\.js\?v=0\.1\.48-beta\.1'/);
+    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.48'/);
+    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.48'/);
+    assert.match(src, /from '\.\/smart\.js\?v=0\.1\.48'/);
     assert.doesNotMatch(src, /\?v=0\.1\.45'/);
 });
 
@@ -3828,6 +3830,11 @@ test('weather range only when both ends are meaningful; everyday text rounds to 
     assert.equal(tempText(7.2), '7°');
     assert.equal(tempText(-0.4), '0°');
     assert.equal(tempText(-0.6), '-1°');
+    assert.equal(tempText(-3.4), '-3°', 'negative rounds by degree magnitude');
+    assert.equal(tempText(-3.8), '-4°');
+    assert.equal(tempText(-0.2), '0°', 'never displays -0');
+    assert.equal(tempText(-3.5), '-4°');
+    assert.equal(tempText(2.5), '3°');
     assert.equal(tempText(null), '');
     assert.equal(skyText({ weather: '晴', temperature: -0.2 }), '晴 室外 0°');
 });
@@ -4046,15 +4053,18 @@ test('same region with different places shares one outdoor weather and keeps eac
     ui.destroy();
 });
 
-test('天候并列读数：不同温度取整撞值才保留小数，真实同温、单项和普通情况仍取整', async () => {
-    const { barWeather, skyTempText, regionSky } = await import('../ui.js');
+test('天候并列读数统一取整数：不同小数取整撞值也显示相同整数，负数不出现 -0', async () => {
+    const { barWeather, skyTempText, regionSky, tempPair } = await import('../ui.js');
     const r = { id: 'region:scene', weather: '雨', temperature: 20.9, indoorTemperature: 21 };
     const show = (patch = {}, settings = {}) => barWeather({ regions: [{ ...r, ...patch }] }, settings)[0].text.replace(/\s+/g, ' ');
-    assert.equal(show(), '雨 · 室内 21° 室外 20.9°');
-    assert.equal(skyTempText(regionSky(r)).replace(/\s+/g, ' '), '雨 室内 21° 室外 20.9°');
+    assert.equal(show(), '雨 · 室内 21° 室外 21°');
+    assert.equal(skyTempText(regionSky(r)).replace(/\s+/g, ' '), '雨 室内 21° 室外 21°');
     assert.equal(show({ temperature: 21 }), '雨 · 室内 21° 室外 21°');
     assert.equal(show({ temperature: 18.6 }), '雨 · 室内 21° 室外 19°');
     assert.equal(show({}, { weatherIndoor: false }), '雨 · 室外 21°');
+    assert.equal(tempPair(-3.4, -3.8), '室内 -3°　室外 -4°');
+    assert.equal(tempPair(-0.2, 0.4), '室内 0°　室外 0°');
+    assert.equal(regionSky(r).temperature, 20.9, 'raw calculation precision stays available');
 });
 
 // ---------- 0.1.12：按场景合并天候、锁定一眼可见、取整温度、设置基础直达 ----------
@@ -4108,7 +4118,7 @@ test('0.1.12 scene weather: a person with no place but the same weather joins th
     await tick(); await tick();
     assert.deepEqual(api.calls.at(-1), ['setWeatherPerson', 'character', '{"weather":"小雨"}'], 'never saves the shared region');
     // 会发给角色的天气与细栏同一写法
-    const actual = '当前天候：首尔，晴，室外7.2℃，室内21.6℃。';
+    const actual = '当前天候：首尔，晴，室外7℃，室内22℃。';
     const view = api.getPromptView;
     api.getPromptView = (kind, mode) => (kind === 'weather' ? { template: '当前天候：{内容}。', defaultTemplate: '当前天候：{内容}。', actual: mode === 'notice' ? actual : '', example: '' } : view(kind, mode));
     const get = api.getState;
@@ -7812,7 +7822,7 @@ test('0.1.27 an opening without a written day reads like the story: no 推算 or
 
 test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newest first, plain words only', async () => {
     const { CHANGELOG } = await import('../ui.js');
-    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.48-beta.1', '0.1.47', '0.1.46', '0.1.45', '0.1.44', '0.1.43', '0.1.42', '0.1.41', '0.1.40', '0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
+    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.48', '0.1.47', '0.1.46', '0.1.45', '0.1.44', '0.1.43', '0.1.42', '0.1.41', '0.1.40', '0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
     const all = CHANGELOG.flatMap(x => x[1]).join('');
     // 不含私人信息或技术细节：路径、邮箱、网址、账号句柄、模型名
     assert.doesNotMatch(all, /[A-Za-z]:[\\/]|\/(?:home|Users)\/|@[\w-]+\.\w|https?:\/\/|\bwww\.|@\w{2,}|Claude|GPT|聊天记录/);
@@ -7834,8 +7844,10 @@ test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newe
     fold.open = true; fold.dispatch('toggle');
     ov = overlays(t.doc)[0];
     const [betaLog, newLog, stableLog, currentLog, previous, latest, release, ...logs] = ov.findAll(n => hasCls(n, 'rc-log'));
-    assert.equal(betaLog.attributes['data-version'], '0.1.48-beta.1');
+    assert.equal(betaLog.attributes['data-version'], '0.1.48');
     for (const change of ['关闭纪念日功能', '选中日期', '手动', '不会自动记录', '告诉角色']) assert.ok(betaLog.textContent.includes(change), change);
+    for (const change of ['过了三天', '同一次跳日', '只算一次', '月信会在角色回复前先读你的新消息', '本轮对话', '通常每轮共两次识别', '额外费用', '天候温度改为显示整数', '零下保留负号']) assert.ok(betaLog.textContent.includes(change), change);
+    for (const internal of ['PREPASS', 'advanced', 'amount', 'ISO', 'JSON', '本地正则']) assert.equal(betaLog.textContent.includes(internal), false, internal);
     assert.equal(newLog.attributes['data-version'], '0.1.47');
     for (const change of ['思考', '输出达到上限', '过滤或拒绝', '原因不明', '4096', '手动保存', '浅色月历']) assert.ok(newLog.textContent.includes(change), change);
     assert.equal(stableLog.attributes['data-version'], '0.1.46');
@@ -8540,7 +8552,7 @@ test('0.1.41 onboarding: one screen of feature switches with current values; cyc
     assert.match(infoBody('默认起算日').textContent, /当月没有这一天，就用当月最后一天起算/);
     assert.doesNotMatch(infoBody('默认起算日').textContent, /填 22|平年|闰年/);
     assert.doesNotMatch(ob.textContent, /只在本机|都在本机/, 'never claims the records stay on this device');
-    const OB_SMART_OFF = /推荐开启智能识别更分得清人物和地点、计划和已经发生的事，识别后可手动校正。每轮清理过的对话会发给你选的模型，可能计费。/;
+    const OB_SMART_OFF = /推荐开启智能识别更分得清人物和地点、计划和已经发生的事，识别后可手动校正。开启后正常每轮会发两次：玩家发送后先等一次只含玩家新消息与必要剧情日期基准的精简识别，角色回复后再完整识别一次，可能计费；前置失败、超时或排队超时照常生成。/;
     assert.match(ob.textContent, OB_SMART_OFF, 'smart recognition states why, scope, recipient and possible billing');
     assert.doesNotMatch(ob.textContent, /不开也没关系|基础本地识别/, 'no hedging that talks the player out of it');
     assert.ok(ob.children.indexOf(ob.querySelector('rc-ob-smart')) < ob.children.indexOf(ob.querySelector('rc-ob-feats')), 'the recommendation sits above the switches');
@@ -8598,7 +8610,7 @@ test('0.1.41 onboarding: smart recognition already on just says so; a re-view th
     try {
         const { doc, api } = setupReal(s => { s.settings.smartEnabled = true; s.settings.smartAutoEnabled = true; s.settings.barEnabled = true; }, withSetup);
         let ob = obCard(doc);
-        assert.match(ob.textContent, /智能识别已开启每轮清理过的对话会发给所选模型，可能计费。/);
+        assert.match(ob.textContent, /智能识别已开启每轮会发两次：玩家发送后先等一次只含玩家新消息与必要剧情日期基准的精简识别，角色回复后再完整识别一次，可能计费；前置失败、超时或排队超时照常生成。/);
         assert.doesNotMatch(ob.textContent, /调用次数不变|不一定会省钱|自己的额度|不花钱/);
         assert.equal(byText(ob, '去配置智能识别'), undefined);
         const partial = setupReal(s => { s.settings.smartEnabled = true; s.settings.smartAutoEnabled = false; }, withSetup);

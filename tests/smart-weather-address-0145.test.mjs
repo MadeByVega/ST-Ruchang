@@ -24,19 +24,19 @@ async function run(scene, regions, extra = {}) {
 const hkScene = 'NOW｜2032年4月16日 11:35，香港湾仔区星月会馆内间，室外冻雨0.2℃，前厅14℃，你所在的内间有地暖。';
 const hkReply = [{ region: '香港湾仔区', place: '星月会馆', room: '内间', weather: '冻雨', weatherEvidence: '室外冻雨0.2℃', temperature: 0.2, indoorTemperature: null }];
 
-test('地区写到城市加区名时按市级对齐入账，完整识别到引擎当前与状态/提示都保留冻雨和0.2', async () => {
+test('地区写到城市加区名时按市级对齐入账，完整识别到引擎当前保留0.2精度，状态与提示按整数显示', async () => {
     const out = await run(hkScene, hkReply);
     assert.deepEqual(out.result.weatherRegions, [{ region: '香港', place: '星月会馆', room: '内间', weather: '冻雨', temperature: 0.2 }]);
     assert.deepEqual([out.region.region, out.region.weather, out.region.temperature], ['香港', '冻雨', 0.2]);
     assert.equal(out.region.simulated.weather, false);
     assert.equal(out.region.simulated.temperature, false);
-    for (const [key, value] of [['weather', '冻雨'], ['outdoor', '0.2°']]) {
+    for (const [key, value] of [['weather', '冻雨'], ['outdoor', '0°']]) {
         const row = out.rows.find(r => r.key === key);
         assert.equal(row?.value, value, key);
         assert.notEqual(row?.status, 'ignored', key);
     }
     assert.match(out.notice, /冻雨/);
-    assert.match(out.notice, /室外0\.2℃/);
+    assert.match(out.notice, /室外0℃/);
     assert.doesNotMatch(out.notice, /室内14℃/);
     assert.doesNotMatch(out.prompt.split('剧情：\n')[0], /香港湾仔区/);
 });
