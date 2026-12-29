@@ -2209,12 +2209,13 @@ test('current profile: weather merges people at the same place with the same wea
     t2.ui.destroy();
 });
 
-test('ui.js imports cycle.js, smart.js and weather-context.js with the 0.1.48 cache key', async () => {
+test('ui.js imports cycle.js, smart.js and weather-context.js with the 0.1.49-beta.1 cache key', async () => {
     const { readFile } = await import('node:fs/promises');
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
-    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.48'/);
-    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.48'/);
-    assert.match(src, /from '\.\/smart\.js\?v=0\.1\.48'/);
+    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.49-beta\.1'/);
+    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.49-beta\.1'/);
+    assert.match(src, /from '\.\/smart\.js\?v=0\.1\.49-beta\.1'/);
+    assert.doesNotMatch(src, /\?v=0\.1\.48'/);
     assert.doesNotMatch(src, /\?v=0\.1\.45'/);
 });
 
@@ -7822,7 +7823,7 @@ test('0.1.27 an opening without a written day reads like the story: no 推算 or
 
 test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newest first, plain words only', async () => {
     const { CHANGELOG } = await import('../ui.js');
-    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.48', '0.1.47', '0.1.46', '0.1.45', '0.1.44', '0.1.43', '0.1.42', '0.1.41', '0.1.40', '0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
+    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.49-beta.1', '0.1.48', '0.1.47', '0.1.46', '0.1.45', '0.1.44', '0.1.43', '0.1.42', '0.1.41', '0.1.40', '0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
     const all = CHANGELOG.flatMap(x => x[1]).join('');
     // 不含私人信息或技术细节：路径、邮箱、网址、账号句柄、模型名
     assert.doesNotMatch(all, /[A-Za-z]:[\\/]|\/(?:home|Users)\/|@[\w-]+\.\w|https?:\/\/|\bwww\.|@\w{2,}|Claude|GPT|聊天记录/);
@@ -7843,7 +7844,14 @@ test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newe
     assert.equal(ov.findAll(n => hasCls(n, 'rc-title'))[0].textContent, '潮汐月信', 'plugin title has no version');
     fold.open = true; fold.dispatch('toggle');
     ov = overlays(t.doc)[0];
-    const [betaLog, newLog, stableLog, currentLog, previous, latest, release, ...logs] = ov.findAll(n => hasCls(n, 'rc-log'));
+    const [newestLog, betaLog, newLog, stableLog, currentLog, previous, latest, release, ...logs] = ov.findAll(n => hasCls(n, 'rc-log'));
+    assert.equal(newestLog.attributes['data-version'], '0.1.49-beta.1');
+    assert.deepEqual(newestLog.findAll(n => n.tagName === 'LI').map(n => n.textContent), [
+        '智能识别会先找出时间依据，再判断剧情过了多久。修正了跨年时从十二月三十一日走到一月一日可能退回旧年的问题。',
+        '支持的连接默认使用高档思考。可在识别参数的超时旁选低档或关闭，关闭后可能降低识别准确率。',
+        '开启思考时自动预留更多输出空间，可能增加等待和费用。已手填的上限继续生效。',
+    ]);
+    for (const internal of ['PREPASS', 'dateEvidence', 'reasoning_effort', '16384', 'JSON', 'generateRaw']) assert.equal(newestLog.textContent.includes(internal), false, internal);
     assert.equal(betaLog.attributes['data-version'], '0.1.48');
     for (const change of ['关闭纪念日功能', '选中日期', '手动', '不会自动记录', '告诉角色']) assert.ok(betaLog.textContent.includes(change), change);
     for (const change of ['过了三天', '同一次跳日', '只算一次', '月信会在角色回复前先读你的新消息', '本轮对话', '通常每轮共两次识别', '额外费用', '天候温度改为显示整数', '零下保留负号']) assert.ok(betaLog.textContent.includes(change), change);
@@ -7867,7 +7875,7 @@ test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newe
     for (const change of ['长聊天', '补识别当前一轮', '额外计费', '不会自动重试', '每楼只显示当前回复', '空状态栏占位符', '重复请求', '采取避孕措施']) {
         assert.ok(release.textContent.includes(change), change);
     }
-    assert.deepEqual(logs.map(n => n.attributes['data-version']), CHANGELOG.slice(7).map(([version]) => version));
+    assert.deepEqual(logs.map(n => n.attributes['data-version']), CHANGELOG.slice(8).map(([version]) => version));
     assert.equal(logs[0].attributes['data-version'], '0.1.41');
     for (const change of ['生日', '不规律', '明天下雨，后天放晴', '亲密记录', '受孕日', '可能计费', '最近 10 轮', '诊断摘要', '共同叙事提示']) {
         assert.ok(logs[0].textContent.includes(change), change);
@@ -9155,9 +9163,15 @@ test('识别参数统一用新默认，三项长说明共用一个 ⓘ，草稿�
     const values = () => fields.map(name => byAria(panel(), name).value);
     const type = (i, v) => { const input = byAria(panel(), fields[i]); input.value = v; input.dispatch('input'); };
     assert.ok(!('open' in panel().attributes), '参数默认收起');
-    assert.equal(panel().children[0].textContent, '识别参数正文 20000 字 · 输出 4096 Token · 180 秒');
+    assert.equal(panel().children[0].textContent, '识别参数正文 20000 字 · 输出 4096 Token · 180 秒 · 思考 跟随连接');
     assert.equal(api.calls.length, 0, '查看不写设置');
     panel().open = true; panel().dispatch('toggle');
+    assert.match(panel().textContent, /建议保留思考，关闭后可能降低识别准确率。/);
+    assert.match(panel().textContent, /开启思考可能多等，用量和费用也会增加。/);
+    assert.equal(byAria(panel(), '思考').tagName, 'DIV', '不可控连接不亮假选择');
+    assert.equal(byAria(panel(), '思考').textContent, '跟随连接');
+    assert.match(panel().textContent, /当前模型的思考设置跟随连接。/);
+    assert.doesNotMatch(panel().textContent, /generateRaw|代理、中转|请求体覆盖/, '正常页面不显示代码词或长技术清单');
     // 三项长说明统一藏进一个小 ⓘ；实际值仍在摘要和输入框，说明保留外发、费用与默认值
     assert.equal(panel().findAll(n => hasCls(n, 'rc-smart-limit-help')).length, 0);
     const info = byAria(panel(), '说明：识别参数');
@@ -9167,7 +9181,7 @@ test('识别参数统一用新默认，三项长说明共用一个 ⓘ，草稿�
     assert.match(help.textContent, /发给所选连接.*超长时只保留后段.*输入费用/);
     assert.match(help.textContent, /输出上限只限制识别结果.*不影响角色回复/);
     assert.match(help.textContent, /超时后放弃本次等待.*重试用尽仍失败也不会改用本地识别/);
-    assert.match(help.textContent, /默认值：正文 20000 字符、输出 4096 Token、超时 180 秒/);
+    assert.match(help.textContent, /默认值：正文 20000 字符、输出自动（思考开启 16384 \/ 否则 4096）Token、超时 180 秒/);
     assert.doesNotMatch(panel().textContent, /旧版|沿用|改用新默认|每轮正文、输出与超时/);
     assert.deepEqual(panel().findAll(n => n.tagName === 'BUTTON').map(n => n.textContent), ['ⓘ', 'ⓘ', '恢复默认', '保存']);
     assert.deepEqual(values(), ['20000', '4096', '180']);
@@ -9193,7 +9207,7 @@ test('识别参数统一用新默认，三项长说明共用一个 ⓘ，草稿�
     assert.equal(ui.hasUnsavedWork(), false);
     assert.match(panel().children[0].textContent, /正文 1234567890123456 字/);
     byText(panel(), '恢复默认').dispatch('click'); await tick();
-    const defaults = ['updateSettings', { smartInputChars: 20000, smartMaxTokens: 4096, smartTimeoutSeconds: 180, smartRetryCount: 0 }];
+    const defaults = ['updateSettings', { smartInputChars: 20000, smartMaxTokens: null, smartTimeoutSeconds: 180, smartRetryCount: 0, smartThinkingLevel: 'high' }];
     assert.deepEqual(api.calls.at(-1), defaults);
     assert.deepEqual(values(), ['20000', '4096', '180']);
     // 旧版存档（没写过正文上限、选过旧轮数）也直接显示新默认，不再提示旧版
@@ -9203,6 +9217,192 @@ test('识别参数统一用新默认，三项长说明共用一个 ⓘ，草稿�
     type(2, '75'); byText(panel(), '保存').dispatch('click'); await tick();
     assert.deepEqual(api.calls.at(-1), ['updateSettings', { smartTimeoutSeconds: 75 }], '只写改动的那一项');
     assert.equal(api.raw.settings.smartRounds, 4, '不改写旧轮数设置');
+    ui.destroy();
+});
+
+test('思考档位：可控连接用小型原生下拉三档、与数值同草稿一次保存、关闭保留且恢复默认回高', async () => {
+    const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; s.settings.smartEnabled = true; s.settings.smartAutoEnabled = true; });
+    api.getSmartThinkingSupport = () => { const level = api.raw.settings.smartThinkingLevel || 'high'; return { level, controllable: true, active: level !== 'off' }; };
+    ui.open('settings');
+    const panel = () => overlays(doc)[0].findAll(n => n.attributes['data-tell'] === 'smart-limits')[0];
+    const open = () => { const p = panel(); if (!p.open) { p.open = true; p.dispatch('toggle'); } return panel(); };
+    assert.match(panel().children[0].textContent, /思考 高（推荐）/, '缺省按推荐高档显示');
+    assert.match(panel().children[0].textContent, /输出 16384 Token/);
+    let p = open();
+    const picker = () => byAria(p, '思考');
+    const picked = () => picker().findAll(n => n.tagName === 'OPTION').find(n => n.selected)?.value;
+    assert.equal(picker().tagName, 'SELECT', '原生小型下拉');
+    assert.deepEqual(picker().findAll(n => n.tagName === 'OPTION').map(n => n.textContent), ['高（推荐）', '低', '关闭']);
+    assert.equal(picked(), 'high');
+    assert.equal(byAria(p, '输出上限（Token）').value, '16384', '未手填输出显示自动跟随值');
+    assert.ok(picker().parentNode === p.findAll(n => hasCls(n, 'rc-smart-limit-fields'))[0].children[3], '思考紧邻超时成对在同一行');
+    assert.match(p.textContent, /建议保留思考，关闭后可能降低识别准确率。/);
+    assert.equal(api.calls.length, 0, '查看不写设置');
+    const timeout = byAria(p, '超时（秒）');
+    timeout.value = '75'; timeout.dispatch('input');
+    picker().value = 'low'; picker().dispatch('change');
+    assert.equal(ui.hasUnsavedWork(), true);
+    assert.equal(api.calls.length, 0, '下拉只改草稿不立即写');
+    assert.match(p.children[0].textContent, /思考 高（推荐）/, '保存前摘要仍是实际值');
+    byText(p, '保存').dispatch('click'); await tick();
+    assert.deepEqual(api.calls.at(-1), ['updateSettings', { smartTimeoutSeconds: 75, smartThinkingLevel: 'low' }], '数值与思考同组一次保存，不把自动输出写成手填');
+    assert.equal(ui.hasUnsavedWork(), false);
+    assert.equal(api.raw.settings.smartThinkingLevel, 'low');
+    assert.equal(Object.hasOwn(api.raw.settings, 'smartMaxTokens'), false);
+    assert.match(panel().children[0].textContent, /输出 16384 Token · 75 秒 · 思考 低/);
+    // 明确关闭保存后，自动输出回到旧预算，关开智能与重绘都不覆盖。
+    p = open(); byAria(p, '思考').value = 'off'; byAria(p, '思考').dispatch('change');
+    assert.equal(byAria(p, '输出上限（Token）').value, '4096', '下拉关闭时自动输出预览与保存一致');
+    byText(p, '保存').dispatch('click'); await tick();
+    assert.deepEqual(api.calls.at(-1), ['updateSettings', { smartThinkingLevel: 'off' }]);
+    assert.equal(api.raw.settings.smartThinkingLevel, 'off');
+    assert.match(panel().children[0].textContent, /输出 4096 Token · 75 秒 · 思考 关闭/);
+    await api.updateSettings({ smartEnabled: false, smartAutoEnabled: false }); ui.refresh();
+    await api.updateSettings({ smartEnabled: true, smartAutoEnabled: true }); ui.refresh();
+    assert.equal(api.raw.settings.smartThinkingLevel, 'off', '关开智能不覆盖明确关闭');
+    p = open(); assert.equal(picked(), 'off');
+    assert.equal(byAria(p, '输出上限（Token）').value, '4096');
+    // 未保存草稿关闭面板即丢弃，不改变实际档位。
+    byAria(p, '思考').value = 'high'; byAria(p, '思考').dispatch('change');
+    assert.equal(ui.hasUnsavedWork(), true);
+    assert.equal(byAria(p, '输出上限（Token）').value, '16384');
+    byText(overlays(doc)[0], '×').dispatch('click'); ui.open('settings');
+    p = open(); assert.equal(picked(), 'off', '关闭面板丢弃草稿');
+    assert.equal(api.raw.settings.smartThinkingLevel, 'off');
+    // 恢复默认把思考恢复成高（推荐），输出恢复自动跟随而不是写入固定手填值。
+    byText(p, '恢复默认').dispatch('click'); await tick();
+    assert.deepEqual(api.calls.at(-1), ['updateSettings', { smartInputChars: 20000, smartMaxTokens: null, smartTimeoutSeconds: 180, smartRetryCount: 0, smartThinkingLevel: 'high' }]);
+    assert.equal(api.raw.settings.smartThinkingLevel, 'high');
+    assert.equal(byAria(panel(), '输出上限（Token）').value, '16384');
+    ui.destroy();
+});
+
+test('思考自动输出预算：手填优先、切换连接不亮假档且保留草稿、全局重置/保存重载/摘要显示实际值', async () => {
+    const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; s.settings.smartEnabled = true; s.settings.smartAutoEnabled = true; });
+    let controllable = true;
+    api.getSmartThinkingSupport = () => { const level = api.raw.settings.smartThinkingLevel || 'high'; return { level, controllable, active: controllable && level !== 'off' }; };
+    api.resetSettings = async () => { api.calls.push(['resetSettings']); Object.assign(api.raw.settings, { smartEnabled: false, smartAutoEnabled: false }); ui.refresh(); };
+    ui.open('settings');
+    const panel = () => overlays(doc)[0].findAll(n => n.attributes['data-tell'] === 'smart-limits')[0];
+    const open = () => { const p = panel(); if (!p.open) { p.open = true; p.dispatch('toggle'); } return panel(); };
+    let p = open();
+    assert.match(p.children[0].textContent, /输出 16384 Token · 180 秒 · 思考 高（推荐）/);
+    const output = () => byAria(p, '输出上限（Token）');
+    assert.equal(output().value, '16384');
+    // 手填输出草稿后切换思考档位，不被自动默认值覆盖；同一草稿一次保存。
+    output().value = '8000'; output().dispatch('input');
+    byAria(p, '思考').value = 'off'; byAria(p, '思考').dispatch('change');
+    assert.equal(output().value, '8000', '手填输出草稿不被下拉切换覆盖');
+    byText(p, '保存').dispatch('click'); await tick();
+    assert.deepEqual(api.calls.at(-1), ['updateSettings', { smartMaxTokens: 8000, smartThinkingLevel: 'off' }]);
+    assert.equal(api.raw.settings.smartMaxTokens, 8000);
+    assert.equal(api.raw.settings.smartThinkingLevel, 'off');
+    assert.match(panel().children[0].textContent, /输出 8000 Token · 180 秒 · 思考 关闭/);
+    // 已手填值时切换思考档位只写思考，不改写手填输出值。
+    p = open(); byAria(p, '思考').value = 'high'; byAria(p, '思考').dispatch('change');
+    byText(p, '保存').dispatch('click'); await tick();
+    assert.deepEqual(api.calls.at(-1), ['updateSettings', { smartThinkingLevel: 'high' }]);
+    assert.equal(api.raw.settings.smartMaxTokens, 8000);
+    assert.match(panel().children[0].textContent, /输出 8000 Token · 180 秒 · 思考 高（推荐）/);
+    // 恢复默认后自动跟随高 = 16384（不写入 4096 手填值）。
+    const reset = open(); byText(reset, '恢复默认').dispatch('click'); await tick();
+    assert.equal(api.calls.at(-1)[1].smartMaxTokens, null);
+    api.raw.settings.smartMaxTokens = null;
+    assert.equal(byAria(panel(), '输出上限（Token）').value, '16384');
+    // 切到不支持通道：不显示可选档，自动输出显示旧预算 4096，已有草稿不丢；切回可控恢复草稿。
+    p = open();
+    const timeout = byAria(p, '超时（秒）'); timeout.value = '99'; timeout.dispatch('input');
+    byAria(p, '思考').value = 'low'; byAria(p, '思考').dispatch('change');
+    controllable = false; api.raw.settings.smartProfileId = 'other'; ui.refresh();
+    p = open();
+    assert.equal(byAria(p, '思考').tagName, 'DIV', '不支持通道不亮假选择');
+    assert.equal(byAria(p, '思考').textContent, '跟随连接');
+    assert.equal(byAria(p, '输出上限（Token）').value, '4096', '不可控通道显示既有预算 4096');
+    assert.equal(byAria(p, '超时（秒）').value, '99', '切换通道保留已有数值草稿');
+    // 切回可控通道：保留思考草稿与数值草稿，未保存不写设置。
+    controllable = true; api.raw.settings.smartProfileId = ''; ui.refresh();
+    p = open();
+    assert.equal(byAria(p, '思考').tagName, 'SELECT');
+    assert.equal(byAria(p, '思考').findAll(n => n.tagName === 'OPTION').find(n => n.selected)?.value, 'low', '思考草稿未丢');
+    assert.equal(byAria(p, '超时（秒）').value, '99');
+    assert.equal(byAria(p, '输出上限（Token）').value, '16384', '自动输出随当前草稿档位显示');
+    // 关闭面板丢弃草稿；全局重置设置保留已保存档位与输出自动跟随，不写参数。
+    byText(overlays(doc)[0], '×').dispatch('click'); ui.open('settings');
+    await api.updateSettings({ smartThinkingLevel: 'off', smartMaxTokens: 3072 });
+    ui.refresh();
+    const beforeReset = api.calls.length;
+    await api.resetSettings();
+    assert.equal(api.calls.at(-1)[0], 'resetSettings');
+    assert.equal(api.raw.settings.smartThinkingLevel, 'off', '全局重置不改识别参数');
+    assert.equal(api.raw.settings.smartMaxTokens, 3072, '全局重置不改手填输出');
+    assert.equal(api.raw.settings.smartEnabled, false);
+    await api.updateSettings({ smartEnabled: true, smartAutoEnabled: true }); ui.refresh();
+    ui.open('settings');
+    const afterReload = open();
+    assert.match(afterReload.children[0].textContent, /输出 3072 Token · 180 秒 · 思考 关闭/);
+    assert.equal(byAria(afterReload, '输出上限（Token）').value, '3072', '保存重载后显示实际手填值');
+    assert.equal(byAria(afterReload, '思考').findAll(n => n.tagName === 'OPTION').find(n => n.selected)?.value, 'off');
+    // 复制摘要写实际生效输出值（这里手填 3072）。
+    let copied = '';
+    const prevNav = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: { writeText: async text => { copied = text; } } } });
+    try {
+        openAdvanced(doc); byAria(overlays(doc)[0], '复制诊断摘要').dispatch('click'); await tick(); await tick();
+        assert.match(copied, /识别参数：正文 20000 · 输出 3072 · 超时 180 秒 · 思考 关闭/);
+        assert.doesNotMatch(copied, /sk-|Bearer|https?:/);
+    } finally { ui.destroy(); if (prevNav) Object.defineProperty(globalThis, 'navigator', prevNav); else delete globalThis.navigator; }
+});
+
+test('输出上限手填与自动区分：填相同值存为手填、留空恢复自动、清空后切档同存、不误判dirty', async () => {
+    const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; s.settings.smartEnabled = true; s.settings.smartAutoEnabled = true; });
+    api.getSmartThinkingSupport = () => { const level = api.raw.settings.smartThinkingLevel || 'high'; return { level, controllable: true, active: level !== 'off' }; };
+    ui.open('settings');
+    const panel = () => overlays(doc)[0].findAll(n => n.attributes['data-tell'] === 'smart-limits')[0];
+    const open = () => { const p = panel(); if (!p.open) { p.open = true; p.dispatch('toggle'); } return panel(); };
+    let p = open();
+    const output = () => byAria(p, '输出上限（Token）');
+    const thinking = () => byAria(p, '思考');
+    assert.equal(output().value, '16384', '未手填显示自动值');
+    // 主动填入与自动显示相同的 16384：算未保存修改，并作为手填值保存，不被只切档位覆盖。
+    output().value = '16384'; output().dispatch('input');
+    assert.equal(ui.hasUnsavedWork(), true, '手填相同值也应标记未保存');
+    thinking().value = 'off'; thinking().dispatch('change');
+    assert.equal(output().value, '16384', '手填草稿不被自动 4096 覆盖');
+    byText(p, '保存').dispatch('click'); await tick();
+    assert.deepEqual(api.calls.at(-1), ['updateSettings', { smartMaxTokens: 16384, smartThinkingLevel: 'off' }]);
+    assert.equal(api.raw.settings.smartMaxTokens, 16384);
+    assert.equal(api.raw.settings.smartThinkingLevel, 'off');
+    // 关开智能与重绘/重载后，手填相同值仍保留，不重回自动。
+    await api.updateSettings({ smartEnabled: false, smartAutoEnabled: false }); ui.refresh();
+    await api.updateSettings({ smartEnabled: true, smartAutoEnabled: true }); ui.refresh();
+    p = open();
+    assert.equal(output().value, '16384');
+    assert.match(p.children[0].textContent, /输出 16384 Token · 180 秒 · 思考 关闭/);
+    // 清空已保存手填输出并切换思考后一次保存：恢复自动跟随且按新档位显示。
+    output().value = ''; output().dispatch('input');
+    assert.equal(ui.hasUnsavedWork(), true);
+    thinking().value = 'high'; thinking().dispatch('change');
+    byText(p, '保存').dispatch('click'); await tick();
+    assert.deepEqual(api.calls.at(-1), ['updateSettings', { smartMaxTokens: null, smartThinkingLevel: 'high' }]);
+    assert.equal(api.raw.settings.smartMaxTokens, null);
+    assert.match(panel().children[0].textContent, /输出 16384 Token · 180 秒 · 思考 高（推荐）/);
+    // 自动状态下清空输入框再切思考保存：同样恢复自动跟随，不报错也不存空值。
+    p = open();
+    output().value = ''; output().dispatch('input');
+    thinking().value = 'off'; thinking().dispatch('change');
+    byText(p, '保存').dispatch('click'); await tick();
+    assert.deepEqual(api.calls.at(-1), ['updateSettings', { smartMaxTokens: null, smartThinkingLevel: 'off' }]);
+    assert.equal(api.raw.settings.smartMaxTokens, null);
+    assert.equal(byAria(panel(), '输出上限（Token）').value, '4096', '清空后切关闭显示自动 4096');
+    // 其他非法数值仍被拒绝，不会写成空/非法值。
+    p = open();
+    const before = api.calls.length;
+    for (const bad of ['1.5', '0', '-1', 'abc']) {
+        output().value = bad; output().dispatch('input');
+        byText(p, '保存').dispatch('click');
+        assert.equal(api.calls.length, before, bad + ' 被拒绝');
+        assert.equal(p.findAll(n => n.attributes.role === 'alert')[0].hidden, false);
+    }
     ui.destroy();
 });
 
@@ -9937,7 +10137,7 @@ test('静态原理、示例和范围说明统一收进 ⓘ；周期、天气、�
     // 识别参数三项长说明共用一个 ⓘ
     const [limitInfo, limitBody] = bodyOf(ov, '识别参数');
     assert.ok(limitInfo && limitBody.hidden === true);
-    assert.match(limitBody.textContent, /发给所选连接.*输入费用.*默认值：正文 20000 字符、输出 4096 Token、超时 180 秒/);
+    assert.match(limitBody.textContent, /发给所选连接.*输入费用.*默认值：正文 20000 字符、输出自动（思考开启 16384 \/ 否则 4096）Token、超时 180 秒/);
     assert.equal(api.calls.length, 0, 'reading explanations never writes settings');
     ui.destroy();
 });

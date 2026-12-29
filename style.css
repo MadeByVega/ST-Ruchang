@@ -298,7 +298,14 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 .rc-smart-test-cost { margin-left: 4px; }
 .rc-smart-testres { margin-left: auto; }
 .rc-smart [data-tell="smart-limits"] .rc-tell-v { white-space: normal; overflow-wrap: anywhere; }
-.rc-smart-limit-fields > .rc-field { flex-basis: 11em; min-width: 0; }
+.rc-smart-limit-fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; align-items: end; }
+.rc-smart-limit-fields > .rc-field { flex-basis: auto; min-width: 0; }
+.rc-smart-limit-fields .rc-field-label { text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.rc-smart-limit-fields .rc-input { min-width: 0; max-width: 100%; }
+.rc-root .rc-smart-limit-fields .rc-smart-thinking-follow { display: flex; align-items: center; min-height: 34px; color: var(--rc-muted); overflow-wrap: anywhere; }
+.rc-smart-thinking-hint, .rc-smart-thinking-cost, .rc-smart-thinking-range { overflow-wrap: anywhere; }
+@media (max-width: 520px) { .rc-smart-limit-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 300px) { .rc-smart-limit-fields { grid-template-columns: minmax(0, 1fr); } }
 .rc-smart-recent { margin-top: 2px; background: none; }
 .rc-root .rc-smart-recent > summary { padding: 5px 0; font-weight: 500; }
 .rc-smart-recent-body { display: flex; flex-direction: column; gap: 4px; padding: 2px 0 0; }

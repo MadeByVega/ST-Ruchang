@@ -33,7 +33,7 @@ async function host(t){
   .replace("'/scripts/group-chats.js'",`'${url('export const is_group_generating=false')}'`)
   .replace(/'\.\/ui\.js\?v=[^']+'/,`'${url('export function mountUI(api){globalThis.__exclusiveApi=api;return {refresh(){}}}')}'`)
   .replace(/'\.\/update-check\.js\?v=[^']+'/,`'${url('export function createUpdateChecker(){return {check(){},invalidate(){}}}')}'`)
-  .replace("'./memory-source.js?v=0.1.48'",`'${url('export function readMemoryScene(c){return globalThis.__memoryProbe?globalThis.__memoryProbe(c):null}')}'`);
+  .replace("'./memory-source.js?v=0.1.49-beta.1'",`'${url('export function readMemoryScene(c){return globalThis.__memoryProbe?globalThis.__memoryProbe(c):null}')}'`);
  source=source.replace(/'\.\/([a-z-]+\.js)\?v=([^']+)'/g,(_,name,version)=>`'${pathToFileURL(root+name).href}?v=${version}'`)+`\n// exclusive host ${++sequence}`;
  await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
  const api=globalThis.__exclusiveApi;
@@ -455,7 +455,7 @@ test('真实开关二选一：开着智能整轮同一请求问全字段，来�
  await h.api.recognizeOnce();
  assert.equal(h.calls,1);
  const prompt=h.prompts[0],head=prompt.split('剧情：\n')[0],shape=JSON.parse(head.trim().split('\n').at(-1).split('：').at(-1));
- assert.deepEqual(Object.keys(shape),['storyDate','dateEvidence','storyTime','events','weatherRegions','intimacy']);
+ assert.deepEqual(Object.keys(shape),['dateEvidence','storyDate','storyTime','events','weatherRegions','intimacy']);
  assert.deepEqual(Object.keys(shape.weatherRegions[0]).sort(),['indoorTemperature','region','temperature','weather','weatherEvidence'].sort());
  assert.match(head,/剧情时刻|storyTime/);
  assert.match(head,/只描述玩家此刻所在场景/);

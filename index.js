@@ -4,26 +4,26 @@ import * as stScript from '/script.js';
 import * as stGroup from '/scripts/group-chats.js';
 import * as stExtensions from '/scripts/extensions.js';
 import * as stOpenAI from '/scripts/openai.js';
-import * as uiModule from './ui.js?v=0.1.48';
-import { getCycleInfo, projectAutomaticCycleDate, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind, intimacyEvent, pregnancyOpportunityEvent, intimacyOf, intimacyBelongs, smartIntimacyBelongs, cardBirthday } from './cycle.js?v=0.1.48';
-import { addDays, deriveTimeline, deriveTimelineWithMessageDates, openingTimeConstraint, openingFirstDate, memoryFirstDate, recentFirstDate, fingerprint, messagesHashPrefixes, legacyFoldMatches, validDate, stripHiddenSceneBlocks } from './timeline.js?v=0.1.48';
-import { defaults, settings as storedSettings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.48';
-import * as smartModule from './smart.js?v=0.1.48';
-import { createCustomConnections } from './custom-connections.js?v=0.1.48';
-import { currentPregnancySnapshot, currentPregnancyIdentity, changePregnancyNotice, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, judgeIntimacy, tryManualPregnancy, pregnancyDetails, pregnancyOpportunityOwner, pregnancyLossPlan, lossDismissed, dismissLoss, lossAnnounced, announceLoss, messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './pregnancy.js?v=0.1.48';
-import { getDatePromptView } from './date-prompt.js?v=0.1.48';
-import { createUpdateReloadGuard } from './update-reload.js?v=0.1.48';
-import { expectedLines, checkAssembled } from './request-check.js?v=0.1.48';
-import { createUpdateChecker } from './update-check.js?v=0.1.48';
-import { listModels, getSavedProfile } from './models.js?v=0.1.48';
-import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId, cardResidenceRegion, fixedSceneFields, openingLocationOf, openingLocationFromScene } from './weather-context.js?v=0.1.48';
-import * as memorySource from './memory-source.js?v=0.1.48';
-import { cycleSchemeSnapshot, applyCycleSchemeSnapshot, schemeModeOf, firstStartDayOf, firstStartDate } from './cycle-schemes.js?v=0.1.48';
+import * as uiModule from './ui.js?v=0.1.49-beta.1';
+import { getCycleInfo, projectAutomaticCycleDate, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind, intimacyEvent, pregnancyOpportunityEvent, intimacyOf, intimacyBelongs, smartIntimacyBelongs, cardBirthday } from './cycle.js?v=0.1.49-beta.1';
+import { addDays, deriveTimeline, deriveTimelineWithMessageDates, openingTimeConstraint, openingFirstDate, memoryFirstDate, recentFirstDate, fingerprint, messagesHashPrefixes, legacyFoldMatches, validDate, stripHiddenSceneBlocks } from './timeline.js?v=0.1.49-beta.1';
+import { defaults, settings as storedSettings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.49-beta.1';
+import * as smartModule from './smart.js?v=0.1.49-beta.1';
+import { createCustomConnections } from './custom-connections.js?v=0.1.49-beta.1';
+import { currentPregnancySnapshot, currentPregnancyIdentity, changePregnancyNotice, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, judgeIntimacy, tryManualPregnancy, pregnancyDetails, pregnancyOpportunityOwner, pregnancyLossPlan, lossDismissed, dismissLoss, lossAnnounced, announceLoss, messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './pregnancy.js?v=0.1.49-beta.1';
+import { getDatePromptView } from './date-prompt.js?v=0.1.49-beta.1';
+import { createUpdateReloadGuard } from './update-reload.js?v=0.1.49-beta.1';
+import { expectedLines, checkAssembled } from './request-check.js?v=0.1.49-beta.1';
+import { createUpdateChecker } from './update-check.js?v=0.1.49-beta.1';
+import { listModels, getSavedProfile } from './models.js?v=0.1.49-beta.1';
+import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId, cardResidenceRegion, fixedSceneFields, openingLocationOf, openingLocationFromScene } from './weather-context.js?v=0.1.49-beta.1';
+import * as memorySource from './memory-source.js?v=0.1.49-beta.1';
+import { cycleSchemeSnapshot, applyCycleSchemeSnapshot, schemeModeOf, firstStartDayOf, firstStartDate } from './cycle-schemes.js?v=0.1.49-beta.1';
 const readMemoryScene=memorySource.readMemoryScene;
 
 const {recognize,testSmartConnection,buildSmartStatusRows,smartFailureKind,smartFailureText,CUSTOM_PREFIX}=smartModule;
 // The version belongs to the running code, not to the currently selected reply.
-const PLUGIN_VERSION='0.1.48';
+const PLUGIN_VERSION='0.1.49-beta.1';
 // One stable account-scoped id for the "smart recognition is now either/or" notice.
 // It intentionally contains no version, chat, card or persona identity.
 const RECOGNITION_UPDATE_SEEN='anniversary-birthdays-v2';
@@ -871,7 +871,7 @@ function autoSettingsEnabled(c) {
 function smartSettingsSignature(opts) {
     const id=opts?.smartProfileId||'';
     return JSON.stringify([opts?.enabled!==false,opts?.smartEnabled===true,opts?.smartAutoEnabled===true,id,
-        typeof opts?.smartModels?.[id]==='string'?opts.smartModels[id].trim():'',opts?.weatherEnabled!==false,opts?.weatherAuto!==false,smartModule.smartRetryCount(opts)]);
+        typeof opts?.smartModels?.[id]==='string'?opts.smartModels[id].trim():'',opts?.weatherEnabled!==false,opts?.weatherAuto!==false,smartModule.smartRetryCount(opts),smartModule.smartThinkingLevel(opts)]);
 }
 function staleSmartError(message,reason='changed') {
     const error=new Error(message);error.code='RUCHANG_SMART_STALE';error.staleReason=reason;return error;
@@ -1760,7 +1760,7 @@ function smartConnectionSnapshot(opts,custom,saved) {
     let savedPrint='';
     try { savedPrint=saved==='missing'?'!':saved?fingerprint(JSON.stringify(saved)):''; } catch { savedPrint='?'; }
     return JSON.stringify([opts?.enabled!==false,opts?.smartEnabled===true,opts?.smartAutoEnabled===true,id,selected,
-        opts?.weatherEnabled!==false,opts?.weatherAuto!==false,customPrint,savedPrint]);
+        opts?.weatherEnabled!==false,opts?.weatherAuto!==false,customPrint,savedPrint,smartModule.smartThinkingLevel(opts)]);
 }
 function smartRetryConnection(c,opts) {
     if(opts.enabled===false || opts.smartEnabled!==true)return null;
@@ -2848,6 +2848,7 @@ const api={
     updateSettings(patch) {
         const c=context(),g=globalData(c),previous=g.settings.backgroundGuidance;
         if(Object.hasOwn(patch||{},'smartRetryCount') && (!Number.isSafeInteger(patch.smartRetryCount) || patch.smartRetryCount<0))throw new Error('请填 0 或正整数。');
+        if(Object.hasOwn(patch||{},'smartThinkingLevel') && !['high','low','off'].includes(patch.smartThinkingLevel))throw new Error('思考档位无效。');
         // 读取范围已固定为当前一轮；旧 smartRounds 保留在原存档但不再影响额度，也不接受修改或迁移。
         if(patch && Object.hasOwn(patch,'smartRounds')) {const {smartRounds:ignored,...rest}=patch;patch=rest;}
         // While a scheme is in use the cycle mode belongs to that scheme; other settings stay global.
@@ -2869,6 +2870,7 @@ const api={
             if(!Object.keys(patch).length){refresh();return;}
         }
         const next={...g.settings,...patch};
+        if(patch && Object.hasOwn(patch,'smartMaxTokens') && patch.smartMaxTokens===null) delete next.smartMaxTokens;
         const prior=settings(c);
         if(smartSettingsSignature(prior)!==smartSettingsSignature({...prior,...patch,weatherAuto:true}))smartControlEpoch++;
         // Distinguish explicit new choices from 0.1.24's saved mixed profiles.
@@ -3000,6 +3002,16 @@ const api={
         publishState(state(unchanged?before:null));
     },
     getConnections() { let profiles=[]; try { profiles=context().ConnectionManagerRequestService.getSupportedProfiles().map(p=>({id:p.id,name:p.name})); } catch { /* 酒馆连接不可用时仍列出独立接口 */ } return [...profiles,...customConnections.list().map(({id,name})=>({id,name}))]; },
+    // 安全能力查询：只说明当前所选识别路线能否可靠控制思考参数，不返回连接地址、密钥或响应。
+    getSmartThinkingSupport() {
+        const c=context(),opts=settings(c);
+        try {
+            const id=opts.smartProfileId||'';
+            const custom=id.startsWith(CUSTOM_PREFIX)?customConnections.resolve(id):null;
+            const saved=id&&!custom?getSavedProfile(c,id,stOpenAI):null;
+            return smartModule.smartThinkingRoute(c,opts,custom,stOpenAI,saved);
+        } catch { return {level:smartModule.smartThinkingLevel(opts),controllable:false,active:false}; }
+    },
     listModels(profileId) { return listModels(context(),String(profileId || ''),customConnections,stOpenAI); },
     listCustomConnections() { return customConnections.list(); },
     saveCustomConnection(data) { const id=customConnections.save(data); refresh(); return id; },

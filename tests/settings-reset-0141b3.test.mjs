@@ -33,7 +33,7 @@ test('0.1.41-beta.3 恢复默认设置：只重置通用开关；智能识别和
  api.saveEvent({title:'初遇',date:'2026-03-01',type:'first_meet'});
  api.setCardDream(true);
  api.updateSettings({barEnabled:false,storyCardEnabled:true,weatherEnabled:false,weatherIndoor:false,cardBirthday:false,timeEnabled:false,dateMode:'off',injectEnabled:false,
-  smartEnabled:true,smartAutoEnabled:true,smartProfileId:'p1',smartModels:{p1:'m1'},readMemoryPlugins:true,intimacyRecord:false,intimacyMarks:false,
+  smartEnabled:true,smartAutoEnabled:true,smartProfileId:'p1',smartModels:{p1:'m1'},smartThinkingLevel:'off',smartMaxTokens:3072,readMemoryPlugins:true,intimacyRecord:false,intimacyMarks:false,
   dateTemplate:'今天是{内容}。',weatherTemplate:'天候：{内容}',backgroundGuidance:'自己的提示',personaSharing:true,onboardingDone:true,
   anniversaries:{enabled:false,mode:'player',customInstruction:'',templates:{notice:'纪念：{内容}'}}});
  const chatBefore=JSON.stringify(a.chatMetadata);
@@ -47,6 +47,8 @@ test('0.1.41-beta.3 恢复默认设置：只重置通用开关；智能识别和
  assert.deepEqual(g.anniversaries.templates,{notice:'纪念：{内容}'},'anniversary templates kept');
  for(const [k,v] of Object.entries({smartProfileId:'p1',dateTemplate:'今天是{内容}。',weatherTemplate:'天候：{内容}',backgroundGuidance:'自己的提示',personaSharing:true,onboardingDone:true}))assert.equal(g[k],v,k+' kept');
  assert.deepEqual(g.smartModels,{p1:'m1'});
+ assert.equal(g.smartThinkingLevel,'off','全局重置保留明确关闭的思考档位');
+ assert.equal(g.smartMaxTokens,3072,'全局重置保留手填输出值');
  assert.deepEqual(g.intimacyDreamCards,['a.png'],'dream card rule kept');
  assert.equal(JSON.stringify(a.chatMetadata),chatBefore,'chat data untouched');
  assert.equal(s.cycle.length,30);assert.deepEqual(s.cycle.pregnancy.intimacyWords,['一夜缠绵']);

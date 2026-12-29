@@ -71,7 +71,7 @@ test('当前连接同时兼容旧平铺与 ST/TT generate_data 包装，只发�
  }
 });
 
-test('ST/TT 包装用于测试连接与官方 Flash 关闭思考，仍走原当前连接且参数正确',async()=>{
+test('ST/TT 包装用于测试连接与官方 Flash 思考档位：默认高档、显式关闭原方式与预算正确',async()=>{
  const current={chat_completion_source:'deepseek',reverse_proxy:''};
  const prompts=[];
  const {context,openai,calls}=host({current,model:'deepseek-flash',build:(snapshot,_model,_type,builtMessages)=>{
@@ -82,16 +82,22 @@ test('ST/TT 包装用于测试连接与官方 Flash 关闭思考，仍走原当�
   };
  }});
  await recognize(context,{...opts,smartMaxTokens:3072},messages,null,openai);
- assert.deepEqual(await testSmartConnection(context,opts,null,openai),{status:'ok'});
+ assert.deepEqual(await testSmartConnection(context,{...opts,smartMaxTokens:3072},null,openai),{status:'ok'});
  assert.equal(calls.length,2);
  for(const [body,stream,signal] of calls){
   assert.equal(body.chat_completion_source,'deepseek');
-  assert.equal(body.model,'deepseek-flash');assert.equal(body.include_reasoning,false);
+  assert.equal(body.model,'deepseek-flash');assert.equal(body.include_reasoning,true);assert.equal(body.reasoning_effort,'high');
   assert.equal(body.stream,false);assert.equal(Object.hasOwn(body,'tools'),false);assert.equal(Object.hasOwn(body,'tool_choice'),false);
   assert.equal(stream,false);assert.ok(signal instanceof AbortSignal);
  }
- assert.deepEqual(calls.map(call=>call[0].max_tokens),[3072,1024]);
+ assert.deepEqual(calls.map(call=>call[0].max_tokens),[3072,3072],'开启思考前置/测试可用已保存上限');
  assert.match(prompts[0],/合成当前剧情/);assert.notEqual(prompts[1],prompts[0]);
+ // 明确关闭思考：保持旧关闭方式和 1024 测试上限。
+ const off=host({current,model:'deepseek-flash',build:(snapshot,_model,_type,builtMessages)=>({generate_data:{chat_completion_source:'deepseek',model:'host',messages:builtMessages,stream:true},stream:true,canMultiSwipe:{enabled:true}})});
+ await recognize(off.context,{...opts,smartMaxTokens:3072,smartThinkingLevel:'off'},messages,null,off.openai);
+ assert.deepEqual(await testSmartConnection(off.context,{...opts,smartMaxTokens:3072,smartThinkingLevel:'off'},null,off.openai),{status:'ok'});
+ assert.equal(off.calls[0][0].include_reasoning,false);assert.equal(Object.hasOwn(off.calls[0][0],'reasoning_effort'),false);
+ assert.deepEqual(off.calls.map(call=>call[0].max_tokens),[3072,1024]);
 });
 
 test('TT 旧平铺主机缺少 chat_completion_source 或 custom_url 时从已核对的当前连接补全，不误投默认 OpenAI',async()=>{

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {parseSmartResult,recognize,requestCustom,smartFailureKind,testSmartConnection} from '../smart.js';
+import {parseSmartResult,recognize,recognizePrepass,requestCustom,smartFailureKind,smartThinkingLevel,testSmartConnection} from '../smart.js';
 
 const opts={enabled:true,smartEnabled:true};
 const gateway={error:{type:'upstream_error',message:'Bad Gateway'}};
@@ -68,15 +68,45 @@ test('独立接口的常见 content、HTTP 200 错误体与 5xx 状态各只请�
  assert.equal(smartFailureKind(error),'server');assert.equal(calls,3,'no retry');
 });
 
-test('仅官方独立 DeepSeek Flash 为识别和测试禁用思考，保留各自预算与同一连接',async()=>{
+test('官方独立 DeepSeek Flash 默认高档与旧账号缺省一致，低/关闭显式生效，自动输出预算 16384 且手填值优先',async()=>{
  const previous=globalThis.fetch,bodies=[];
  globalThis.fetch=async(url,init)=>{const body=JSON.parse(init.body);bodies.push({url,body});return {ok:true,status:200,json:async()=>({choices:[{message:{content:'{"storyDate":null,"events":[]}'}}]})};};
+ const connection={url:'https://api.deepseek.com/v1',model:'deepseek-flash',key:'synthetic-key'};
+ const customSettings={smartProfileId:'ruchang-custom:official',smartModels:{'ruchang-custom:official':'deepseek-flash'}};
+ assert.equal(smartThinkingLevel({}),'high');assert.equal(smartThinkingLevel({smartThinkingLevel:'off'}),'off');assert.equal(smartThinkingLevel({smartThinkingLevel:'low'}),'low');
  try {
-  const connection={url:'https://api.deepseek.com/v1',model:'deepseek-flash',key:'synthetic-key'},settings={...opts,smartMaxTokens:3072,smartProfileId:'ruchang-custom:official',smartModels:{'ruchang-custom:official':'deepseek-flash'}};
-  await recognize({},settings,[{mes:'示例剧情',is_user:false}],connection);
-  assert.deepEqual(await testSmartConnection({},settings,connection),{status:'ok'});
-  assert.deepEqual(bodies.map(({body})=>body.max_tokens),[3072,1024]);
-  for(const {url,body} of bodies){assert.equal(new URL(url).origin,'https://api.deepseek.com');assert.equal(body.model,'deepseek-flash');assert.deepEqual(body.thinking,{type:'disabled'});}
+  for(const [extra,effort,testTokens] of [[{},'high',3072],[{smartThinkingLevel:'high'},'high',3072],[{smartThinkingLevel:'low'},'low',3072],[{smartThinkingLevel:'off'},null,1024]]){
+   bodies.length=0;
+   const settings={...opts,smartAutoEnabled:true,...customSettings,smartMaxTokens:3072,...extra};
+   await recognize({},settings,[{mes:'示例剧情',is_user:false}],connection);
+   await recognizePrepass({},settings,{is_user:true,mes:'过了三天。'},{baseContext:{date:'2030-01-04',reliable:true,locked:false},needDate:true,needWeather:false},connection);
+   assert.deepEqual(await testSmartConnection({},settings,connection),{status:'ok'});
+   assert.deepEqual(bodies.map(({body})=>body.max_tokens),[3072,effort?3072:1024,testTokens],JSON.stringify(extra));
+   for(const {url,body} of bodies){
+    assert.equal(new URL(url).origin,'https://api.deepseek.com');assert.equal(body.model,'deepseek-flash');
+    if(effort){assert.deepEqual(body.thinking,{type:'enabled'});assert.equal(body.reasoning_effort,effort);}
+    else {assert.deepEqual(body.thinking,{type:'disabled'});assert.equal(Object.hasOwn(body,'reasoning_effort'),false);}
+   }
+  }
+  // 用户手填更小或更大的有效输出值：前置/完整/测试都优先沿用，不擅自改写。
+  for(const [limit,expected] of [[512,512],[800,800],[4096,4096],[8192,8192],[20000,20000]]){
+   bodies.length=0;
+   const settings={...opts,smartAutoEnabled:true,...customSettings,smartMaxTokens:limit};
+   await recognize({},settings,[{mes:'示例剧情',is_user:false}],connection);
+   await recognizePrepass({},settings,{is_user:true,mes:'过了三天。'},{baseContext:{date:'2030-01-04',reliable:true,locked:false},needDate:true,needWeather:false},connection);
+   assert.deepEqual(await testSmartConnection({},settings,connection),{status:'ok'});
+   assert.deepEqual(bodies.map(({body})=>body.max_tokens),[expected,expected,expected],'limit '+limit);
+  }
+  // 未手填输出值：思考开启且可控时完整/手动（同一识别函数）/前置/测试统一自动 16384；关闭恢复旧预算。
+  for(const [level,full,pre,test] of [['high',16384,16384,16384],['low',16384,16384,16384],['off',4096,1024,1024]]){
+   bodies.length=0;
+   const settings={...opts,smartAutoEnabled:true,...customSettings,smartThinkingLevel:level};
+   await recognize({},settings,[{mes:'示例剧情',is_user:false}],connection);
+   await recognizePrepass({},settings,{is_user:true,mes:'过了三天。'},{baseContext:{date:'2030-01-04',reliable:true,locked:false},needDate:true,needWeather:false},connection);
+   assert.deepEqual(await testSmartConnection({},settings,connection),{status:'ok'});
+   assert.deepEqual(bodies.map(({body})=>body.max_tokens),[full,pre,test],level+' 自动输出预算');
+   assert.equal(Object.hasOwn(settings,'smartMaxTokens'),false,level+' 不写默认值到设置');
+  }
  } finally {if(previous===undefined)delete globalThis.fetch;else globalThis.fetch=previous;}
 });
 
@@ -107,7 +137,7 @@ test('智能特殊场景仍只用原调用和 dream 字段，不扩大当前轮�
  assert.doesNotMatch(calls[1].prompt,/"intimacy"/);
 });
 
-test('独立连接严格按官方 origin 与精确 Flash 模型隔离，中转、相似域名和相似模型不注入 thinking',async()=>{
+test('独立连接严格按官方 origin 与精确 Flash 模型隔离，中转、相似域名和相似模型不注入 thinking 或 reasoning_effort',async()=>{
  const variants=[
   {url:'https://api.deepseek.com/v1',model:'deepseek-reasoner',name:'DeepSeek Flash'},
   {url:'https://api.deepseek.com.evil.example/v1',model:'deepseek-flash'},
@@ -116,16 +146,22 @@ test('独立连接严格按官方 origin 与精确 Flash 模型隔离，中转�
   {url:'https://api.deepseek.com:444/v1',model:'deepseek-flash'},
   {url:'https://api.deepseek.com/v1',model:'my-deepseek-flash'},
  ];
- for(const connection of variants){let body;await requestCustom({...connection,key:'synthetic-key'},'合成请求',async(url,init)=>{body=JSON.parse(init.body);return {ok:true,json:async()=>({choices:[{message:{content:'{}'}}]})};});assert.equal(Object.hasOwn(body,'thinking'),false,JSON.stringify(connection));assert.equal(body.max_tokens,4096);}
+ for(const connection of variants){let body;await requestCustom({...connection,key:'synthetic-key'},'合成请求',async(url,init)=>{body=JSON.parse(init.body);return {ok:true,json:async()=>({choices:[{message:{content:'{}'}}]})};});assert.equal(Object.hasOwn(body,'thinking'),false,JSON.stringify(connection));assert.equal(Object.hasOwn(body,'reasoning_effort'),false,JSON.stringify(connection));assert.equal(body.max_tokens,4096);}
+ let body;await requestCustom({url:'https://api.deepseek.com/v1',model:'deepseek-flash',key:'synthetic-key'},'合成请求',async(url,init)=>{body=JSON.parse(init.body);return {ok:true,json:async()=>({choices:[{message:{content:'{}'}}]})};});
+ assert.deepEqual(body.thinking,{type:'enabled'});assert.equal(body.reasoning_effort,'high','独立官方默认高');
 });
 
-test('酒馆原生 DeepSeek 仅确定官方 Flash 且无代理时做本次 include_reasoning 覆盖',async()=>{
+test('酒馆原生 DeepSeek 仅确定官方 Flash 且无代理时做本次思考覆盖：默认/高/低/关闭与显式模型一致',async()=>{
  const response={content:'{"storyDate":null,"events":[]}'};
- const runSaved=async(saved,smartModels={})=>{let sent;const context={ConnectionManagerRequestService:{sendRequest:async(...args)=>{sent=args;return response;}}};await recognize(context,{...opts,smartProfileId:'saved',smartModels},[{mes:'示例剧情'}],null,null,saved);return sent;};
+ const runSaved=async(saved,smartModels={},extra={})=>{let sent;const context={ConnectionManagerRequestService:{sendRequest:async(...args)=>{sent=args;return response;}}};await recognize(context,{...opts,smartProfileId:'saved',smartModels,...extra},[{mes:'示例剧情'}],null,null,saved);return sent;};
  let sent=await runSaved({route:{selected:'openai',source:'deepseek'},profile:{model:'deepseek-flash','api-url':'https://api.deepseek.com/v1'}});
- assert.equal(Object.hasOwn(sent[3],'overridePayload'),false);assert.deepEqual(sent[4],{include_reasoning:false});assert.equal(sent[2],4096);
+ assert.equal(Object.hasOwn(sent[3],'overridePayload'),false);assert.deepEqual(sent[4],{include_reasoning:true,reasoning_effort:'high'});assert.equal(sent[2],16384,'酒馆已存原生默认高档自动输出 16384');
+ sent=await runSaved({route:{selected:'openai',source:'deepseek'},profile:{model:'deepseek-flash','api-url':'https://api.deepseek.com/v1'}},{},{smartThinkingLevel:'low'});
+ assert.deepEqual(sent[4],{include_reasoning:true,reasoning_effort:'low'});
+ sent=await runSaved({route:{selected:'openai',source:'deepseek'},profile:{model:'deepseek-flash','api-url':'https://api.deepseek.com/v1'}},{},{smartThinkingLevel:'off'});
+ assert.deepEqual(sent[4],{include_reasoning:false},'明确关闭保留原关闭方式且不附带强度');
  sent=await runSaved({route:{selected:'openai',source:'deepseek'},profile:{model:'old'}},{saved:'deepseek-flash'});
- assert.equal(Object.hasOwn(sent[3],'overridePayload'),false);assert.deepEqual(sent[4],{model:'deepseek-flash',include_reasoning:false});
+ assert.equal(Object.hasOwn(sent[3],'overridePayload'),false);assert.deepEqual(sent[4],{model:'deepseek-flash',include_reasoning:true,reasoning_effort:'high'});
  sent=await runSaved({route:{selected:'openai',source:'deepseek'},profile:{model:'deepseek-flash'}},{saved:'deepseek-reasoner'});
  assert.deepEqual(sent[4],{model:'deepseek-reasoner'},'the explicit model, not the profile default, decides whether this is Flash');
  for(const saved of [
@@ -133,10 +169,10 @@ test('酒馆原生 DeepSeek 仅确定官方 Flash 且无代理时做本次 inclu
   {route:{selected:'openai',source:'deepseek'},profile:{model:'deepseek-flash',proxy:'named-proxy'}},
   {route:{selected:'openai',source:'deepseek'},profile:{model:'deepseek-flash','api-url':'https://proxy.example/v1'}},
   {route:{selected:'openai',source:'custom'},profile:{model:'deepseek-flash','api-url':'https://api.deepseek.com/v1'}},
- ]){sent=await runSaved(saved);assert.equal(Object.hasOwn(sent[3],'overridePayload'),false);assert.equal(Object.hasOwn(sent[4],'include_reasoning'),false);}
+ ]){sent=await runSaved(saved);assert.equal(Object.hasOwn(sent[3],'overridePayload'),false);assert.equal(Object.hasOwn(sent[4],'include_reasoning'),false);assert.equal(Object.hasOwn(sent[4],'reasoning_effort'),false);}
 });
 
-test('酒馆已存 custom 官方 Flash 仅本次以第五参关闭思考，仍走已选连接和模型',async()=>{
+test('酒馆已存 custom 官方 Flash 默认/高/低/关闭只改本次第五参，仍走已选连接和模型',async()=>{
  const calls=[],settings=Object.freeze({...opts,smartProfileId:'saved',smartModels:Object.freeze({saved:'deepseek-flash'})});
  const profile=Object.freeze({model:'saved-default','api-url':'https://api.deepseek.com/v1'});
  const saved=Object.freeze({route:Object.freeze({selected:'openai',source:'custom'}),profile});
@@ -147,16 +183,27 @@ test('酒馆已存 custom 官方 Flash 仅本次以第五参关闭思考，仍�
  }}};
  await recognize(context,settings,[{mes:'合成当前剧情'}],null,null,saved);
  assert.deepEqual(await testSmartConnection(context,settings,null,null,saved),{status:'ok'});
- assert.deepEqual(calls.map(call=>call.maxTokens),[4096,1024]);
+ assert.deepEqual(calls.map(call=>call.maxTokens),[16384,16384],'未手填输出值时思考开启自动 16384');
  for(const {id,options,override} of calls){
   assert.equal(id,'saved');assert.equal(options.stream,false);assert.equal(options.extractData,false);assert.ok(options.signal instanceof AbortSignal);
   assert.equal(Object.hasOwn(options,'overridePayload'),false);
-  assert.deepEqual(override,{model:'deepseek-flash',custom_include_body:JSON.stringify({thinking:{type:'disabled'}})});
+  assert.deepEqual(override,{model:'deepseek-flash',custom_include_body:JSON.stringify({thinking:{type:'enabled'},reasoning_effort:'high'})});
  }
  assert.equal(profile.model,'saved-default');assert.equal(chatCompletionSettings.openai_model,'main-model');
+ await recognize(context,{...settings,smartThinkingLevel:'low'},[{mes:'合成当前剧情'}],null,null,saved);
+ assert.deepEqual(calls.at(-1).override,{model:'deepseek-flash',custom_include_body:JSON.stringify({thinking:{type:'enabled'},reasoning_effort:'low'})});
+ await recognize(context,{...settings,smartThinkingLevel:'off'},[{mes:'合成当前剧情'}],null,null,saved);
+ assert.deepEqual(calls.at(-1).override,{model:'deepseek-flash',custom_include_body:JSON.stringify({thinking:{type:'disabled'}})});
+ assert.equal(calls.at(-1).maxTokens,4096,'关闭思考完整识别恢复默认 4096');
+ assert.deepEqual(await testSmartConnection(context,{...settings,smartThinkingLevel:'off'},null,null,saved),{status:'ok'});
+ assert.equal(calls.at(-1).maxTokens,1024,'关闭思考测试连接保留原 1024 上限');
+ await recognize(context,{...settings,smartMaxTokens:2048},[{mes:'合成当前剧情'}],null,null,saved);
+ assert.equal(calls.at(-1).maxTokens,2048,'手填输出值不被自动预算覆盖');
+ await testSmartConnection(context,{...settings,smartMaxTokens:2048},null,null,saved);
+ assert.equal(calls.at(-1).maxTokens,2048,'思考开启手填更小值优先');
  await recognize(context,{...settings,smartModels:{}},[{mes:'合成当前剧情'}],null,null,{...saved,profile:{...profile,model:'deepseek-flash'}});
- assert.deepEqual(calls[2].override,{custom_include_body:JSON.stringify({thinking:{type:'disabled'}})});
- assert.equal(calls.length,3);
+ assert.deepEqual(calls.at(-1).override,{custom_include_body:JSON.stringify({thinking:{type:'enabled'},reasoning_effort:'high'})});
+ assert.equal(calls.filter(call=>call.id==='saved').length,8);
 });
 
 test('官方 Flash 自定义连接的根地址与 v1 地址兼容末尾斜杠',async()=>{
@@ -164,7 +211,7 @@ test('官方 Flash 自定义连接的根地址与 v1 地址兼容末尾斜杠',a
   const saved={route:{selected:'openai',source:'custom'},profile:{model:'deepseek-flash','api-url':'https://api.deepseek.com'+suffix}};
   let sent;const context={ConnectionManagerRequestService:{sendRequest:async(...args)=>{sent=args;return {content:'{"events":[]}'}}}};
   await recognize(context,{...opts,smartProfileId:'saved'},[{mes:'普通剧情。'}],null,null,saved);
-  assert.deepEqual(JSON.parse(sent[4].custom_include_body),{thinking:{type:'disabled'}});
+  assert.deepEqual(JSON.parse(sent[4].custom_include_body),{thinking:{type:'enabled'},reasoning_effort:'high'});
  }
 });
 
@@ -196,7 +243,7 @@ test('酒馆已存 custom 不碰已有 body、代理、非精确官方地址或�
  }
 });
 
-test('酒馆当前原生 DeepSeek 保持原模型选择和安全路径，仅本次关闭 reasoning',async()=>{
+test('酒馆当前原生 DeepSeek 保持原模型选择和安全路径，思考档位按设置并显式传强度，关闭保留原方式',async()=>{
  let rawRequest;
  const current={mainApi:'openai',chatCompletionSettings:{chat_completion_source:'deepseek',reverse_proxy:''},getChatCompletionModel:()=> 'deepseek-flash',generateRaw:async request=>{rawRequest=request;return '{"storyDate":null,"events":[]}';}};
  await recognize(current,opts,[{mes:'示例剧情'}]);assert.equal(Object.hasOwn(rawRequest,'overridePayload'),false);assert.equal(Object.hasOwn(rawRequest,'model'),false);assert.equal(rawRequest.responseLength,4096,'unsupported host keeps the original native route');
@@ -205,13 +252,27 @@ test('酒馆当前原生 DeepSeek 保持原模型选择和安全路径，仅本�
 
  let currentData,currentCreate=0;const currentSupported={mainApi:'openai',chatCompletionSettings:{chat_completion_source:'deepseek',reverse_proxy:''},getChatCompletionModel:()=> 'deepseek-flash',ChatCompletionService:{sendRequest:async data=>{currentData=data;return '{"storyDate":null,"events":[]}';}}};
  const currentOpenAI={createGenerationParameters:async(settings,model)=>{currentCreate++;assert.equal(model,'deepseek-flash');return {}}};await recognize(currentSupported,opts,[{mes:'示例剧情'}],null,currentOpenAI);
- assert.equal(currentData.model,'deepseek-flash');assert.equal(currentData.include_reasoning,false);assert.equal(currentData.max_tokens,4096);assert.equal(currentCreate,1);
+ assert.equal(currentData.model,'deepseek-flash');assert.equal(currentData.include_reasoning,true);assert.equal(currentData.reasoning_effort,'high');assert.equal(currentData.max_tokens,16384);assert.equal(currentCreate,1);
+ await recognize(currentSupported,{...opts,smartThinkingLevel:'low'},[{mes:'示例剧情'}],null,currentOpenAI);
+ assert.equal(currentData.include_reasoning,true);assert.equal(currentData.reasoning_effort,'low');
+ await recognize(currentSupported,{...opts,smartThinkingLevel:'off'},[{mes:'示例剧情'}],null,currentOpenAI);
+ assert.equal(currentData.include_reasoning,false);assert.equal(Object.hasOwn(currentData,'reasoning_effort'),false,'关闭时不保留冲突强度');
+ assert.deepEqual(await testSmartConnection(currentSupported,opts,null,currentOpenAI),{status:'ok'});
+ assert.equal(currentData.max_tokens,16384,'思考开启测试连接自动使用 16384');
+ await recognize(currentSupported,{...opts,smartMaxTokens:2048},[{mes:'示例剧情'}],null,currentOpenAI);
+ assert.equal(currentData.max_tokens,2048,'手填输出值优先');
+ assert.deepEqual(await testSmartConnection(currentSupported,{...opts,smartMaxTokens:20000},null,currentOpenAI),{status:'ok'});
+ assert.equal(currentData.max_tokens,20000,'手填更大输出值优先');
+ await testSmartConnection(currentSupported,{...opts,smartThinkingLevel:'off'},null,currentOpenAI);
+ assert.equal(currentData.max_tokens,1024,'思考关闭测试连接保留 1024');
+ assert.equal(currentCreate,7);
 
  let sentData,createCalls=0;const selected={mainApi:'openai',chatCompletionSettings:{chat_completion_source:'deepseek',reverse_proxy:''},ChatCompletionService:{sendRequest:async data=>{sentData=data;return '{"storyDate":null,"events":[]}';}}};
- const openai={createGenerationParameters:async()=>{createCalls++;return {}}};await recognize(selected,{...opts,smartModels:{'':'deepseek-flash'}},[{mes:'示例剧情'}],null,openai);
- assert.equal(sentData.model,'deepseek-flash');assert.equal(sentData.max_tokens,4096);assert.equal(sentData.include_reasoning,false);assert.equal(createCalls,1);
- selected.chatCompletionSettings={chat_completion_source:'custom',custom_url:'https://api.deepseek.com/v1',custom_include_body:'',custom_exclude_body:''};await recognize(selected,{...opts,smartModels:{'':'deepseek-flash'}},[{mes:'示例剧情'}],null,openai);
+ const openai={createGenerationParameters:async()=>{createCalls++;return {include_reasoning:false,reasoning_effort:'low'}}};await recognize(selected,{...opts,smartModels:{'':'deepseek-flash'}},[{mes:'示例剧情'}],null,openai);
+ assert.equal(sentData.model,'deepseek-flash');assert.equal(sentData.max_tokens,16384);assert.equal(sentData.include_reasoning,true);assert.equal(sentData.reasoning_effort,'high');assert.equal(createCalls,1);
+ selected.chatCompletionSettings={chat_completion_source:'custom',custom_url:'https://api.deepseek.com/v1',custom_include_body:'',custom_exclude_body:''};await recognize(selected,{...opts,smartModels:{'':'deepseek-flash'}},[{mes:'示例剧情'}],null,{createGenerationParameters:async()=>({})});
  assert.equal(Object.hasOwn(sentData,'include_reasoning'),false,'custom/current proxy route is not forced even on the official-looking URL');
+ assert.equal(Object.hasOwn(sentData,'reasoning_effort'),false);
  await assert.rejects(recognize({mainApi:'unsupported',generateRaw(){throw new Error('must not run');}},{...opts,smartModels:{'':'deepseek-flash'}},[{mes:'示例剧情'}],null,openai),/不支持/);
 });
 

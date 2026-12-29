@@ -946,6 +946,13 @@ function evidenceDateInfo(quote,knownYear) {
     if(unique.length!==1)return {date:null,hasYear:false};
     return {date:unique[0],hasYear};
 }
+// A quoted date fragment must start at a real boundary: never inside 十一月一日
+// (as 一月一日) and never after an explicit (Arabic or Chinese) year token.
+const QUOTE_YEAR_PREFIX=/(?:\d{4}|[〇零○一二三四五六七八九]{4})年$/;
+function quoteStartAllowed(before) {
+    if(QUOTE_YEAR_PREFIX.test(before))return false;
+    return !/[\d〇零○一二三四五六七八九十百千廿卅/.\-月日号]$/.test(before);
+}
 // 模型能认出本地格式表之外的写法时，核对模型指认的原句片段和年月日；只写月日时须有可靠年份。
 export function verifiedDateQuote(messages,candidate,quote,knownYear) {
     if(!validDate(candidate)||typeof quote!=='string'||!quote.trim())return false;
@@ -959,13 +966,38 @@ export function verifiedDateQuote(messages,candidate,quote,knownYear) {
         const line=normalize(sentence),at=line.indexOf(snippet);
         if(at===-1)return false;
         const before=line.slice(0,at),after=line.slice(at+snippet.length);
-        if(!/^\d/.test(after))return !/[\d/.\-]$/.test(before)||(!!knownYear&&new RegExp(`(?:^|[^\\d])${knownYear}年?$`).test(before));
-        return false;
+        return !/^\d/.test(after)&&quoteStartAllowed(before);
     }));
 }
 export function evidenceDateFrom(quote,knownYear) {
     const info=evidenceDateInfo(quote,knownYear);
     return info.date&&(info.hasYear||(knownYear!=null&&Number.isFinite(+knownYear)&&+knownYear>0))?info.date:null;
+}
+/**
+ * Strictly correct an omitted-year month-day only when a reliable base date is
+ * the day immediately before the next calendar year (Dec 31 -> Jan 1) and the
+ * verified quote names exactly that next day. Never performs broad year guessing.
+ */
+export function verifiedNextYearMonthDay(messages,baseDate,quote) {
+    if(!validDate(baseDate)||typeof quote!=='string'||!quote.trim())return null;
+    const normalized=quote.normalize('NFKC');
+    if(/(?:\d{4}|[〇零○一二三四五六七八九]{4})年|(?<!\d)\d{4}(?!\d)/.test(normalized))return null;
+    const next=addDays(baseDate,1);
+    if(!validDate(next)||+next.slice(0,4)!==+baseDate.slice(0,4)+1)return null;
+    const candidate=evidenceDateFrom(quote,+next.slice(0,4));
+    if(!validDate(candidate)||candidate!==next)return null;
+    const info=evidenceDateInfo(quote,+next.slice(0,4));
+    if(!info.date||info.hasYear||info.date!==candidate)return null;
+    const snippet=normalized.replace(/\s+/g,'').replace(/[。！？!?；;]+$/,'');
+    if(!snippet)return null;
+    const present=(Array.isArray(messages)?messages:[]).some(m=>m&&!m.is_system&&typeof m.mes==='string'&&sceneDateText(m.mes).split(/[。！？!?；;\n]/).some(sentence=>{
+        if(SMART_DATE_BLOCKED.test(sentence)||ignored.test(sentence)||/不是|并非|假设|旧信|日记|档案|出生/.test(sentence))return false;
+        const line=sentence.normalize('NFKC').replace(/\s+/g,''),at=line.indexOf(snippet);
+        if(at===-1)return false;
+        const before=line.slice(0,at),after=line.slice(at+snippet.length);
+        return !/^\d/.test(after)&&quoteStartAllowed(before);
+    }));
+    return present?candidate:null;
 }
 export function relativeDateFrom(baseDate,quote) {
     if(!validDate(baseDate)||typeof quote!=='string'||!quote.trim())return null;

@@ -1,11 +1,11 @@
 // 潮汐月信 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.48';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.49-beta.1';
 // 命名空间读取可选导出（如 DEFAULT_LACTATION_DESCRIPTION）：周期模块未提供时不影响加载
-import * as cycleModule from './cycle.js?v=0.1.48';
+import * as cycleModule from './cycle.js?v=0.1.49-beta.1';
 // 命名空间导入：主线的 sceneWeatherPeople 只用于显示分组；缺失时按各人原地区分组。
 // hasSeparateOutdoorScenes(people) 判断这一批人是否确认异地；缺失时只按真实地区保守判断
-import * as weatherContext from './weather-context.js?v=0.1.48';
-import { CUSTOM_PREFIX, smartLimits, smartRetryCount, smartFailureText } from './smart.js?v=0.1.48';
+import * as weatherContext from './weather-context.js?v=0.1.49-beta.1';
+import { CUSTOM_PREFIX, smartLimits, smartOutputTokens, smartRetryCount, smartFailureText, smartThinkingLevel, customThinkingControllable } from './smart.js?v=0.1.49-beta.1';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -207,6 +207,11 @@ const MODULES = [
 const FIRST_START_INFO = '只填几号，月份由月信按剧情日期自己选。第一次从剧情今天往前最近的这一天起算，当月没有这一天，就用当月最后一天起算。之后按设定的周期天数推算。留空自动安排。';
 // 更新日志：随插件内置，离线可看；新版本在最前，每版几句用户能懂的话
 export const CHANGELOG = [
+    ['0.1.49-beta.1', [
+        '智能识别会先找出时间依据，再判断剧情过了多久。修正了跨年时从十二月三十一日走到一月一日可能退回旧年的问题。',
+        '支持的连接默认使用高档思考。可在识别参数的超时旁选低档或关闭，关闭后可能降低识别准确率。',
+        '开启思考时自动预留更多输出空间，可能增加等待和费用。已手填的上限继续生效。',
+    ]],
     ['0.1.48', [
         '关闭纪念日功能时，选中日期仍可手动添加、查看和修改当天的手动记录，也可以确认后删除。关闭期间不会自动记录或告诉角色。',
         '更容易认出‘过了三天’这样的时间变化。玩家和角色讲到同一次跳日时，只算一次。',
@@ -5265,8 +5270,9 @@ export function mountUI(api) {
         let src = '';
         if (smartOn) { try { src = smartParts(s).source === 'custom' ? '独立 API' : '酒馆 API'; } catch { src = '未知'; } }
         lines.push(`智能识别：${onOff(smartOn)}${src ? ` · ${src}` : ''}`);
-        const lim = smartLimits(s);
-        lines.push(`识别参数：正文 ${lim.inputChars} · 输出 ${lim.maxTokens} · 超时 ${lim.timeoutSeconds} 秒`);
+        const { limits: lim, support } = smartEffectiveLimits(s, smartParts(s));
+        const thinkText = support.controllable ? (SMART_THINKING_LABELS[support.level] || '高（推荐）') : '跟随连接';
+        lines.push(`识别参数：正文 ${lim.inputChars} · 输出 ${lim.maxTokens} · 超时 ${lim.timeoutSeconds} 秒 · 思考 ${thinkText}`);
         const check = state?.requestCheck && typeof state.requestCheck === 'object' ? state.requestCheck : null;
         const owners = { user: '玩家', char: '角色' };
         lines.push('发送：' + (rows.length ? rows.map(r => {
@@ -5319,19 +5325,51 @@ export function mountUI(api) {
         ['timeoutSeconds', 'smartTimeoutSeconds', '超时（秒）'],
         ['retries', 'smartRetryCount', '失败后自动重试（次）'],
     ];
+    const SMART_THINKING_OPTIONS = [['high', '高（推荐）'], ['low', '低'], ['off', '关闭']];
+    const SMART_THINKING_LABELS = Object.fromEntries(SMART_THINKING_OPTIONS);
     const retryLimits=s=>({...smartLimits(s),retries:smartRetryCount(s)});
     const defaultLimits = retryLimits();
     const SMART_LIMIT_DEFAULTS = Object.fromEntries(SMART_LIMIT_FIELDS.map(([key, setting]) => [setting, defaultLimits[key]]));
+    SMART_LIMIT_DEFAULTS.smartMaxTokens = null; // 恢复默认输出为自动跟随，而不是固定手填值
+    SMART_LIMIT_DEFAULTS.smartThinkingLevel = 'high';
     const SMART_TIMEOUT_MAX = 2147483;
+    function smartThinkingSupport(smart, s) {
+        const level = smartThinkingLevel(s);
+        try {
+            const support = typeof api.getSmartThinkingSupport === 'function' ? api.getSmartThinkingSupport() : null;
+            if (support && typeof support === 'object') return { controllable: support.controllable === true, level: SMART_THINKING_LABELS[support.level] ? support.level : level };
+        } catch { /* 能力查询失败时按可控范围保守显示 */ }
+        if (smart.source === 'custom' && smart.cur && customThinkingControllable(smart.cur, smart.chosen || smart.cur.model)) return { controllable: true, level };
+        return { controllable: false, level };
+    }
+    function smartEffectiveLimits(s, smart, draftThinking) {
+        const support = smartThinkingSupport(smart, s);
+        const selected = SMART_THINKING_LABELS[draftThinking] ? draftThinking : support.level;
+        const limits = retryLimits(s);
+        limits.maxTokens = smartOutputTokens(s, support.controllable && selected !== 'off', 'full');
+        return { limits, support, selected: support.controllable ? selected : null };
+    }
     function smartLimitDraftDirty() {
         const draft = ui.smartLimitDraft;
         if (!draft) return false;
-        const limits = retryLimits(S());
-        return SMART_LIMIT_FIELDS.some(([key]) => Object.hasOwn(draft, key) && draft[key].trim() !== String(limits[key]));
+        const s = S(), { limits } = smartEffectiveLimits(s, smartParts(s), draft.thinkingLevel);
+        if (Object.hasOwn(draft, 'thinkingLevel') && SMART_THINKING_LABELS[draft.thinkingLevel] && draft.thinkingLevel !== smartThinkingLevel(s)) return true;
+        return SMART_LIMIT_FIELDS.some(([key]) => {
+            if (!Object.hasOwn(draft, key)) return false;
+            if (key === 'maxTokens') {
+                const raw = String(draft[key] ?? '').trim();
+                if (raw === '') return true;
+                if (!/^\d+$/.test(raw)) return true;
+                const savedExplicit = Number.isSafeInteger(s.smartMaxTokens) && s.smartMaxTokens > 0;
+                return savedExplicit ? Number(raw) !== s.smartMaxTokens : true;
+            }
+            return String(draft[key] ?? '').trim() !== String(limits[key]);
+        });
     }
-    function smartLimitBlock(s) {
-        const limits = retryLimits(s);
-        const value = key => ui.smartLimitDraft?.[key] ?? String(limits[key]);
+    function smartLimitBlock(s, smart = smartParts(s)) {
+        const { support: thinkingSupport, selected: thinkingValue, limits: draftLimits } = smartEffectiveLimits(s, smart, ui.smartLimitDraft?.thinkingLevel);
+        const savedLimits = { ...retryLimits(s), maxTokens: smartOutputTokens(s, thinkingSupport.controllable && thinkingSupport.level !== 'off', 'full') };
+        const value = key => ui.smartLimitDraft?.[key] ?? String(draftLimits[key]);
         const error = el('small', { class: 'rc-hint rc-warn', role: 'alert' });
         error.hidden = true;
         const write = (patch, message) => {
@@ -5344,24 +5382,64 @@ export function mountUI(api) {
         const save = () => {
             const patch = {};
             for (const [key, setting, label] of SMART_LIMIT_FIELDS) {
-                const raw = value(key).trim(), number = Number(raw);
+                const raw = value(key).trim();
+                if (key === 'maxTokens') {
+                    // 输出上限留空保存表示恢复自动跟随；只有用户主动改过该框才写入手填值。
+                    if (raw === '') {
+                        if (Object.hasOwn(ui.smartLimitDraft || {}, 'maxTokens')) patch.smartMaxTokens = null;
+                        continue;
+                    }
+                    const number = Number(raw);
+                    if (!/^\d+$/.test(raw) || !Number.isSafeInteger(number) || number < 1) {
+                        error.hidden = false;
+                        error.textContent = `${label}请填有效的正整数。`;
+                        return;
+                    }
+                    if (Object.hasOwn(ui.smartLimitDraft || {}, 'maxTokens')) patch.smartMaxTokens = number;
+                    continue;
+                }
+                const number = Number(raw);
                 if (!/^\d+$/.test(raw) || !Number.isSafeInteger(number) || number < (key==='retries'?0:1) || (key === 'timeoutSeconds' && number > SMART_TIMEOUT_MAX)) {
                     error.hidden = false;
                     error.textContent = key==='retries' ? '请填 0 或正整数。' : key === 'timeoutSeconds' ? `超时请填 1 到 ${SMART_TIMEOUT_MAX} 秒的整数。` : `${label}请填有效的正整数。`;
                     return;
                 }
-                if (number !== limits[key]) patch[setting] = number;
+                if (number !== draftLimits[key]) patch[setting] = number;
             }
-            // 未改正文上限时不要写入它，旧用户仍沿用原有额度规则。
+            const selectedThinking = SMART_THINKING_LABELS[ui.smartLimitDraft?.thinkingLevel] ? ui.smartLimitDraft.thinkingLevel : thinkingSupport.level;
+            if (thinkingSupport.controllable && selectedThinking && selectedThinking !== thinkingSupport.level) patch.smartThinkingLevel = selectedThinking;
+            // 未手改输出/其它额度时不写入它们；只保存思考档也不会把自动输出预算变成手填值。
             if (Object.keys(patch).length) write(patch, '已保存识别参数');
             else if (ui.smartLimitDraft) { ui.smartLimitDraft = undefined; refresh(); }
         };
-        return rowFold('smart-limits', '识别参数', `正文 ${limits.inputChars} 字 · 输出 ${limits.maxTokens} Token · ${limits.timeoutSeconds} 秒`, false,
+        let maxTokensInput = null;
+        const thinkingControl = thinkingSupport.controllable
+            ? (() => {
+                const picker = select(thinkingValue, SMART_THINKING_OPTIONS, v => {
+                    ui.smartLimitDraft = { ...ui.smartLimitDraft, thinkingLevel: v };
+                    if (maxTokensInput && !Object.hasOwn(ui.smartLimitDraft, 'maxTokens')) maxTokensInput.value = String(smartOutputTokens(s, v !== 'off', 'full'));
+                    error.hidden = true;
+                }, 'rc-smart-thinking');
+                picker.setAttribute('aria-label', '思考');
+                return picker;
+            })()
+            : el('div', { class: 'rc-input rc-smart-thinking-follow', role: 'status', 'aria-label': '思考', text: '跟随连接' });
+        const summaryThinking = thinkingSupport.controllable ? (SMART_THINKING_LABELS[thinkingSupport.level] || '高（推荐）') : '跟随连接';
+        return rowFold('smart-limits', '识别参数', `正文 ${savedLimits.inputChars} 字 · 输出 ${savedLimits.maxTokens} Token · ${savedLimits.timeoutSeconds} 秒 · 思考 ${summaryThinking}`, false,
             el('div', { class: 'rc-smart-limit-info' }, infoText('识别参数',
-                '正文上限决定每次最多把多少清理后的本轮剧情发给所选连接，超长时只保留后段，调大可能增加输入费用。输出上限只限制识别结果的长度，不影响角色回复。超时后放弃本次等待，重试用尽仍失败也不会改用本地识别。默认值：正文 20000 字符、输出 4096 Token、超时 180 秒。', 'smart')),
-            el('div', { class: 'rc-row rc-smart-limit-fields' }, SMART_LIMIT_FIELDS.slice(0,3).map(([key, , label]) =>
-                field(label, el('input', { class: 'rc-input', type: 'text', inputmode: 'numeric', 'aria-label': label, autocomplete: 'off', value: value(key),
-                    oninput: e => { ui.smartLimitDraft = { ...ui.smartLimitDraft, [key]: e.target.value }; error.hidden = true; } })))),
+                '正文上限决定每次最多把多少清理后的本轮剧情发给所选连接，超长时只保留后段，调大可能增加输入费用。输出上限只限制识别结果的长度，不影响角色回复，也不会改变酒馆主回复。输出留空时自动跟随：仅对可控的官方 DeepSeek Flash，思考开启且可控时前置、完整识别、手动识别和测试连接统一用 16384 Token；关闭思考或连接不可控时保持原预算（完整 4096、前置和测试 1024）。手填输出值优先，清空保存或恢复默认会回到自动跟随。思考默认高（推荐），仅对可控的官方 DeepSeek Flash 生效。超时后放弃本次等待，重试用尽仍失败也不会改用本地识别。默认值：正文 20000 字符、输出自动（思考开启 16384 / 否则 4096）Token、超时 180 秒。', 'smart')),
+            el('div', { class: 'rc-row rc-smart-limit-fields' }, [
+                ...SMART_LIMIT_FIELDS.slice(0,3).map(([key, , label]) => {
+                    const input = el('input', { class: 'rc-input', type: 'text', inputmode: 'numeric', 'aria-label': label, autocomplete: 'off', value: value(key),
+                        oninput: e => { ui.smartLimitDraft = { ...ui.smartLimitDraft, [key]: e.target.value }; error.hidden = true; } });
+                    if (key === 'maxTokens') maxTokensInput = input;
+                    return field(label, input);
+                }),
+                field('思考', thinkingControl),
+            ]),
+            el('small', { class: 'rc-hint rc-smart-thinking-hint', text: '建议保留思考，关闭后可能降低识别准确率。' }),
+            el('small', { class: 'rc-hint rc-smart-thinking-cost', text: '开启思考可能多等，用量和费用也会增加。' }),
+            thinkingSupport.controllable ? null : el('small', { class: 'rc-hint rc-smart-thinking-range', text: '当前模型的思考设置跟随连接。' }),
             el('div',{class:'rc-row rc-center rc-smart-retry'},
                 field('失败后自动重试（次）',el('input',{class:'rc-input',type:'text',inputmode:'numeric','aria-label':'失败后自动重试（次）',autocomplete:'off',value:value('retries'),
                     oninput:e=>{ui.smartLimitDraft={...ui.smartLimitDraft,retries:e.target.value};error.hidden=true;}})),
@@ -5751,7 +5829,7 @@ export function mountUI(api) {
                     browseSource === 'custom'
                         ? (smart.manage ? customManager(smart) : el('small', { class: 'rc-hint', text: '当前酒馆版本未提供独立 API 管理。' }))
                         : null),
-                smartLimitBlock(s),
+                smartLimitBlock(s, smart),
             ] : null,
             smartStatusBlock()));
         out.push(lazyFold('advanced', '故障排查', () => advancedBody(rows), 'rc-advanced'));
