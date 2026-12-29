@@ -2207,12 +2207,12 @@ test('current profile: weather merges people at the same place with the same wea
     t2.ui.destroy();
 });
 
-test('ui.js imports cycle.js, smart.js and weather-context.js with the 0.1.47 cache key', async () => {
+test('ui.js imports cycle.js, smart.js and weather-context.js with the 0.1.48-beta.1 cache key', async () => {
     const { readFile } = await import('node:fs/promises');
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
-    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.47'/);
-    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.47'/);
-    assert.match(src, /from '\.\/smart\.js\?v=0\.1\.47'/);
+    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.48-beta\.1'/);
+    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.48-beta\.1'/);
+    assert.match(src, /from '\.\/smart\.js\?v=0\.1\.48-beta\.1'/);
     assert.doesNotMatch(src, /\?v=0\.1\.45'/);
 });
 
@@ -7812,7 +7812,7 @@ test('0.1.27 an opening without a written day reads like the story: no 推算 or
 
 test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newest first, plain words only', async () => {
     const { CHANGELOG } = await import('../ui.js');
-    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.47', '0.1.46', '0.1.45', '0.1.44', '0.1.43', '0.1.42', '0.1.41', '0.1.40', '0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
+    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.48-beta.1', '0.1.47', '0.1.46', '0.1.45', '0.1.44', '0.1.43', '0.1.42', '0.1.41', '0.1.40', '0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
     const all = CHANGELOG.flatMap(x => x[1]).join('');
     // 不含私人信息或技术细节：路径、邮箱、网址、账号句柄、模型名
     assert.doesNotMatch(all, /[A-Za-z]:[\\/]|\/(?:home|Users)\/|@[\w-]+\.\w|https?:\/\/|\bwww\.|@\w{2,}|Claude|GPT|聊天记录/);
@@ -7833,7 +7833,9 @@ test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newe
     assert.equal(ov.findAll(n => hasCls(n, 'rc-title'))[0].textContent, '潮汐月信', 'plugin title has no version');
     fold.open = true; fold.dispatch('toggle');
     ov = overlays(t.doc)[0];
-    const [newLog, stableLog, currentLog, previous, latest, release, ...logs] = ov.findAll(n => hasCls(n, 'rc-log'));
+    const [betaLog, newLog, stableLog, currentLog, previous, latest, release, ...logs] = ov.findAll(n => hasCls(n, 'rc-log'));
+    assert.equal(betaLog.attributes['data-version'], '0.1.48-beta.1');
+    for (const change of ['关闭纪念日功能', '选中日期', '手动', '不会自动记录', '告诉角色']) assert.ok(betaLog.textContent.includes(change), change);
     assert.equal(newLog.attributes['data-version'], '0.1.47');
     for (const change of ['思考', '输出达到上限', '过滤或拒绝', '原因不明', '4096', '手动保存', '浅色月历']) assert.ok(newLog.textContent.includes(change), change);
     assert.equal(stableLog.attributes['data-version'], '0.1.46');
@@ -7853,7 +7855,7 @@ test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newe
     for (const change of ['长聊天', '补识别当前一轮', '额外计费', '不会自动重试', '每楼只显示当前回复', '空状态栏占位符', '重复请求', '采取避孕措施']) {
         assert.ok(release.textContent.includes(change), change);
     }
-    assert.deepEqual(logs.map(n => n.attributes['data-version']), CHANGELOG.slice(6).map(([version]) => version));
+    assert.deepEqual(logs.map(n => n.attributes['data-version']), CHANGELOG.slice(7).map(([version]) => version));
     assert.equal(logs[0].attributes['data-version'], '0.1.41');
     for (const change of ['生日', '不规律', '明天下雨，后天放晴', '亲密记录', '受孕日', '可能计费', '最近 10 轮', '诊断摘要', '共同叙事提示']) {
         assert.ok(logs[0].textContent.includes(change), change);

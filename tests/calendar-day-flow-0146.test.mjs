@@ -587,9 +587,9 @@ test('选中日：临时星标唯一且动画后消失，动作居中与删除�
     }
     // 1 / 2 / 3 个动作与删亲密确认态：整组几何中心都在动作排正中，1、2 号按钮中心不左右跳
     for (const [label, mutateSettings, selDate, expectedCount] of [
-        ['one', s => { s.settings.calendarEnabled = false; s.settings.weatherEnabled = false; }, '2025-03-06', 1],
-        ['two', s => { s.settings.calendarEnabled = false; s.settings.weatherEnabled = true; }, '2025-03-06', 2],
-        ['three', s => { s.settings.calendarEnabled = true; s.settings.weatherEnabled = true; }, '2025-03-06', 3],
+        ['one', s => { s.settings.calendarEnabled = false; s.settings.weatherEnabled = false; s.intimacy.enabled = false; }, '2025-03-06', 1],
+        ['two', s => { s.settings.calendarEnabled = false; s.settings.weatherEnabled = false; s.intimacy.enabled = true; }, '2025-03-06', 2],
+        ['three', s => { s.settings.calendarEnabled = false; s.settings.weatherEnabled = true; s.intimacy.enabled = true; }, '2025-03-06', 3],
     ]) {
         mutateSettings(t.st); t.ui.refresh();
         if (hasCls(cellOf(R(), selDate), 'rc-sel')) cellOf(R(), selDate).dispatch('click');
@@ -1120,9 +1120,9 @@ test('真实 index.js 挂载真实 ui.js：日历单日表单就地同存天气+
         .replace("'/scripts/openai.js'", `'data:text/javascript,export%20const%20proxies%3D%5B%5D'`)
         .replace("'/script.js'", `'data:text/javascript,export%20function%20isGenerating()%7Breturn%20false%7D'`)
         .replace("'/scripts/group-chats.js'", `'data:text/javascript,export%20const%20is_group_generating%3Dfalse'`)
-        .replace(/'\.\/ui\.js\?v=[^']+'/, `'${new URL('../ui.js', import.meta.url).href}?v=0.1.47'`);
+        .replace(/'\.\/ui\.js\?v=[^']+'/, `'${new URL('../ui.js', import.meta.url).href}?v=0.1.48-beta.1'`);
     for (const name of ['cycle-schemes.js', 'memory-source.js', 'cycle.js', 'timeline.js', 'storage.js', 'smart.js', 'custom-connections.js', 'pregnancy.js', 'date-prompt.js', 'update-reload.js', 'request-check.js', 'update-check.js', 'models.js', 'weather-context.js']) {
-        source = source.replace(`'./${name}?v=0.1.47'`, `'${new URL('../' + name + '?v=0.1.47', import.meta.url).href}'`);
+        source = source.replace(`'./${name}?v=0.1.48-beta.1'`, `'${new URL('../' + name + '?v=0.1.48-beta.1', import.meta.url).href}'`);
     }
     await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
     // The synthetic account can receive the existing update notice before opening the panel.
@@ -1322,4 +1322,63 @@ test('手动生日取代派生生日时同步来源状态和受影响条目', as
     assert.match(ann.textContent, /我的生日/);
     assert.equal(ann.findAll(n => n.getAttribute?.('data-event-id') === 'persona-birthday-a').length, 0, 'superseded derived entry removed');
     t.ui.destroy();
+});
+
+test('纪念日关闭时仅选中原日显示纯手动记录，浮层可新增、修改、两步删除', async () => {
+    const t = setupFlow({ where: 'fallback', mutate: s => {
+        s.settings.calendarEnabled = false; s.storyDate = '2025-03-14';
+        s.events = [
+            {id:'m-existing',source:'manual',date:'2025-03-11',type:'anniversary',title:'原手动'},
+            {id:'manual-host',source:'manual',date:'2025-03-11',type:'other',title:'宿主手动'},
+            {id:'m-earlier',source:'manual',date:'2024-03-11',type:'anniversary',title:'旧年手动'},
+            {id:'m-otherday',source:'manual',date:'2025-03-12',type:'other',title:'其他日期'},
+            {id:'auto-abc',source:'manual',date:'2025-03-11',type:'other',title:'自动覆盖'},
+            {id:'smart-abc',source:'manual',date:'2025-03-11',type:'other',title:'智能覆盖'},
+            {id:'card-birthday-a',source:'manual',date:'2025-03-11',type:'birthday',title:'角色卡生日'},
+            {id:'persona-birthday-a',source:'manual',date:'2025-03-11',type:'birthday',title:'人设生日'},
+            {id:'m-auto-source',source:'auto',date:'2025-03-11',type:'other',title:'自动来源'},
+            {id:'unknown',source:'manual',date:'2025-03-11',type:'other',title:'未知来源标识'},
+        ];
+    } });
+    const R=()=>t.root(), settings=structuredClone(t.st.settings), originals=structuredClone(t.st.events);
+    assert.equal(qCls(R(),'rc-day-events'),null);assert.equal(qCls(R(),'rc-ann'),null);assert.equal(allCls(R(),'rc-dot').length,0);
+    cellOf(R(),'2025-03-11').dispatch('click');
+    let day=qCls(R(),'rc-day-events');assert.ok(day);
+    assert.deepEqual(allCls(day,'rc-day-ev').map(x=>x.getAttribute('data-ev-id')),['m-existing','manual-host']);
+    for(const text of ['旧年手动','其他日期','自动覆盖','智能覆盖','角色卡生日','人设生日','自动来源','未知来源标识'])assert.doesNotMatch(day.textContent,new RegExp(text));
+    assert.ok(byText(R(),'改这天天气'));assert.ok(byText(R(),'添加纪念日'));assert.equal(t.st.storyDate,'2025-03-14');
+    byText(R(),'添加纪念日').dispatch('click');
+    let drawer=qCls(R(),'rc-day-drawer'),editor=qCls(drawer,'rc-ev-edit');assert.ok(editor);
+    assert.match(editor.textContent,/仍可手动保存，不会告诉角色/);
+    let name=editor.findAll(n=>n.tagName==='INPUT'&&n.getAttribute('placeholder')==='纪念日名称')[0];name.value='新手动';name.dispatch('input');
+    byText(editor,'保存').dispatch('click');await tick();await tick();
+    const created=t.calls.find(c=>c[0]==='saveEvent')[1];assert.match(created.id,/^m-/);assert.equal(created.date,'2025-03-11');assert.equal(created.source,'manual');
+    assert.deepEqual(t.st.events.slice(0,originals.length),originals);assert.deepEqual(t.st.settings,settings);assert.equal(t.st.storyDate,'2025-03-14');
+    assert.equal(qCls(R(),'rc-ann'),null);assert.equal(allCls(R(),'rc-dot').length,0);assert.match(qCls(R(),'rc-day-events').textContent,/新手动/);
+    byAria(R(),'编辑 新手动').dispatch('click');drawer=qCls(R(),'rc-day-drawer');editor=qCls(drawer,'rc-ev-edit');
+    name=editor.findAll(n=>n.tagName==='INPUT'&&n.getAttribute('placeholder')==='纪念日名称')[0];name.value='已改手动';name.dispatch('input');
+    byText(editor,'保存').dispatch('click');await tick();await tick();assert.match(qCls(R(),'rc-day-events').textContent,/已改手动/);
+    byAria(R(),'编辑 已改手动').dispatch('click');editor=qCls(R(),'rc-ev-edit');
+    byText(editor,'删除').dispatch('click');assert.equal(t.calls.filter(c=>c[0]==='deleteEvent').length,0);
+    byText(editor,'确认删除').dispatch('click');await tick();await tick();
+    assert.deepEqual(t.calls.filter(c=>c[0]==='deleteEvent'),[['deleteEvent',created.id]]);assert.doesNotMatch(qCls(R(),'rc-day-events').textContent,/已改手动/);
+    assert.deepEqual(t.st.events,originals);assert.deepEqual(t.st.settings,settings);assert.ok(!t.calls.some(c=>['updateSettings','setStoryDate','recognizeOnce'].includes(c[0])));
+    t.ui.destroy();
+});
+
+test('关闭时改手动记录日期后回到新原日，取消选日不显示其他记录',async()=>{
+    const t=setupFlow({where:'fallback',mutate:s=>{s.settings.calendarEnabled=false;s.events=[{id:'m-event',source:'manual',date:'2025-03-11',type:'anniversary',title:'一条手动'}];}});
+    const R=()=>t.root();cellOf(R(),'2025-03-11').dispatch('click');byAria(R(),'编辑 一条手动').dispatch('click');
+    const editor=qCls(R(),'rc-ev-edit');const day=byAria(editor,'日');day.value='12';day.dispatch('input');
+    byText(editor,'保存').dispatch('click');await tick();await tick();
+    assert.ok(hasCls(cellOf(R(),'2025-03-12'),'rc-sel'));assert.match(qCls(R(),'rc-day-events').textContent,/一条手动/);
+    cellOf(R(),'2025-03-12').dispatch('click');assert.equal(qCls(R(),'rc-day-events'),null);t.ui.destroy();
+});
+
+test('关闭时旧删除按钮在换日后无效，禁止误删其他日期',async()=>{
+    const t=setupFlow({where:'fallback',mutate:s=>{s.settings.calendarEnabled=false;s.events=[{id:'m-event',source:'manual',date:'2025-03-11',type:'other',title:'原日'}];}});
+    const R=()=>t.root();cellOf(R(),'2025-03-11').dispatch('click');byAria(R(),'编辑 原日').dispatch('click');
+    const editor=qCls(R(),'rc-ev-edit');byText(editor,'删除').dispatch('click');
+    cellOf(R(),'2025-03-12').dispatch('click');byText(editor,'确认删除').dispatch('click');await tick();await tick();
+    assert.equal(t.calls.filter(c=>c[0]==='deleteEvent').length,0);assert.equal(t.st.events.length,1);t.ui.destroy();
 });

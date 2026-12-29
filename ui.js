@@ -1,11 +1,11 @@
 // 潮汐月信 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.47';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.48-beta.1';
 // 命名空间读取可选导出（如 DEFAULT_LACTATION_DESCRIPTION）：周期模块未提供时不影响加载
-import * as cycleModule from './cycle.js?v=0.1.47';
+import * as cycleModule from './cycle.js?v=0.1.48-beta.1';
 // 命名空间导入：主线的 sceneWeatherPeople 只用于显示分组；缺失时按各人原地区分组。
 // hasSeparateOutdoorScenes(people) 判断这一批人是否确认异地；缺失时只按真实地区保守判断
-import * as weatherContext from './weather-context.js?v=0.1.47';
-import { CUSTOM_PREFIX, smartLimits, smartRetryCount, smartFailureText } from './smart.js?v=0.1.47';
+import * as weatherContext from './weather-context.js?v=0.1.48-beta.1';
+import { CUSTOM_PREFIX, smartLimits, smartRetryCount, smartFailureText } from './smart.js?v=0.1.48-beta.1';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -27,6 +27,8 @@ function birthdayOriginOf(ev) {
     if (id.startsWith(PERSONA_BDAY_ID)) return 'persona';
     return ev.source === 'card' || ev.source === 'persona' ? ev.source : null;
 }
+// 关闭纪念日功能时只暴露本插件直接手动创建的记录，不把自动覆盖或派生生日当成手动记录。
+const isPureManualEvent = ev => !!ev && ev.source === 'manual' && typeof ev.id === 'string' && /^(?:m-|manual-)/.test(ev.id) && !birthdayOriginOf(ev) && !ev.deleted;
 // player 只给自己看，不发送
 const MODE_LABELS = {
     player: '不告诉',
@@ -205,6 +207,9 @@ const MODULES = [
 const FIRST_START_INFO = '只填几号，月份由月信按剧情日期自己选。第一次从剧情今天往前最近的这一天起算，当月没有这一天，就用当月最后一天起算。之后按设定的周期天数推算。留空自动安排。';
 // 更新日志：随插件内置，离线可看；新版本在最前，每版几句用户能懂的话
 export const CHANGELOG = [
+    ['0.1.48-beta.1', [
+        '关闭纪念日功能时，选中日期仍可手动添加、查看和修改当天的手动记录，也可以确认后删除。关闭期间不会自动记录或告诉角色。',
+    ]],
     ['0.1.47', [
         '智能识别没有返回正文时，会尽量区分只有思考、输出达到上限和接口过滤或拒绝。原因不明时会如实提示。',
         '日常识别的默认输出上限调整为 4096 Token，手动保存的数值继续沿用。测试连接仍使用较短的合成内容。',
@@ -2018,8 +2023,8 @@ export function mountUI(api) {
     function eventNoteHint(draft) {
         const s = S(), ann = s.anniversaries || {}, mode = ann.mode || 'notice';
         if (s.enabled === false) return '插件已停用，内容只给你看。';
+        if (s.calendarEnabled === false) return '纪念日已关闭，仍可手动保存，不会告诉角色。';
         if (s.injectEnabled === false) return '现在暂停发给角色，内容只给你看。';
-        if (s.calendarEnabled === false) return '纪念日已关闭，内容只给你看。';
         if (ann.enabled === false || mode === 'player' || mode === 'off') return '“告诉角色”关着，内容只给你看。';
         if (customEmpty('anniversaries', mode)) return '自定义模板未填写，现在不会发给角色。';
         if (birthdayOriginOf(draft) && ann.includeBirthdays !== true) return '“生日也告诉角色”未开，这条生日的内容只给你看。';
@@ -2096,13 +2101,15 @@ export function mountUI(api) {
                 if (draft.id && !(live.events || []).some(e => e && e.id === draft.id && !e.deleted)) {
                     throw new Error('这条纪念日已被删除或不存在，没有重新保存。如需新增，请取消后重新添加。');
                 }
+                if (live.settings?.calendarEnabled === false && draft.id && !(live.events || []).some(e => e.id === draft.id && isPureManualEvent(e) && e.date === draft.originDay))
+                    throw new Error('这条记录当前不可编辑，请重新选择日期。');
                 await api.saveEvent(payload);
                 if (draft.at === 'day' && ui.tab === 'calendar') {
                     // 保存后回到发起的当天与操作附近；若改到了新日期且原日已看不到这条记录，则落到新日期当场可见
                     const session = ui.drawerSession;
                     const probe = { type: payload.type, date: payload.date };
                     const originDay = draft.originDay || session?.originDay || payload.date;
-                    const target = [originDay, session?.originSelected, payload.date].find(d => d && eventOnDay(probe, d)) || payload.date;
+                    const target = S().calendarEnabled === false ? payload.date : ([originDay, session?.originSelected, payload.date].find(d => d && eventOnDay(probe, d)) || payload.date);
                     if (ui.editing === draft) ui.editing = null;
                     prepareDayReturn(session, target);
                     goToDay(target);
@@ -2119,11 +2126,27 @@ export function mountUI(api) {
             }, onError: err => { if (ui.editing === draft) draft.error = errText(err); } } : undefined);
         }, 'rc-primary');
         if (inDrawer) {
+            const draftScope = wxScope(state), originDay = draft.originDay || draft.date;
+            let deleteArmed = false;
+            const deleteBtn = S().calendarEnabled === false && isPureManualEvent(draft) ? btn('删除', () => {
+                if (ui.editing !== draft || ui.busy) return;
+                if (!deleteArmed) { deleteArmed = true; deleteBtn.textContent = '确认删除'; return; }
+                act(async () => {
+                    if (ui.editing !== draft || wxScope(state) !== draftScope || ui.selected !== originDay) throw new Error('日期或聊天已变化，请重新打开后删除。');
+                    const live = await api.getState();
+                    const current = (live?.events || []).find(e => e.id === draft.id);
+                    if (ui.editing !== draft || ui.selected !== originDay || wxScope(live) !== draftScope || live?.settings?.calendarEnabled !== false || !isPureManualEvent(current) || current.date !== originDay)
+                        throw new Error('这条记录已变化，请重新打开后删除。');
+                    await api.deleteEvent(draft.id);
+                    if (ui.editing === draft) ui.editing = null;
+                    prepareDayReturn(ui.drawerSession, originDay); goToDay(originDay);
+                }, '', { scope: draftScope, onSuccessDraw: () => { updateCalendarMonth(false); renderBar(); }, onError: err => { if (ui.editing === draft) draft.error = errText(err); } });
+            }, 'rc-link', '删除这条纪念日', ui.busy) : null;
             const fields = el('div', { class: 'rc-drawer-fields' }, nameField, dateField, kindRow, bdayNotice, noteField);
             errNode = el('small', { class: 'rc-hint rc-warn rc-drawer-error', role: 'alert', text: draft.error || '' });
             setNodeHidden(errNode, !draft.error);
             return el('div', { class: 'rc-card rc-edit rc-ev-edit rc-ev-day', role: 'group', 'aria-label': draft.id ? '编辑纪念日' : '添加纪念日' },
-                fields, errNode, el('div', { class: 'rc-row rc-end rc-ev-btns rc-drawer-foot' }, cancelBtn, saveBtn));
+                fields, errNode, el('div', { class: 'rc-row rc-end rc-ev-btns rc-drawer-foot' }, deleteBtn, cancelBtn, saveBtn));
         }
         return el('div', { class: 'rc-card rc-edit rc-ev-edit', role: 'group', 'aria-label': draft.id ? '编辑纪念日' : '添加纪念日' },
             nameField, dateField, kindRow, bdayNotice, noteField,
@@ -3245,8 +3268,8 @@ export function mountUI(api) {
                 beginDrawerSession('weather', date, { action: 'weather' });
                 updateCalendarMonth(true);
             };
-            const showDayEvents = !!ui.selected && !picking && s.calendarEnabled !== false;
-            const dayEvents = showDayEvents ? events.filter(ev => eventOnDay(ev, ui.selected)) : [];
+            const showDayEvents = !!ui.selected && !picking;
+            const dayEvents = showDayEvents ? events.filter(ev => s.calendarEnabled === false ? isPureManualEvent(ev) && ev.date === ui.selected : eventOnDay(ev, ui.selected)) : [];
             const dayListNode = dayEvents.length
                 ? el('div', { class: 'rc-day-events', 'data-date': ui.selected }, dayEvents.map(ev => {
                     const tag = eventTag(ev), title = ev.title || TYPE_LABELS[ev.type] || '未命名';
@@ -3274,11 +3297,9 @@ export function mountUI(api) {
                     wb.setAttribute('data-day-action', 'weather'); wb.setAttribute('aria-expanded', String(!!ui.wDay && ui.wDay.date === ui.selected));
                     actionBtns.push(wb);
                 }
-                if (s.calendarEnabled !== false) {
-                    const eb = btn('添加纪念日', () => { if (ui.selected) openEvent(newEventDraft(ui.selected, 'day')); }, 'rc-ghost', undefined, ui.busy);
-                    eb.setAttribute('data-day-action', 'event'); eb.setAttribute('aria-expanded', String(!!ui.editing && ui.editing.at === 'day'));
-                    actionBtns.push(eb);
-                }
+                const eb = btn('添加纪念日', () => { if (ui.selected) openEvent(newEventDraft(ui.selected, 'day')); }, 'rc-ghost', undefined, ui.busy);
+                eb.setAttribute('data-day-action', 'event'); eb.setAttribute('aria-expanded', String(!!ui.editing && ui.editing.at === 'day'));
+                actionBtns.push(eb);
                 const ib = ityOn ? intimacyDayBtn(ui.selected, storyOk, ityDays) : null;
                 if (ib) actionBtns.push(ib);
             }

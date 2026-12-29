@@ -168,3 +168,14 @@ test('直接识别保留日期原文证据和事件核验；日历关闭不问�
  const off=await recognize({generateRaw:async request=>{offPrompt=request.prompt;return '{"storyDate":"2033-02-13","events":[]}';}},{...base,calendarEnabled:false,anniversaries:{enabled:true,mode:'notice'}},messages);
  assert.doesNotMatch(offPrompt,/"events"/);assert.deepEqual(off.events,[]);
 });
+
+test('纪念日关闭时手动保存不改开关、不调用模型也不发送记录',async t=>{
+ const h=await host(t),c=h.mk('off-manual',[{mes:'2033年2月13日。',is_user:false,send_date:'synthetic'}]);h.go(c);
+ h.api.updateSettings({enabled:true,smartEnabled:true,smartAutoEnabled:true,calendarEnabled:false,anniversaries:{enabled:true,mode:'notice'}});
+ const beforeCalls=h.calls,beforeSettings=structuredClone(h.api.getState().settings);
+ h.api.saveEvent({id:'m-synthetic',title:'只在本地的手动日子',date:'2033-02-13',type:'anniversary',source:'manual'});
+ const state=h.api.getState(),record=state.events.find(e=>e.id==='m-synthetic');
+ assert.ok(record);assert.equal(record.source,'manual');assert.deepEqual(state.settings,beforeSettings);assert.equal(state.settings.calendarEnabled,false);
+ assert.doesNotMatch(state.preview,/只在本地的手动日子/);assert.equal(h.calls,beforeCalls,'manual save sends no recognition request');
+ h.api.deleteEvent(record.id);assert.equal(h.api.getState().events.some(e=>e.id===record.id),false);assert.equal(h.calls,beforeCalls);
+});
