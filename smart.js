@@ -1,12 +1,12 @@
-import { validDate, fingerprint, smartDateEvidence, verifiedDateQuote, verifiedRelativeDate, evidenceDateFrom, relativeDateFrom, parseSceneClock, hasBirthdayEvidence, contradictedEvent, historicalEventTime } from './timeline.js?v=0.1.46';
-import { smartWeatherFact, normalizeWeatherFact, withoutIncidentalSky } from './weather.js?v=0.1.46';
-import { fixedSceneFields, supportsTemperatureReadings, indoorTemperatureFitsRoom, splitAutoLocation, cityPattern } from './weather-context.js?v=0.1.46';
-export { buildSmartStatusRows } from './smart-status.js?v=0.1.46';
+import { validDate, fingerprint, smartDateEvidence, verifiedDateQuote, verifiedRelativeDate, evidenceDateFrom, relativeDateFrom, parseSceneClock, hasBirthdayEvidence, contradictedEvent, historicalEventTime } from './timeline.js?v=0.1.47';
+import { smartWeatherFact, normalizeWeatherFact, withoutIncidentalSky } from './weather.js?v=0.1.47';
+import { fixedSceneFields, supportsTemperatureReadings, indoorTemperatureFitsRoom, splitAutoLocation, cityPattern } from './weather-context.js?v=0.1.47';
+export { buildSmartStatusRows } from './smart-status.js?v=0.1.47';
 export const CUSTOM_PREFIX = 'ruchang-custom:';
 const OFFICIAL_FLASH_MODELS=new Set(['deepseek-flash']);
 const OVERRIDE_CHAT_SOURCES=new Set(['openai','openrouter','custom','mistralai','groq','deepseek','xai','chutes','electronhub','nanogpt','aimlapi','moonshot','claude','makersuite']);
 const OVERRIDE_TEXT_TYPES=new Set(['generic','vllm','ollama','openrouter','featherless','togetherai','infermaticai','aphrodite','huggingface','dreamgen','mancer']);
-const SMART_DEFAULTS={inputChars:20_000,maxTokens:2048,timeoutSeconds:180};
+const SMART_DEFAULTS={inputChars:20_000,maxTokens:4096,timeoutSeconds:180};
 const SMART_TEST_MAX_TOKENS=1024, MAX_TIMEOUT_SECONDS=2_147_483;
 const positiveInteger=value=>Number.isSafeInteger(value)&&value>0;
 export function smartLimits(settings = {}) {
@@ -18,7 +18,14 @@ export function smartLimits(settings = {}) {
     };
 }
 export const smartRetryCount=settings=>Number.isSafeInteger(settings?.smartRetryCount)&&settings.smartRetryCount>=0?settings.smartRetryCount:0;
-const FAILURE_KINDS=new Set(['auth','notfound','rate','server','http','busy','empty','emptyReply','truncated','network','timeout','format','setup','cancelled','other']);
+const FAILURE_KINDS=new Set(['auth','notfound','rate','server','http','busy','empty','emptyReply','reasoningOnly','filtered','truncated','network','timeout','format','setup','cancelled','other']);
+const SMART_FAILURE_TEXT=Object.freeze({
+    auth:'鉴权失败（密钥或权限）',notfound:'地址或模型不存在',rate:'请求过多或额度不足',server:'上游服务异常',http:'请求被拒绝',
+    network:'连不上（网络或跨域）',timeout:'等待超时',format:'返回格式不符',emptyReply:'未返回可用正文，原因不明',
+    reasoningOnly:'只返回了思考，没有正文',filtered:'接口已过滤或拒绝生成',truncated:'输出达到上限，未生成完整结果',
+    setup:'连接或模型设置有问题',busy:'识别正在进行',empty:'没有可识别的内容',cancelled:'请求已取消',other:'原因暂不明确',
+});
+export const smartFailureText=reason=>Object.hasOwn(SMART_FAILURE_TEXT,reason)?SMART_FAILURE_TEXT[reason]:SMART_FAILURE_TEXT.other;
 const SMART_RESULT_KEYS=['storyDate','dateEvidence','events','weatherRegions','weatherPeople','intimacy'];
 const failureRecord=value=>value&&typeof value==='object'&&!Array.isArray(value)?value:null;
 const recognitionObject=data=>!!failureRecord(data)&&SMART_RESULT_KEYS.some(key=>Object.hasOwn(data,key));
@@ -29,7 +36,31 @@ function explicitTruncation(value) {
     const data=failureRecord(value);if(!data)return false;
     if(data.truncated===true||truncationReason(data.finish_reason)||truncationReason(data.finishReason)||truncationReason(data.stop_reason)||truncationReason(data.stopReason))return true;
     if(String(data.status||'').toLowerCase()==='incomplete'&&truncationReason(data.incomplete_details?.reason||data.incompleteDetails?.reason))return true;
-    return Array.isArray(data.choices)&&data.choices.some(choice=>{const item=failureRecord(choice);return !!item&&(truncationReason(item.finish_reason)||truncationReason(item.finishReason)||truncationReason(item.stop_reason)||truncationReason(item.stopReason));});
+    return [...(Array.isArray(data.choices)?data.choices:[]),...(Array.isArray(data.candidates)?data.candidates:[])].some(choice=>{const item=failureRecord(choice);return !!item&&(truncationReason(item.finish_reason)||truncationReason(item.finishReason)||truncationReason(item.stop_reason)||truncationReason(item.stopReason));});
+}
+// Only structured provider signals count. Never inspect generated prose for a refusal.
+function explicitFiltered(value) {
+    const root=Array.isArray(value)?{content:value}:failureRecord(value);if(!root)return false;
+    const reasons=new Set(['content_filter','content_filtered','content_policy_violation','safety','blocklist','prohibited_content','recitation','refusal','blocked']);
+    const marked=item=>{
+        if(!item||typeof item!=='object')return false;
+        if(item.blocked===true||item.filtered===true||item.content_filtered===true)return true;
+        if(typeof item.refusal==='string'&&item.refusal.trim())return true;
+        if(item.refusal&&typeof item.refusal==='object'&&Object.keys(item.refusal).length>0)return true;
+        return ['finish_reason','finishReason','stop_reason','stopReason','blockReason','block_reason','code','type'].some(k=>typeof item[k]==='string'&&reasons.has(item[k].trim().toLowerCase()));
+    };
+    const filterTree=(x,depth=0)=>{
+        if(!x||typeof x!=='object'||depth>4)return false;
+        if(Array.isArray(x))return x.some(v=>filterTree(v,depth+1));
+        return x.filtered===true||x.blocked===true||Object.values(x).some(v=>filterTree(v,depth+1));
+    };
+    if(marked(root)||marked(root.error)||marked(root.promptFeedback)||marked(root.prompt_feedback)||marked(root.message)||marked(root.content)||marked(root.message?.content)
+       ||filterTree(root.content_filter_results)||filterTree(root.prompt_filter_results)||filterTree(root.contentFilterResults))return true;
+    for(const item of [...(Array.isArray(root.choices)?root.choices:[]),...(Array.isArray(root.candidates)?root.candidates:[])]) {
+        if(marked(item)||marked(item?.message)||marked(item?.content)||marked(item?.message?.content)||filterTree(item?.content_filter_results)||filterTree(item?.contentFilterResults)||filterTree(item?.message?.content_filter_results))return true;
+        for(const part of [item?.message?.content,item?.content?.parts,item?.content])if(Array.isArray(part)&&part.some(x=>marked(x)||(x?.type==='refusal'&&typeof x.refusal==='string'&&!!x.refusal.trim())))return true;
+    }
+    return Array.isArray(root.content)&&root.content.some(x=>marked(x)||(x?.type==='refusal'&&typeof x.refusal==='string'&&!!x.refusal.trim()));
 }
 function statusKind(value) {
     const n=typeof value==='number'?value:typeof value==='string'&&/^\d{3}$/.test(value.trim())?Number(value):0;
@@ -59,6 +90,8 @@ export function smartFailureKind(error) {
     if(statuses.includes('cancelled'))return 'cancelled';
     if(statuses.includes('auth') || /invalid[_ -]?(?:api[_ -]?)?key|api[_ -]?key[_ -]?(?:missing|invalid)|missing[_ -]?(?:api[_ -]?)?key|authentication[_ -]?(?:error|failed)|invalid[_ -]?token|unauthori[sz]ed|forbidden|permission[_ -]?denied|incorrect\s+api\s+key|鉴权失败|无效密钥|密钥无效/i.test(text))return 'auth';
     if(statuses.includes('rate') || /insufficient[_ -]?(?:quota|balance|credit)|(?:quota|credits?|balance)[_ -]?(?:exceeded|exhausted|insufficient|depleted)|exceed(?:ed|s)?(?:\s+\w+){0,4}\s+quota|quota.{0,20}(?:exceed|exhaust|insufficient)|credit balance.{0,16}(?:low|insufficient)|rate[_ -]?limit|too many requests|throttl(?:ed|ing)|余额不足|额度不足|配额不足|超过配额|配额已用尽|额度已用尽|余额已用尽|欠费|限流|请求过于频繁/i.test(text))return 'rate';
+    if(direct&&FAILURE_KINDS.has(direct.smartFailureKind))return direct.smartFailureKind;
+    if(direct&&explicitFiltered(direct))return 'filtered';
     if(/格式|无法读取|未返回可识别|JSON|Unexpected token/i.test(text))return 'format';
     if(/达到(?:输出|长度|token|令牌)?上限|明确截断|finish_reason.{0,8}length|max_(?:output_)?tokens?/i.test(text))return 'truncated';
     if(/未返回正式内容|回复为空|仅(?:有|包含)推理/i.test(text))return 'emptyReply';
@@ -66,7 +99,7 @@ export function smartFailureKind(error) {
     if(/没有可识别的聊天内容/.test(text))return 'empty';
     if(/请填写|不存在|重新选择|不支持|无法确认|不能可靠|请求体覆盖|地址无效|无法构造|请先开启/.test(text))return 'setup';
     // A nested explicit non-retry reason outranks an outer generic server code.
-    for(const kind of ['notfound','http','format','truncated','emptyReply','setup','busy','empty'])if(statuses.includes(kind))return kind;
+    for(const kind of ['notfound','http','format','filtered','truncated','reasoningOnly','emptyReply','setup','busy','empty'])if(statuses.includes(kind))return kind;
     if(statuses.length)return statuses[0];
     if(/\b(?:bad\s+gateway|gateway\s+(?:error|timeout)|upstream[_\s-]*(?:error|failure)|service\s+unavailable|internal\s+server\s+error)\b|上游(?:服务)?(?:异常|错误|不可用)|网关(?:异常|错误|超时)|服务(?:暂时)?不可用/i.test(text)
         ||/^\s*(?:error\s*[:：-]\s*)?(?:502|503|504)(?:\s+(?:bad\s+gateway|service\s+unavailable|gateway\s+timeout))?\s*$/i.test(text))return 'server';
@@ -118,9 +151,9 @@ function responseFailure(value,depth=0,seen=new Set()) {
     return null;
 }
 function smartFailureError(value,forcedKind=null) {
-    const kind=FAILURE_KINDS.has(forcedKind)?forcedKind:smartFailureKind(value),messages={server:'智能识别上游服务异常',emptyReply:'智能识别未返回正式内容',truncated:'智能识别返回内容达到上限',timeout:'智能识别请求超时',format:'智能识别返回格式不正确'};
-    const error=new Error(messages[kind]||'智能识别请求失败');
-    error.code='RUCHANG_SMART_FAILURE';Object.defineProperty(error,'smartFailureKind',{value:kind});return error;
+    const kind=FAILURE_KINDS.has(forcedKind)?forcedKind:smartFailureKind(value);
+    const error=new Error(smartFailureText(kind));
+    error.code='RUCHANG_SMART_FAILURE';error.smartFailureKind=kind;return error;
 }
 async function safeSmartRequest(request) {try{return await request();}catch(error){throw smartFailureError(error);}}
 function rejectResponseFailure(value) {const failure=responseFailure(value);if(failure)throw smartFailureError(failure);}
@@ -198,7 +231,16 @@ async function sendCustomPrompt(connection,prompt,fetcher,selectedModel,{maxToke
         throw new Error('独立接口连接失败；请检查地址、网络与浏览器跨域设置。不会改用酒馆主连接。');
     }
     check();
-    if (!response.ok) throw new Error(`独立接口请求失败（HTTP ${Number(response.status) || 0}）；不会改用酒馆主连接。`);
+    if (!response.ok) {
+        const status=Number(response.status)||0;
+        if((status===400||status===422)&&typeof response.json==='function') {
+            let detail=null;try {detail=await response.json();}catch { /* No structured error body. */ }
+            check();
+            const code=detail?.error?.code;
+            if(typeof code==='string'&&/^(?:content_filter|content_policy_violation)$/i.test(code.trim()))throw smartFailureError(null,'filtered');
+        }
+        throw new Error(`独立接口请求失败（HTTP ${status}）；不会改用酒馆主连接。`);
+    }
     let data;
     try { data=await response.json(); } catch { throw new Error('独立接口返回的内容无法读取'); }
     check();
@@ -474,51 +516,74 @@ function reportedDateEvidence(value) {
 }
 const RESPONSE_THOUGHT_TAGS='think|thinking|reasoning|analysis|thought|thoughts|思考|思维链';
 const REASONING_BLOCK_TYPES=new Set(['thinking','reasoning','analysis','thought','thoughts','redacted_thinking']);
-function auxiliaryContent(value) {
+function auxiliaryContent(value,depth=0,seen=new Set()) {
     if(typeof value==='string')return !!value.trim();
-    return Array.isArray(value)&&value.some(item=>typeof item==='string'?!!item.trim():!!failureRecord(item));
+    if(!value||typeof value!=='object'||depth>5||seen.has(value))return false;
+    seen.add(value);
+    if(Array.isArray(value))return value.some(v=>auxiliaryContent(v,depth+1,seen));
+    return ['text','value','thinking','reasoning','reasoning_content','content','summary','parts'].some(k=>auxiliaryContent(value[k],depth+1,seen));
 }
+const isReasoningBlock=item=>!!item&&(item.thought===true||REASONING_BLOCK_TYPES.has(String(item.type||'').toLowerCase()));
 function contentParts(value,accept=recognitionObject) {
     if(value==null)return {known:true,text:'',reasoning:false,structured:null};
     if(typeof value==='string')return {known:true,text:value,reasoning:false,structured:null};
+    if(isReasoningBlock(failureRecord(value)))return {known:true,text:'',reasoning:auxiliaryContent(value),structured:null};
+    if(failureRecord(value)&&String(value.type||'').toLowerCase()==='refusal')return {known:true,text:'',reasoning:false,structured:null};
     if(accept(value))return {known:true,text:'',reasoning:false,structured:value};
+    if(failureRecord(value)&&Array.isArray(value.parts))return contentParts(value.parts,accept);
+    if(failureRecord(value)&&(value.type==='text'||value.type==='output_text')&&typeof value.text==='string')return {known:true,text:value.text,reasoning:false,structured:null};
     if(!Array.isArray(value))return {known:false,text:'',reasoning:false,structured:null};
     const text=[];let reasoning=false,known=true;
     for(const block of value) {
         if(typeof block==='string'){text.push(block);continue;}
         const item=failureRecord(block);if(!item){known=false;continue;}
         const type=String(item.type||'').toLowerCase();
-        if(REASONING_BLOCK_TYPES.has(type)||(!type&&(Object.hasOwn(item,'thinking')||Object.hasOwn(item,'reasoning_content')))){reasoning=true;continue;}
+        if(item.thought===true||REASONING_BLOCK_TYPES.has(type)||(!type&&(Object.hasOwn(item,'thinking')||Object.hasOwn(item,'reasoning_content')))){reasoning ||= auxiliaryContent(item);continue;}
+        if(type==='refusal')continue;
         if(type&&type!=='text'&&type!=='output_text'){known=false;continue;}
         const part=typeof item.text==='string'?item.text:typeof item.text?.value==='string'?item.text.value:null;
         if(part===null){known=false;continue;}text.push(part);
     }
     return {known,text:text.join('\n'),reasoning,structured:null};
 }
-const hasReasoning=value=>auxiliaryContent(value.reasoning_content)||auxiliaryContent(value.reasoning);
+const hasReasoning=value=>['reasoning_content','reasoning','thinking','analysis','reasoning_details'].some(k=>auxiliaryContent(value?.[k]));
 function officialReply(raw,accept=recognitionObject) {
     if(typeof raw==='string')return {kind:'text',text:raw};
+    if(isReasoningBlock(failureRecord(raw)))return {kind:'empty',reasoning:auxiliaryContent(raw)};
+    if(Array.isArray(raw)) {const part=contentParts(raw,accept);return part.structured?{kind:'object',value:part.structured}:part.text.trim()?{kind:'text',text:part.text,reasoning:part.reasoning}:part.known?{kind:'empty',reasoning:part.reasoning}:{kind:'malformed'};}
     if(accept(raw))return {kind:'object',value:raw};
     const data=failureRecord(raw);if(!data)return raw==null?{kind:'empty'}:{kind:'malformed'};
-    const sources=new Map();let reasoning=hasReasoning(data),envelope=Object.hasOwn(data,'reasoning_content')||Object.hasOwn(data,'reasoning'),malformed=false,extraChoice=false;
+    const sources=new Map();let reasoning=hasReasoning(data),envelope=['reasoning_content','reasoning','thinking','analysis','refusal','promptFeedback','prompt_feedback'].some(k=>Object.hasOwn(data,k)),malformed=false,extraChoice=false;
     const add=(value,laterChoice=false)=>{
         envelope=true;const part=contentParts(value,accept);reasoning ||= part.reasoning;if(!part.known)malformed=true;
         if(part.structured){let key;try{key='o:'+JSON.stringify(part.structured);}catch{malformed=true;return;}if(laterChoice)extraChoice=true;sources.set(key,{kind:'object',value:part.structured});}
         else if(part.text.trim()){if(laterChoice)extraChoice=true;sources.set('t:'+part.text,{kind:'text',text:part.text});}
     };
     if(Object.hasOwn(data,'content'))add(data.content);
-    const directMessage=failureRecord(data.message);if(directMessage){envelope=true;reasoning ||= hasReasoning(directMessage);if(Object.hasOwn(directMessage,'content'))add(directMessage.content);}
+    if(Object.hasOwn(data,'text'))add(data.text);
+    const directMessage=failureRecord(data.message);if(directMessage){envelope=true;reasoning ||= hasReasoning(directMessage);if(isReasoningBlock(directMessage))reasoning ||= auxiliaryContent(directMessage);else if(Object.hasOwn(directMessage,'content'))add(directMessage.content);}
     if(Object.hasOwn(data,'choices')&&!Array.isArray(data.choices))malformed=true;
     if(Array.isArray(data.choices))envelope=true;
     for(const [index,choiceValue] of (Array.isArray(data.choices)?data.choices:[]).entries()) {
         envelope=true;const choice=failureRecord(choiceValue);if(!choice){malformed=true;continue;}
-        const message=failureRecord(choice.message);if(message){reasoning ||= hasReasoning(message);if(Object.hasOwn(message,'content'))add(message.content,index>0);else if(Object.hasOwn(choice,'text'))add(choice.text,index>0);}
-        else if(Object.hasOwn(choice,'text'))add(choice.text,index>0);else malformed=true;
+        if(isReasoningBlock(choice)){reasoning ||= auxiliaryContent(choice);continue;}
+        const message=failureRecord(choice.message);if(message){reasoning ||= hasReasoning(message);if(isReasoningBlock(message))reasoning ||= auxiliaryContent(message);else if(Object.hasOwn(message,'content'))add(message.content,index>0);else if(Object.hasOwn(choice,'text'))add(choice.text,index>0);}
+        else if(Object.hasOwn(choice,'text'))add(choice.text,index>0);else if(!explicitFiltered({choices:[choice]}))malformed=true;
+    }
+    if(Object.hasOwn(data,'candidates')&&!Array.isArray(data.candidates))malformed=true;
+    if(Array.isArray(data.candidates))envelope=true;
+    for(const [index,candidateValue] of (Array.isArray(data.candidates)?data.candidates:[]).entries()) {
+        const candidate=failureRecord(candidateValue);if(!candidate){malformed=true;continue;}
+        if(isReasoningBlock(candidate)){reasoning ||= auxiliaryContent(candidate);continue;}
+        reasoning ||= hasReasoning(candidate);
+        if(Object.hasOwn(candidate,'content'))add(candidate.content,index>0);
+        else if(Object.hasOwn(candidate,'text'))add(candidate.text,index>0);
+        else if(!explicitFiltered({candidates:[candidate]})&&!explicitTruncation({candidates:[candidate]}))malformed=true;
     }
     if(extraChoice||sources.size>1)return {kind:'ambiguous'};
     if(sources.size===1&&!malformed)return {...[...sources.values()][0],reasoning};
-    if(malformed)return {kind:'malformed'};
-    return envelope?{kind:'empty',reasoning}:{kind:'malformed'};
+    if(malformed&&!explicitFiltered(raw)&&!explicitTruncation(raw))return {kind:'malformed'};
+    return envelope||explicitFiltered(raw)||explicitTruncation(raw)?{kind:'empty',reasoning}:{kind:'malformed'};
 }
 function cleanReplyText(value) {
     const tags=RESPONSE_THOUGHT_TAGS;let reasoning=false;
@@ -546,23 +611,20 @@ function jsonObjects(text) {
     const completeFields=start>=0&&lastField>start?text.slice(start,lastField)+'}':null;
     return {found,incomplete:depth!==0||string,completeFields};
 }
-function emptyOfficialReply(reasoning) {
-    const error=smartFailureError(null,'emptyReply');
-    if(reasoning)Object.defineProperty(error,'reasoningOnly',{value:true});
-    return error;
+function emptyOfficialReply(raw,reasoning) {
+    return smartFailureError(null,explicitFiltered(raw)?'filtered':explicitTruncation(raw)?'truncated':reasoning?'reasoningOnly':'emptyReply');
 }
 function parseOfficialObject(raw,accept,{allowEmptyObject=false,checks=null}={}) {
     rejectResponseFailure(raw);
     const cut=explicitTruncation(raw);
-    if(cut&&!checks)throw smartFailureError(null,'truncated');
     const reply=officialReply(raw,accept);let data;
     if(reply.kind==='object')data=reply.value;
-    else if(reply.kind==='empty')throw emptyOfficialReply(reply.reasoning);
+    else if(reply.kind==='empty')throw emptyOfficialReply(raw,reply.reasoning);
     else if(reply.kind!=='text')throw smartFailureError(null,'format');
     else {
-        const {text,reasoning}=cleanReplyText(reply.text);if(canonicalServerBody(text))throw smartFailureError(text);if(!text)throw emptyOfficialReply(reply.reasoning||reasoning);
+        const {text,reasoning}=cleanReplyText(reply.text);if(canonicalServerBody(text))throw smartFailureError(text);if(!text)throw emptyOfficialReply(raw,reply.reasoning||reasoning);
         const candidates=jsonObjects(text);
-        const invalid=()=>smartFailureError(null,cut?'truncated':'format');
+        const invalid=()=>smartFailureError(null,cut&&candidates.incomplete?'truncated':'format');
         if(candidates.incomplete){
             if(!checks||!candidates.completeFields||candidates.found.length)throw invalid();
             candidates.found.push(candidates.completeFields);
@@ -826,7 +888,7 @@ async function sendSmartRoute(context,settings,prompt,customConnection,openai,sa
         if(!saved)throw new Error('无法确认已存连接，请重新选择');
         if(selected && saved.route?.selected==='textgenerationwebui' && !OVERRIDE_TEXT_TYPES.has(saved.route.type)) throw new Error('该连接类型不能可靠指定模型，请选择支持的连接');
         if(selected && saved.route?.selected==='openai' && !OVERRIDE_CHAT_SOURCES.has(saved.route.source))throw new Error('该连接类型不能可靠指定模型，请选择支持的连接');
-        const override=selected?{model:selected}:{},requestOptions={stream:false,extractData:true,includePreset:false,includeInstruct:false,signal};
+        const override=selected?{model:selected}:{},requestOptions={stream:false,extractData:saved.route?.selected!=='openai',includePreset:false,includeInstruct:false,signal};
         const model=selected||saved.profile?.model;
         if(savedOfficialFlash(saved,model))override.include_reasoning=false;
         else if(savedCustomOfficialFlash(context,saved,model))override.custom_include_body=JSON.stringify({thinking:{type:'disabled'}});
@@ -866,7 +928,7 @@ async function sendSmartRoute(context,settings,prompt,customConnection,openai,sa
     body.model=requestModel;body.max_tokens=maxTokens;body.stream=false;body.enable_web_search=false;body.request_images=false;
     if(disableReasoning)body.include_reasoning=false;
     delete body.tools; delete body.tool_choice;
-    return dispatch(()=>context.ChatCompletionService.sendRequest(body,true,signal));
+    return dispatch(()=>context.ChatCompletionService.sendRequest(body,false,signal));
 }
 // 测试连接用的固定合成短文：不含任何聊天、卡设或人设
 export const SMART_TEST_PROMPT='这是连接测试。只返回一个JSON对象，不要解释、代码框或思考过程：{"storyDate":"YYYY-MM-DD或null","events":[]}。剧情：\n2030年1月2日，晴。';

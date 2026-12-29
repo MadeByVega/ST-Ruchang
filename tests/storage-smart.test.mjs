@@ -31,7 +31,7 @@ test('连接配置直接调用，缺参默认发送后 20000 字正文并保留�
  let args; const c={ConnectionManagerRequestService:{sendRequest:async (...a)=>{args=a;return {content:'{"storyDate":null,"events":[]}'};}}};
  await recognize(c,{enabled:true,smartEnabled:true,smartProfileId:'profile'},Array.from({length:8},(_,i)=>({mes:String(i).repeat(3000)})),null,null,{profile:{}});
  const note='（当前一轮太长，只保留了后面部分）\n',excerpt=args[1].split('剧情：\n')[1];
- assert.equal(args[0],'profile');assert.equal(args[2],2048);assert.ok(excerpt.startsWith(note));
+ assert.equal(args[0],'profile');assert.equal(args[2],4096);assert.ok(excerpt.startsWith(note));
  assert.equal(excerpt.slice(note.length).split('\n---\n').reduce((sum,text)=>sum+text.length,0),20_000);
  assert.equal(excerpt.includes('00000'),false);
 });
@@ -96,7 +96,7 @@ test('当前连接仅单次覆盖模型，独立连接从自身地址取列表',
  const ctx={mainApi:'openai',chatCompletionSettings:original,getChatCompletionModel:()=> 'main',ChatCompletionService:{sendRequest:async x=>{generated=x;return {content:'{"storyDate":null,"events":[]}'};}},getRequestHeaders:()=>({})};
  const oa={createGenerationParameters:async(s,model,type,messages)=>{s.changed=true;return {model,chat_completion_source:s.chat_completion_source,messages,type};}};
  await recognize(ctx,{enabled:true,smartEnabled:true,smartModels:{'':'alt'}},[{mes:'剧情'}],null,oa);
- assert.equal(generated.model,'alt');assert.equal(generated.max_tokens,2048);assert.equal(original.changed,undefined);
+ assert.equal(generated.model,'alt');assert.equal(generated.max_tokens,4096);assert.equal(original.changed,undefined);
  const conn={model:'old',url:'https://independent.test/v1',key:'key'};
  const fetcher=async(url,opts)=>{request={url,opts};return {ok:true,json:async()=>({data:[{id:'alt'}],has_more:false})};};
  assert.deepEqual(await listModels(ctx,'ruchang-custom:x',{resolve:()=>conn},oa,fetcher),{models:['old','alt'],partial:false});
@@ -125,7 +125,7 @@ test('文本补全连接只访问选定服务器且不复用别处默认密钥',
  assert.deepEqual(sent,['/api/backends/text-completions/status',{api_type:'vllm',api_server:'https://saved.test/v1',secret_id:'own'}]);
  delete profile['secret-id'];assert.throws(()=>getSavedProfile(c,'p',{proxies:[]}),/指定密钥/);
  let data;c.getTextGenServer=()=> 'https://current.test/v1';c.TextCompletionService={processRequest:async x=>{data=x;return {content:'{}'};}};
- await recognize(c,{enabled:true,smartEnabled:true,smartModels:{'':'next'}},[{mes:'剧情'}]);assert.equal(data.model,'next');assert.equal(data.api_server,'https://current.test/v1');assert.equal(data.max_tokens,2048);
+ await recognize(c,{enabled:true,smartEnabled:true,smartModels:{'':'next'}},[{mes:'剧情'}]);assert.equal(data.model,'next');assert.equal(data.api_server,'https://current.test/v1');assert.equal(data.max_tokens,4096);
 });
 test('独立接口只发送到明确地址，禁止重定向与附带浏览器凭据',async()=>{
  let sent; const mock=async (url,opts)=>{sent={url,opts};return {ok:true,json:async()=>({choices:[{message:{content:'{}'}}]})};};

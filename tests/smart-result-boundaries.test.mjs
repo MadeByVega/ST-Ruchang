@@ -35,12 +35,12 @@ test('超限时仅用完整的顶层字段，未完成的亲密判断不算否�
 
 test('独立接口也保留结束原因及已完整返回的字段，默认预算和请求次数不变',async t=>{
     let hits=0;t.mock.method(globalThis,'fetch',async(url,options)=>{
-        hits++;assert.equal(JSON.parse(options.body).max_tokens,2048);
+        hits++;assert.equal(JSON.parse(options.body).max_tokens,4096);
         return {ok:true,json:async()=>({choices:[{finish_reason:'length',message:{content:'{"storyDate":"2032-04-05","events":[{"title":"半'}}]})};
     });
     const data=await recognize({},{...opts,smartProfileId:CUSTOM_PREFIX+'test'},[{mes:'2032-04-05。'}],{url:'https://example.invalid',model:'test',key:'synthetic'});
     assert.equal(hits,1);assert.equal(data.partial,true);assert.equal(data.storyDate,'2032-04-05');assert.deepEqual(data.events,[]);
-    assert.deepEqual(smartLimits(),{inputChars:20000,maxTokens:2048,timeoutSeconds:180});
+    assert.deepEqual(smartLimits(),{inputChars:20000,maxTokens:4096,timeoutSeconds:180});
 });
 
 test('明确天气和同句计划分开；地区句式可变，异地电话与猜测仍不混入',async()=>{

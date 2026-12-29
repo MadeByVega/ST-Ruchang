@@ -1,11 +1,11 @@
 // 潮汐月信 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.46';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.47';
 // 命名空间读取可选导出（如 DEFAULT_LACTATION_DESCRIPTION）：周期模块未提供时不影响加载
-import * as cycleModule from './cycle.js?v=0.1.46';
+import * as cycleModule from './cycle.js?v=0.1.47';
 // 命名空间导入：主线的 sceneWeatherPeople 只用于显示分组；缺失时按各人原地区分组。
 // hasSeparateOutdoorScenes(people) 判断这一批人是否确认异地；缺失时只按真实地区保守判断
-import * as weatherContext from './weather-context.js?v=0.1.46';
-import { CUSTOM_PREFIX, smartLimits, smartRetryCount } from './smart.js?v=0.1.46';
+import * as weatherContext from './weather-context.js?v=0.1.47';
+import { CUSTOM_PREFIX, smartLimits, smartRetryCount, smartFailureText } from './smart.js?v=0.1.47';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -205,6 +205,11 @@ const MODULES = [
 const FIRST_START_INFO = '只填几号，月份由月信按剧情日期自己选。第一次从剧情今天往前最近的这一天起算，当月没有这一天，就用当月最后一天起算。之后按设定的周期天数推算。留空自动安排。';
 // 更新日志：随插件内置，离线可看；新版本在最前，每版几句用户能懂的话
 export const CHANGELOG = [
+    ['0.1.47', [
+        '智能识别没有返回正文时，会尽量区分只有思考、输出达到上限和接口过滤或拒绝。原因不明时会如实提示。',
+        '日常识别的默认输出上限调整为 4096 Token，手动保存的数值继续沿用。测试连接仍使用较短的合成内容。',
+        '浅色月历的选中日期边框更柔和。',
+    ]],
     ['0.1.46', [
         '点选月历日期时小星星会短暂飞出并消失，选中框仍会保留。日期下方可以改天气、添加或编辑纪念日，表单从面板底部浮出。纪念日列表里的添加入口仍在原处展开。',
         '剧情今天可以校正当前场景的室温，其他日子只调整天气和室外温度。补记亲密在原位完成，删除时需要再次确认。',
@@ -4901,9 +4906,8 @@ export function mountUI(api) {
         return { tavernOpts, customOpts, sel, source, blocked, target, customs, manage, listErr, cur, chosen, missing };
     }
     // 智能识别失败的安全分类：只显示类别，不显示请求报错原文
-    const SMART_ERR = { auth: '鉴权失败（密钥或权限）', notfound: '地址或模型不存在', rate: '请求过多或额度不足', server: '上游服务异常', http: '请求被拒绝',
-        network: '连不上（网络或跨域）', timeout: '等待超时', format: '返回格式不符', emptyReply: '返回内容为空', truncated: '输出被截断', setup: '连接或模型设置有问题', busy: '识别正在进行', empty: '没有可识别的内容', other: '原因暂不明确' };
-    const smartErrorText = reason => Object.hasOwn(SMART_ERR, reason) ? SMART_ERR[reason] : SMART_ERR.other;
+    const smartErrorText = smartFailureText;
+    const responseFailureReason = reason => ['emptyReply', 'reasoningOnly', 'filtered', 'truncated'].includes(reason);
     // 测试连接：发一段固定的合成短文，不带聊天；点着时再点无效，旧结果晚到不覆盖新结果
     let testSeq = 0;
     function invalidateSmartTest(redraw = false) {
@@ -4918,7 +4922,7 @@ export function mountUI(api) {
         const busy = t?.status === 'testing';
         const inline = busy ? '测试中…' : (t?.status === 'ok' || t?.status === 'format') ? '已连接' : '';
         const note = t?.status === 'format' ? '返回格式不对' : t?.status === 'stale' ? '设置已变化，结果作废'
-            : t?.status !== 'failed' ? '' : t.reason === 'busy' ? '连接正忙，请稍后再试' : `连接失败：${smartErrorText(t.reason)}`;
+            : t?.status !== 'failed' ? '' : t.reason === 'busy' ? '连接正忙，请稍后再试' : responseFailureReason(t.reason) ? smartErrorText(t.reason) : `连接失败：${smartErrorText(t.reason)}`;
         const b = btn('测试连接', () => {
             if (!enabled || ui.smartTest?.status === 'testing') return;
             const seq = ++testSeq;
@@ -5334,7 +5338,7 @@ export function mountUI(api) {
         };
         return rowFold('smart-limits', '识别参数', `正文 ${limits.inputChars} 字 · 输出 ${limits.maxTokens} Token · ${limits.timeoutSeconds} 秒`, false,
             el('div', { class: 'rc-smart-limit-info' }, infoText('识别参数',
-                '正文上限决定每次最多把多少清理后的本轮剧情发给所选连接，超长时只保留后段，调大可能增加输入费用。输出上限只限制识别结果的长度，不影响角色回复。超时后放弃本次等待，重试用尽仍失败也不会改用本地识别。默认值：正文 20000 字符、输出 2048 Token、超时 180 秒。', 'smart')),
+                '正文上限决定每次最多把多少清理后的本轮剧情发给所选连接，超长时只保留后段，调大可能增加输入费用。输出上限只限制识别结果的长度，不影响角色回复。超时后放弃本次等待，重试用尽仍失败也不会改用本地识别。默认值：正文 20000 字符、输出 4096 Token、超时 180 秒。', 'smart')),
             el('div', { class: 'rc-row rc-smart-limit-fields' }, SMART_LIMIT_FIELDS.slice(0,3).map(([key, , label]) =>
                 field(label, el('input', { class: 'rc-input', type: 'text', inputmode: 'numeric', 'aria-label': label, autocomplete: 'off', value: value(key),
                     oninput: e => { ui.smartLimitDraft = { ...ui.smartLimitDraft, [key]: e.target.value }; error.hidden = true; } })))),
@@ -5450,7 +5454,7 @@ export function mountUI(api) {
     }
     function smartStatusDetail(st) {
         if (st?.detailUnavailable === true) return '详情不可用（结果仍可复用）。';
-        if (st?.kind === 'failed') return `识别失败：${smartErrorText(st.reason)}${Number.isSafeInteger(st.retryCount)&&st.retryCount>0?` · 重试 ${st.retryCount} 次仍失败`:''}`;
+        if (st?.kind === 'failed') return `${responseFailureReason(st.reason) ? smartErrorText(st.reason) : `识别失败：${smartErrorText(st.reason)}`}${Number.isSafeInteger(st.retryCount)&&st.retryCount>0?` · 重试 ${st.retryCount} 次仍失败`:''}`;
         if (st?.kind === 'ok' && st.localOnly) return '已从状态栏读取，未请求接口。';
         if (st?.kind === 'ok' && st.partial) return `回复被截断，仅采用已完整返回并能核对的内容。${Number.isSafeInteger(st.retryCount)&&st.retryCount>0?`重试 ${st.retryCount} 次后成功`:''}`;
         if (st?.kind === 'stale') {

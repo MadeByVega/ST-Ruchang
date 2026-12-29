@@ -26,7 +26,7 @@ function fakeClock(t){
 }
 
 test('识别限制只接受正安全整数，新旧用户缺参同默认且显式手填逐字段生效',()=>{
- const defaults={inputChars:20_000,maxTokens:2048,timeoutSeconds:180};
+ const defaults={inputChars:20_000,maxTokens:4096,timeoutSeconds:180};
  for(const saved of [{},opts,{smartEnabled:false,smartRounds:4},{...opts,smartRounds:1},{...opts,smartRounds:20},{...opts,smartRounds:0}]){
   assert.deepEqual(smartLimits(saved),defaults);
  }
@@ -35,6 +35,7 @@ test('识别限制只接受正安全整数，新旧用户缺参同默认且显�
  }
  assert.deepEqual(smartLimits({...opts,smartRounds:4,smartInputChars:12}),{...defaults,inputChars:12});
  assert.deepEqual(smartLimits({...opts,smartMaxTokens:13}),{...defaults,maxTokens:13});
+ assert.deepEqual(smartLimits({...opts,smartMaxTokens:2048}),{...defaults,maxTokens:2048},'explicit old value survives');
  assert.deepEqual(smartLimits({...opts,smartTimeoutSeconds:14}),{...defaults,timeoutSeconds:14});
  assert.deepEqual(smartLimits({...opts,smartRounds:4,smartInputChars:12,smartMaxTokens:13,smartTimeoutSeconds:14}),
   {inputChars:12,maxTokens:13,timeoutSeconds:14});
@@ -76,7 +77,7 @@ test('非 DS 各路线日常使用配置输出，测试仍只发固定短文，�
   assert.deepEqual(linkTest,[route,1024,model,SMART_TEST_PROMPT]);
   if(route==='saved'){
    const options=savedOptions.splice(0);
-   assert.deepEqual(options.map(option=>option.extractData),[true,true]);
+   assert.deepEqual(options.map(option=>option.extractData),profile.route.selected==='openai'?[false,false]:[true,true]);
    for(const option of options){assert.equal(option.stream,false);assert.ok(option.signal instanceof AbortSignal);assert.equal(option.signal.aborted,false);}
    assert.equal(new Set(options.map(option=>option.signal)).size,2);
   }

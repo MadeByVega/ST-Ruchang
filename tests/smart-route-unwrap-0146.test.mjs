@@ -48,14 +48,14 @@ test('当前连接同时兼容旧平铺与 ST/TT generate_data 包装，只发�
   await recognize(context,{...opts,smartModels:{'':'chosen-model'}},messages,null,openai);
   assert.equal(calls.length,1,kind);
   const [body,stream,signal]=calls[0];
-  assert.equal(stream,true,kind);assert.ok(signal instanceof AbortSignal,kind);
+  assert.equal(stream,false,kind);assert.ok(signal instanceof AbortSignal,kind);
   assert.equal(Object.hasOwn(body,'generate_data'),false,kind+' 不把外壳当请求体');
   assert.equal(body.chat_completion_source,'custom',kind);
   assert.equal(body.custom_url,'https://synthetic.example.test/v1',kind);
   assert.equal(body.reverse_proxy,'https://proxy.example.test/v1',kind);
   assert.equal(body.proxy_password,'synthetic-proxy-secret',kind);
   assert.equal(body.custom_include_body,'',kind);assert.equal(body.custom_exclude_body,'',kind);
-  assert.equal(body.model,'chosen-model',kind);assert.equal(body.max_tokens,2048,kind);
+  assert.equal(body.model,'chosen-model',kind);assert.equal(body.max_tokens,4096,kind);
   assert.equal(body.stream,false,kind);assert.equal(body.enable_web_search,false,kind);assert.equal(body.request_images,false,kind);
   assert.equal(body.temperature,0.35,kind);assert.equal(body.top_p,0.8,kind);assert.equal(body.presence_penalty,0.1,kind);
   assert.deepEqual(body.messages,[{role:'user',content:builtPrompt}],kind);
@@ -88,7 +88,7 @@ test('ST/TT 包装用于测试连接与官方 Flash 关闭思考，仍走原当�
   assert.equal(body.chat_completion_source,'deepseek');
   assert.equal(body.model,'deepseek-flash');assert.equal(body.include_reasoning,false);
   assert.equal(body.stream,false);assert.equal(Object.hasOwn(body,'tools'),false);assert.equal(Object.hasOwn(body,'tool_choice'),false);
-  assert.equal(stream,true);assert.ok(signal instanceof AbortSignal);
+  assert.equal(stream,false);assert.ok(signal instanceof AbortSignal);
  }
  assert.deepEqual(calls.map(call=>call[0].max_tokens),[3072,1024]);
  assert.match(prompts[0],/合成当前剧情/);assert.notEqual(prompts[1],prompts[0]);
@@ -109,8 +109,8 @@ test('TT 旧平铺主机缺少 chat_completion_source 或 custom_url 时从已�
   assert.equal(calls.length,1,frozen.chat_completion_source);
   const [body,stream,signal]=calls[0];
   assert.equal(body.chat_completion_source,frozen.chat_completion_source);
-  assert.equal(body.model,'chosen-model');assert.equal(body.max_tokens,2048);assert.equal(body.stream,false);
-  assert.equal(body.temperature,0.25);assert.equal(stream,true);assert.ok(signal instanceof AbortSignal);
+  assert.equal(body.model,'chosen-model');assert.equal(body.max_tokens,4096);assert.equal(body.stream,false);
+  assert.equal(body.temperature,0.25);assert.equal(stream,false);assert.ok(signal instanceof AbortSignal);
   assert.deepEqual(body.messages,[{role:'user',content:body.messages[0].content}]);assert.match(body.messages[0].content,/合成当前剧情/);
   if(frozen.chat_completion_source==='custom'){
    assert.equal(body.custom_url,'https://synthetic.example.test/v1','缺少的 custom_url 补自当前连接真实地址');

@@ -2207,12 +2207,12 @@ test('current profile: weather merges people at the same place with the same wea
     t2.ui.destroy();
 });
 
-test('ui.js imports cycle.js, smart.js and weather-context.js with the 0.1.46 cache key', async () => {
+test('ui.js imports cycle.js, smart.js and weather-context.js with the 0.1.47 cache key', async () => {
     const { readFile } = await import('node:fs/promises');
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
-    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.46'/);
-    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.46'/);
-    assert.match(src, /from '\.\/smart\.js\?v=0\.1\.46'/);
+    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.47'/);
+    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.47'/);
+    assert.match(src, /from '\.\/smart\.js\?v=0\.1\.47'/);
     assert.doesNotMatch(src, /\?v=0\.1\.45'/);
 });
 
@@ -7812,7 +7812,7 @@ test('0.1.27 an opening without a written day reads like the story: no 推算 or
 
 test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newest first, plain words only', async () => {
     const { CHANGELOG } = await import('../ui.js');
-    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.46', '0.1.45', '0.1.44', '0.1.43', '0.1.42', '0.1.41', '0.1.40', '0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
+    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.47', '0.1.46', '0.1.45', '0.1.44', '0.1.43', '0.1.42', '0.1.41', '0.1.40', '0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
     const all = CHANGELOG.flatMap(x => x[1]).join('');
     // 不含私人信息或技术细节：路径、邮箱、网址、账号句柄、模型名
     assert.doesNotMatch(all, /[A-Za-z]:[\\/]|\/(?:home|Users)\/|@[\w-]+\.\w|https?:\/\/|\bwww\.|@\w{2,}|Claude|GPT|聊天记录/);
@@ -7833,7 +7833,9 @@ test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newe
     assert.equal(ov.findAll(n => hasCls(n, 'rc-title'))[0].textContent, '潮汐月信', 'plugin title has no version');
     fold.open = true; fold.dispatch('toggle');
     ov = overlays(t.doc)[0];
-    const [stableLog, currentLog, previous, latest, release, ...logs] = ov.findAll(n => hasCls(n, 'rc-log'));
+    const [newLog, stableLog, currentLog, previous, latest, release, ...logs] = ov.findAll(n => hasCls(n, 'rc-log'));
+    assert.equal(newLog.attributes['data-version'], '0.1.47');
+    for (const change of ['思考', '输出达到上限', '过滤或拒绝', '原因不明', '4096', '手动保存', '浅色月历']) assert.ok(newLog.textContent.includes(change), change);
     assert.equal(stableLog.attributes['data-version'], '0.1.46');
     for (const change of ['小星星', '短暂', '消失', '面板底部', '当前场景', '室温', '天气', '室外温度', '补记亲密', '再次确认']) assert.ok(stableLog.textContent.includes(change), change);
     for (const change of ['月历', '日期下方', '剧情今天', '纪念日', '生日', '自定义', '其他', '选填内容', '告诉角色', '生日也告诉角色', '只在记录当天', '细栏', '引导']) assert.ok(stableLog.textContent.includes(change), change);
@@ -7851,7 +7853,7 @@ test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newe
     for (const change of ['长聊天', '补识别当前一轮', '额外计费', '不会自动重试', '每楼只显示当前回复', '空状态栏占位符', '重复请求', '采取避孕措施']) {
         assert.ok(release.textContent.includes(change), change);
     }
-    assert.deepEqual(logs.map(n => n.attributes['data-version']), CHANGELOG.slice(5).map(([version]) => version));
+    assert.deepEqual(logs.map(n => n.attributes['data-version']), CHANGELOG.slice(6).map(([version]) => version));
     assert.equal(logs[0].attributes['data-version'], '0.1.41');
     for (const change of ['生日', '不规律', '明天下雨，后天放晴', '亲密记录', '受孕日', '可能计费', '最近 10 轮', '诊断摘要', '共同叙事提示']) {
         assert.ok(logs[0].textContent.includes(change), change);
@@ -9139,7 +9141,7 @@ test('识别参数统一用新默认，三项长说明共用一个 ⓘ，草稿�
     const values = () => fields.map(name => byAria(panel(), name).value);
     const type = (i, v) => { const input = byAria(panel(), fields[i]); input.value = v; input.dispatch('input'); };
     assert.ok(!('open' in panel().attributes), '参数默认收起');
-    assert.equal(panel().children[0].textContent, '识别参数正文 20000 字 · 输出 2048 Token · 180 秒');
+    assert.equal(panel().children[0].textContent, '识别参数正文 20000 字 · 输出 4096 Token · 180 秒');
     assert.equal(api.calls.length, 0, '查看不写设置');
     panel().open = true; panel().dispatch('toggle');
     // 三项长说明统一藏进一个小 ⓘ；实际值仍在摘要和输入框，说明保留外发、费用与默认值
@@ -9151,10 +9153,10 @@ test('识别参数统一用新默认，三项长说明共用一个 ⓘ，草稿�
     assert.match(help.textContent, /发给所选连接.*超长时只保留后段.*输入费用/);
     assert.match(help.textContent, /输出上限只限制识别结果.*不影响角色回复/);
     assert.match(help.textContent, /超时后放弃本次等待.*重试用尽仍失败也不会改用本地识别/);
-    assert.match(help.textContent, /默认值：正文 20000 字符、输出 2048 Token、超时 180 秒/);
+    assert.match(help.textContent, /默认值：正文 20000 字符、输出 4096 Token、超时 180 秒/);
     assert.doesNotMatch(panel().textContent, /旧版|沿用|改用新默认|每轮正文、输出与超时/);
     assert.deepEqual(panel().findAll(n => n.tagName === 'BUTTON').map(n => n.textContent), ['ⓘ', 'ⓘ', '恢复默认', '保存']);
-    assert.deepEqual(values(), ['20000', '2048', '180']);
+    assert.deepEqual(values(), ['20000', '4096', '180']);
     const current = panel();
     type(0, '1234567890123456'); type(1, String(Number.MAX_SAFE_INTEGER)); type(2, '2147483');
     assert.ok(current === panel(), '输入期间不重建');
@@ -9177,9 +9179,9 @@ test('识别参数统一用新默认，三项长说明共用一个 ⓘ，草稿�
     assert.equal(ui.hasUnsavedWork(), false);
     assert.match(panel().children[0].textContent, /正文 1234567890123456 字/);
     byText(panel(), '恢复默认').dispatch('click'); await tick();
-    const defaults = ['updateSettings', { smartInputChars: 20000, smartMaxTokens: 2048, smartTimeoutSeconds: 180, smartRetryCount: 0 }];
+    const defaults = ['updateSettings', { smartInputChars: 20000, smartMaxTokens: 4096, smartTimeoutSeconds: 180, smartRetryCount: 0 }];
     assert.deepEqual(api.calls.at(-1), defaults);
-    assert.deepEqual(values(), ['20000', '2048', '180']);
+    assert.deepEqual(values(), ['20000', '4096', '180']);
     // 旧版存档（没写过正文上限、选过旧轮数）也直接显示新默认，不再提示旧版
     delete api.raw.settings.smartInputChars; api.raw.settings.smartRounds = 4; ui.refresh();
     assert.match(panel().children[0].textContent, /正文 20000 字/);
@@ -9374,10 +9376,44 @@ test('最近识别 is separate from connection testing and 故障排查 keeps se
     api.raw.smartStatus = { kind: 'failed', reason: 'other' }; ui.refresh();
     assert.match(recent().textContent, /失败：原因暂不明确/);
     assert.doesNotMatch(recent().textContent, /设置有问题/);
-    for (const [reason, text] of [['emptyReply', '返回内容为空'], ['truncated', '输出被截断'], ['format', '返回格式不符'], ['timeout', '等待超时']]) {
+    for (const [reason, text] of [['emptyReply', '未返回可用正文，原因不明'], ['reasoningOnly', '只返回了思考，没有正文'], ['filtered', '接口已过滤或拒绝生成'], ['truncated', '输出达到上限，未生成完整结果'], ['format', '返回格式不符'], ['timeout', '等待超时']]) {
         api.raw.smartStatus = { kind: 'failed', reason }; ui.refresh();
-        assert.match(recent().textContent, new RegExp(`失败：${text}`));
+        assert.ok(recent().textContent.includes(text));
     }
+});
+
+test('已保存的 2048 输出额度保持不变，改其他参数不会覆盖它', async () => {
+    const {doc,api,ui}=setup(s=>{s.settings.onboardingDone=true;s.settings.smartEnabled=true;s.settings.smartAutoEnabled=true;s.settings.smartMaxTokens=2048;});
+    ui.open('settings'); const panel=()=>overlays(doc)[0].findAll(n=>n.attributes['data-tell']==='smart-limits')[0];
+    assert.match(panel().children[0].textContent,/输出 2048 Token/);assert.equal(api.calls.length,0);
+    panel().open=true;panel().dispatch('toggle');
+    const input=byAria(panel(),'超时（秒）');input.value='75';input.dispatch('input');
+    byText(panel(),'保存').dispatch('click');await tick();
+    assert.deepEqual(api.calls.at(-1),['updateSettings',{smartTimeoutSeconds:75}]);
+    assert.equal(api.raw.settings.smartMaxTokens,2048);ui.destroy();
+});
+
+test('空响应分类在测试、最近识别和摘要中统一且不带原始内容', async () => {
+    const secret = '合成推理与密钥 sk-example';
+    const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; s.settings.smartEnabled = true; s.settings.smartAutoEnabled = true; });
+    const prevNav = Object.getOwnPropertyDescriptor(globalThis, 'navigator'); let copied = '';
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: { writeText: async text => { copied = text; } } } });
+    try {
+        api.testSmartConnection = async () => ({status:'failed',reason:'other'});
+        ui.open('settings'); const ov = () => overlays(doc)[0];
+        const cases = [['emptyReply','未返回可用正文，原因不明'], ['reasoningOnly','只返回了思考，没有正文'], ['filtered','接口已过滤或拒绝生成'], ['truncated','输出达到上限，未生成完整结果']];
+        for (const [reason, text] of cases) {
+            api.raw.smartStatus = { kind:'failed', detailVersion:1, reason, error:secret }; ui.refresh();
+            const recent = ov().findAll(n => hasCls(n,'rc-smart-recent'))[0]; recent.open = true; recent.dispatch('toggle');
+            assert.ok(ov().textContent.includes(text), reason+' recent status');
+            api.testSmartConnection = async () => ({status:'failed',reason,message:secret});
+            byText(ov(),'测试连接').dispatch('click'); await tick(); await tick();
+            assert.ok(ov().textContent.includes(text), reason+' connection test');
+            assert.doesNotMatch(ov().textContent,/合成推理与密钥|sk-example/);
+            openAdvanced(doc); byAria(ov(),'复制诊断摘要').dispatch('click'); await tick(); await tick();
+            assert.ok(copied.includes(text), reason+' diagnostic'); assert.doesNotMatch(copied,/合成推理与密钥|sk-example/);
+        }
+    } finally { ui.destroy(); if (prevNav) Object.defineProperty(globalThis,'navigator',prevNav); else delete globalThis.navigator; }
 });
 
 // ---------- 重要更新提示（宿主 getRecognitionUpdateNotice / acknowledgeRecognitionUpdate） ----------
@@ -9887,7 +9923,7 @@ test('静态原理、示例和范围说明统一收进 ⓘ；周期、天气、�
     // 识别参数三项长说明共用一个 ⓘ
     const [limitInfo, limitBody] = bodyOf(ov, '识别参数');
     assert.ok(limitInfo && limitBody.hidden === true);
-    assert.match(limitBody.textContent, /发给所选连接.*输入费用.*默认值：正文 20000 字符、输出 2048 Token、超时 180 秒/);
+    assert.match(limitBody.textContent, /发给所选连接.*输入费用.*默认值：正文 20000 字符、输出 4096 Token、超时 180 秒/);
     assert.equal(api.calls.length, 0, 'reading explanations never writes settings');
     ui.destroy();
 });
@@ -9944,7 +9980,7 @@ test('故障排查：复制摘要只在主动点击时写剪贴板，内容只�
         const { CHANGELOG } = await import('../ui.js');
         assert.equal(written.split('\n')[0], `潮汐月信 v${CHANGELOG[0][0]} 诊断摘要`);
         assert.match(written, /智能识别：开 · 酒馆 API/);
-        assert.match(written, /识别参数：正文 30000 · 输出 2048 · 超时 180 秒/);
+        assert.match(written, /识别参数：正文 30000 · 输出 4096 · 超时 180 秒/);
         assert.match(written, /最近识别（新→旧）：识别中；失败\(上游服务异常\)·截取；成功/);
         assert.doesNotMatch(written, /识别中[^\n]*未写入/, 'pending is not misreported as unwritten');
         for (const bad of [...secret, '2025', '3月', '26 楼', '晴', '怀孕', '亲密', 'recorded']) assert.ok(!written.includes(bad), 'no private text: ' + bad);

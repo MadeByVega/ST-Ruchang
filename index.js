@@ -4,26 +4,26 @@ import * as stScript from '/script.js';
 import * as stGroup from '/scripts/group-chats.js';
 import * as stExtensions from '/scripts/extensions.js';
 import * as stOpenAI from '/scripts/openai.js';
-import * as uiModule from './ui.js?v=0.1.46';
-import { getCycleInfo, projectAutomaticCycleDate, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind, intimacyEvent, pregnancyOpportunityEvent, intimacyOf, intimacyBelongs, smartIntimacyBelongs, cardBirthday } from './cycle.js?v=0.1.46';
-import { addDays, deriveTimeline, deriveTimelineWithMessageDates, openingTimeConstraint, openingFirstDate, memoryFirstDate, recentFirstDate, fingerprint, messagesHashPrefixes, legacyFoldMatches, validDate, stripHiddenSceneBlocks } from './timeline.js?v=0.1.46';
-import { defaults, settings as storedSettings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.46';
-import * as smartModule from './smart.js?v=0.1.46';
-import { createCustomConnections } from './custom-connections.js?v=0.1.46';
-import { currentPregnancySnapshot, currentPregnancyIdentity, changePregnancyNotice, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, judgeIntimacy, tryManualPregnancy, pregnancyDetails, pregnancyOpportunityOwner, pregnancyLossPlan, lossDismissed, dismissLoss, lossAnnounced, announceLoss, messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './pregnancy.js?v=0.1.46';
-import { getDatePromptView } from './date-prompt.js?v=0.1.46';
-import { createUpdateReloadGuard } from './update-reload.js?v=0.1.46';
-import { expectedLines, checkAssembled } from './request-check.js?v=0.1.46';
-import { createUpdateChecker } from './update-check.js?v=0.1.46';
-import { listModels, getSavedProfile } from './models.js?v=0.1.46';
-import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId, cardResidenceRegion, fixedSceneFields, openingLocationOf, openingLocationFromScene } from './weather-context.js?v=0.1.46';
-import * as memorySource from './memory-source.js?v=0.1.46';
-import { cycleSchemeSnapshot, applyCycleSchemeSnapshot, schemeModeOf, firstStartDayOf, firstStartDate } from './cycle-schemes.js?v=0.1.46';
+import * as uiModule from './ui.js?v=0.1.47';
+import { getCycleInfo, projectAutomaticCycleDate, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind, intimacyEvent, pregnancyOpportunityEvent, intimacyOf, intimacyBelongs, smartIntimacyBelongs, cardBirthday } from './cycle.js?v=0.1.47';
+import { addDays, deriveTimeline, deriveTimelineWithMessageDates, openingTimeConstraint, openingFirstDate, memoryFirstDate, recentFirstDate, fingerprint, messagesHashPrefixes, legacyFoldMatches, validDate, stripHiddenSceneBlocks } from './timeline.js?v=0.1.47';
+import { defaults, settings as storedSettings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.47';
+import * as smartModule from './smart.js?v=0.1.47';
+import { createCustomConnections } from './custom-connections.js?v=0.1.47';
+import { currentPregnancySnapshot, currentPregnancyIdentity, changePregnancyNotice, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, judgeIntimacy, tryManualPregnancy, pregnancyDetails, pregnancyOpportunityOwner, pregnancyLossPlan, lossDismissed, dismissLoss, lossAnnounced, announceLoss, messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './pregnancy.js?v=0.1.47';
+import { getDatePromptView } from './date-prompt.js?v=0.1.47';
+import { createUpdateReloadGuard } from './update-reload.js?v=0.1.47';
+import { expectedLines, checkAssembled } from './request-check.js?v=0.1.47';
+import { createUpdateChecker } from './update-check.js?v=0.1.47';
+import { listModels, getSavedProfile } from './models.js?v=0.1.47';
+import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId, cardResidenceRegion, fixedSceneFields, openingLocationOf, openingLocationFromScene } from './weather-context.js?v=0.1.47';
+import * as memorySource from './memory-source.js?v=0.1.47';
+import { cycleSchemeSnapshot, applyCycleSchemeSnapshot, schemeModeOf, firstStartDayOf, firstStartDate } from './cycle-schemes.js?v=0.1.47';
 const readMemoryScene=memorySource.readMemoryScene;
 
-const {recognize,testSmartConnection,buildSmartStatusRows,smartFailureKind,CUSTOM_PREFIX}=smartModule;
+const {recognize,testSmartConnection,buildSmartStatusRows,smartFailureKind,smartFailureText,CUSTOM_PREFIX}=smartModule;
 // The version belongs to the running code, not to the currently selected reply.
-const PLUGIN_VERSION='0.1.46';
+const PLUGIN_VERSION='0.1.47';
 // One stable account-scoped id for the "smart recognition is now either/or" notice.
 // It intentionally contains no version, chat, card or persona identity.
 const RECOGNITION_UPDATE_SEEN='anniversary-birthdays-v2';
@@ -801,7 +801,7 @@ function notifySmartFailure(reason='other') {
         server:'上游服务异常，已保留本地结果。',http:'智能识别请求被拒绝，已保留本地结果。',network:'智能识别暂时无法连接，已保留本地结果。',timeout:'智能识别等待超时，已保留本地结果。',
         format:'智能识别返回内容无法读取，已保留本地结果。',setup:'智能识别连接或模型设置不可用，已保留本地结果。',busy:'智能识别正在进行，已保留本地结果。',
         empty:'没有可识别的聊天内容，已保留本地结果。',other:'智能识别失败，已保留本地结果。'};
-    const text=messages[reason]||messages.other;
+    const text=['emptyReply','reasoningOnly','filtered','truncated'].includes(reason)?smartFailureText(reason)+'。':Object.hasOwn(messages,reason)?messages[reason]:messages.other;
     for(const kind of ['warning','error','info']){
         if(typeof globalThis.toastr?.[kind]!=='function')continue;
         try { globalThis.toastr[kind](text,'潮汐月信',{timeOut:5000,preventDuplicates:true}); return; } catch { /* notification must not break chat */ }

@@ -108,3 +108,22 @@ test('纯上游 503 在宿主中仍按设置重试一次',async t=>{
  let calls=0;c.generateRaw=async()=>{calls++;if(calls===1)throw Object.assign(new Error('upstream'),{status:503});return reply();};
  await api.recognizeOnce();assert.equal(calls,2);assert.equal(meta(c).smartRecent.at(-1).retryCount,1);
 });
+
+test('空响应分类贯穿真实宿主状态且不保存思考，不扩大重试',async t=>{
+ const {api,mk,go,say}=await host(t),secret='synthetic private reasoning';
+ const cases=[
+  ['emptyReply',{choices:[{message:{content:''},finish_reason:'stop'}]}],
+  ['reasoningOnly',{choices:[{message:{content:'',reasoning_content:secret},finish_reason:'stop'}]}],
+  ['truncated',{choices:[{message:{content:'',reasoning_content:secret},finish_reason:'length'}]}],
+  ['filtered',{choices:[{message:{content:null,refusal:'synthetic refusal'},finish_reason:'content_filter'}]}],
+ ];
+ for(const [reason,raw] of cases){
+  const c=mk('empty-'+reason);go(c);api.updateSettings({smartEnabled:true,smartAutoEnabled:false,smartRetryCount:3});say(c,'合成剧情。');
+  let calls=0;c.generateRaw=async()=>{calls++;return raw;};
+  await assert.rejects(api.recognizeOnce(),error=>error.smartFailureKind===reason);
+  assert.equal(calls,1);assert.equal(meta(c).smartRecent.at(-1).reason,reason);
+  assert.doesNotMatch(JSON.stringify(meta(c)),/synthetic private reasoning|synthetic refusal/);
+  const before=JSON.stringify(meta(c));assert.deepEqual(await api.testSmartConnection(),{status:'failed',reason});
+  assert.equal(calls,2);assert.equal(JSON.stringify(meta(c)),before,'connection test writes no recognition state');
+ }
+});
