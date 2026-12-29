@@ -1,4 +1,4 @@
-import {weatherWord} from './weather.js?v=0.1.45';
+import {weatherWord} from './weather.js?v=0.1.46-beta.1';
 const record=value=>value&&typeof value==='object'&&!Array.isArray(value)?value:null;
 const text=value=>typeof value==='string'?value.trim().slice(0,80):'';
 const row=(key,status,value='')=>({key,value:typeof value==='string'?value.slice(0,48):'',status});
@@ -175,7 +175,7 @@ export function buildSmartStatusRows({result,before,after,settings,intimacyDetai
   observationRow('weather','weather',entries,prior,current,weatherOn&&opts.weatherCondition!==false),
   observationRow('outdoor','outdoor',entries,prior,current,temperatureOn&&opts.weatherTemperature!==false),
   observationRow('indoor','indoor',entries,prior,current,temperatureOn&&opts.weatherIndoor!==false),
-  eventsRow(parsed,prior,current,opts.enabled!==false&&opts.calendarEnabled!==false&&opts.anniversaries?.enabled!==false),
+  eventsRow(parsed,prior,current,opts.enabled!==false&&opts.calendarEnabled!==false),
  ];
  // 固定状态栏在请求之前就已生效。只把确实进入当前场景的值标作本地读取，手动值仍优先。
  const fixed=parsed.fixedScene;

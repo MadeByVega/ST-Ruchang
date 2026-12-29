@@ -1,10 +1,10 @@
-import { discoveryInstruction } from './discovery.js?v=0.1.45';
-import { SPECIAL_PRESETS, CHARACTER_TEMPLATES } from './profile-copy.js?v=0.1.45';
-import { getAboSettings, getAboProfile, getAboContext, getAboPhase } from './abo-cycle.js?v=0.1.45';
-export { getAboSettings, getAboProfile } from './abo-cycle.js?v=0.1.45';
-export { SPECIAL_PRESETS, ABO_PRESETS, CHARACTER_TEMPLATES, CHARACTER_DISCOVERY_TEXTS } from './profile-copy.js?v=0.1.45';
-export { DEFAULT_DISCOVERY_TEXTS } from './discovery.js?v=0.1.45';
-export { cardBirthday } from './card-birthday.js?v=0.1.45';
+import { discoveryInstruction } from './discovery.js?v=0.1.46-beta.1';
+import { SPECIAL_PRESETS, CHARACTER_TEMPLATES } from './profile-copy.js?v=0.1.46-beta.1';
+import { getAboSettings, getAboProfile, getAboContext, getAboPhase } from './abo-cycle.js?v=0.1.46-beta.1';
+export { getAboSettings, getAboProfile } from './abo-cycle.js?v=0.1.46-beta.1';
+export { SPECIAL_PRESETS, ABO_PRESETS, CHARACTER_TEMPLATES, CHARACTER_DISCOVERY_TEXTS } from './profile-copy.js?v=0.1.46-beta.1';
+export { DEFAULT_DISCOVERY_TEXTS } from './discovery.js?v=0.1.46-beta.1';
+export { cardBirthday } from './card-birthday.js?v=0.1.46-beta.1';
 
 // Fictional story simulation. All dates are story dates in UTC day units.
 const DAY = 86400000;
@@ -1025,23 +1025,32 @@ export function isPregnancyOpportunity(text, extraWords = [], builtin = true) {
 const MILESTONES = new Set([100, 200, 300, 365, 520, 666, 777, 999, 1000, 1314]);
 const ANNIVERSARY_TYPES = new Set(['first_meet', 'first_date', 'relationship', 'birthday', 'anniversary', 'other']);
 
-function anniversaryNotes(events, storyDate) {
+function anniversaryNotes(events, storyDate, includeBirthdays = false) {
     const today = parseDate(storyDate);
     if (today === null || !Array.isArray(events)) return [];
     return events.flatMap(event => {
         if (!event || event.deleted || !ANNIVERSARY_TYPES.has(event.type)) return [];
-        // 从角色卡读到的生日只给玩家看（日历、细栏），不额外发给角色
-        if (event.source === 'card' || event.source === 'persona') return [];
+        // 从角色卡/人设读到的生日默认只在日历和细栏显示；仅显式选择
+        // includeBirthdays === true 且其他发送开关全部允许时才随纪念日发送。
+        if (event.source === 'card' || event.source === 'persona') {
+            if (event.type !== 'birthday' || includeBirthdays !== true) return [];
+        }
         const origin = parseDate(event.date);
         const title = cleanText(event.title);
         if (origin === null || origin > today || !title) return [];
         const days = today - origin + 1;
-        if (days === 1) return [`${title}：纪念日`];
         const years = Number(storyDate.slice(0, 4)) - Number(event.date.slice(0, 4));
         const monthDay = event.date.slice(5);
         const leapFallback = monthDay === '02-29' && storyDate.slice(5) === '02-28'
             && parseDate(`${storyDate.slice(0, 4)}-02-29`) === null;
         const annual = years > 0 && (storyDate.slice(5) === monthDay || leapFallback);
+        if (event.type === 'birthday') {
+            // Birthdays are annual month-day reminders; never add ages, generic
+            // milestone counts or full-year anniversary wording. A title that
+            // already names a birthday ("小满生日") is used as-is.
+            return days === 1 || annual ? [title.endsWith('生日') ? title : `${title}：生日`] : [];
+        }
+        if (days === 1) return [`${title}：纪念日`];
         if (annual) return [`${title}：满${years}周年`];
         return MILESTONES.has(days) ? [`${title}：第${days}天里程碑`] : [];
     });
@@ -1096,8 +1105,8 @@ function sharedFacts(state, includeCycle = true) {
     const facts = { cycle: includeCycle ? profileFacts(state, profileFor(state)) : '', anniversaries: '' };
     if (!state || state.settings?.enabled === false || state.settings?.injectEnabled === false) return facts;
     const anniversary = state.settings?.anniversaries;
-    if (anniversary?.enabled === true && state.settings?.calendarEnabled !== false && parseDate(state.storyDate)!==null) {
-        const notes = anniversaryNotes(state.events, state.storyDate);
+    if (anniversary?.enabled !== false && state.settings?.calendarEnabled !== false && parseDate(state.storyDate)!==null) {
+        const notes = anniversaryNotes(state.events, state.storyDate, anniversary?.includeBirthdays === true);
         facts.anniversaries = notes.join('；');
     }
     return facts;

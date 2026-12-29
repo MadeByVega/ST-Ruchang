@@ -772,7 +772,7 @@ test('纪念日提醒开关已撤掉；告诉角色纪念日在日历纪念日�
     // 撤下开关不应重新打开旧档已关闭的本地提醒。
     assert.doesNotMatch(doc.body.findAll(n => hasCls(n, 'rc-bar'))[0].textContent, /约会 10天/);
     ui.open('calendar');
-    const tell = () => labelInput(overlays(doc)[0], '告诉角色纪念日');
+    const tell = () => annTell(overlays(doc)[0]);
     assert.ok(tell().closest('rc-tell-block'), 'same tell block as date and weather');
     assert.ok(byAria(tell().closest('rc-ann-tell'), '怎么告诉角色'), 'one editor, no mode picker');
     assert.equal(byText(tell().closest('rc-ann-tell'), '主动关心'), undefined);
@@ -787,11 +787,11 @@ test('纪念日提醒开关已撤掉；告诉角色纪念日在日历纪念日�
     // 旧的“不告诉”（mode:'player'）显示为关；打开时一次写入开与“仅告知”
     const b = setup(s => { s.settings.onboardingDone = true; s.settings.anniversaries.mode = 'player'; });
     b.ui.open('calendar');
-    const t2 = labelInput(overlays(b.doc)[0], '告诉角色纪念日');
+    const t2 = annTell(overlays(b.doc)[0]);
     assert.equal(t2.checked, false, 'legacy player shown off');
     assert.equal(b.api.calls.filter(c => c[0] === 'updateSettings').length, 0, 'not rewritten on open');
     t2.checked = true; t2.dispatch('change'); await tick();
-    assert.deepEqual(b.api.calls.filter(c => c[0] === 'updateSettings'), [['updateSettings', { anniversaries: { enabled: true, mode: 'notice', customInstruction: '' } }]]);
+    assert.deepEqual(b.api.calls.filter(c => c[0] === 'updateSettings'), [['updateSettings', { anniversaries: { enabled: true, mode: 'notice', customInstruction: '' } }]], 'turning it on never decides about card and persona birthdays');
     b.ui.destroy();
 });
 
@@ -1388,6 +1388,8 @@ test('native Popup failure falls back visibly; action errors are shown in extens
 });
 
 // ---------- 0.1.3：文案、经期月日选择、独立 API ----------
+// 纪念日卡里的开关看得见的字是“告诉角色”，读屏名称写明“告诉角色纪念日”
+const annTell = root => root?.findAll(n => n.tagName === 'INPUT' && n.attributes['aria-label'] === '告诉角色纪念日')[0];
 const labelInput = (root, text) => root?.findAll(n => n.tagName === 'LABEL' && n.textContent.startsWith(text))[0]?.findAll(n => n.tagName === 'INPUT')[0];
 const byAria = (root, label) => root.findAll(n => n.attributes['aria-label'] === label)[0];
 // 日历页天候常显：没有折叠标题与箭头，内容直接在
@@ -2141,7 +2143,7 @@ test('sent content: only what is really sent; turning items off removes their ro
     assert.doesNotMatch(ov.findAll(n => hasCls(n, 'rc-sendview'))[0].textContent, /经期|卵泡|黄体|排卵|初遇/);
     ov = openAdvanced(t2.doc);
     assert.deepEqual(injParts(injRow(ov, 'cycle')), ['周期', '不发送', '选了“不告诉”']);
-    assert.deepEqual(injParts(injRow(ov, 'anniversaries')), ['纪念日', '不发送', '已关闭“告诉角色纪念日”']);
+    assert.deepEqual(injParts(injRow(ov, 'anniversaries')), ['纪念日', '不发送', '已关闭纪念日的“告诉角色”']);
     t2.ui.destroy();
     // 关周期：周期、状态（含描述与反应）一起消失；纪念日提醒开着且今天有里程碑就出现
     const t3 = setup(s => { s.settings.onboardingDone = true; s.storyDate = '2025-04-10'; });
@@ -2204,13 +2206,13 @@ test('current profile: weather merges people at the same place with the same wea
     t2.ui.destroy();
 });
 
-test('ui.js imports cycle.js, smart.js and weather-context.js with the 0.1.45 cache key', async () => {
+test('ui.js imports cycle.js, smart.js and weather-context.js with the 0.1.46-beta.1 cache key', async () => {
     const { readFile } = await import('node:fs/promises');
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
-    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.45'/);
-    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.45'/);
-    assert.match(src, /from '\.\/smart\.js\?v=0\.1\.45'/);
-    assert.doesNotMatch(src, /\?v=0\.1\.(?:[6-9]|1[0123456])'/);
+    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.46-beta\.1'/);
+    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.46-beta\.1'/);
+    assert.match(src, /from '\.\/smart\.js\?v=0\.1\.46-beta\.1'/);
+    assert.doesNotMatch(src, /\?v=0\.1\.45'/);
 });
 
 test('prompt editor degrades when host lacks getPromptView', () => {
@@ -2547,7 +2549,7 @@ test('diagnostic reasons: player only, no story date, module off, inject off', (
     let ov = openAdvanced(env.doc);
     assert.deepEqual(injParts(injRow(ov, 'date')), ['日期', '不发送', '“告诉角色日期”已关闭'], 'legacy player shown as off');
     assert.deepEqual(injParts(injRow(ov, 'cycle')), ['周期', '不发送', '选了“不告诉”']);
-    assert.deepEqual(injParts(injRow(ov, 'anniversaries')), ['纪念日', '不发送', '已关闭“告诉角色纪念日”']);
+    assert.deepEqual(injParts(injRow(ov, 'anniversaries')), ['纪念日', '不发送', '已关闭纪念日的“告诉角色”']);
     // 什么都不发送：上半部开关下面直接说明，不列任何项
     for (const kind of ['date', 'cycle']) assert.equal(profileOf(ov, kind), undefined, kind);
     assert.equal(ov.findAll(n => hasCls(n, 'rc-sendview'))[0].findAll(n => hasCls(n, 'rc-none'))[0].textContent, '现在不发送任何内容。');
@@ -2876,7 +2878,7 @@ test('hasUnsavedWork: prompt template draft, custom connection draft, onboarding
     typeIn(obInput(ob, '周期(天)'), 28);
     assert.equal(env.ui.hasUnsavedWork(), false, 'typed back to the original value');
     const obSwitch = label => ob.findAll(n => n.tagName === 'LABEL' && n.textContent.startsWith(label))[0].findAll(n => n.tagName === 'INPUT')[0];
-    for (const label of ['天气与温度', '纪念日与生日', '读取角色卡生日', '读取我的人设生日', '亲密记录', '读取记忆插件']) {
+    for (const label of ['天气与温度', '纪念日', '读取角色卡生日', '读取我的人设生日', '亲密记录', '读取记忆插件']) {
         const input = obSwitch(label), initial = input.checked;
         input.checked = !initial; input.dispatch('change');
         assert.equal(env.ui.hasUnsavedWork(), true, `${label} feature draft`);
@@ -3283,9 +3285,9 @@ test('0.1.8: off / player / tell-anniversaries off show only the switch, no expl
     ui.open('calendar');
     ov = overlays(doc)[0];
     const annBox = () => overlays(doc)[0].findAll(n => hasCls(n, 'rc-ann-tell'))[0];
-    assert.equal(labelInput(ov, '告诉角色纪念日').checked, false);
+    assert.equal(annTell(ov).checked, false);
     assert.equal(annBox().findAll(n => hasCls(n, 'rc-mode')).length, 0, 'tell off: no mode block');
-    const cb = labelInput(ov, '告诉角色纪念日');
+    const cb = annTell(ov);
     cb.checked = true; cb.dispatch('change');
     await tick();
     ov = overlays(doc)[0];
@@ -7794,10 +7796,10 @@ test('0.1.27 an opening without a written day reads like the story: no 推算 or
 
 test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newest first, plain words only', async () => {
     const { CHANGELOG } = await import('../ui.js');
-    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.45', '0.1.44', '0.1.43', '0.1.42', '0.1.41', '0.1.40', '0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
+    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.46-beta.1', '0.1.45', '0.1.44', '0.1.43', '0.1.42', '0.1.41', '0.1.40', '0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
     const all = CHANGELOG.flatMap(x => x[1]).join('');
     // 不含私人信息或技术细节：路径、邮箱、网址、账号句柄、模型名
-    assert.doesNotMatch(all, /[A-Za-z]:[\\/]|\/(?:home|Users)\/|@[\w-]+\.\w|https?:\/\/|\bwww\.|@\w{2,}|模型|Claude|GPT|聊天记录/);
+    assert.doesNotMatch(all, /[A-Za-z]:[\\/]|\/(?:home|Users)\/|@[\w-]+\.\w|https?:\/\/|\bwww\.|@\w{2,}|Claude|GPT|聊天记录/);
     // 只写功能：不带状态栏原样条目或剧情里的天气猜测原句
     assert.doesNotMatch(all, /失控｜|待办｜…|说不定会下雨/);
     const t = setup(s => { s.settings.onboardingDone = true; });
@@ -7816,37 +7818,40 @@ test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newe
     fold.open = true; fold.dispatch('toggle');
     ov = overlays(t.doc)[0];
     const [updateLog, currentLog, previous, latest, release, ...logs] = ov.findAll(n => hasCls(n, 'rc-log'));
-    assert.equal(updateLog.attributes['data-version'], '0.1.45');
-    for (const change of ['智能识别', '本地识别', '二选一', '可能计费', '开场白', '角色卡', '世界书', '记忆开场地点', '关闭读取记忆', '明确日期', '不额外发请求', '不会多发一次请求', '不猜城市', '不会重抽', '真实转场', '默认起算日', '方案', '玩家输入', '角色回复', '单独判断', '今天', '不再单列地区开关', '小雪', '小雨', 'NOW', '第几版', '重新生成', '重要更新提示', '只看到一次']) assert.ok(updateLog.textContent.includes(change), change);
-    assert.equal(currentLog.attributes['data-version'], '0.1.44');
-    for (const change of ['亲密照常记录', '受孕机会', '无需额外确认', '角色最早察觉', '等剧情揭晓', '失败后自动重试', '默认 0 次']) assert.ok(currentLog.textContent.includes(change), change);
-    assert.equal(previous.attributes['data-version'], '0.1.43');
-    for (const change of ['状态栏优先', '双温', '智能漏答', '当前轮和候选页', '玩家输入', '角色回复', '实际记录', '措施', '相对日/时段', '未闭合思考', '当时来源']) assert.ok(previous.textContent.includes(change), change);
-    assert.equal(latest.attributes['data-version'], '0.1.42');
+    assert.equal(updateLog.attributes['data-version'], '0.1.46-beta.1');
+    for (const change of ['告诉角色', '照常记录', '生日也告诉角色', '只给我看', '2 月 29 日', '重新保存', '月历下方', '默认起算日', '统一更新提示', 'TT', '另选模型', '误报', '自定义连接', '第一次见面', '第一次约会', '周年纪念']) assert.ok(updateLog.textContent.includes(change), change);
+    for (const internal of ['分稿', '旧版平铺', '不会替你开启或改动任何功能']) assert.equal(updateLog.textContent.includes(internal), false, internal);
+    assert.equal(currentLog.attributes['data-version'], '0.1.45');
+    for (const change of ['智能识别', '本地识别', '二选一', '可能计费', '开场白', '角色卡', '世界书', '记忆开场地点', '关闭读取记忆', '明确日期', '不额外发请求', '不会多发一次请求', '不猜城市', '不会重抽', '真实转场', '默认起算日', '方案', '玩家输入', '角色回复', '单独判断', '今天', '不再单列地区开关', '小雪', '小雨', 'NOW', '第几版', '重新生成', '重要更新提示', '只看到一次']) assert.ok(currentLog.textContent.includes(change), change);
+    assert.equal(previous.attributes['data-version'], '0.1.44');
+    for (const change of ['亲密照常记录', '受孕机会', '无需额外确认', '角色最早察觉', '等剧情揭晓', '失败后自动重试', '默认 0 次']) assert.ok(previous.textContent.includes(change), change);
+    assert.equal(latest.attributes['data-version'], '0.1.43');
+    for (const change of ['状态栏优先', '双温', '智能漏答', '当前轮和候选页', '玩家输入', '角色回复', '实际记录', '措施', '相对日/时段', '未闭合思考', '当时来源']) assert.ok(latest.textContent.includes(change), change);
+    assert.equal(release.attributes['data-version'], '0.1.42');
     for (const change of ['长聊天', '补识别当前一轮', '额外计费', '不会自动重试', '每楼只显示当前回复', '空状态栏占位符', '重复请求', '采取避孕措施']) {
-        assert.ok(latest.textContent.includes(change), change);
-    }
-    assert.equal(release.attributes['data-version'], '0.1.41');
-    assert.deepEqual(logs.map(n => n.attributes['data-version']), CHANGELOG.slice(5).map(([version]) => version));
-    assert.equal(logs[0].attributes['data-version'], '0.1.40');
-    assert.doesNotMatch(fold.textContent, /0\.1\.4[123]-beta/);
-    for (const change of ['生日', '不规律', '明天下雨，后天放晴', '亲密记录', '受孕日', '可能计费', '最近 10 轮', '诊断摘要', '共同叙事提示']) {
         assert.ok(release.textContent.includes(change), change);
     }
-    assert.match(logs[0].textContent, /对白/);
-    assert.match(logs[1].textContent, /怎么算/);
-    assert.match(logs[2].textContent, /避孕措施/);
-    assert.match(logs[3].textContent, /副 API/);
-    assert.match(logs[4].textContent, /会告诉/);
-    assert.match(logs[5].textContent, /同一轮/);
-    assert.match(logs[6].textContent, /有过亲密/);
-    assert.match(logs[7].textContent, /验孕棒/);
-    assert.match(logs[8].textContent, /我的默认/);
-    assert.match(logs[9].textContent, /雨停/);
-    assert.match(logs[10].textContent, /阴天的写法/);
-    assert.match(logs[11].textContent, /晴雨保持稳定/);
-    assert.match(logs[12].textContent, /室内外温度/);
-    assert.match(logs[13].textContent, /孕几个月（几周几天）/);
+    assert.deepEqual(logs.map(n => n.attributes['data-version']), CHANGELOG.slice(5).map(([version]) => version));
+    assert.equal(logs[0].attributes['data-version'], '0.1.41');
+    for (const change of ['生日', '不规律', '明天下雨，后天放晴', '亲密记录', '受孕日', '可能计费', '最近 10 轮', '诊断摘要', '共同叙事提示']) {
+        assert.ok(logs[0].textContent.includes(change), change);
+    }
+    assert.match(logs[1].textContent, /对白/);
+    assert.match(logs[2].textContent, /怎么算/);
+    assert.match(logs[3].textContent, /避孕措施/);
+    assert.match(logs[4].textContent, /副 API/);
+    assert.match(logs[5].textContent, /会告诉/);
+    assert.match(logs[6].textContent, /同一轮/);
+    assert.match(logs[7].textContent, /有过亲密/);
+    assert.match(logs[8].textContent, /验孕棒/);
+    assert.match(logs[9].textContent, /我的默认/);
+    assert.match(logs[10].textContent, /雨停/);
+    assert.match(logs[11].textContent, /阴天的写法/);
+    assert.match(logs[12].textContent, /晴雨保持稳定/);
+    assert.match(logs[13].textContent, /室内外温度/);
+    assert.match(logs[14].textContent, /孕几个月（几周几天）/);
+    assert.equal(logs[1].attributes['data-version'], '0.1.40');
+    assert.doesNotMatch(fold.textContent, /0\.1\.4[123]-beta/);
     const css = await (await import('node:fs/promises')).readFile(new URL('../style.css', import.meta.url), 'utf8');
     assert.match(/\.rc-log-list li\s*\{([^}]*)\}/.exec(css)?.[1] || '', /overflow-wrap:\s*anywhere/, 'wraps on narrow screens');
     t.ui.destroy();
@@ -7924,7 +7929,7 @@ test('plan: one collapsed line on top of the cycle page, expands to default and 
     assert.ok(plan, 'plan card shown');
     const cards = overlays(doc)[0].querySelector('rc-body').children.filter(n => hasCls(n, 'rc-card'));
     assert.ok(hasCls(cards[0], 'rc-cycle-mode') && cards[1] === plan, 'the mode row stays visible on top, the plan is one line under it');
-    assert.match(plan.textContent, /方案跟随默认「日常」/);
+    assert.match(plan.textContent, /^方案与起算日跟随默认「日常」/, 'the title says the start day lives here (0.1.46)');
     assert.equal(plan.findAll(n => hasCls(n, 'rc-plan-row')).length, 0, 'collapsed');
     plan.querySelector('rc-plan-head').dispatch('click');
     plan = planOf(doc);
@@ -8073,6 +8078,79 @@ test('default-start field stays inside expanded 方案 for default, card-only an
     assert.deepEqual(switching.api.calls.at(-1), ['setCardCycleScheme', 's2']);
     assert.equal(switching.api.raw.cycle.anchorDate, '2025-03-01', 'switching scheme never rewrites anchorDate');
     assert.equal(switching.api.calls.some(c => c[0] === 'updateCycle'), false);
+});
+
+test('0.1.46 日历“默认起算日 ›”：一点到周期页展开方案并滚到这一项，不写任何数据、不改剧情日和档案；标题写方案与起算日', async () => {
+    for (const noDate of [false, true]) {
+        const { doc, ui, api } = setupPlan(s => { if (noDate) s.storyDate = null; s.cycle.firstStartDay = 22; });
+        ui.open('calendar');
+        const month = () => overlays(doc)[0].findAll(n => hasCls(n, 'rc-month-card'))[0];
+        const link = byText(month(), '默认起算日 ›');
+        assert.ok(link && hasCls(link, 'rc-first-start-link'), (noDate ? 'no story date: ' : '') + 'quiet link inside the month card');
+        assert.equal(link.attributes['aria-label'], '去周期页方案里设默认起算日');
+        const story = api.raw.storyDate, owner = api.raw.cycleOwner;
+        ui.open('cycle'); ui.open('calendar');
+        byText(month(), '默认起算日 ›').dispatch('click');
+        const page = overlays(doc)[0];
+        assert.equal(page.querySelector('rc-sheet').getAttribute('data-tab'), 'cycle');
+        assert.ok(hasCls(planOf(doc), 'rc-open'), '方案 expanded');
+        const target = planOf(doc).findAll(n => hasCls(n, 'rc-plan-start'))[0];
+        assert.ok(target, 'the existing field is there');
+        assert.equal(target.findAll(n => n.tagName === 'INPUT' && n.attributes['aria-label'] === '默认起算日（选填）')[0].value, '22');
+        assert.ok(doc.scrolls.some(([node, opts]) => node === target && opts?.block === 'nearest'), 'scrolled to the field');
+        assert.notEqual(doc.activeElement?.attributes?.['aria-label'], '默认起算日（选填）', 'no auto focus, no phone keyboard');
+        assert.equal(planOf(doc).querySelector('rc-plan-k').textContent, '方案与起算日');
+        assert.deepEqual(api.calls, [], 'pure navigation');
+        assert.equal(api.raw.storyDate, story);
+        assert.equal(api.raw.cycleOwner, owner);
+        ui.refresh();
+        assert.equal(doc.scrolls.filter(([node]) => hasCls(node, 'rc-plan-start')).length, 1, 'scrolls only once');
+        ui.destroy();
+    }
+    // 正在填纪念日或人设生日时链接不出现，草稿不会被一点就擦掉
+    {
+        const { doc, ui, api } = setupPlan();
+        ui.open('calendar');
+        const ov = () => overlays(doc)[0];
+        const ann = () => ov().findAll(n => hasCls(n, 'rc-ann'))[0];
+        byAria(ann(), '添加纪念日').dispatch('click');
+        const name = ann().findAll(n => n.tagName === 'INPUT' && n.attributes.placeholder === '纪念日名称')[0];
+        name.value = '第一次约会'; name.dispatch('input');
+        assert.equal(byText(ov(), '默认起算日 ›'), undefined, 'hidden while an anniversary draft is open');
+        assert.equal(ann().findAll(n => n.tagName === 'INPUT' && n.attributes.placeholder === '纪念日名称')[0].value, '第一次约会', 'draft untouched');
+        byText(ann(), '取消').dispatch('click');
+        assert.ok(byText(ov(), '默认起算日 ›'), 'back once the draft is closed');
+        assert.deepEqual(api.calls, []);
+        ui.destroy();
+    }
+    // 没有这一项时：日历不给链接，方案标题照旧
+    const cases = [
+        ['ABO', s => { s.settings.aboMode = true; s.cycle.kind = 'abo'; }],
+        ['pregnant', s => { s.cycle.pregnancy = { enabled: true, probability: 1, conceivedDate: '2025-03-01' }; }],
+        ['no chat', s => { delete s.weatherChatKey; }],
+        ['cycle off', s => { s.settings.cycleEnabled = false; }],
+        // 月历画的是角色的标记：不带人去改玩家的起算日（周期页编辑玩家时方案里照样有这一项）
+        ['character shown', s => {
+            s.settings.advancedMode = true; s.cycleOwner = 'user';
+            s.cycleProfiles = { user: { available: true, name: '小满', cycle: { ...s.cycle, enabled: false } }, character: { available: true, name: '阿舟', cycle: { ...s.cycle, enabled: true } } };
+        }],
+    ];
+    for (const [name, mut] of cases) {
+        const env = setupPlan(mut);
+        env.api.selectCycleOwner = async () => {}; // 双人档案需要宿主能切换编辑对象
+        env.ui.refresh();
+        env.ui.open('calendar');
+        assert.equal(byText(overlays(env.doc)[0], '默认起算日 ›'), undefined, name + ': no link');
+        env.ui.open('cycle');
+        const plan = planOf(env.doc);
+        if (plan && name !== 'character shown') assert.equal(plan.querySelector('rc-plan-k').textContent, '方案', name + ': title unchanged');
+        env.ui.destroy();
+    }
+    // 旧宿主没有方案接口：不给链接
+    const old = setup(s => { s.settings.onboardingDone = true; s.weatherChatKey = 'chat-1'; });
+    old.ui.open('calendar');
+    assert.equal(byText(overlays(old.doc)[0], '默认起算日 ›'), undefined);
+    old.ui.destroy();
 });
 
 test('default-start field is absent without writes for character profile, ABO, custom, pregnant and postpartum pages', async () => {
@@ -8360,7 +8438,10 @@ test('persona birthday status opens an inline month/day override without togglin
     api.raw.birthdayReads.persona = 'kept'; api.raw.events = [{ id: 'manual', title: '生日', date: '2025-06-18', type: 'birthday', source: 'manual' }]; ui.refresh();
     assert.ok(status('已有记录 · 改'), 'host-kept manual record is reported honestly');
     api.raw.birthdayReads.persona = 'deleted'; ui.refresh();
-    assert.ok(status('已删除 · 改'), 'host-deleted state is preserved');
+    assert.ok(status('已删除 · 重新填'), 'host-deleted state is preserved and says it can be filled again');
+    status('已删除 · 重新填').dispatch('click');
+    assert.ok(byText(overlays(doc)[0].findAll(n => hasCls(n, 'rc-persona-bday-edit'))[0], '保存'), 'a deleted persona birthday reopens the same editor to save again');
+    byText(overlays(doc)[0].findAll(n => hasCls(n, 'rc-persona-bday-edit'))[0], '取消').dispatch('click');
     api.raw.birthdayReads.persona = 'found'; api.raw.events = [{ id: 'persona-auto', title: '生日', date: '2025-04-12', type: 'birthday', source: 'persona' }]; ui.refresh();
     status('已读到4月12日 · 改').dispatch('click');
     let sw = sourceSwitch(); sw.checked = false; sw.dispatch('change');
@@ -8393,16 +8474,28 @@ test('persona birthday status opens an inline month/day override without togglin
 test('0.1.41 onboarding: one screen of feature switches with current values; cycle details folded; nothing written until 保存并开始; only changes saved', async () => {
     const { doc, api } = setupReal(s => { s.storyDate = null; s.settings.weatherEnabled = true; }, withSetup);
     const ob = obCard(doc);
-    for (const t of ['天气与温度', '纪念日与生日', '读取角色卡生日', '读取我的人设生日', '启用周期', '允许怀孕', '亲密记录', '读取记忆插件'])
+    for (const t of ['天气与温度', '纪念日', '读取角色卡生日', '读取我的人设生日', '启用周期', '允许怀孕', '亲密记录', '读取记忆插件'])
         assert.ok(ob.findAll(n => n.tagName === 'LABEL' && n.textContent.startsWith(t))[0], t);
-    for (const t of ['天气与温度', '纪念日与生日', '读取角色卡生日', '读取我的人设生日', '亲密记录', '读取记忆插件']) assert.equal(obInput(ob, t), undefined, 'switch, not a number box');
+    for (const t of ['天气与温度', '纪念日', '读取角色卡生日', '读取我的人设生日', '亲密记录', '读取记忆插件']) assert.equal(obInput(ob, t), undefined, 'switch, not a number box');
     const sw = t => ob.findAll(n => n.tagName === 'LABEL' && n.textContent.startsWith(t))[0].findAll(n => n.tagName === 'INPUT')[0];
     assert.equal(sw('读取角色卡生日').checked, true); assert.equal(sw('亲密记录').checked, true);
     assert.equal(sw('读取记忆插件').checked, false, 'memory reading defaults off');
-    assert.match(ob.textContent, /按剧情记日期、天气、纪念日和周期，以后都能在各页改。/);
+    assert.match(ob.textContent, /按剧情记日期、天气、纪念日和周期。/, 'a one-line intro');
     assert.match(ob.textContent, /只记日期和是否明写措施，随聊天存档保存。/);
     assert.match(ob.textContent, /装了记录场景的记忆插件再开，只读本地。/);
-    assert.match(ob.textContent, /是否告诉角色，在日历和周期页各区的“告诉角色”里设。/);
+    // 发不发给角色写在底部一行可见文字里，不再是孤零零一个 ⓘ
+    const foot = ob.querySelector('rc-ob-foot');
+    assert.match(foot.querySelector('rc-ob-tell').textContent, /^以后都能在各页改；发不发给角色，看各页的「告诉角色」。$/);
+    assert.equal(byAria(ob, '说明：告诉角色'), undefined, 'no orphan ⓘ');
+    assert.ok(foot.querySelector('rc-ob-actions') && byText(foot, '保存并开始') && byText(foot, '跳过'), 'actions live in the footer');
+    // 三组各有小标题：记什么、周期、其他；开关各归各组
+    const secs = ob.findAll(n => hasCls(n, 'rc-ob-sec'));
+    assert.deepEqual(secs.map(n => n.querySelector('rc-ob-h').textContent), ['记什么', '周期', '其他']);
+    const inSec = (i, label) => !!secs[i].findAll(n => n.tagName === 'LABEL' && n.textContent.startsWith(label))[0];
+    for (const t of ['天气与温度', '纪念日', '读取角色卡生日', '读取我的人设生日']) assert.ok(inSec(0, t), t);
+    for (const t of ['启用周期', '允许怀孕']) assert.ok(inSec(1, t), t);
+    assert.ok(secs[1].findAll(n => hasCls(n, 'rc-ob-details')).length, 'cycle details inside the cycle group');
+    for (const t of ['亲密记录', '读取记忆插件']) assert.ok(inSec(2, t), t);
     const infoBody = name => {
         const b = byAria(ob, `说明：${name}`);
         assert.ok(b, `onboarding info: ${name}`);
@@ -8412,25 +8505,52 @@ test('0.1.41 onboarding: one screen of feature switches with current values; cyc
     };
     assert.match(infoBody('亲密记录').textContent, /随聊天存档保存/);
     assert.match(infoBody('读取记忆插件').textContent, /只读本地/);
-    assert.match(infoBody('告诉角色').textContent, /日历和周期页/);
     assert.match(infoBody('默认起算日').textContent, /月份由月信按剧情日期自己选/);
     assert.match(infoBody('默认起算日').textContent, /当月没有这一天，就用当月最后一天起算/);
     assert.doesNotMatch(infoBody('默认起算日').textContent, /填 22|平年|闰年/);
     assert.doesNotMatch(ob.textContent, /只在本机|都在本机/, 'never claims the records stay on this device');
-    assert.match(ob.textContent, /智能识别未开启，目前用基础本地识别。强烈推荐开启，开启后清理后的本轮对话会发给所选模型识别，可能计费。/, 'smart recognition states scope, recipient, recommendation and possible billing');
+    const OB_SMART_OFF = /推荐开启智能识别更分得清人物和地点、计划和已经发生的事，识别后可手动校正。每轮清理过的对话会发给你选的模型，可能计费。/;
+    assert.match(ob.textContent, OB_SMART_OFF, 'smart recognition states why, scope, recipient and possible billing');
+    assert.doesNotMatch(ob.textContent, /不开也没关系|基础本地识别/, 'no hedging that talks the player out of it');
+    assert.ok(ob.children.indexOf(ob.querySelector('rc-ob-smart')) < ob.children.indexOf(ob.querySelector('rc-ob-feats')), 'the recommendation sits above the switches');
+    assert.equal(ob.querySelector('rc-ob-smart-k').textContent, '推荐开启智能识别', 'the recommendation is its own bold line');
+    assert.ok(ob.querySelector('rc-ob-smart').children.indexOf(byText(ob, '去配置智能识别')) > ob.querySelector('rc-ob-smart').children.indexOf(ob.querySelector('rc-ob-smart').querySelector('rc-hint')), 'button sits under the text, not squeezed beside it');
+    assert.match(ob.querySelector('rc-ob-bday-note').textContent, /^纪念日和你记下的生日当天会告诉角色；从卡和人设读到的生日只给你看。$/, 'one line on what is sent, naming each source');
+    assert.doesNotMatch(ob.textContent, /但也会认错/);
+    // 生日这一行跟着实际设置：纳入、关闭、暂停都不暗示正在发
+    const bdayNote = mut => { const e = setupReal(s => { s.storyDate = null; mut(s); }, withSetup); const t = obCard(e.doc).querySelector('rc-ob-bday-note').textContent; e.ui.destroy(); return t; };
+    assert.equal(bdayNote(s => { s.settings.anniversaries.includeBirthdays = true; }), '纪念日和生日当天会告诉角色，从卡和人设读到的生日也算。');
+    assert.equal(bdayNote(s => { s.settings.anniversaries.enabled = false; }), '纪念日和生日照常记录，现在不发给角色。');
+    assert.equal(bdayNote(s => { s.settings.injectEnabled = false; }), '现在暂停发给角色，纪念日和生日照常记录。');
     assert.doesNotMatch(ob.textContent, /调用次数不变|不一定会省钱|自己的额度|不花钱/);
     const det = ob.findAll(n => n.tagName === 'DETAILS' && hasCls(n, 'rc-ob-details'))[0];
     assert.ok(det && !det.open, 'cycle details folded by default');
-    assert.equal(det.children[0].textContent, '周期细节 ›');
+    assert.equal(det.children[0].textContent, '周期细节 · 自动起算 ›', 'folded summary already says where the start day lives');
+    assert.equal(sw('纪念日').attributes['aria-label'], '记录纪念日', 'the switch names what it controls');
+    // 起算日改动与 ABO：收起的标题跟着变；ABO 藏起这一项但保留草稿
+    const startBox = det.findAll(n => n.tagName === 'INPUT' && n.attributes['aria-label'] === '默认起算日（选填）')[0];
+    startBox.value = '15'; startBox.dispatch('input');
+    assert.equal(det.children[0].textContent, '周期细节 · 15号起算 ›');
+    const aboSeg = det.findAll(n => n.tagName === 'BUTTON' && n.textContent === 'ABO')[0];
+    if (aboSeg) {
+        aboSeg.dispatch('click');
+        assert.equal(det.children[0].textContent, '周期细节 ›', 'ABO has no start day');
+        assert.equal(det.findAll(n => hasCls(n, 'rc-ob-start'))[0].hidden, true, 'field hidden for ABO');
+        det.findAll(n => n.tagName === 'BUTTON' && n.textContent === '常规')[0].dispatch('click');
+        assert.equal(det.children[0].textContent, '周期细节 · 15号起算 ›', 'draft value kept after leaving ABO');
+        assert.equal(det.findAll(n => hasCls(n, 'rc-ob-start'))[0].hidden, false);
+    }
+    startBox.value = ''; startBox.dispatch('input');
+    assert.equal(det.children[0].textContent, '周期细节 · 自动起算 ›');
     assert.ok(det.findAll(n => n.attributes['aria-label'] === '周期(天)').length, 'numbers live inside the fold');
     // 智能识别不在这里替你打开，只给入口
     assert.equal(ob.findAll(n => n.tagName === 'LABEL' && /智能识别/.test(n.textContent)).length, 0, 'no switch that would start paid calls');
-    assert.ok(byText(ob, '去配置'));
+    assert.ok(hasCls(byText(ob, '去配置智能识别'), 'rc-primary'), 'a clear action to set it up');
     assert.equal(byText(ob, '跳过，使用默认值'), undefined);
     assert.equal(ob.findAll(n => hasCls(n, 'rc-ob-later')).length, 0, 'no orphan footer line');
     // 纪念日关掉时生日两项收起
     const sub = ob.querySelector('rc-ob-sub');
-    const cal = sw('纪念日与生日'); cal.checked = false; cal.dispatch('change');
+    const cal = sw('纪念日'); cal.checked = false; cal.dispatch('change');
     assert.equal(sub.hidden, true);
     const ity = sw('亲密记录'); ity.checked = false; ity.dispatch('change');
     const memory = sw('读取记忆插件'); memory.checked = true; memory.dispatch('change');
@@ -8447,12 +8567,21 @@ test('0.1.41 onboarding: smart recognition already on just says so; a re-view th
     try {
         const { doc, api } = setupReal(s => { s.settings.smartEnabled = true; s.settings.smartAutoEnabled = true; s.settings.barEnabled = true; }, withSetup);
         let ob = obCard(doc);
-        assert.match(ob.textContent, /智能识别已开启，清理后的本轮对话会发给所选模型识别，可能计费。/);
+        assert.match(ob.textContent, /智能识别已开启每轮清理过的对话会发给所选模型，可能计费。/);
         assert.doesNotMatch(ob.textContent, /调用次数不变|不一定会省钱|自己的额度|不花钱/);
-        assert.equal(byText(ob, '去配置'), undefined);
+        assert.equal(byText(ob, '去配置智能识别'), undefined);
         const partial = setupReal(s => { s.settings.smartEnabled = true; s.settings.smartAutoEnabled = false; }, withSetup);
-        assert.match(obCard(partial.doc).textContent, /智能识别未开启，目前用基础本地识别。强烈推荐开启，开启后清理后的本轮对话会发给所选模型识别，可能计费。/, 'both smart switches are required for the enabled state');
-        assert.ok(byText(obCard(partial.doc), '去配置'));
+        assert.match(obCard(partial.doc).textContent, /推荐开启智能识别更分得清人物和地点、计划和已经发生的事/, 'both smart switches are required for the enabled state');
+        assert.ok(byText(obCard(partial.doc), '去配置智能识别'));
+        // 去配置：打开设置页并滚到智能识别开关，不替你打开
+        byText(obCard(partial.doc), '去配置智能识别').dispatch('click');
+        await tick();
+        const setPanel = slotOf(partial.doc); // 扩展设置里的引导就地打开设置页
+        const smartToggle = setPanel?.querySelector('rc-smart-toggle');
+        assert.ok(smartToggle, 'lands on the settings page');
+        assert.ok(partial.doc.scrolls.some(([node]) => node === smartToggle), 'scrolled to the smart switch');
+        assert.equal(partial.api.raw.settings.smartAutoEnabled, false, 'never switched on for the player');
+        assert.ok(!partial.api.calls.some(c => c[0] === 'updateSettings'));
         partial.ui.destroy();
         byText(ob, '保存并开始').dispatch('click');
         await tick(); await tick();
@@ -8492,7 +8621,10 @@ test('0.1.41 onboarding style: one narrow column, wraps and never forces horizon
     assert.match(rule('.rc-root .rc-ob-feats'), /gap:\s*8px/);
     assert.match(rule('.rc-root .rc-ob-feats'), /min-width:\s*0/);
     assert.match(rule('.rc-root .rc-ob-sub, .rc-root .rc-ob-cycle'), /padding:\s*0 0 0 44px/, 'children share one-switch indent');
-    assert.match(rule('.rc-root .rc-ob-bdays'), /grid-template-columns:\s*repeat\(2/);
+    assert.match(rule('.rc-root .rc-ob-bdays'), /flex-direction:\s*column/, 'birthday switches stack so long names never break to a lone character');
+    assert.match(rule('.rc-root .rc-ob-sec'), /border-top:\s*1px solid var\(--rc-line\)/, 'groups split by a theme line');
+    assert.match(rule('.rc-root .rc-onboard > .rc-ob-smart'), /flex-direction:\s*column/, 'smart text and button stack');
+    assert.match(rule('.rc-root .rc-onboard > .rc-ob-smart'), /background:\s*var\(--rc-soft\)/);
     assert.match(rule('.rc-root .rc-ob-details'), /background:\s*none/);
     assert.match(rule('.rc-root .rc-onboard .rc-hint'), /white-space:\s*normal/);
     assert.match(rule('.rc-root .rc-ob-actions'), /flex-wrap:\s*wrap/);
@@ -8764,7 +8896,7 @@ test('0.1.41-beta.3 folded rows name what they tell; 周期阶段与反应; the 
     ui.open('calendar');
     assert.match(sum('tell:date'), /^告诉角色日期/);
     assert.match(sum('tell:weather'), /^告诉角色天候/);
-    assert.match(sum('tell:anniversaries'), /^告诉角色纪念日/);
+    assert.match(sum('tell:anniversaries'), /^告诉角色(会告诉|不告诉)/, 'inside the 纪念日 card the fold just says 告诉角色');
     const card = () => overlays(doc)[0].findAll(n => hasCls(n, 'rc-story'))[0];
     assert.equal(byText(card(), '+1'), undefined, 'auto: no ±1');
     assert.ok(byText(overlays(doc)[0].findAll(n => hasCls(n, 'rc-weather'))[0], '校正当前'), 'the weather card fixes the current scene');
@@ -9235,56 +9367,89 @@ function noticeApi(api, notice) {
 }
 const recNotice = doc => doc.body.findAll(n => hasCls(n, 'rc-recnotice'))[0] || null;
 
-test('重要更新提示：未开智能旧账号显示一次，确认/继续本地关闭并保持开关不变、不重复弹', async () => {
-    const t = setupReal(s => { s.settings.onboardingDone = true; s.settings.smartEnabled = false; s.settings.smartAutoEnabled = false; });
-    const state = noticeApi(t.api, { smartEnabled: false, busy: false });
-    t.ui.refresh();
-    let sheet = recNotice(t.doc);
-    assert.ok(sheet, '未开智能的旧账号看到更新提示');
-    assert.ok(sheet.querySelector('rc-recnotice-local'));
-    assert.ok(sheet.querySelector('rc-recnotice-config'));
-    assert.equal(t.api.raw.settings.smartEnabled, false, '提示不代开智能');
-    assert.equal(state.acks, 1, '弹层真正显示后确认已读');
-    byText(sheet, '继续使用本地识别').dispatch('click');
-    await tick();
-    assert.equal(state.acks, 1, '关闭不重复确认');
-    assert.equal(t.api.raw.settings.smartEnabled, false);
-    assert.deepEqual(t.api.calls, [], '关闭提示不自动改设置或发识别请求');
-    t.ui.refresh(); t.ui.refresh();
-    assert.equal(document.body.findAll(n => hasCls(n, 'rc-recnotice')).length, 0, '已读后刷新不再弹');
-    t.ui.destroy();
+test('0.1.46 重要更新提示：智能开或关的旧账号看到同一份内容，两个选择；保持原样不改设置、只确认一次、不重复弹', async () => {
+    const texts = [];
+    for (const smart of [false, true]) {
+        const t = setupReal(s => { s.settings.onboardingDone = true; s.settings.smartEnabled = smart; s.settings.smartAutoEnabled = smart; });
+        const before = structuredClone(t.api.raw.settings);
+        const state = noticeApi(t.api, { smartEnabled: smart, busy: false });
+        t.ui.refresh();
+        const sheet = recNotice(t.doc);
+        assert.ok(sheet, '旧账号看到更新提示');
+        assert.equal(sheet.attributes['data-smart'], undefined, '不再按智能开关分两套');
+        assert.ok(sheet.querySelector('rc-recnotice-keep') && sheet.querySelector('rc-recnotice-birthdays'), '两种选择');
+        for (const old of ['rc-recnotice-local', 'rc-recnotice-config', 'rc-recnotice-ok']) assert.equal(sheet.querySelector(old), null, '旧按钮不再出现：' + old);
+        assert.equal(byText(sheet, '保持原样')?.textContent, '保持原样');
+        assert.equal(byText(sheet, '生日也告诉角色')?.textContent, '生日也告诉角色');
+        assert.match(sheet.textContent, /纪念日照常记。只有在日历里打开「告诉角色」，才会发给角色。/);
+        assert.match(sheet.textContent, /从角色卡和你的人设里读到的生日，默认只给你看/);
+        assert.match(sheet.textContent, /两个选择都不会替你打开「告诉角色」/);
+        assert.match(sheet.textContent, /默认起算日/);
+        assert.doesNotMatch(sheet.textContent, /智能识别|DeepSeek|本地识别|开场/, '不写识别方式或开场相关的话');
+        texts.push(sheet.textContent);
+        assert.equal(state.acks, 1, '弹层真正显示后确认已读');
+        byText(sheet, '保持原样').dispatch('click');
+        await tick();
+        assert.equal(state.acks, 1, '关闭不重复确认');
+        assert.deepEqual(t.api.calls, [], '保持原样不改设置、不发请求');
+        assert.deepEqual(t.api.raw.settings, before);
+        t.ui.refresh(); t.ui.refresh();
+        assert.equal(document.body.findAll(n => hasCls(n, 'rc-recnotice')).length, 0, '已读后刷新不再弹');
+        t.ui.destroy();
+    }
+    assert.equal(texts[0], texts[1], '所有人同一份内容');
 });
 
-test('重要更新提示：已开双开关旧账号为已知晓样式，去配置到设置页智能开关且不代开', async () => {
-    const t = setupReal(s => { s.settings.onboardingDone = true; s.settings.smartEnabled = false; s.settings.smartAutoEnabled = false; });
+test('0.1.46 重要更新提示：生日也告诉角色只写 includeBirthdays，不动告诉角色开关和方式；告诉角色开或关都是同一份文案；× 与遮罩不改设置', async () => {
+    const t = setupReal(s => { s.settings.onboardingDone = true; s.settings.anniversaries = { enabled: true, mode: 'custom', customInstruction: 'x', templates: { custom: 'y' } }; });
     const state = noticeApi(t.api, { smartEnabled: false, busy: false });
     t.ui.refresh();
     const sheet = recNotice(t.doc);
-    assert.ok(sheet.querySelector('rc-recnotice-config'));
-    byText(sheet, '去配置智能识别').dispatch('click');
+    const onText = sheet.textContent;
+    byText(sheet, '生日也告诉角色').dispatch('click');
     await tick();
-    assert.equal(state.acks, 1, '去配置也确认已读');
-    const panel = topDialog(t.doc) || overlays(t.doc)[0];
-    assert.ok(panel && hasCls(panel.querySelector('rc-smart-toggle'), 'rc-smart-toggle'), '打开设置页智能开关');
-    assert.equal(t.api.raw.settings.smartEnabled, false, '不代开智能开关');
-    assert.equal(t.api.raw.settings.smartAutoEnabled, false);
-    assert.deepEqual(t.api.calls, [], '去配置不自动调用 updateSettings');
+    assert.equal(state.acks, 1);
+    assert.deepEqual(t.api.calls, [['updateSettings', { anniversaries: { enabled: true, mode: 'custom', customInstruction: 'x', templates: { custom: 'y' }, includeBirthdays: true } }]]);
+    assert.equal(recNotice(t.doc), null, '选完即关');
     t.ui.destroy();
 
-    const t2 = setupReal(s => { s.settings.onboardingDone = true; s.settings.smartEnabled = true; s.settings.smartAutoEnabled = true; });
-    const state2 = noticeApi(t2.api, { smartEnabled: true, busy: false });
-    t2.ui.refresh();
-    const sheet2 = recNotice(t2.doc);
-    assert.ok(sheet2);
-    assert.ok(sheet2.querySelector('rc-recnotice-ok'));
-    assert.equal(sheet2.querySelector('rc-recnotice-local'), null);
-    assert.equal(sheet2.querySelector('rc-recnotice-config'), null);
-    byText(sheet2, '知道了').dispatch('click');
+    // 旧设置关着：同一份文案和按钮；选了也不打开
+    const off = setupReal(s => { s.settings.onboardingDone = true; s.settings.anniversaries = { enabled: false, mode: 'notice' }; });
+    noticeApi(off.api, { smartEnabled: true, busy: false });
+    off.ui.refresh();
+    const offSheet = recNotice(off.doc);
+    assert.equal(offSheet.textContent, onText, '不按告诉角色开关分稿');
+    byText(offSheet, '生日也告诉角色').dispatch('click');
     await tick();
-    assert.equal(state2.acks, 1);
-    t2.ui.refresh();
-    assert.equal(recNotice(t2.doc), null);
-    t2.ui.destroy();
+    assert.equal(off.api.raw.settings.anniversaries.enabled, false, '绝不自动打开');
+    assert.equal(off.api.raw.settings.anniversaries.mode, 'notice');
+    assert.equal(off.api.raw.settings.anniversaries.includeBirthdays, true);
+    off.ui.destroy();
+
+    // × 关闭：已读但不改设置
+    const x = setupReal(s => { s.settings.onboardingDone = true; });
+    const xs = noticeApi(x.api, { smartEnabled: false, busy: false });
+    x.ui.refresh();
+    byAria(recNotice(x.doc), '关闭').dispatch('click');
+    await tick();
+    assert.equal(xs.acks, 1);
+    assert.deepEqual(x.api.calls, [], '× 不改设置');
+    assert.equal(recNotice(x.doc), null);
+    x.ui.destroy();
+
+    // 原生弹窗失败后的备用弹层：点遮罩关闭，同样不改设置
+    const m = setupReal(s => { s.settings.onboardingDone = true; });
+    installNativePopup(m.doc, { failShow: true });
+    noticeApi(m.api, { smartEnabled: false, busy: false });
+    m.ui.refresh(); await tick();
+    const layer = m.doc.body.findAll(n => hasCls(n, 'rc-recnotice-layer'))[0];
+    assert.ok(layer);
+    assert.equal(layer.attributes['aria-label'], '潮汐月信已更新');
+    layer.dispatch('click');
+    await tick();
+    assert.equal(m.doc.body.findAll(n => hasCls(n, 'rc-recnotice-layer')).length, 0, '点遮罩关闭');
+    assert.deepEqual(m.api.calls, [], '遮罩关闭不改设置');
+    m.ui.destroy();
 });
 
 test('重要更新提示：busy/输入草稿时让开，关闭失败可重试，原生 Popup 与异步失败回退只弹一次', async () => {
@@ -9313,7 +9478,7 @@ test('重要更新提示：busy/输入草稿时让开，关闭失败可重试，
     assert.equal(failState.acks, 1, '显示确认尝试一次');
     tf.ui.refresh();
     assert.equal(document.body.findAll(n => hasCls(n, 'rc-recnotice')).length, 1, '打开期间刷新不叠加第二层');
-    byText(recNotice(tf.doc), '继续使用本地识别').dispatch('click');
+    byText(recNotice(tf.doc), '保持原样').dispatch('click');
     await tick();
     assert.equal(failState.acks, 2, '保存失败后关闭再重试');
     assert.equal(recNotice(tf.doc), null);
@@ -9349,13 +9514,13 @@ test('重要更新提示：busy/输入草稿时让开，关闭失败可重试，
     assert.equal(failPopup.acks, 1, '备用弹层挂载后才确认');
     ta.ui.refresh(); await tick();
     assert.equal(ta.doc.body.findAll(n => hasCls(n, 'rc-recnotice-layer')).length, 1, '回退弹层不重复');
-    byText(layer, '继续使用本地识别').dispatch('click');
+    byText(layer, '保持原样').dispatch('click');
     await tick();
     assert.equal(ta.doc.body.findAll(n => hasCls(n, 'rc-recnotice-layer')).length, 0);
     ta.ui.destroy();
 });
 
-test('重要更新提示：新手不叠加，完成引导后由宿主已读契约决定不补弹', async () => {
+test('重要更新提示：新手引导期间不叠加，仍走原引导入口', async () => {
     const t = setupReal(s => { s.settings.onboardingDone = false; });
     let gets = 0;
     noticeApi(t.api, { smartEnabled: false, busy: false });
@@ -9366,6 +9531,37 @@ test('重要更新提示：新手不叠加，完成引导后由宿主已读契�
     assert.ok(obCard(t.doc), '仍走原引导入口');
     assert.equal(t.api.calls.length, 0, '不写设置、不发请求');
     t.ui.destroy();
+});
+
+test('0.1.46 重要更新提示：新装只看引导，保存、跳过或重看引导后都不补弹', async () => {
+    for (const action of ['跳过', '保存并开始']) {
+        const t = setupReal(s => { s.settings.onboardingDone = false; });
+        // 即使宿主一时还报有提示，这次看过引导的也不再弹（宿主随完成引导记已读）
+        const state = noticeApi(t.api, { smartEnabled: false, busy: false });
+        t.ui.refresh();
+        assert.equal(recNotice(t.doc), null, '引导期间不弹');
+        byText(obCard(t.doc), action).dispatch('click');
+        await tick(); await tick();
+        t.ui.refresh(); await tick();
+        assert.equal(t.api.raw.settings.onboardingDone, true, action + '后已完成引导');
+        assert.equal(t.doc.body.findAll(n => hasCls(n, 'rc-recnotice')).length, 0, action + '后不补弹更新提示');
+        assert.equal(state.acks, 0, '没显示就不记已读');
+        t.ui.destroy();
+    }
+    // 老用户从设置里重看引导：跳过后也不补弹
+    const r = setupReal(s => { s.settings.onboardingDone = true; });
+    const rs = noticeApi(r.api, { smartEnabled: true, busy: true });
+    r.ui.refresh();
+    assert.equal(recNotice(r.doc), null, '忙时先不弹');
+    r.ui.open('settings');
+    byText(overlays(r.doc)[0] || topDialog(r.doc), '重新看引导').dispatch('click');
+    await tick(); await tick();
+    byText(obCard(r.doc), '跳过').dispatch('click');
+    await tick(); await tick();
+    rs.notice = { smartEnabled: true, busy: false };
+    r.ui.refresh(); await tick();
+    assert.equal(r.doc.body.findAll(n => hasCls(n, 'rc-recnotice')).length, 0, '重看引导后不补弹');
+    r.ui.destroy();
 });
 
 test('0.1.41-beta.4 纪念日卡: the two birthday switches sit together on top, the records below a separator, then 告诉角色纪念日; short read status; derived birthdays noted as not sent; each birthday listed once', async () => {
@@ -9391,15 +9587,93 @@ test('0.1.41-beta.4 纪念日卡: the two birthday switches sit together on top,
     assert.match(g.textContent, /读取角色卡生日[\s\S]*已读到[\s\S]*读取我的人设生日[\s\S]*未读到/);
     assert.equal(card().findAll(n => hasCls(n, 'rc-item') && n.textContent.includes('乙生日')).length, 1, 'listed once');
     const fold = card().findAll(n => n.tagName === 'DETAILS' && n.attributes['data-tell'] === 'tell:anniversaries')[0];
-    assert.equal(fold.findAll(n => hasCls(n, 'rc-tell-k'))[0].textContent, '告诉角色纪念日', 'the fold title says what is told');
-    assert.match(fold.textContent, /从角色卡和人设读到的生日不发送/);
+    assert.equal(fold.findAll(n => hasCls(n, 'rc-tell-k'))[0].textContent, '告诉角色', 'inside the 纪念日 card the fold just says 告诉角色');
+    assert.equal(fold.findAll(n => n.tagName === 'SUMMARY')[0].attributes['aria-label'], '告诉角色纪念日：会告诉', 'screen readers still hear what is told');
+    assert.doesNotMatch(fold.findAll(n => n.tagName === 'SUMMARY')[0].textContent, /生日/, 'the folded row never claims birthdays are left out (manual and story birthdays still go)');
+    assert.match(fold.textContent, /剧情今天是纪念日或你记下的生日时告诉角色；从角色卡和人设读到的生日只给你看。/, 'tell on: sources told apart where it is expanded');
+    assert.ok(fold.findAll(n => hasCls(n, 'rc-ann-bdays'))[0], 'one-tap entry to include them in place');
     api.raw.settings.personaBirthday = false; ui.refresh();
     assert.match(card().findAll(n => hasCls(n, 'rc-card-bday'))[0].textContent, /读取我的人设生日[\s\S]*已关闭/, 'off and not found read differently');
-    // 所有“告诉角色”折叠标题都写明告诉什么
+    // 所有“告诉角色”折叠标题都写明告诉什么；纪念日卡里标题已是纪念日，只写“告诉角色”
     const titles = [];
     for (const page of ['calendar', 'cycle']) { ui.open(page); titles.push(...overlays(doc)[0].findAll(n => hasCls(n, 'rc-tell-k')).map(n => n.textContent).filter(t => t.startsWith('告诉角色'))); }
-    assert.ok(titles.length >= 3 && titles.every(t => /^告诉角色(日期|天候|周期|纪念日)$/.test(t)), titles.join(','));
+    assert.ok(titles.length >= 3 && titles.every(t => /^告诉角色(日期|天候|周期)?$/.test(t)), titles.join(','));
+    assert.equal(titles.filter(t => t === '告诉角色').length, 1, 'only the anniversary card uses the bare title');
     assert.ok(!api.calls.some(c => ['recognizeOnce', 'testSmartConnection'].includes(c[0])), 'no smart call');
+});
+
+test('0.1.46 纪念日：生日当天就是今天、不算里程碑；告诉角色只管发不发，只有主动点“生日也告诉”才含卡和人设生日，关了再开不改这个选择', async () => {
+    assert.deepEqual(describeEvent({ type: 'birthday', date: '2025-03-10' }, '2025-03-10'), { text: '就是今天', next: { in: 0, label: '生日' } }, 'same-year birthday on the day');
+    assert.equal(describeEvent({ type: 'birthday', date: '2024-03-10' }, '2025-03-10').text, '就是今天');
+    assert.equal(describeEvent({ type: 'birthday', date: '2025-03-09' }, '2025-03-10').text, '还有364天');
+    assert.equal(describeEvent({ type: 'birthday', date: '2025-03-11' }, '2025-03-10').text, '1天后');
+    assert.doesNotMatch(describeEvent({ type: 'birthday', date: '2024-12-01' }, '2025-03-10').text, /第\d+天|百日/, 'birthdays get no day-count milestones');
+    assert.match(describeEvent({ type: 'anniversary', date: '2024-12-01' }, '2025-03-10').text, /今天第100天/, 'ordinary anniversaries keep milestones');
+
+    const { doc, ui, api } = setup(s => { s.settings.onboardingDone = true; s.birthdayReads = { card: 'found', persona: 'none' };
+        s.events = [{ id: 'card-birthday-x', title: '乙生日', date: '2025-03-10', type: 'birthday', source: 'card' }, { id: 'm1', title: '初遇', date: '2024-03-10', type: 'first_meet', source: 'manual' }]; });
+    // 让“会发给角色”认为纪念日这项本次确实发送，只看界面列出的那几条
+    const pv = api.getPromptView;
+    api.getPromptView = (kind, mode) => (kind === 'anniversaries' ? { actual: '今天是纪念日。', template: '' } : pv(kind, mode));
+    const gs = api.getState;
+    api.getState = () => { const st = gs(); st.preview += '\n今天是纪念日。'; return st; };
+    ui.refresh();
+    ui.open('calendar');
+    const card = () => overlays(doc)[0].findAll(n => hasCls(n, 'rc-ann'))[0];
+    const fold = () => card().findAll(n => n.tagName === 'DETAILS' && n.attributes['data-tell'] === 'tell:anniversaries')[0];
+    const sum = () => fold().findAll(n => hasCls(n, 'rc-tell-v'))[0]?.textContent;
+    const bday = card().findAll(n => hasCls(n, 'rc-item') && n.textContent.includes('乙生日'))[0];
+    assert.match(bday.textContent, /就是今天/, 'list says today, not 365 days');
+    assert.doesNotMatch(bday.textContent, /365/);
+    const sendText = () => { ui.open('settings'); const t = overlays(doc)[0].findAll(n => hasCls(n, 'rc-sendview'))[0].textContent; ui.open('calendar'); return t; };
+    assert.match(sendText(), /初遇/);
+    assert.doesNotMatch(sendText(), /乙生日/, 'derived birthday stays out of the preview until included');
+    assert.equal(sum(), '会告诉');
+    // 就地纳入：只加 includeBirthdays，不动开关和方式
+    byText(fold(), '也告诉角色').dispatch('click');
+    await tick(); await tick();
+    assert.deepEqual(api.calls.at(-1), ['updateSettings', { anniversaries: { enabled: true, mode: 'notice', customInstruction: '', includeBirthdays: true } }]);
+    assert.equal(sum(), '会告诉', 'the folded row stays plain');
+    assert.match(fold().textContent, /从角色卡和人设读到的生日也算。/);
+    assert.equal(fold().findAll(n => hasCls(n, 'rc-ann-bdays')).length, 0, 'entry swaps for the undo once included');
+    assert.match(sendText(), /乙生日/, 'preview follows includeBirthdays');
+    // 原处撤回：轻量文字操作，只写 includeBirthdays:false，“告诉角色”开关不变
+    byText(fold(), '改回只给我看').dispatch('click');
+    await tick(); await tick();
+    assert.deepEqual(api.calls.at(-1), ['updateSettings', { anniversaries: { enabled: true, mode: 'notice', customInstruction: '', includeBirthdays: false } }]);
+    assert.equal(api.raw.settings.anniversaries.enabled, true);
+    assert.doesNotMatch(sendText(), /乙生日/, 'undo takes them out again');
+    byText(fold(), '也告诉角色').dispatch('click');
+    await tick(); await tick();
+    // 关掉：照常记录，写明不发送
+    const tellSwitch = () => annTell(fold());
+    assert.equal(tellSwitch().closest('rc-switch').findAll(n => hasCls(n, 'rc-switch-text'))[0].textContent, '告诉角色', 'visible switch text is short');
+    tellSwitch().checked = false; tellSwitch().dispatch('change');
+    await tick(); await tick();
+    assert.equal(api.raw.settings.anniversaries.enabled, false);
+    assert.equal(api.raw.settings.anniversaries.includeBirthdays, true, 'turning off keeps the birthday choice');
+    assert.equal(sum(), '不告诉');
+    assert.match(fold().textContent, /关着：照常记录，不发给角色。/);
+    assert.ok(card().findAll(n => hasCls(n, 'rc-item') && n.textContent.includes('乙生日'))[0], 'records stay visible when telling is off');
+    // 没选过纳入的，关了再开也不会偷偷带上生日；旧的“不告诉”方式一并改回仅告知
+    api.raw.settings.anniversaries = { enabled: true, mode: 'player', customInstruction: '' }; ui.refresh();
+    tellSwitch().checked = true; tellSwitch().dispatch('change');
+    await tick(); await tick();
+    assert.deepEqual(api.calls.at(-1), ['updateSettings', { anniversaries: { enabled: true, mode: 'notice', customInstruction: '' } }]);
+    assert.equal(sum(), '会告诉');
+    assert.ok(byText(fold(), '也告诉角色'), 'still not included after off and on');
+    assert.doesNotMatch(sendText(), /乙生日/);
+    // 总发送暂停时不说“会告诉”的范围，避免和暂停冲突
+    api.raw.settings.injectEnabled = false; ui.refresh();
+    assert.match(fold().textContent, /现在暂停发给角色，可在设置里恢复。/);
+    assert.doesNotMatch(fold().textContent, /剧情今天是纪念日/);
+    assert.equal(fold().findAll(n => hasCls(n, 'rc-ann-bdays') || hasCls(n, 'rc-ann-bdays-off')).length, 0);
+    api.raw.settings.injectEnabled = true; ui.refresh();
+    // 设置页的纪念日开关写明管的是记录
+    ui.open('settings');
+    const mod = overlays(doc)[0].findAll(n => n.tagName === 'LABEL' && n.attributes['data-k'] === 'calendarEnabled')[0];
+    assert.equal(mod.findAll(n => n.tagName === 'INPUT')[0].attributes['aria-label'], '记录纪念日');
+    ui.destroy();
 });
 
 

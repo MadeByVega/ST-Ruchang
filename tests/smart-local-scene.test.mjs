@@ -56,8 +56,10 @@ test('状态栏完整时不问固定字段；保留纪念日、两人亲密判�
 });
 
 test('不完整的状态栏只补缺项，没有固定状态栏时仍能理解自然语言',async()=>{
-    const partial=await simulate('室内温度：25℃。\n'+sample('小雨 室外15℃'),{weatherRegions:[{weather:'雪',temperature:-1,indoorTemperature:25}],intimacy:{happened:false}},{anniversaries:{enabled:false}});
+    const partial=await simulate('室内温度：25℃。\n'+sample('小雨 室外15℃'),{weatherRegions:[{weather:'雪',temperature:-1,indoorTemperature:25}],intimacy:{happened:false}},{calendarEnabled:false});
     assert.deepEqual(partial.shape.weatherRegions,[{indoorTemperature:null}]);assert.equal(partial.shape.events,undefined);
+    const toldOff=await simulate('室内温度：25℃。\n'+sample('小雨 室外15℃'),{events:[]},{anniversaries:{enabled:false,mode:'player'}});
+    assert.ok('events' in toldOff.shape,'告诉角色关闭不阻断识别记录');
     assert.deepEqual(partial.after.weather.regions.map(r=>[r.weather,r.temperature,r.indoorTemperature]),[['小雨',15,25]]);
     const narrative=await simulate('抬头望去，万里无云。',{weatherRegions:[{weather:'晴',weatherEvidence:'万里无云'}],intimacy:{happened:false}});
     assert.ok('storyDate' in narrative.shape);assert.ok('weatherEvidence' in narrative.shape.weatherRegions[0]);assert.equal(narrative.result.weatherRegions[0].weather,'晴');

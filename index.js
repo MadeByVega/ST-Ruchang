@@ -4,29 +4,29 @@ import * as stScript from '/script.js';
 import * as stGroup from '/scripts/group-chats.js';
 import * as stExtensions from '/scripts/extensions.js';
 import * as stOpenAI from '/scripts/openai.js';
-import * as uiModule from './ui.js?v=0.1.45';
-import { getCycleInfo, projectAutomaticCycleDate, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind, intimacyEvent, pregnancyOpportunityEvent, intimacyOf, intimacyBelongs, smartIntimacyBelongs, cardBirthday } from './cycle.js?v=0.1.45';
-import { addDays, deriveTimeline, deriveTimelineWithMessageDates, openingTimeConstraint, openingFirstDate, memoryFirstDate, recentFirstDate, fingerprint, messagesHashPrefixes, legacyFoldMatches, validDate } from './timeline.js?v=0.1.45';
-import { defaults, settings as storedSettings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.45';
-import * as smartModule from './smart.js?v=0.1.45';
-import { createCustomConnections } from './custom-connections.js?v=0.1.45';
-import { currentPregnancySnapshot, currentPregnancyIdentity, changePregnancyNotice, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, judgeIntimacy, tryManualPregnancy, pregnancyDetails, pregnancyOpportunityOwner, pregnancyLossPlan, lossDismissed, dismissLoss, lossAnnounced, announceLoss, messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './pregnancy.js?v=0.1.45';
-import { getDatePromptView } from './date-prompt.js?v=0.1.45';
-import { createUpdateReloadGuard } from './update-reload.js?v=0.1.45';
-import { expectedLines, checkAssembled } from './request-check.js?v=0.1.45';
-import { createUpdateChecker } from './update-check.js?v=0.1.45';
-import { listModels, getSavedProfile } from './models.js?v=0.1.45';
-import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId, cardResidenceRegion, fixedSceneFields, openingLocationOf, openingLocationFromScene } from './weather-context.js?v=0.1.45';
-import * as memorySource from './memory-source.js?v=0.1.45';
-import { cycleSchemeSnapshot, applyCycleSchemeSnapshot, schemeModeOf, firstStartDayOf, firstStartDate } from './cycle-schemes.js?v=0.1.45';
+import * as uiModule from './ui.js?v=0.1.46-beta.1';
+import { getCycleInfo, projectAutomaticCycleDate, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind, intimacyEvent, pregnancyOpportunityEvent, intimacyOf, intimacyBelongs, smartIntimacyBelongs, cardBirthday } from './cycle.js?v=0.1.46-beta.1';
+import { addDays, deriveTimeline, deriveTimelineWithMessageDates, openingTimeConstraint, openingFirstDate, memoryFirstDate, recentFirstDate, fingerprint, messagesHashPrefixes, legacyFoldMatches, validDate, stripHiddenSceneBlocks } from './timeline.js?v=0.1.46-beta.1';
+import { defaults, settings as storedSettings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.46-beta.1';
+import * as smartModule from './smart.js?v=0.1.46-beta.1';
+import { createCustomConnections } from './custom-connections.js?v=0.1.46-beta.1';
+import { currentPregnancySnapshot, currentPregnancyIdentity, changePregnancyNotice, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, judgeIntimacy, tryManualPregnancy, pregnancyDetails, pregnancyOpportunityOwner, pregnancyLossPlan, lossDismissed, dismissLoss, lossAnnounced, announceLoss, messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './pregnancy.js?v=0.1.46-beta.1';
+import { getDatePromptView } from './date-prompt.js?v=0.1.46-beta.1';
+import { createUpdateReloadGuard } from './update-reload.js?v=0.1.46-beta.1';
+import { expectedLines, checkAssembled } from './request-check.js?v=0.1.46-beta.1';
+import { createUpdateChecker } from './update-check.js?v=0.1.46-beta.1';
+import { listModels, getSavedProfile } from './models.js?v=0.1.46-beta.1';
+import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId, cardResidenceRegion, fixedSceneFields, openingLocationOf, openingLocationFromScene } from './weather-context.js?v=0.1.46-beta.1';
+import * as memorySource from './memory-source.js?v=0.1.46-beta.1';
+import { cycleSchemeSnapshot, applyCycleSchemeSnapshot, schemeModeOf, firstStartDayOf, firstStartDate } from './cycle-schemes.js?v=0.1.46-beta.1';
 const readMemoryScene=memorySource.readMemoryScene;
 
 const {recognize,testSmartConnection,buildSmartStatusRows,smartFailureKind,CUSTOM_PREFIX}=smartModule;
 // The version belongs to the running code, not to the currently selected reply.
-const PLUGIN_VERSION='0.1.45';
+const PLUGIN_VERSION='0.1.46-beta.1';
 // One stable account-scoped id for the "smart recognition is now either/or" notice.
 // It intentionally contains no version, chat, card or persona identity.
-const RECOGNITION_UPDATE_SEEN='smart-exclusive-choice-v1';
+const RECOGNITION_UPDATE_SEEN='anniversary-birthdays-v2';
 const context = () => SillyTavern.getContext();
 const customConnections=createCustomConnections(context,()=>stUser.accountsEnabled && !stUser.currentUser ? null : (stUser.getCurrentUserHandle?.() || stUser.currentUser?.handle || 'default-user'));
 const hashMessages = c => prefixOf(c.chat);
@@ -1050,7 +1050,7 @@ function openingPlaceMaterial(c,messages,opts,hash) {
     const names={user:c.name1||c.userName||'玩家',character:c.name2||character?.name||'角色'};
     const cardFields=[character?.description,character?.personality,character?.scenario,character?.data?.description,character?.data?.scenario,character?.data?.personality].filter(x=>typeof x==='string'&&x.trim());
     const cardRegion=c.groupId==null&&characterIdentity(c)?cardResidenceRegion(cardFields,names):'';
-    const openingRaw=typeof messages?.[0]?.mes==='string'?messages[0].mes.trim():'';
+    const openingRaw=typeof messages?.[0]?.mes==='string'?stripHiddenSceneBlocks(messages[0].mes).trim():'';
     const openingScan=openingRaw.slice(0,4000);
     const tokens=[opening?.region,opening?.place,opening?.room,opening?.raw,memory?.region,memory?.place,memory?.room,memory?.raw,...(Array.isArray(memory?.locationPath)?memory.locationPath:[])]
         .filter(x=>typeof x==='string'&&x.trim()).flatMap(x=>x.split(/[·>＞|｜\s,/／-]+/)).map(x=>x.trim()).filter(x=>x.length>=2&&!/^(?:地点|位置|所在地|场景|玩家|当前|今天|今日)$/.test(x));
@@ -1682,6 +1682,7 @@ function personaBirthdayScope() {
     const identity=typeof user_avatar==='string' ? user_avatar.trim() : '';
     return identity ? `persona-${fingerprint(identity)}-${fingerprint(`persona-scope:${identity}`)}` : null;
 }
+const personaBirthdayEventId=name=>`persona-birthday-${fingerprint(String(user_avatar ?? name ?? ''))}`;
 function readPersonaBirthdayOverride(c) {
     const scope=personaBirthdayScope(),stored=globalData(c).personaBirthdayOverrides;
     const value=scope && stored && typeof stored==='object' && !Array.isArray(stored) && Object.hasOwn(stored,scope) ? stored[scope] : null;
@@ -1735,7 +1736,7 @@ function personaBirthdayEvent(c,opts,data,events,storyDate,name,override,read={}
         if(key!==personaBirthdayKey){personaBirthdayKey=key;personaBirthdayValue=cardBirthday([text],name,'user');}
         md=personaBirthdayValue;
     }
-    const id=`persona-birthday-${fingerprint(String(user_avatar ?? name ?? ''))}`;
+    const id=personaBirthdayEventId(name);
     const event=derivedBirthday({id,md,who:typeof name==='string'?name.trim():'',fallback:'我'},data,events,storyDate);
     read.persona=birthdayStatus(md,event,data,id);
     return event;
@@ -2131,8 +2132,9 @@ function state(previous=null) {
     const cycleProfiles={user:makeProfile('user'),character:makeProfile('character')};
     const selected=cycleProfiles[owner];
     const {cycle,cycleInfo,pregnancyVariationKey,cycleSharingSuppressed,discoveryPartnerName:partnerName}=selected;
-    const localMergeEvents=smartExclusive?[]:result.events;
-    const smartMergeEvents=smartExclusive?smart.flatMap(item=>{
+    const autoEventsOn=opts.enabled!==false&&opts.calendarEnabled!==false;
+    const localMergeEvents=smartExclusive||!autoEventsOn?[]:result.events;
+    const smartMergeEvents=smartExclusive&&autoEventsOn?smart.flatMap(item=>{
         const floor=(item.index??0)-1,m=c.chat[floor],events=item.events||[];
         const autoId=m&&!m.is_user&&!m.is_system&&!m.deleted&&!m.extra?.bbs_omit&&typeof m.mes==='string'
             ?`auto-birthday-${fingerprint(m.send_date || `index:${floor}`)}`:null;
@@ -2462,7 +2464,7 @@ const api={
         next.smartEnabled=false;next.smartAutoEnabled=false;next.readMemoryPlugins=false;
         if(old.intimacyRecord===false)next.intimacyRecord=false;
         const ann=old.anniversaries && typeof old.anniversaries==='object' ? old.anniversaries : {};
-        next.anniversaries={...ann,enabled:defaults.anniversaries.enabled,mode:defaults.anniversaries.mode};
+        next.anniversaries={...ann,enabled:defaults.anniversaries.enabled,mode:defaults.anniversaries.mode,includeBirthdays:defaults.anniversaries.includeBirthdays};
         smartControlEpoch++;resetAutoSmart();
         g.settings=next;c.saveSettingsDebounced();refresh();
     },
@@ -2515,7 +2517,17 @@ const api={
         const next=stored && typeof stored==='object' && !Array.isArray(stored) ? {...stored} : {};
         if(value===null)delete next[scope];else next[scope]={month:value.month,day:value.day};
         if(Object.keys(next).length)root.personaBirthdayOverrides=next;else delete root.personaBirthdayOverrides;
-        c.saveSettingsDebounced();refresh();
+        c.saveSettingsDebounced();
+        // An explicit valid manual save revives only this chat's current persona
+        // birthday deletion; clearing (null) keeps deletion and restores auto-read.
+        if(value!==null && c.chatId && c.chatMetadata && typeof c.chatMetadata==='object') {
+            const data=chatData(c),id=personaBirthdayEventId(c.name1||c.userName||'玩家');
+            if(Array.isArray(data.tombstones) && data.tombstones.includes(id)) {
+                data.tombstones=data.tombstones.filter(tombstone=>tombstone!==id);
+                c.saveMetadataDebounced();
+            }
+        }
+        refresh();
     },
     setDateMode(mode) { if(!['auto','manual'].includes(mode))throw new Error('日期模式无效');const c=requireChat(), data=chatData(c), before=state();if(before.dateMode===mode)return;if(mode==='manual'){data.manualDate=validDate(before.storyDate)?before.storyDate:null;data.manualSince=c.chat.length;}data.dateMode=mode;c.saveMetadataDebounced();refresh(); },
     setStoryDate(date) { if(!date)return api.setDateMode('auto');if(!validDate(date))throw new Error('日期无效');const c=requireChat(), data=chatData(c);data.dateMode='manual';data.manualDate=date;data.manualSince=c.chat.length;c.saveMetadataDebounced();refresh(); },

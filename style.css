@@ -1083,7 +1083,7 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 .rc-root .rc-onboard .rc-switch-text { min-width: 0; overflow-wrap: anywhere; }
 .rc-root .rc-ob-sub, .rc-root .rc-ob-cycle { min-width: 0; margin: 0; padding: 0 0 0 44px; }
 .rc-root .rc-ob-sub[hidden], .rc-root .rc-ob-cycle[hidden] { display: none; }
-.rc-root .rc-ob-bdays { display: grid; grid-template-columns: repeat(2, minmax(0, max-content)); gap: 4px 16px; align-items: start; }
+.rc-root .rc-ob-bdays { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
 .rc-root .rc-ob-cycle { display: flex; flex-direction: column; gap: 8px; border: 0; }
 .rc-root .rc-ob-details { margin: 0; border: 0; background: none; }
 .rc-root .rc-ob-details > summary { width: fit-content; max-width: 100%; padding: 2px 0; color: var(--rc-accent); font-weight: 400; overflow-wrap: anywhere; }
@@ -1179,4 +1179,21 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 .rc-recnotice .rc-body { flex: 0 1 auto; overflow-wrap: anywhere; }
 .rc-recnotice .rc-recnotice-text { margin: 0 0 8px; line-height: 1.6; }
 .rc-recnotice .rc-recnotice-actions { flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.rc-recnotice .rc-recnotice-more { display: block; line-height: 1.5; }
+/* 0.1.46：月历里去默认起算日的小链接、纪念日“告诉角色”的范围说明 */
+.rc-root .rc-first-start-go { margin-top: 2px; font-size: 0.85em; }
+.rc-root .rc-ann-scope { flex-wrap: wrap; gap: 4px 8px; }
+.rc-root .rc-ann-scope > .rc-hint { min-width: 0; overflow-wrap: anywhere; }
+/* 引导分组：主推智能识别一块浅色底，下面三组各一个小标题、组间一条细线，底部说明与按钮另起 */
+.rc-root .rc-onboard > .rc-ob-smart { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin: 4px 0 2px; padding: 10px 12px; border: 1px solid var(--rc-line); border-radius: 12px; background: var(--rc-soft); }
+.rc-root .rc-ob-smart-k { font-weight: 600; }
+.rc-root .rc-ob-smart > .rc-hint { min-width: 0; overflow-wrap: anywhere; }
+.rc-root .rc-ob-smart .rc-ob-smart-go { margin-top: 4px; white-space: nowrap; }
+.rc-root .rc-ob-sec { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding-top: 10px; border-top: 1px solid var(--rc-line); }
+.rc-root .rc-ob-sec:first-child { border-top: 0; padding-top: 2px; }
+.rc-root .rc-ob-h { font-size: 0.82em; font-weight: 600; letter-spacing: 0.06em; opacity: 0.7; }
+.rc-root .rc-onboard .rc-explained { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.rc-root .rc-ob-foot { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; border-top: 1px solid var(--rc-line); }
+.rc-root .rc-ob-foot .rc-ob-actions { margin-top: 0; }
+.rc-root .rc-ob-bday-note { display: block; overflow-wrap: anywhere; }
 .rc-discovery-timing .rc-variation { flex-wrap: wrap; }

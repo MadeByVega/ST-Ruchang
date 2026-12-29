@@ -1,11 +1,11 @@
 // 潮汐月信 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.45';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.46-beta.1';
 // 命名空间读取可选导出（如 DEFAULT_LACTATION_DESCRIPTION）：周期模块未提供时不影响加载
-import * as cycleModule from './cycle.js?v=0.1.45';
+import * as cycleModule from './cycle.js?v=0.1.46-beta.1';
 // 命名空间导入：主线的 sceneWeatherPeople 只用于显示分组；缺失时按各人原地区分组。
 // hasSeparateOutdoorScenes(people) 判断这一批人是否确认异地；缺失时只按真实地区保守判断
-import * as weatherContext from './weather-context.js?v=0.1.45';
-import { CUSTOM_PREFIX, smartLimits, smartRetryCount } from './smart.js?v=0.1.45';
+import * as weatherContext from './weather-context.js?v=0.1.46-beta.1';
+import { CUSTOM_PREFIX, smartLimits, smartRetryCount } from './smart.js?v=0.1.46-beta.1';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -193,6 +193,13 @@ const MODULES = [
 const FIRST_START_INFO = '只填几号，月份由月信按剧情日期自己选。第一次从剧情今天往前最近的这一天起算，当月没有这一天，就用当月最后一天起算。之后按设定的周期天数推算。留空自动安排。';
 // 更新日志：随插件内置，离线可看；新版本在最前，每版几句用户能懂的话
 export const CHANGELOG = [
+    ['0.1.46-beta.1', [
+        '关闭「告诉角色」时，纪念日和生日照常记录，只有打开并允许发送时才发给角色。从角色卡和人设读到的生日默认只给你看，可在更新提示或纪念日卡片里选择“生日也告诉角色”，也能随时改回只给我看；关掉再开不会改变这个选择。',
+        '生日当天和每年同一天会标成“生日”（2 月 29 日在平年按 2 月 28 日提醒），不再算成第 100/520 天里程碑或满周年，也不编年龄。删掉的人设生日，重新保存月日后会恢复显示；已有的手动生日仍优先。',
+        '月历下方新增「默认起算日」，可直接打开周期页的起算设置。新用户只看到引导；完成过引导的旧用户会看到一次统一更新提示。',
+        '修复 TT 跟随当前连接另选模型时的误报，以及自定义连接地址和参数未沿用的问题，保留原连接与代理设置。',
+        '改善回忆里多年前的第一次见面、第一次约会或多年关系被当成今天新纪念日的问题；今天明确的第一次约会、开始交往和周年纪念照常识别。',
+    ]],
     ['0.1.45', [
         '识别改为智能识别和本地识别二选一。开启智能识别后，每轮剧情（含状态栏）的日期、场景、天气和温度交给所选连接一次识别，纪念日和亲密按各自开关一起判断；生成新回复、切到尚未识别的候选页或保存当前角色回复的正文改动时才识别，已有有效结果直接复用，不批量扫描历史。开启后每轮会发请求，可能计费；开启天候时，首次识别可能附带选中的开场白、角色卡、已启用内嵌世界书里与开场地点相关的少量片段，以及获准读取的记忆开场地点，只用于判断地点，有长度和条数上限，不发送未选候选、禁用条目或无关整本内容，开场已有明确日期或关闭读取记忆时不取记忆位置。失败或没给出结果时不再自动改用关键词识别，重试按设置另算，手动校正、周期和天气推算照常工作。',
         '还没有保存剧情日期时，会参考开场白、旧聊天近期或允许读取的记忆里的日期和时刻补上首次日期；只有月份或季节时显示为参考日期，没有线索不乱猜，也不额外发请求。开场白或记忆里明确写的位置只作为天气起始位置，不会多发一次请求，没有明确地点就不猜城市；同一场景后来补齐城市时不会重抽当天已显示的天气和室温，换到下一日、真实转场或写明天气变化时照常更新。切到别的聊天再回来或重新启动载入存档时也能保持开场地点与天气，迟到记忆不覆盖已经明确的移动或天气，换候选不会串用。',
@@ -413,6 +420,8 @@ export function describeEvent(event, storyDate) {
     }
     if (event.type === 'birthday') {
         if (diff < 0) return { text: `${-diff}天后`, next: { in: -diff, label: TYPE_LABELS.birthday } };
+        // 记录的那一天就是剧情今天（含同一年）：就是今天，不跳到明年
+        if (diff === 0) return { text: '就是今天', next: { in: 0, label: '生日' } };
         if (!nextYearly) return { text: '', next: null };
         const left = toDays(nextYearly.date) - s;
         return { text: left === 0 ? '就是今天' : `还有${left}天`, next: { in: left, label: '生日' } };
@@ -1313,9 +1322,14 @@ export function mountUI(api) {
     // “告诉角色”在各页统一收成一行：摘要写着现在怎么说，点开才是开关、方式和模板。
     // 内容照常建好，点开、收起不重建，正在输入的模板不丢
     // 折叠行标题直接写明告诉角色什么，不用点开才知道
-    const TELL_TITLES = { 'tell:date': '告诉角色日期', 'tell:weather': '告诉角色天候', 'tell:cycle': '告诉角色周期', 'tell:anniversaries': '告诉角色纪念日' };
+    // 纪念日卡里只写“告诉角色”（标题已是纪念日），读屏名称仍写明对象
+    const TELL_TITLES = { 'tell:date': '告诉角色日期', 'tell:weather': '告诉角色天候', 'tell:cycle': '告诉角色周期', 'tell:anniversaries': '告诉角色' };
+    const TELL_ARIA = { 'tell:anniversaries': '告诉角色纪念日' };
     function tellFold(key, value, ...body) {
-        return rowFold(key, TELL_TITLES[key] || '告诉角色', value, value === '会告诉', ...body);
+        const d = rowFold(key, TELL_TITLES[key] || '告诉角色', value, String(value).startsWith('会告诉'), ...body);
+        const sum = d.children?.[0];
+        if (TELL_ARIA[key] && sum?.setAttribute) sum.setAttribute('aria-label', `${TELL_ARIA[key]}：${value}`);
+        return d;
     }
     // 生日来源开关下的一行短状态：关闭和没读到分得清
     const BDAY_READ = { off: '已关闭', none: '未读到', found: '已读到', kept: '已有同一人的生日，以它为准', deleted: '已删除，不再加', na: '群聊或没有角色卡时不读' };
@@ -1564,9 +1578,10 @@ export function mountUI(api) {
     }
     // 剧情今天正好是纪念日或里程碑的事件
     function todayEvents(story) {
+        // 角色卡和人设派生生日默认只给玩家看；玩家选了“生日也告诉角色”（includeBirthdays）才算进来，与真实注入保持一致
+        const withBirthdays = S().anniversaries?.includeBirthdays === true;
         return (state?.events || []).flatMap(ev => {
-            // 角色卡和人设派生生日只给玩家看；与真实注入保持一致，即使同日还有可发送纪念日也不混入预览。
-            if (ev?.source === 'card' || ev?.source === 'persona') return [];
+            if (!withBirthdays && (ev?.source === 'card' || ev?.source === 'persona')) return [];
             const title = str(ev?.title) || TYPE_LABELS[ev?.type] || '';
             if (!title || toDays(ev.date) == null || toDays(ev.date) > toDays(story)) return [];
             if (ev.date === story) return [title];
@@ -2523,6 +2538,11 @@ export function mountUI(api) {
                             ? (marks.size ? [el('span', { class: 'rc-lg rc-special', text: str(specialOf(shown.cycle, SPECIAL_KINDS.includes(sInfo.kind) ? sInfo.kind : kindOf(shown.cycle))?.stages[0]?.name) || '首阶段' }), el('span', { class: 'rc-lg rc-spred', text: '预计' })] : null)
                         : [el('span', { class: 'rc-lg rc-period', text: '经期' }), el('span', { class: 'rc-lg rc-pred', text: '预计' }),
                             hasOvu(marks) ? el('span', { class: 'rc-lg rc-ovu', text: '排卵' }) : null]) : null,
+                // 默认起算日只在周期页“方案”里设；这里只带路，不改剧情日、不换档案。还没有剧情日期时也给入口。
+                // 正在填纪念日、人设生日或天气时不出现，免得一点就丢了没保存的内容
+                s.cycleEnabled !== false && !picking && shown.owner === 'user' && !isChar() && firstStartShown()
+                    && !ui.editing && !ui.personaBday && !ui.wDay && !ui.wEdit
+                    ? el('div', { class: 'rc-row rc-end rc-first-start-go' }, btn('默认起算日 ›', goCyclePlan, 'rc-link rc-first-start-link', '去周期页方案里设默认起算日')) : null,
                 ui.selected && !picking ? el('div', { class: 'rc-row rc-center' },
                     el('span', { class: 'rc-grow', text: dayText(ui.selected) }),
                     ui.selected !== story ? btn('设为今天', () => act(async () => { const d = ui.selected; await api.setStoryDate(d); ui.selected = null; ui.view = d.slice(0, 7); ui.viewManual = false; }, '已设为今天'), 'rc-ghost') : null,
@@ -2558,7 +2578,7 @@ export function mountUI(api) {
             const readState = typeof reads.persona === 'string' ? reads.persona : '';
             const personaStatus = s.personaBirthday === false ? '已关闭'
                 : readState === 'kept' ? '已有记录 · 改'
-                    : readState === 'deleted' ? '已删除 · 改'
+                    : readState === 'deleted' ? '已删除 · 重新填'
                         : overrideDate && readState === 'found' ? `手选${birthdayText(overrideDate)} · 改`
                             : autoDate && readState === 'found' ? `已读到${birthdayText(autoDate)} · 改`
                                 : scope ? '未读到 · 手选' : '未读到';
@@ -2569,12 +2589,12 @@ export function mountUI(api) {
             const list = el('div', { class: 'rc-card rc-ann' },
                 el('div', { class: 'rc-row rc-center rc-between' }, el('b', { text: '纪念日' }),
                     btn('＋', () => { ui.editing = { date: ui.selected || story || '', type: 'anniversary', title: '' }; refresh(); }, 'rc-icon', '添加纪念日')),
-                // 读取生日：角色卡和我的人设各一个开关，默认开；只给玩家看，不发给角色
+                // 读取生日：角色卡和我的人设各一个开关，默认开；默认只给玩家看，发不发看下方“告诉角色纪念日”
                 el('div', { class: 'rc-card-bday', role: 'group', 'aria-label': '生日来源' },
                     el('div', { class: 'rc-bday-pair' },
                         toggle('读取角色卡生日', s.cardBirthday !== false, v => setS({ cardBirthday: v }), BDAY_READ[s.cardBirthday === false ? 'off' : reads.card] || null),
                         personaSource),
-                    infoText('生日来源', '只读写明的本人生日，每年标在月历上，不发给角色；读不到或写得含糊就不加。', 'birthdays')));
+                    infoText('生日来源', '只读写明的本人生日，每年标在月历上；读不到或写得含糊就不加。发不发看下方「告诉角色」。', 'birthdays')));
             if (ui.personaBday && ui.personaBday.scope === scope) {
                 const maxDay = new Date(Date.UTC(2000, ui.personaBday.month, 0)).getUTCDate();
                 ui.personaBday.day = Math.min(ui.personaBday.day, maxDay);
@@ -2586,7 +2606,7 @@ export function mountUI(api) {
                     overrideDate ? btn('清除，恢复自动', () => { const draft = ui.personaBday; act(async () => { if (!draft || draft !== ui.personaBday || draft.scope !== scope || !scope) return; await api.setPersonaBirthdayOverride(null, scope); if (ui.personaBday === draft && draft.scope === scope) ui.personaBday = null; }); }, 'rc-link') : null));
             }
             if (ui.editing && !ui.editing.id) list.appendChild(eventEditor(ui.editing));
-            if (!events.length && !ui.editing) list.appendChild(el('small', { class: 'rc-hint', text: '还没有记录，剧情里的纪念日会自动加入。' }));
+            if (!events.length && !ui.editing) list.appendChild(el('small', { class: 'rc-hint', text: '还没有记录，剧情里的纪念日和生日会自动加入。' }));
             const listed = new Set();
             for (const ev of events) {
                 if (listed.has(ev.id)) continue;
@@ -2604,14 +2624,26 @@ export function mountUI(api) {
                         : btn('删', () => { ui.confirmDel = ev.id; refresh(); }, 'rc-ghost', '删除')));
             }
             const ann = s.anniversaries || {};
-            // 告诉角色纪念日：开关决定发不发，下面只选怎么说；旧的“不告诉”（mode:'player'）显示为关，打开时一并改为“仅告知”
+            // 纪念日卡的“告诉角色”：开关只管发不发，关着也照常记录；旧的“不告诉”（mode:'player'）显示为关，打开时一并改为“仅告知”。
+            // 卡和人设读到的生日只在玩家点“生日也告诉”后才发送（includeBirthdays）；开关关了再开不改变这个选择
             const annMode = ann.mode || 'notice';
             const annOn = ann.enabled !== false && annMode !== 'player';
-            const derived = events.some(ev => ev.source === 'card' || ev.source === 'persona');
+            const withBdays = ann.includeBirthdays === true;
+            const paused = s.injectEnabled === false;
+            const scopeText = paused ? '现在暂停发给角色，可在设置里恢复。'
+                : !annOn ? '关着：照常记录，不发给角色。'
+                    : withBdays ? '剧情今天是纪念日或生日时告诉角色，从角色卡和人设读到的生日也算。'
+                        : '剧情今天是纪念日或你记下的生日时告诉角色；从角色卡和人设读到的生日只给你看。';
+            // 摘要只写开没开；读到的生日算不算在展开处说清，并可就地纳入或撤回（不碰“告诉角色”开关）
+            const bdayAct = !annOn || paused ? null
+                : withBdays ? btn('改回只给我看', () => setS({ anniversaries: { ...ann, includeBirthdays: false } }), 'rc-link rc-ann-bdays-off', '从角色卡和人设读到的生日改回只给我看')
+                    : btn('也告诉角色', () => setS({ anniversaries: { ...ann, includeBirthdays: true } }), 'rc-link rc-ann-bdays', '从角色卡和人设读到的生日也告诉角色');
             list.appendChild(el('div', { class: 'rc-tell-block rc-ann-tell' },
                 tellFold('tell:anniversaries', annOn ? '会告诉' : '不告诉',
-                    toggle('告诉角色纪念日', annOn, v => setS({ anniversaries: { ...ann, enabled: v, ...(v && annMode === 'player' ? { mode: 'notice' } : {}) } })),
-                    derived ? el('small', { class: 'rc-hint rc-ann-derived', text: '从角色卡和人设读到的生日不发送。' }) : null,
+                    toggle('告诉角色', annOn, v => setS({ anniversaries: { ...ann, enabled: v, ...(v && annMode === 'player' ? { mode: 'notice' } : {}) } }), null, '告诉角色纪念日'),
+                    el('div', { class: 'rc-row rc-center rc-ann-scope' },
+                        el('small', { class: 'rc-hint rc-grow', text: scopeText }),
+                        bdayAct),
                     annOn ? modeBlock('anniversaries', annMode,
                         (t, m) => api.updateSettings({ anniversaries: { ...ann, templates: withTemplate(ann.templates, annMode, t), ...(m ? { mode: m } : {}) } })) : null)));
             out.push(list);
@@ -2880,7 +2912,7 @@ export function mountUI(api) {
         const b = bindingOf(), open = !!ui.planOpen, chat = !!state?.weatherChatKey;
         const head = el('button', { type: 'button', class: 'rc-btn rc-plan-head', 'aria-expanded': String(open), 'aria-label': `周期方案：${planSummary(b)}`,
             onclick: () => { ui.planOpen = !open; ui.bindPick = null; refresh(); } },
-            el('span', { class: 'rc-plan-k', text: '方案' }),
+            el('span', { class: 'rc-plan-k', text: firstStartShown() ? '方案与起算日' : '方案' }),
             el('span', { class: 'rc-plan-v', text: [planSummary(b), aboOnly() ? 'ABO' : adv() ? '进阶' : '常规', firstStartBrief()].filter(Boolean).join(' · ') }),
             el('span', { class: 'rc-plan-go', 'aria-hidden': 'true', text: open ? '‹' : '›' }));
         if (!open) return el('div', { class: 'rc-card rc-plan', 'data-source': b.source }, head);
@@ -3270,6 +3302,14 @@ export function mountUI(api) {
         for (const k of PREG_FOLDS) if (k !== 'preg-intimacy') ui.folds.delete(k);
         ui.folds.add('preg-intimacy');
         ui.pregFocus = date; ui.focusPreg = date; ui.selected = null;
+        refresh();
+    }
+    // 月历的“默认起算日 ›”：到周期页展开方案并滚到这一项。纯跳转，不调用 api，不改剧情日、方案绑定或编辑档案；
+    // 有未保存草稿时链接不出现，这里不清任何草稿
+    function goCyclePlan() {
+        ui.tab = 'cycle'; ui.back = null; ui.msg = '';
+        ui.bindPick = null;
+        ui.planOpen = true; ui.focusFirstStart = true;
         refresh();
     }
     const intimacyOfPreg = preg => (typeof cycleModule.intimacyOf === 'function' ? cycleModule.intimacyOf(preg) : { builtin: true, words: [] });
@@ -4334,7 +4374,7 @@ export function mountUI(api) {
                 s.timeEnabled === false ? '聊天日期已关闭' : null, '没有剧情日期'],
             ...cycleDefs,
             ['anniversaries', ann.mode ?? 'notice',
-                s.calendarEnabled === false ? '纪念日已关闭' : ann.enabled !== true ? '已关闭“告诉角色纪念日”' : null, '今天没有纪念日'],
+                s.calendarEnabled === false ? '纪念日已关闭' : ann.enabled !== true ? '已关闭纪念日的“告诉角色”' : null, '今天没有纪念日'],
             ['weather', s.weatherMode || 'notice',
                 s.weatherEnabled === false ? '天候已关闭' : s.weatherInject === false ? '已关闭“告诉角色天候”' : null, '暂无天候内容'],
         ];
@@ -4342,7 +4382,7 @@ export function mountUI(api) {
             let reason = globalOff || off;
             const view = reason ? null : promptView(kind, mode, who.owner);
             if (!reason && mode === 'off') reason = '“告诉角色日期”已关闭';
-            if (!reason && mode === 'player') reason = kind === 'weather' ? '已关闭“告诉角色天候”' : kind === 'anniversaries' ? '已关闭“告诉角色纪念日”' : '选了“不告诉”';
+            if (!reason && mode === 'player') reason = kind === 'weather' ? '已关闭“告诉角色天候”' : kind === 'anniversaries' ? '已关闭纪念日的“告诉角色”' : '选了“不告诉”';
             // 天候不依赖日期；只有纪年原文或时刻时，日期项照样能发送；周期已写进本次内容（如没有剧情日的明确孕期）时照常算发送
             if (!reason && noDate && kind !== 'weather' && !(kind === 'date' && (dateLabel() || storyTime()))
                 && !(kind === 'cycle' && view?.actual && preview.includes(String(view.actual)))) reason = '没有剧情日期';
@@ -4868,8 +4908,9 @@ export function mountUI(api) {
         const rows = sendRows();
         // 一个控制区：总启用，聊天日期｜天候，纪念日｜周期，细栏｜剧情状态栏；下面常显“会发给角色”。
         // 各项怎么告诉角色放在各自的页面（日历的日期区、天候卡、纪念日卡，周期页）；周期模式在周期页顶部
-        const sw = (k, t, on, set, cls) => { const n = toggle(t, on, set); if (cls) n.className += ' ' + cls; n.setAttribute('data-k', k); return n; };
-        const mod = k => { const t = MODULES.find(([x]) => x === k)[1]; return sw(k, t, s[k] !== false, v => setS({ [k]: v })); };
+        const sw = (k, t, on, set, cls, aria = null) => { const n = toggle(t, on, set, null, aria); if (cls) n.className += ' ' + cls; n.setAttribute('data-k', k); return n; };
+        // 纪念日这里管记不记；发不发在日历纪念日卡的“告诉角色”
+        const mod = k => { const t = MODULES.find(([x]) => x === k)[1]; return sw(k, t, s[k] !== false, v => setS({ [k]: v }), null, k === 'calendarEnabled' ? '记录纪念日' : null); };
         // 三组分开写明用途：总开关、用哪些功能、聊天里显示什么，一眼看出哪个管全局
         const ctlHead = text => el('div', { class: 'rc-sub rc-ctl-head', text });
         out.push(el('div', { class: 'rc-card rc-control' },
@@ -5049,6 +5090,13 @@ export function mountUI(api) {
             if (!row && root?.findAll) row = root.findAll(n => n.attributes?.['data-preg-date'] === date)[0] || null;
             try { (row || q(root, 'rc-preg-judge'))?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); } catch { /* 旧 WebView 忽略 */ }
         }
+        // 从月历“默认起算日 ›”进来：滚到方案里的这一项（不自动聚焦，手机上不弹键盘）
+        if (ui.focusFirstStart && ui.open) {
+            ui.focusFirstStart = false;
+            const root = ui.where === 'inline' ? q(drawer, 'rc-inline') : (popup && !popup.closing ? popup.host : overlay);
+            const t = q(root, 'rc-plan-start') || q(root, 'rc-plan');
+            try { t?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); } catch { /* 旧 WebView 忽略 */ }
+        }
         // 从更新提示“去配置智能识别”进来：把智能识别开关滚到面板可见处，只滚动，不改任何设置
         if (ui.focusSmart && ui.open && ui.tab === 'settings') {
             ui.focusSmart = false;
@@ -5108,6 +5156,7 @@ export function mountUI(api) {
         return d;
     }
     function onboardCard(where) {
+        ui.obThisMount = true; // 这次挂载看过引导（新装、保存、跳过或重看）就不再补弹更新提示
         const draft = ui.ob || (ui.ob = onboardStart());
         const full = typeof api.setupDefaultCycle === 'function';
         // 功能开关草稿：取当前实际设置（重看引导时不会恢复出厂），只把改动过的写回
@@ -5140,50 +5189,74 @@ export function mountUI(api) {
         const reg = full ? regularityControl(draft, p => Object.assign(draft, p), true) : null;
         const num = (key, label, lo, hi, dflt, placeholder = '') => field(label, el('input', { class: 'rc-input', type: 'number', min: String(lo), max: String(hi), step: '1', inputmode: 'numeric',
             placeholder, 'aria-label': label, value: draft[key] ?? '',
-            oninput: e => { const raw = String(e.target.value ?? '').trim(); draft[key] = raw === '' ? dflt : clampNum(raw, lo, hi, dflt); reg.refreshRange({ [key]: draft[key] }); },
+            oninput: e => { const raw = String(e.target.value ?? '').trim(); draft[key] = raw === '' ? dflt : clampNum(raw, lo, hi, dflt); reg.refreshRange({ [key]: draft[key] }); if (key === 'firstStartDay') syncStart(); },
             onchange: e => { e.target.value = draft[key] ?? ''; } }));
         const modes = Object.fromEntries(Object.entries(CYCLE_MODE_LABELS).filter(([k]) => k !== 'abo' || aboReady()));
         const feat = (key, label, hint) => {
-            const control = toggle(label, draft.feat[key], v => { draft.feat[key] = v; if (key === 'calendarEnabled' && bdays) bdays.hidden = !v; });
+            const control = toggle(label, draft.feat[key], v => { draft.feat[key] = v; if (key === 'calendarEnabled' && bdays) bdays.hidden = !v; }, null, key === 'calendarEnabled' ? '记录纪念日' : null);
             return hint ? explained(control, label, hint, 'onboard') : control;
         };
-        // 周期细节默认收起，按需展开；“允许怀孕”放在外面一眼可见
+        // 周期细节默认收起，按需展开；“允许怀孕”放在外面一眼可见。
+        // 收起时标题也写出起算日在这里；ABO 不用这一项，只藏起来，草稿里的值保留
+        const startBrief = () => (draft.mode === 'abo' ? '' : draft.firstStartDay ? ` · ${draft.firstStartDay}号起算` : ' · 自动起算');
+        const sum = full ? el('summary', { text: `周期细节${startBrief()} ›` }) : null;
+        const startField = full ? el('div', { class: 'rc-ob-start', hidden: draft.mode === 'abo' },
+            explained(num('firstStartDay', '默认起算日（选填）', 1, 31, null, '自动'), '默认起算日', FIRST_START_INFO, 'onboard', 'rc-first-start')) : null;
+        const syncStart = () => { if (!sum) return; sum.textContent = `周期细节${startBrief()} ›`; startField.hidden = draft.mode === 'abo'; };
         const details = full ? el('details', { class: 'rc-fold rc-ob-details', open: ui.folds.has('ob-cycle') },
-            el('summary', { text: '周期细节 ›' }),
+            sum,
             el('div', { class: 'rc-fold-body' },
-                el('div', { class: 'rc-opt' }, el('span', { class: 'rc-field-label', text: '周期模式' }), segPick(draft.mode === 'legacy' ? 'advanced' : draft.mode, modes, k => { draft.mode = k; }, '周期模式')),
+                el('div', { class: 'rc-opt' }, el('span', { class: 'rc-field-label', text: '周期模式' }), segPick(draft.mode === 'legacy' ? 'advanced' : draft.mode, modes, k => { draft.mode = k; syncStart(); }, '周期模式')),
                 el('div', { class: 'rc-row' }, num('length', '周期(天)', 14, 90, 28), num('periodLength', '经期(天)', 1, 14, 5)),
-                explained(num('firstStartDay', '默认起算日（选填）', 1, 31, null, '自动'), '默认起算日', FIRST_START_INFO, 'onboard', 'rc-first-start'),
+                startField,
                 reg.node)) : null;
         if (details) details.addEventListener('toggle', () => { if (details.open) ui.folds.add('ob-cycle'); else ui.folds.delete('ob-cycle'); });
         const body = full ? el('div', { class: 'rc-ob-cycle', hidden: !draft.cycle },
             toggle('允许怀孕', draft.pregnancyEnabled, v => { draft.pregnancyEnabled = v; }),
             details) : null;
+        // 生日与纪念日的发送规则：一句话，按实际设置写；要改去日历纪念日的“告诉角色”
+        const annNow = S().anniversaries || {};
+        const annTellOn = annNow.enabled !== false && (annNow.mode || 'notice') !== 'player';
+        // 只说卡和人设读到的生日；手动和剧情里的生日跟纪念日一样发。关着或暂停发送时不暗示正在发
+        const paused = S().injectEnabled === false;
         const bdays = el('div', { class: 'rc-ob-sub rc-ob-bdays', hidden: !draft.feat.calendarEnabled },
-            feat('cardBirthday', '读取角色卡生日'), feat('personaBirthday', '读取我的人设生日'));
-        // 识别方式：推荐开启智能识别，这里只说明发送范围、接收方与可能计费，不替用户打开
+            feat('cardBirthday', '读取角色卡生日'), feat('personaBirthday', '读取我的人设生日'),
+            el('small', { class: 'rc-hint rc-ob-bday-note', text: paused ? '现在暂停发给角色，纪念日和生日照常记录。'
+                : !annTellOn ? '纪念日和生日照常记录，现在不发给角色。'
+                    : annNow.includeBirthdays === true ? '纪念日和生日当天会告诉角色，从卡和人设读到的生日也算。'
+                        : '纪念日和你记下的生日当天会告诉角色；从卡和人设读到的生日只给你看。' }));
+        // 识别方式：主推智能识别，说清为什么、发什么、可能计费；只给去配置的入口，不替用户打开
         const s = S(), smartEnabled = s.smartEnabled === true && s.smartAutoEnabled === true;
-        const smartLine = el('div', { class: 'rc-ob-smart' },
+        const goSmart = () => { ui.focusSmart = true; openPanel('settings', where === 'inline' ? 'inline' : 'popup'); };
+        const smartLine = el('div', { class: 'rc-ob-smart', 'data-smart': smartEnabled ? 'on' : 'off' },
+            el('b', { class: 'rc-ob-smart-k', text: smartEnabled ? '智能识别已开启' : '推荐开启智能识别' }),
             el('small', { class: 'rc-hint', text: smartEnabled
-                ? '智能识别已开启，清理后的本轮对话会发给所选模型识别，可能计费。'
-                : '智能识别未开启，目前用基础本地识别。强烈推荐开启，开启后清理后的本轮对话会发给所选模型识别，可能计费。' }),
-            smartEnabled ? null : btn('去配置', () => openPanel('settings', where === 'inline' ? 'inline' : 'popup'), 'rc-link'));
+                ? '每轮清理过的对话会发给所选模型，可能计费。'
+                : '更分得清人物和地点、计划和已经发生的事，识别后可手动校正。每轮清理过的对话会发给你选的模型，可能计费。' }),
+            smartEnabled ? null : btn('去配置智能识别', goSmart, 'rc-primary rc-ob-smart-go'));
+        // 三组：记什么、周期、其他；每组一个小标题，组间一条细线
+        const sec = (key, title, ...kids) => el('section', { class: 'rc-ob-sec', 'data-sec': key, 'aria-label': title },
+            el('div', { class: 'rc-ob-h', 'aria-hidden': 'true', text: title }), ...kids);
         return el('div', { class: 'rc-sheet rc-onboard', 'aria-label': '潮汐月信 引导' },
             el('div', { class: 'rc-big', text: '潮汐月信' }),
-            el('p', { class: 'rc-desc', text: '按剧情记日期、天气、纪念日和周期，以后都能在各页改。' }),
-            el('div', { class: 'rc-ob-feats' },
-                feat('weatherEnabled', '天气与温度'),
-                feat('calendarEnabled', '纪念日与生日'),
-                bdays,
-                toggle('启用周期', draft.cycle, v => { draft.cycle = v; if (body) body.hidden = !v; }),
-                body,
-                feat('intimacyRecord', '亲密记录', '只记日期和是否明写措施，随聊天存档保存。'),
-                feat('readMemoryPlugins', '读取记忆插件', '装了记录场景的记忆插件再开，只读本地。')),
-            infoText('告诉角色', '是否告诉角色，在日历和周期页各区的“告诉角色”里设。', 'onboard', 'rc-ob-tell'),
+            el('p', { class: 'rc-desc', text: '按剧情记日期、天气、纪念日和周期。' }),
             smartLine,
-            el('div', { class: 'rc-row rc-end rc-ob-actions' },
-                btn('跳过', skip, 'rc-link'),
-                btn('保存并开始', start, 'rc-primary')));
+            el('div', { class: 'rc-ob-feats' },
+                sec('record', '记什么',
+                    feat('weatherEnabled', '天气与温度'),
+                    feat('calendarEnabled', '纪念日'),
+                    bdays),
+                sec('cycle', '周期',
+                    toggle('启用周期', draft.cycle, v => { draft.cycle = v; if (body) body.hidden = !v; }),
+                    body),
+                sec('more', '其他',
+                    feat('intimacyRecord', '亲密记录', '只记日期和是否明写措施，随聊天存档保存。'),
+                    feat('readMemoryPlugins', '读取记忆插件', '装了记录场景的记忆插件再开，只读本地。'))),
+            el('div', { class: 'rc-ob-foot' },
+                el('small', { class: 'rc-hint rc-ob-tell', text: '以后都能在各页改；发不发给角色，看各页的「告诉角色」。' }),
+                el('div', { class: 'rc-row rc-end rc-ob-actions' },
+                    btn('跳过', skip, 'rc-link'),
+                    btn('保存并开始', start, 'rc-primary'))));
     }
     function renderOnboarding() {
         const show = onboardWanted();
@@ -5268,14 +5341,14 @@ export function mountUI(api) {
         recTimer = setTimeout(() => { recTimer = null; if (!ui.destroyed) renderRecognitionNotice(); }, REC_RETRY);
     }
     function renderRecognitionNotice() {
-        if (ui.recShown || ui.recFailed || recRec || recLayer || typeof api.getRecognitionUpdateNotice !== 'function') return;
+        if (ui.recShown || ui.recFailed || ui.obThisMount || recRec || recLayer || typeof api.getRecognitionUpdateNotice !== 'function') return;
         if (!state || S().enabled === false) return;
         let n = null;
         try { n = api.getRecognitionUpdateNotice(); } catch (err) { report('读取更新提示', err); ui.recFailed = true; return; }
         if (!n || typeof n !== 'object') return;
         if (recBlocked(n)) { recRetryLater(); return; }
         clearTimeout(recTimer); recTimer = null;
-        showRecognitionNotice(n.smartEnabled === true);
+        showRecognitionNotice();
     }
     function closeRecognitionNotice(next) {
         if (!recRec && !recLayer) return;
@@ -5289,48 +5362,52 @@ export function mountUI(api) {
         clearTimeout(recCheck); recCheck = null;
         if (ui.destroyed) return;
         if (ui.recDisplayed) recAck(); // 显示时没保存成功的，关闭时再试
-        const next = ui.recNext; ui.recNext = null;
-        if (next === 'smart') { ui.focusSmart = true; openPanel('settings', 'popup'); }
+        ui.recNext = null;
     }
-    function recognitionNoticeSheet(smart) {
+    // 所有老用户同一份，不按智能识别或“告诉角色”开关分稿；新装只看引导。
+    // 只有点“生日也告诉角色”才写 includeBirthdays，关闭、遮罩、Esc 和“保持原样”都不改设置
+    const REC_TITLE = '潮汐月信已更新';
+    const REC_PARAS = [
+        '纪念日照常记。只有在日历里打开「告诉角色」，才会发给角色。',
+        '从角色卡和你的人设里读到的生日，默认只给你看。要不要也告诉角色？两个选择都不会替你打开「告诉角色」。',
+    ];
+    function recIncludeBirthdays() {
+        const ann = S().anniversaries || {};
+        if (ann.includeBirthdays === true) return;
+        try {
+            Promise.resolve(api.updateSettings({ anniversaries: { ...ann, includeBirthdays: true } })).then(() => refresh(), err => report('保存生日也告诉角色', err));
+        } catch (err) { report('保存生日也告诉角色', err); }
+    }
+    function recognitionNoticeSheet() {
         const close = () => closeRecognitionNotice();
-        const paras = smart ? [
-            '你已开启智能识别，不用重新配置。',
-            '识别失败时不再自动改用本地识别，重试次数仍按你的设置。',
-            '还没有剧情日期时，会先参考开场白或之前聊天里写明的日期。',
-        ] : [
-            '推荐开启智能识别。在这次的样例对比中，它更准确，能分清复杂剧情、“小雪”这类像天气的人名，以及室内外温度。',
-            '推荐使用 DeepSeek Flash，需要你自己选择。开启后，每轮清理过的对话会发给所选模型，可能计费。',
-            '不开也没关系，本地识别照常可用。',
-        ];
-        const actions = smart
-            ? [btn('知道了', close, 'rc-primary rc-recnotice-ok')]
-            : [btn('继续使用本地识别', close, 'rc-ghost rc-recnotice-local'), btn('去配置智能识别', () => closeRecognitionNotice('smart'), 'rc-primary rc-recnotice-config')];
-        return el('div', { class: 'rc-sheet rc-recnotice', 'data-smart': smart ? 'on' : 'off' },
-            el('div', { class: 'rc-head rc-row' }, el('b', { class: 'rc-title', text: smart ? '潮汐月信已更新' : '潮汐月信 · 识别方式升级' }), el('span', { class: 'rc-grow' }), btn('×', close, 'rc-icon rc-close', '关闭')),
+        return el('div', { class: 'rc-sheet rc-recnotice' },
+            el('div', { class: 'rc-head rc-row' }, el('b', { class: 'rc-title', text: REC_TITLE }), el('span', { class: 'rc-grow' }), btn('×', close, 'rc-icon rc-close', '关闭')),
             el('div', { class: 'rc-body' },
-                ...paras.map(t => el('p', { class: 'rc-recnotice-text', text: t })),
-                el('div', { class: 'rc-row rc-end rc-recnotice-actions' }, ...actions)));
+                ...REC_PARAS.map(t => el('p', { class: 'rc-recnotice-text', text: t })),
+                el('small', { class: 'rc-hint rc-recnotice-more', text: '常规周期的起算日，日历里点「默认起算日」直达；删掉的人设生日，可在纪念日里重新保存。' }),
+                el('div', { class: 'rc-row rc-end rc-recnotice-actions' },
+                    btn('保持原样', close, 'rc-ghost rc-recnotice-keep'),
+                    btn('生日也告诉角色', () => { recIncludeBirthdays(); closeRecognitionNotice(); }, 'rc-primary rc-recnotice-birthdays'))));
     }
-    function showRecognitionNotice(smart) {
+    function showRecognitionNotice() {
         ui.recShown = true;
         let rec = null;
         try {
-            rec = openNative(recognitionNoticeSheet(smart), r => {
+            rec = openNative(recognitionNoticeSheet(), r => {
                 if (recRec !== r || ui.destroyed) return;
                 if (r.error && !ui.recDisplayed) {
                     // 原生弹窗没显示出来就失败了：不记已读，改用备用弹层一次
                     recRec = null; ui.recNext = null;
                     clearTimeout(recCheck); recCheck = null;
                     try { r.p?.dlg?.remove?.(); } catch { /* 清掉残留，避免与备用弹层重叠 */ }
-                    showRecognitionLayer(smart);
+                    showRecognitionLayer();
                     return;
                 }
                 if (!r.error) ui.recDisplayed = true; // 正常关闭说明显示过
                 recClosed();
             });
         } catch (err) { report('打开更新提示', err); rec = null; }
-        if (!rec) { showRecognitionLayer(smart); return; }
+        if (!rec) { showRecognitionLayer(); return; }
         recRec = rec;
         if (recMounted(rec)) { recDisplayed(); return; }
         // 还看不出是否挂载：稍后再确认一次，确认不了就等正常关闭时再记
@@ -5339,12 +5416,11 @@ export function mountUI(api) {
             if (!ui.destroyed && recRec === rec && !rec.closing && recMounted(rec)) recDisplayed();
         }, 300);
     }
-    function showRecognitionLayer(smart) {
+    function showRecognitionLayer() {
         if (ui.recLayerTried || ui.destroyed) { ui.recFailed = true; return; }
         ui.recLayerTried = true;
         try {
-            const title = smart ? '潮汐月信已更新' : '潮汐月信 · 识别方式升级';
-            const node = el('dialog', { class: 'rc-root rc-overlay rc-dialog rc-recnotice-layer', 'aria-modal': 'true', 'aria-label': title, onclick: e => { if (e.target === node) closeRecognitionNotice(); } }, recognitionNoticeSheet(smart));
+            const node = el('dialog', { class: 'rc-root rc-overlay rc-dialog rc-recnotice-layer', 'aria-modal': 'true', 'aria-label': REC_TITLE, onclick: e => { if (e.target === node) closeRecognitionNotice(); } }, recognitionNoticeSheet());
             recLayer = node;
             showLayer(node, () => closeRecognitionNotice(), () => { if (recLayer === node) recClosed(); });
             if (connected(node)) recDisplayed();

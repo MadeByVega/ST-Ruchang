@@ -33,10 +33,20 @@ function gmWorldFacts(body,eraHint=null) {
         return [date,typeof time==='string' ? time : ''].filter(Boolean).join('\n');
     } catch { return ''; }
 }
-const ignored = /回忆|回想|想起|曾经|当年|那一年|往事|明年|明天|后天|未来|计划|打算|将来|预计|昨天|昨日|前天|上个月|上月|上周|上星期|去年|前年|下个月|下月|下周|下星期|remembered|recalled|flashback|years? ago|next year|last (?:month|week|year)|future|plan(?:ned)?/i;
+const ignored = /回忆|回想|想起|曾经|当年|那一年|往事|明年|明天|后天|未来|计划|打算|将来|预计|昨天|昨日|昨晚|昨夜|前天|上个月|上月|上周|上星期|去年|前年|下个月|下月|下周|下星期|remembered|recalled|flashback|years? ago|next year|last (?:month|week|year)|future|plan(?:ned)?/i;
 const NON_CURRENT_CONTEXT_FIELD=/(^|[\n|｜])\s*(?:计划|安排|预定|预计|回忆|往事|过去|未来|plan|memory|flashback)\s*[|｜:：]\s*[^|｜\n。！？!?；;]*/gim;
-function stripHiddenSceneBlocks(text) {
-    return String(text||'').replace(/<(?:think|thinking|analysis|draft|scratchpad|reasoning|GM笔记|GM暗线|GM调度|NEXT|CAL|character_card|character_description|world_info|lorebook|system|developer|examples?)(?:\s[^>]*)?>[\s\S]*?<\/(?:think|thinking|analysis|draft|scratchpad|reasoning|GM笔记|GM暗线|GM调度|NEXT|CAL|character_card|character_description|world_info|lorebook|system|developer|examples?)\s*>/gi,'\n');
+const HIDDEN_SCENE_TAGS='think|thinking|analysis|draft|scratchpad|reasoning|GM笔记|GM暗线|GM调度|NEXT|CAL|character_card|character_description|world_info|lorebook|system|developer|examples?';
+const HIDDEN_SCENE_ATTR=String.raw`(?:[^<>"']|"[^"]*"|'[^']*')*`;
+const VISIBLE_SCENE_BOUNDARY=String.raw`<\s*(?:content|正文|story|status|state|scene|mise-en-scene|bbs_start|bbs_end|calendar|date-card|weather-card|状态栏|状态卡|场景卡|GM变量)(?=[\s>])`;
+export function stripHiddenSceneBlocks(text) {
+    let out=String(text||'');
+    // Complete paired foundation blocks win over any nested tags/closers inside.
+    out=out.replace(new RegExp(String.raw`<\s*foundation\b${HIDDEN_SCENE_ATTR}>[\s\S]*?<\s*\/\s*foundation\s*>`,'gi'),'\n');
+    // An unclosed preparation block ends before the next formal visible section, e.g. <content>.
+    out=out.replace(new RegExp(String.raw`<\s*foundation\b${HIDDEN_SCENE_ATTR}>[\s\S]*?(?=${VISIBLE_SCENE_BOUNDARY}|$)`,'gi'),'\n');
+    // Existing private blocks keep their matching closer so inner tags cannot close them early.
+    out=out.replace(new RegExp(String.raw`<(${HIDDEN_SCENE_TAGS})\b${HIDDEN_SCENE_ATTR}>[\s\S]*?<\s*\/\s*\1\s*>`,'gi'),'\n');
+    return out;
 }
 // Dates that belong to something else (a birthday, a due date, the last or next time, a status
 // field such as 经期｜4月10日) are not today's story date. 今天 / 今日 values stay for birthday events.
@@ -562,18 +572,74 @@ export function legacyFoldMatches(messages,index,prefix,foldEnd) {
     }
     return false;
 }
-const eventPatterns = [ ['first_meet','初见',/初次见面|第一次见面|初遇|first met|met for the first time/i], ['first_date','第一次约会',/第一次约会|首次约会|first date/i], ['relationship','开始交往',/开始交往|正式交往|确定关系|成为恋人|became a couple|started dating/i] ];
-// 同一楼中可有回忆、否定和当下事实。只排除对应句，不用整楼的一个词否决其他事件。
+const eventPatterns = [ ['first_meet','初见',/初次见面|第一次见面|初遇|first met|met for the first time/i], ['first_date','第一次约会',/第一次约会|首次约会|first date/i], ['relationship','开始交往',/开始交往|正式(?:开始)?交往|确定关系|成为恋人|became a couple|started dating/i] ];
+const EVENT_YEARS_AGO=/(?:(?:\d+|[零〇一二两三四五六七八九十百千万半几数]+|很多|许多|好)\s*年\s*(?:前|以前|之前)|(?:多年|数年|许多年|很多年|许久)\s*(?:前|以前|之前)|很久(?:以前|之前))/;
+const EVENT_RELATION_STATE=/(?:在一起|相识|认识|相恋|恋爱|交往|约会|结婚|夫妻|情侣|恋人)/;
+const EVENT_RELATION_YEARS=/(?:\d+|[零〇一二两三四五六七八九十百千万]+|很多|许多|好几|数|几)\s*年/;
+const EVENT_PRESENT=/(?:今天|今日|现在|此刻|如今|本日|今晚|当前|眼下)/;
+const EVENT_DONE=/(?:终于|总算|迎来了|等来了?|等到了)/;
+const EVENT_PAST_TIME=/(?:昨晚|昨夜|昨天|昨日|前天|上个月|上月|上周|上星期|去年|前年|那天|那日|那次|当时|那时|那时候|当初|曾经|从前|以前|往年|小时候|年轻时)/;
+const EVENT_FUTURE_PLAN=/(?:明天|明日|后天|明年|下次|下个月|下月|下周|下星期|未来|将来|以后|准备|打算|计划|想要|希望|期待(?!已久|许久|多时)|盼望(?!已久|许久)|盼着|约好|约定|约了|说好|邀请|请客|要不要|改天|找个时间|商量)/;
+const EVENT_SOURCE_ONLY=/(?:取自|来自|取名|命名|得名|源于|根据|为了纪念|纪念的是|叫做|名为)/;
+const EVENT_BACKGROUND_TIME=/(?:初次见面|第一次见面|首次见面|初见|初次相识|第一次约会|初次约会|首次约会|第一次相遇|首次相遇)[^，,。！？!?；;]{0,4}(?:时(?:候)?|那天|当时|那时|之前)/;
+// Current events must not be recreated from an already-past background or a future plan.
+// Decide the event's own clause first; inherit a preceding time/context state until a
+// current anchor in the event clause updates it. Clause-internal past/future/planning
+// still blocks even when a present word appears elsewhere in the same clause.
+export function historicalEventTime(sentence,clause=sentence,eventAt=null) {
+    const whole=String(sentence||''),near=String(clause||whole).trim();
+    const parts=[];let match;const re=/[^，,｜|]+/g;
+    while((match=re.exec(whole))){const text=match[0];parts.push({text,trim:text.trim(),start:match.index});}
+    let ownIdx=-1;
+    if(Number.isInteger(eventAt)){
+        const partIndex=parts.findIndex(part=>eventAt>=part.start&&eventAt<part.start+part.text.length);
+        if(partIndex>=0&&parts[partIndex].trim&&(near.includes(parts[partIndex].trim)||parts[partIndex].trim.includes(near)))ownIdx=partIndex;
+    }
+    if(ownIdx<0)ownIdx=parts.findIndex(part=>part.trim===near);
+    if(ownIdx<0)ownIdx=parts.findLastIndex(part=>part.trim&&near.includes(part.trim));
+    if(ownIdx<0)ownIdx=parts.length?0:-1;
+    const own=near||(ownIdx>=0?parts[ownIdx].trim:'');
+    if(!own)return false;
+    const ownPast=EVENT_YEARS_AGO.test(own)||EVENT_PAST_TIME.test(own)
+        ||/回忆|回想|想起|曾经|当年|从前|昔日|那时|那时候|当初/.test(own);
+    const ownFuture=EVENT_FUTURE_PLAN.test(own);
+    const ownBackground=EVENT_BACKGROUND_TIME.test(own)||EVENT_SOURCE_ONLY.test(own);
+    if(ownPast||ownFuture||ownBackground)return true;
+    const ownPresent=EVENT_PRESENT.test(own)||EVENT_DONE.test(own);
+    if(!ownPresent){
+        if(/(?:如果|假如|假设|要是|梦里|梦中|梦境|也许|可能|是否|难道)/.test(own))return true;
+        if(/(?:不是|并非|并未|还没|没有|从未|尚未|不算|没能|不曾|不是说|不会)/.test(own))return true;
+        let inherited='';
+        for(let i=0;i<(ownIdx<0?parts.length:ownIdx);i++){
+            const part=parts[i].trim;if(!part)continue;
+            const hasFutureTime=/(?:明天|明日|后天|明年|下次|下个月|下月|下周|下星期|未来|将来|以后)/.test(part);
+            const temporalClause=/(?:时|的时候|之际)$/.test(part);
+            if(EVENT_YEARS_AGO.test(part)||EVENT_PAST_TIME.test(part)
+                ||/回忆|回想|想起|曾经|当年|从前|昔日|那时|那时候|当初/.test(part))inherited='past';
+            else if(hasFutureTime||(EVENT_FUTURE_PLAN.test(part)&&!temporalClause))inherited='future';
+            else if(EVENT_PRESENT.test(part))inherited='present';
+            else if(/(?:如果|假如|假设|要是|梦里|梦中|梦境|也许|可能|是否|难道|不是|并非|并未|从未|尚未|不算|没有|没)/.test(part))inherited='blocked';
+        }
+        if(inherited==='past'||inherited==='future'||inherited==='blocked')return true;
+    }
+    if(!EVENT_RELATION_STATE.test(own)||!EVENT_RELATION_YEARS.test(own))return false;
+    if(/(?:已经|早已|早就|已是|都)[^，,。！？!?；;]{0,18}(?:\d+|[零〇一二两三四五六七八九十百千万]+|很多|许多|好几|数|几)\s*年/.test(own))return true;
+    return /(?:在一起|相识|认识|相恋|恋爱|交往|约会|结婚|夫妻|情侣|恋人)[^，,。！？!?；;]{0,18}(?:\d+|[零〇一二两三四五六七八九十百千万]+|很多|许多|好几|数|几)\s*年\s*(?:了|多|有余|之久)/.test(own);
+}
+// 同一楼中可有回忆、否定和当下事实。只排除对应分句，同一句多次命中时逐一核对。
 function eventMention(text,pattern) {
     let excluded=false;
     for(const sentence of text.split(/(?<=[。！？!?；;\n])/)) {
-        const hit=pattern.exec(sentence);if(!hit)continue;
-        const before=sentence.slice(0,hit.index).split(/[，,｜|]/).at(-1);
-        if(ignored.test(sentence)||/[？?]|梦里|梦中|梦境|如果|假如|要是|也许|可能/.test(sentence)
-            ||/(?:不是|并非|并未|还没|没有|从未|尚未|不算|没能|不曾|不是说|不会|\bnot\b|\bnever\b)[^。！？；，,｜|]{0,12}$/i.test(before)){
-            excluded=true;continue;
+        const flags=pattern.flags.includes('g')?pattern.flags:pattern.flags+'g';
+        for(const hit of sentence.matchAll(new RegExp(pattern.source,flags))) {
+            const before=sentence.slice(0,hit.index).split(/[，,｜|]/).at(-1);
+            const clause=sentence.slice(0,hit.index).split(/[，,｜|]/).at(-1)+sentence.slice(hit.index).split(/[，,｜|]/)[0];
+            if(ignored.test(clause)||historicalEventTime(sentence,clause,hit.index)||/[？?]|梦里|梦中|梦境|如果|假如|要是|也许|可能/.test(clause)
+                ||/(?:不是|并非|并未|还没|没有|从未|尚未|不算|没能|不曾|不是说|不会|\bnot\b|\bnever\b)[^。！？；，,｜|]{0,12}$/i.test(before)){
+                excluded=true;continue;
+            }
+            return true;
         }
-        return true;
     }
     return excluded?false:null;
 }

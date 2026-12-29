@@ -1,7 +1,7 @@
-import { validDate, fingerprint, smartDateEvidence, verifiedDateQuote, verifiedRelativeDate, evidenceDateFrom, relativeDateFrom, parseSceneClock, hasBirthdayEvidence, contradictedEvent } from './timeline.js?v=0.1.45';
-import { smartWeatherFact, normalizeWeatherFact, withoutIncidentalSky } from './weather.js?v=0.1.45';
-import { fixedSceneFields, supportsTemperatureReadings, indoorTemperatureFitsRoom, splitAutoLocation, cityPattern } from './weather-context.js?v=0.1.45';
-export { buildSmartStatusRows } from './smart-status.js?v=0.1.45';
+import { validDate, fingerprint, smartDateEvidence, verifiedDateQuote, verifiedRelativeDate, evidenceDateFrom, relativeDateFrom, parseSceneClock, hasBirthdayEvidence, contradictedEvent, historicalEventTime } from './timeline.js?v=0.1.46-beta.1';
+import { smartWeatherFact, normalizeWeatherFact, withoutIncidentalSky } from './weather.js?v=0.1.46-beta.1';
+import { fixedSceneFields, supportsTemperatureReadings, indoorTemperatureFitsRoom, splitAutoLocation, cityPattern } from './weather-context.js?v=0.1.46-beta.1';
+export { buildSmartStatusRows } from './smart-status.js?v=0.1.46-beta.1';
 export const CUSTOM_PREFIX = 'ruchang-custom:';
 const OFFICIAL_FLASH_MODELS=new Set(['deepseek-flash']);
 const OVERRIDE_CHAT_SOURCES=new Set(['openai','openrouter','custom','mistralai','groq','deepseek','xai','chutes','electronhub','nanogpt','aimlapi','moonshot','claude','makersuite']);
@@ -591,32 +591,50 @@ function eventEvidenceCore(value){return eventText(value).replace(EVENT_EDGE,'')
 function verifiedSmartEvent(event,latestText) {
     const text=eventText(latestText),evidence=eventEvidenceCore(event?.evidence);
     if(!evidence)return false;
-    const at=text.indexOf(evidence);
-    if(at<0)return false;
-    const clauseSep=/[，,。！？!?；;]/;
-    let cs=at,ce=at+evidence.length;
-    while(cs>0&&!clauseSep.test(text[cs-1]))cs--;
-    while(ce<text.length&&!clauseSep.test(text[ce]))ce++;
-    if(ce<text.length&&/[。！？!?；;]/.test(text[ce]))ce++;
-    const clause=text.slice(cs,ce).trim();
-    if(!clause)return false;
-    const clauseAt=at-cs,before=clause.slice(0,clauseAt),after=clause.slice(clauseAt+evidence.length);
-    // 只在证据指代的子句内核对直接否定、未发生、计划/过去/虚构或疑问，不对整句做词表否决。
-    if(/(?:电影(?:里|中|剧情|故事|片段|台词)|影片(?:里|中|剧情|故事|片段|台词)|电视(?:里|中|剧)|小说(?:里|中)|书(?:里|中)|故事(?:里|中)|游戏(?:里|中)|梦里|梦中|虚构|戏里|剧中|新闻(?:里|中)|传说|据说|听说|讨论|议论|聊起|说起|谈到|提到)[^，,。！？!?；;]{0,8}$/.test(before))return false;
-    if(/(?:以前|曾经|从前|当年|那次|上一回|过去|回忆|想起|记得|往事)[^，,。！？!?；;]{0,8}$/.test(before))return false;
-    if(/(?:准备|打算|计划|想要|将要|即将|明天|明日|后天|下次|未来|将来|预计|预报|如果|假如|假设|要是|幻想|梦见|梦到|问(?:道)?|是否|难道)[^，,。！？!?；;]{0,8}$/.test(before))return false;
-    if(/(?:不是|并非|不算|算不上|并没有|并未|从未|不曾|未曾|尚未|哪有|哪有什么)[^，,。！？!?；;]{0,10}$/.test(before))return false;
-    if(/(?:没有|没|未)过?$/.test(before))return false;
-    if(/(?:没有|没|未)(?:发生|进行|举办|有过|成为|开始)/.test(before))return false;
-    const sentenceTail=text.slice(at+evidence.length);
-    const stop=sentenceTail.search(/[。！？!?]/);
-    const tail=stop>=0?sentenceTail.slice(0,stop+1):sentenceTail;
-    if(/[？?]/.test(tail)||/吗(?:[？?。！!]?)$/.test(clause)||/[？?]$/.test(clause)||/^(?:并)?(?:不是真的|是假的|不存在|并未发生|没有发生|没发生|才怪)[。！？!?；;]?$/.test(after))return false;
-    if(event.type==='first_meet')return /(?:初次|第一次|首次|头一次)[^。]{0,10}(?:见面|相遇|相识|遇见|碰面)|初见|初次见面|初次相识/.test(clause);
-    if(event.type==='first_date')return /(?:初次|第一次|首次|头一次)[^。]{0,10}约会|初次约会|首次约会/.test(clause);
-    if(event.type==='relationship')return /(?:从今天起|从今天开始|今天起|现在起|正式|开始|已经|确定|确立|成为)[^。]{0,10}(?:交往|恋爱|恋人|情侣|女朋友|男朋友|女友|男友|在一起)|(?:你|我|他|她|两人|我们|他们)(?:现在|已经|就)?是[^。]{0,6}(?:女朋友|男朋友|女友|男友|恋人|情侣)了?|成为(?:情侣|男女朋友|恋人)|情侣关系|恋爱关系|相恋|在一起了/.test(clause);
-    if(event.type==='anniversary')return /(?:纪念|周年|满[^。]{0,4}年|第[^。]{0,4}年)/.test(clause);
-    if(event.type==='other'||event.type==='birthday')return true;
+    const eventClausePattern=event.type==='first_meet'?/(?:初次|第一次|首次|头一次)[^。]{0,10}(?:见面|相遇|相识|遇见|碰面)|初见|初次见面|初次相识/
+        :event.type==='first_date'?/(?:初次|第一次|首次|头一次)[^。]{0,10}约会|初次约会|首次约会/
+        :event.type==='relationship'?/(?:从今天起|从今天开始|今天起|现在起|正式|开始|已经|确定|确立|成为)[^。]{0,10}(?:交往|恋爱|恋人|情侣|女朋友|男朋友|女友|男友|在一起)|成为(?:情侣|男女朋友|恋人)|情侣关系|恋爱关系|相恋|在一起了/
+        :event.type==='anniversary'?/(?:纪念|周年|满[^。]{0,4}年|第[^。]{0,4}年)/:null;
+    const checkAt=at=>{
+        const clauseSep=/[，,。！？!?；;]/;
+        let cs=at,ce=at+evidence.length;
+        while(cs>0&&!clauseSep.test(text[cs-1]))cs--;
+        while(ce<text.length&&!clauseSep.test(text[ce]))ce++;
+        if(ce<text.length&&/[。！？!?；;]/.test(text[ce]))ce++;
+        const clause=text.slice(cs,ce).trim();
+        if(!clause)return false;
+        const clauseAt=at-cs,before=clause.slice(0,clauseAt),after=clause.slice(clauseAt+evidence.length);
+        let ss=at,se=at+evidence.length;
+        while(ss>0&&!/[。！？!?；;\n]/.test(text[ss-1]))ss--;
+        while(se<text.length&&!/[。！？!?；;\n]/.test(text[se]))se++;
+        const historicalClause=eventClausePattern
+            ?(clause.split(/[，,]/).find(part=>eventClausePattern.test(part))||clause)
+            :clause;
+        if(historicalEventTime(text.slice(ss,se),historicalClause,at-ss))return false;
+        // 只在证据指代的子句内核对直接否定、未发生、计划/过去/虚构或疑问，不对整句做词表否决。
+        if(/(?:电影(?:里|中|剧情|故事|片段|台词)|影片(?:里|中|剧情|故事|片段|台词)|电视(?:里|中|剧)|小说(?:里|中)|书(?:里|中)|故事(?:里|中)|游戏(?:里|中)|梦里|梦中|虚构|戏里|剧中|新闻(?:里|中)|传说|据说|听说|讨论|议论|聊起|说起|谈到|提到)[^，,。！？!?；;]{0,8}$/.test(before))return false;
+        if(/(?:以前|曾经|从前|当年|那次|上一回|过去|回忆|想起|记得|往事)[^，,。！？!?；;]{0,8}$/.test(before))return false;
+        if(/(?:准备|打算|计划|想要|将要|即将|明天|明日|后天|下次|未来|将来|预计|预报|如果|假如|假设|要是|幻想|梦见|梦到|问(?:道)?|是否|难道)[^，,。！？!?；;]{0,8}$/.test(before))return false;
+        if(/(?:不是|并非|不算|算不上|并没有|并未|从未|不曾|未曾|尚未|哪有|哪有什么)[^，,。！？!?；;]{0,10}$/.test(before))return false;
+        if(/(?:没有|没|未)过?$/.test(before))return false;
+        if(/(?:没有|没|未)(?:发生|进行|举办|有过|成为|开始)/.test(before))return false;
+        const sentenceTail=text.slice(at+evidence.length);
+        const stop=sentenceTail.search(/[。！？!?]/);
+        const tail=stop>=0?sentenceTail.slice(0,stop+1):sentenceTail;
+        if(/[？?]/.test(tail)||/吗(?:[？?。！!]?)$/.test(clause)||/[？?]$/.test(clause)||/^(?:并)?(?:不是真的|是假的|不存在|并未发生|没有发生|没发生|才怪)[。！？!?；;]?$/.test(after))return false;
+        if(event.type==='first_meet')return /(?:初次|第一次|首次|头一次)[^。]{0,10}(?:见面|相遇|相识|遇见|碰面)|初见|初次见面|初次相识/.test(clause);
+        if(event.type==='first_date')return /(?:初次|第一次|首次|头一次)[^。]{0,10}约会|初次约会|首次约会/.test(clause);
+        if(event.type==='relationship')return /(?:从今天起|从今天开始|今天起|现在起|正式|开始|已经|确定|确立|成为)[^。]{0,10}(?:交往|恋爱|恋人|情侣|女朋友|男朋友|女友|男友|在一起)|(?:你|我|他|她|两人|我们|他们)(?:现在|已经|就)?是[^。]{0,6}(?:女朋友|男朋友|女友|男友|恋人|情侣)了?|成为(?:情侣|男女朋友|恋人)|情侣关系|恋爱关系|相恋|在一起了/.test(clause);
+        if(event.type==='anniversary')return /(?:纪念|周年|满[^。]{0,4}年|第[^。]{0,4}年)/.test(clause);
+        if(event.type==='other'||event.type==='birthday')return true;
+        return false;
+    };
+    for(let from=0;from<=text.length;){
+        const at=text.indexOf(evidence,from);
+        if(at<0)break;
+        if(checkAt(at))return true;
+        from=at+Math.max(1,evidence.length);
+    }
     return false;
 }
 function smartStoryTime(value) {
@@ -657,7 +675,7 @@ export function parseSmartResult(raw,checks=null) {
 let pending=false;
 // 固定只读当前一轮：一条玩家输入及其后的角色回复；开场白和连续角色回复按同一实际轮处理。
 // 先剔除思考、草稿、注释、审查和计划类的块，保留正文和日期、地点、天气；不整条去标签。
-const PRIVATE_TAGS='think|thinking|reasoning|reason|thought|thoughts|analysis|draft|scratchpad|review|critique|plan|planning|思考|思维链|推理|分析|草稿|内心草稿|审查|自检|计划|GM笔记|GM暗线|GM调度|NEXT|CAL';
+const PRIVATE_TAGS='foundation|think|thinking|reasoning|reason|thought|thoughts|analysis|draft|scratchpad|review|critique|plan|planning|思考|思维链|推理|分析|草稿|内心草稿|审查|自检|计划|GM笔记|GM暗线|GM调度|NEXT|CAL';
 const PRIVATE_OPEN=`<(?:${PRIVATE_TAGS})(?:\\s[^<>]*?)?(?<!\\/)>`;
 const VISIBLE_START=String.raw`<(?:content|正文|story|status|state|scene|mise-en-scene|bbs_start|bbs_end|calendar|date-card|weather-card|状态栏|状态卡|场景卡|GM变量)(?=[\s>])|^[\t ]*(?:(?:NOW|日期|时间|地点|天气|气温)[\t ]*[｜|:：]|【[^\n】]*(?:\d{1,2}月\d{1,2}日|\d{4}-\d{2}-\d{2}|日期|天气|气温))`;
 // Prefer the explicit closer; recover recognizable visible sections only for unclosed blocks.
@@ -752,6 +770,46 @@ function validatedStoryDate(candidate,messages,context={},opening=null,evidence,
     const year=context.reliable&&validDate(context.date)?context.date.slice(0,4):openingYear(opening);
     return verifiedDateQuote(messages,candidate,evidence.value,year)?candidate:null;
 }
+// Current SillyTavern releases wrap the request body in generate_data; older hosts
+// return the flat body directly. Always validate and clone the real body before
+// overriding model/stream fields so the main connection and host object stay untouched.
+function smartChatRequestBody(data,source,customUrl) {
+    const record=value=>value&&typeof value==='object'&&!Array.isArray(value)?value:null;
+    if(!record(data))throw new Error('无法构造当前连接请求');
+    let inner=data,wrapped=false;
+    if(Object.hasOwn(data,'generate_data')) {
+        wrapped=true;
+        inner=record(data.generate_data);
+        if(!inner||inner.chat_completion_source!==source||!Array.isArray(inner.messages)||!inner.messages.length)
+            throw new Error('当前连接请求包装损坏，无法构造请求');
+        if(Object.hasOwn(data,'chat_completion_source')&&data.chat_completion_source!==source)
+            throw new Error('当前连接类型不匹配，无法构造请求');
+    } else {
+        if(Object.hasOwn(data,'canMultiSwipe')&&!Array.isArray(data.messages)&&typeof data.model!=='string')
+            throw new Error('当前连接请求包装损坏，无法构造请求');
+        const declared=data.chat_completion_source;
+        if(declared!==undefined&&declared!==null&&declared!==''&&declared!==source)
+            throw new Error('当前连接类型不匹配，无法构造请求');
+    }
+    const body=structuredClone(inner);
+    // Older flat hosts (TT) may omit source/custom_url. Complete only what is
+    // missing from the already-verified current connection; keep host fields.
+    if(!wrapped&&(body.chat_completion_source===undefined||body.chat_completion_source===null||body.chat_completion_source===''))
+        body.chat_completion_source=source;
+    if(source==='custom') {
+        if(body.chat_completion_source!=='custom')throw new Error('当前连接类型不匹配，无法构造请求');
+        if(typeof body.custom_url!=='string'||!body.custom_url.trim()) {
+            if(!customUrl)throw new Error('当前自定义连接缺少实际地址，无法构造请求');
+            body.custom_url=customUrl;
+        }
+    }
+    return body;
+}
+const CHAT_ROUTE_FIELDS=['chat_completion_source','custom_url','reverse_proxy','proxy_password','proxy_username','api_url','api-url','base_url','azure_base_url','claude_api_url','vertex_region','vertex_project','vertex_location'];
+function chatRouteSignature(settings) {
+    if(!settings||typeof settings!=='object')return '';
+    return CHAT_ROUTE_FIELDS.map(key=>{const value=settings[key];return value==null||value===''?'':(typeof value==='object'?JSON.stringify(value):String(value));}).join('\u001f');
+}
 // 日常和测试共用选路，每次只发一次，时间限制在构造宿主请求之前开始。
 function sendSmartPrompt(context,settings,prompt,customConnection,openai,saved,{maxTokens,timeoutSeconds}) {
     return withSmartDeadline({maxTokens,timeoutMs:timeoutSeconds*1000},request=>sendSmartRoute(context,settings,prompt,customConnection,openai,saved,request));
@@ -792,6 +850,8 @@ async function sendSmartRoute(context,settings,prompt,customConnection,openai,sa
     if(!current?.chat_completion_source)throw new Error('无法确认当前连接类型');
     if(!OVERRIDE_CHAT_SOURCES.has(current.chat_completion_source))throw new Error('当前连接类型不能可靠指定模型，请选用支持的连接');
     if(current.chat_completion_source==='custom' && (String(current.custom_include_body || '').trim() || String(current.custom_exclude_body || '').trim())) throw new Error('当前自定义连接使用了请求体覆盖，无法保证所选模型；请使用已存连接或独立接口');
+    const source=current.chat_completion_source,customUrl=typeof current.custom_url==='string'?current.custom_url:'';
+    const routeBefore=chatRouteSignature(current),mainApiBefore=context.mainApi,needsModelCheck=!selected;
     const disableReasoning=currentOfficialFlash(context,requestModel);
     const data=await safeSmartRequest(()=>{
         const snapshot=structuredClone(current);
@@ -799,11 +859,14 @@ async function sendSmartRoute(context,settings,prompt,customConnection,openai,sa
         return openai.createGenerationParameters(snapshot,requestModel,'quiet',[{role:'user',content:prompt}]);
     });
     check(); // Parameter construction may resolve after the caller has already timed out.
-    if(!data || typeof data!=='object')throw new Error('无法构造当前连接请求');
-    data.model=requestModel;data.max_tokens=maxTokens;data.stream=false;data.enable_web_search=false;data.request_images=false;
-    if(disableReasoning)data.include_reasoning=false;
-    delete data.tools; delete data.tool_choice;
-    return dispatch(()=>context.ChatCompletionService.sendRequest(data,true));
+    if(context.mainApi!==mainApiBefore||context.chatCompletionSettings!==current||chatRouteSignature(current)!==routeBefore
+        ||(needsModelCheck&&currentModel(context,openai)!==requestModel))
+        throw new Error('主连接已切换，无法构造当前连接请求');
+    const body=smartChatRequestBody(data,source,customUrl);
+    body.model=requestModel;body.max_tokens=maxTokens;body.stream=false;body.enable_web_search=false;body.request_images=false;
+    if(disableReasoning)body.include_reasoning=false;
+    delete body.tools; delete body.tool_choice;
+    return dispatch(()=>context.ChatCompletionService.sendRequest(body,true,signal));
 }
 // 测试连接用的固定合成短文：不含任何聊天、卡设或人设
 export const SMART_TEST_PROMPT='这是连接测试。只返回一个JSON对象，不要解释、代码框或思考过程：{"storyDate":"YYYY-MM-DD或null","events":[]}。剧情：\n2030年1月2日，晴。';
@@ -878,7 +941,7 @@ export async function recognize(context, settings, messages, customConnection = 
     // 没收到过角色回复时保留手动识别本条玩家输入；有末条回复但只剩草稿时不回退。
     const playerOnly=!round.hasRoleReply&&round.current[0]?.is_user;
     const intimacyTarget=round.latestReply?'最后一条角色回复':playerOnly?'当前玩家输入（不是角色回复）':'';
-    const eventsOn=settings.calendarEnabled!==false&&settings.anniversaries?.enabled!==false;
+    const eventsOn=settings.calendarEnabled!==false;
     const noReplyInstruction=round.latestReply||!eventsOn?'':' 当前一轮最后没有可用的角色回复，events 必须为空；不要把玩家输入或同轮较早的回复当成最后一条角色回复。';
     const askIntimacy=intimacyOn&&!!intimacyTarget;
     const intimacyInstruction=askIntimacy?INTIMACY_PROMPT.replace('{{TARGET}}',intimacyTarget):'';

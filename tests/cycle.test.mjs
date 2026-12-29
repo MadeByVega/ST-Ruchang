@@ -196,7 +196,7 @@ test('anniversaries handle milestones, leap dates, deletion and future events', 
             { title: '删除', date: '2024-02-28', type: 'anniversary', deleted: true },
             { title: '未来', date: '2026-02-28', type: 'anniversary' },
         ] };
-    assert.equal(buildInjection(state), '生日：满1周年');
+    assert.equal(buildInjection(state), '生日');
     const origin = new Date('2024-01-01T00:00:00Z');
     state.events = [{ title: '相遇', date: '2024-01-01', type: 'first_meet' }];
     state.storyDate = new Date(origin.getTime() + 519 * 86400000).toISOString().slice(0, 10);
@@ -526,4 +526,36 @@ test('波动周期的下阶段与实际阶段边界一致，孕期无下一阶�
   assert.equal(getCycleInfo(c,previous).phase,now.phase);assert.equal(next.phase===now.phase,false);assert.equal(next.phaseName,now.nextPhaseName);
  }
  const pregnancy=getCycleInfo({...c,pregnancy:{enabled:true,conceivedDate:'2024-01-01'}},'2024-01-14');assert.equal(pregnancy.nextPhaseName,null);assert.equal(pregnancy.nextPhaseDate,null);
+});
+
+test('手加生日当天与每年按月日提醒生日，不算里程碑或周年且不虚构年龄；普通纪念日规则保留',()=>{
+ const base=state=>buildInjection({storyDate:'2024-02-29',settings:{enabled:true,calendarEnabled:true,injectEnabled:true,anniversaries:{enabled:true,mode:'notice'}},...state});
+ const birthday={title:'小满的生日',date:'2024-02-29',type:'birthday'};
+ const addDays=(date,days)=>new Date(Date.parse(`${date}T00:00:00Z`)+days*86400000).toISOString().slice(0,10);
+ const at=(date,event=birthday)=>base({storyDate:date,events:[event]});
+ assert.equal(at('2024-02-29'),'小满的生日','当天表达生日而不是通用纪念日');
+ for(const text of ['纪念日','周年','里程碑','岁'])assert.doesNotMatch(at('2024-02-29'),new RegExp(text));
+ assert.equal(at(addDays('2024-02-29',99),birthday),'','第100天不算生日里程碑');
+ assert.equal(at(addDays('2024-02-29',519),birthday),'','第520天不算生日里程碑');
+ assert.equal(at('2025-02-28',birthday),'小满的生日','平年2月28日延续闰日约定');
+ assert.equal(at('2026-02-28',birthday),'小满的生日');
+ assert.equal(at('2027-02-28',birthday),'小满的生日');
+ assert.equal(at('2028-02-29',birthday),'小满的生日','闰年2月29日当天提醒');
+ assert.equal(at('2028-02-28',birthday),'','闰年2月28日不提前提醒');
+ assert.equal(at('2025-03-01',birthday),'');
+ assert.equal(at('2024-03-01',birthday),'');
+ for(const year of ['2025-02-28','2028-02-29'])assert.doesNotMatch(at(year,{title:'小满',date:'2024-02-29',type:'birthday'}),/满\d+周年|周年|岁|\d+岁/);
+ assert.equal(at('2026-03-10',{title:'妈妈',date:'2026-03-10',type:'birthday'}),'妈妈：生日','玩家手动添加的生日当天表达生日');
+ assert.equal(at('2026-03-10',{title:'小满的生日',date:'2024-02-29',type:'birthday',source:'card'}),'','旧角色卡生日暂不发送');
+ assert.equal(at('2026-03-10',{title:'玩家甲的生日',date:'2024-02-29',type:'birthday',source:'persona'}),'','旧人设生日暂不发送');
+ // 普通纪念日仍按天里程碑与满年规则。
+ const ordinary={title:'相遇',date:'2024-01-01',type:'first_meet'};
+ assert.equal(at('2024-01-01',ordinary),'相遇：纪念日');
+ assert.equal(at('2024-04-09',ordinary),'相遇：第100天里程碑');
+ assert.equal(at(addDays('2024-01-01',519),ordinary),'相遇：第520天里程碑');
+ assert.equal(at('2025-01-01',ordinary),'相遇：满1周年');
+ const bdayState={storyDate:'2026-03-10',events:[{title:'妈妈',date:'2026-03-10',type:'birthday'}],settings:{enabled:true,calendarEnabled:true,injectEnabled:true,anniversaries:{enabled:true,mode:'notice'}}};
+ assert.equal(getPromptView(bdayState,'anniversaries','notice').actual,'妈妈：生日');
+ bdayState.settings.anniversaries.mode='player';assert.equal(buildInjection(bdayState),'');assert.equal(getPromptView(bdayState,'anniversaries','player').actual,'');
+ bdayState.settings.anniversaries.mode='notice';bdayState.settings.anniversaries.enabled=false;assert.equal(buildInjection(bdayState),'');
 });

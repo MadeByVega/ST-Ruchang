@@ -33,7 +33,7 @@ async function host(t,account={}){
   .replace("'/scripts/group-chats.js'",`'${url('export const is_group_generating=false')}'`)
   .replace(/'\.\/ui\.js\?v=[^']+'/,`'${url('export function mountUI(api){globalThis.__noticeApi=api;return {refresh(){globalThis.__noticeRefresh&&globalThis.__noticeRefresh();}}}')}'`)
   .replace(/'\.\/update-check\.js\?v=[^']+'/,`'${url('export function createUpdateChecker(){return {check(){},invalidate(){}}}')}'`)
-  .replace("'./memory-source.js?v=0.1.45'",`'${url('export function readMemoryScene(){return null}')}'`);
+  .replace("'./memory-source.js?v=0.1.46-beta.1'",`'${url('export function readMemoryScene(){return null}')}'`);
  source=source.replace(/'\.\/([a-z-]+\.js)\?v=([^']+)'/g,(_,name,version)=>`'${pathToFileURL(root+name).href}?v=${version}'`)+`\n// notice host ${++sequence}`;
  globalThis.__noticeRefresh=()=>{refreshes++;};
  await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
@@ -177,7 +177,7 @@ test('新手保存/跳过与重看引导同时标记已读并合并保存；禁�
  h.api.updateSettings({onboardingDone:true,cycleEnabled:true});
  assert.equal(h.saves,savesBefore+1,'引导完成沿用原保存动作');
  assert.equal(h.api.getRecognitionUpdateNotice(),null);
- assert.equal(c.extensionSettings.ruchang.recognitionUpdateSeen,'smart-exclusive-choice-v1');
+ assert.equal(c.extensionSettings.ruchang.recognitionUpdateSeen,'anniversary-birthdays-v2');
  // 次日/重载同一账户仍不补弹
  const reload=await host(t,c.extensionSettings);
  reload.go(reload.mk('onboard-save',[{mes:'新聊天。',is_user:false}]));
@@ -192,7 +192,7 @@ test('新手保存/跳过与重看引导同时标记已读并合并保存；禁�
   s.api.setupDefaultCycle({cycleEnabled,length:28,periodLength:5});
   assert.equal(s.saves,before+(cycleEnabled?2:1),'setupDefaultCycle 沿用原有保存动作，不为已读另加保存');
   assert.equal(s.api.getRecognitionUpdateNotice(),null);
-  assert.equal(chat.extensionSettings.ruchang.recognitionUpdateSeen,'smart-exclusive-choice-v1');
+  assert.equal(chat.extensionSettings.ruchang.recognitionUpdateSeen,'anniversary-birthdays-v2');
  }
  // 重看引导（已有旧账号未读）也标记，不让关掉后立刻又弹
  const review=await host(t);
@@ -214,4 +214,42 @@ test('新手保存/跳过与重看引导同时标记已读并合并保存；禁�
  untouched.api.resetSettings();
  assert.equal(uc.extensionSettings.ruchang.recognitionUpdateSeen,undefined,'关闭/重置开关不写已读');
  assert.ok(untouched.api.getRecognitionUpdateNotice());
+});
+
+test('旧 v1 已读标识视为未读新版：只展示一次并写新标识，不因切卡/开关/连接变化重复，也不擅自开启功能',async t=>{
+ const account={ruchang:{recognitionUpdateSeen:'smart-exclusive-choice-v1',settings:{enabled:true,onboardingDone:true,smartEnabled:false,smartAutoEnabled:false,smartProfileId:'p1',smartModels:{p1:'keep'},dateTemplate:'保留模板'},personas:{}}};
+ const h=await host(t,account);
+ const c=h.mk('legacy-v1',[{mes:'旧聊天。',is_user:false}]);h.go(c);
+ const before=structuredClone(account.ruchang.settings);
+ assert.ok(h.api.getRecognitionUpdateNotice(),'旧 v1 账号应再看到一次新版提示');
+ assert.equal(account.ruchang.recognitionUpdateSeen,'smart-exclusive-choice-v1','仅读取不改旧标识');
+ assert.equal(h.api.acknowledgeRecognitionUpdate(),true);
+ assert.equal(account.ruchang.recognitionUpdateSeen,'anniversary-birthdays-v2','确认后写入新标识');
+ assert.deepEqual(account.ruchang.settings,before,'不擅自开启或改动任何功能');
+ assert.equal(h.api.getRecognitionUpdateNotice(),null);
+ // 切聊天、切角色、开关识别、改连接、重置设置后重载都不重复。
+ const other=h.mk('legacy-v1-other',[{mes:'别处。',is_user:false}]);other.characterId=1;other.characters.push({name:'角色丙',avatar:'other2.png'});
+ h.go(other);
+ assert.equal(h.api.getRecognitionUpdateNotice(),null);
+ h.api.updateSettings({smartEnabled:true,smartAutoEnabled:true,smartProfileId:'p2',smartModels:{p2:'m2'}});
+ h.api.updateSettings({enabled:false});h.api.updateSettings({enabled:true});
+ h.api.resetSettings();
+ assert.equal(h.api.getRecognitionUpdateNotice(),null);
+ const reloaded=await host(t,account);
+ reloaded.go(reloaded.mk('legacy-v1',[{mes:'旧聊天。',is_user:false}]));
+ assert.equal(reloaded.api.getRecognitionUpdateNotice(),null,'重开后已读新标识不重复');
+ // 忙碌仍暂缓，失败确认可重试。
+ const busyAccount={ruchang:{settings:{enabled:true,onboardingDone:true,smartEnabled:false,smartAutoEnabled:false},personas:{}}};
+ const hb=await host(t,busyAccount);
+ const bc=hb.mk('v2-busy',[{mes:'旧聊天。',is_user:false}]);hb.go(bc);
+ globalThis.__genBusy=true;
+ assert.equal(hb.api.getRecognitionUpdateNotice().busy,true);
+ globalThis.__genBusy=false;
+ assert.equal(hb.api.getRecognitionUpdateNotice().busy,false);
+ hb.saveMode='false';
+ assert.equal(hb.api.acknowledgeRecognitionUpdate(),false);
+ assert.ok(hb.api.getRecognitionUpdateNotice(),'保存失败不消费');
+ hb.saveMode='ok';
+ assert.equal(hb.api.acknowledgeRecognitionUpdate(),true);
+ assert.equal(hb.api.getRecognitionUpdateNotice(),null);
 });

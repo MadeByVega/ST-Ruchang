@@ -30,6 +30,7 @@ async function host(tag) {
 }
 
 const personaEvents=state=>state.events.filter(event=>event.source==='persona');
+const meta=chat=>chat.chatMetadata.ruchang;
 
 test('手填月日按稳定人设跨聊天覆盖，关闭隐藏，清除恢复自动且不进入聊天或提示词',async()=>{
  const h=await host('override-storage');h.power.persona_description='我的生日：4月5日';
@@ -94,4 +95,90 @@ test('已有手动生日优先；同名同人去重，不同人同日保留且�
  assert.equal(state.events.filter(event=>event.title==='玩家甲的生日').length,1);
  assert.equal(state.events.filter(event=>event.title==='合成纪念').length,1);
  assert.equal(state.events.filter(event=>event.title==='角色甲生日').length,1,'另一人的生日不受影响');
+});
+
+test('删除人设生日后再手填同/不同日期，仅解除当前聊天当前人设的删除标记并持久化',async()=>{
+ const h=await host('override-revive');h.power.persona_description='我的生日：4月5日';
+ const chat=h.mk('revive-a');let state=h.go(chat),scope=state.personaBirthdayOverride.scope;
+ const original=personaEvents(state)[0];assert.ok(original);const id=original.id;
+ h.api.deleteEvent(id);state=h.api.getState();
+ assert.deepEqual(personaEvents(state),[]);assert.ok(meta(chat).tombstones.includes(id));
+ assert.equal(meta(chat).tombstones.length,1);
+ h.api.setPersonaBirthdayOverride({month:4,day:5},scope);state=h.api.getState();
+ assert.ok(personaEvents(state).some(e=>e.id===id&&e.date==='2031-04-05'),'保存与自动读取相同的月日也解除删除');
+ assert.equal(meta(chat).tombstones.includes(id),false);
+ h.api.deleteEvent(id);state=h.api.getState();assert.deepEqual(personaEvents(state),[]);
+ h.api.setPersonaBirthdayOverride({month:12,day:25},scope);state=h.api.getState();
+ assert.deepEqual(personaEvents(state).map(e=>e.date),['2031-12-25'],'再次手填不同日期恢复显示新日期');
+ assert.equal(meta(chat).tombstones.includes(id),false);
+ // 刷新/重开同一聊天仍显示，覆盖与删除状态都已持久化。
+ chat.chatMetadata=structuredClone(chat.chatMetadata);chat.extensionSettings=structuredClone(chat.extensionSettings);
+ state=h.go(chat);
+ assert.deepEqual(personaEvents(state).map(e=>e.date),['2031-12-25']);
+ assert.deepEqual(structuredClone(h.shared.ruchang.personaBirthdayOverrides[scope]),{month:12,day:25});
+ assert.equal(h.power.persona_description,'我的生日：4月5日','不改卡或人设文本');
+});
+
+test('解除删除只限当前聊天；跨聊天保留各自删除，清除恢复自动仍不复活，其他删除与同日他人不受影响',async()=>{
+ const h=await host('override-scope-delete');h.power.persona_description='我的生日：4月5日';
+ const a=h.mk('scope-del-a',{card:{description:'生日：3月14日'}});
+ let state=h.go(a),scope=state.personaBirthdayOverride.scope;
+ const personaId=personaEvents(state)[0].id;
+ const cardId=state.events.find(e=>e.source==='card').id;
+ const other='manual-keep-deleted';
+ h.api.saveEvent({title:'朋友生日',date:'2031-03-14',type:'birthday'});
+ const friendId=h.api.getState().events.find(e=>e.title==='朋友生日').id;
+ h.api.deleteEvent(personaId);h.api.deleteEvent(cardId);h.api.deleteEvent(friendId);
+ h.api.saveEvent({title:'已删记录',date:'2031-07-07',type:'anniversary'});const keptId=h.api.getState().events.find(e=>e.title==='已删记录').id;
+ h.api.deleteEvent(keptId);
+ const b=h.mk('scope-del-b');h.go(b);h.api.deleteEvent(personaEvents(h.api.getState())[0].id);
+
+ state=h.go(a);h.api.setPersonaBirthdayOverride({month:4,day:5},scope);state=h.api.getState();
+ const tombstones=meta(a).tombstones;
+ assert.ok(personaEvents(state).some(e=>e.id===personaId),'当前聊天的当前人设生日恢复');
+ assert.equal(tombstones.includes(personaId),false);
+ assert.ok(tombstones.includes(cardId),'其他生日删除保留');
+ assert.ok(tombstones.includes(friendId),'同日不同人的删除保留');
+ assert.ok(tombstones.includes(keptId),'普通纪念日删除保留');
+ assert.deepEqual(state.events.filter(e=>e.source==='card'||e.title==='朋友生日'),[],'其他删除不复活');
+ const bState=h.go(b);
+ assert.deepEqual(personaEvents(bState),[],'其他聊天的同一人设生日仍保持删除');
+ assert.ok(meta(b).tombstones.some(id=>id.startsWith('persona-birthday-')));
+ // 清除覆盖只恢复自动读取，不解除删除。
+ h.go(a);h.api.deleteEvent(personaId);assert.deepEqual(personaEvents(h.api.getState()),[]);
+ h.api.setPersonaBirthdayOverride(null,scope);state=h.api.getState();
+ assert.deepEqual(personaEvents(state),[]);assert.equal(state.birthdayReads.persona,'deleted');
+ assert.ok(meta(a).tombstones.includes(personaId),'清除不解除删除标记');
+ // 换人设后拒绝旧 scope，且不解除旧标记。
+ const c=h.mk('scope-del-c');state=h.go(c);const scopeC=state.personaBirthdayOverride.scope;
+ const cId=personaEvents(state)[0].id;h.api.deleteEvent(cId);
+ h.switchPersona('persona-b.png');
+ assert.throws(()=>h.api.setPersonaBirthdayOverride({month:4,day:5},scopeC),/已切换/);
+ assert.ok(meta(c).tombstones.includes(cId));
+ assert.equal(personaEvents(h.api.getState()).some(event=>event.id===cId),false,'旧人设删除状态未被过期提交改写');
+ assert.equal(h.shared.ruchang.personaBirthdayOverrides?.[scopeC]?.month,undefined);
+});
+
+test('无聊天安全保存覆盖；旧手动记录仍优先且补录同一人不重复；不同人同日各自保留',async()=>{
+ const h=await host('override-manual-dedupe');h.power.persona_description='我的生日：4月5日';
+ const empty=h.mk('no-chat');empty.chatId=undefined;empty.chat=[];
+ let state=h.go(empty);const scope=state.personaBirthdayOverride.scope;
+ assert.doesNotThrow(()=>h.api.setPersonaBirthdayOverride({month:3,day:4},scope));
+ assert.equal(empty.chatMetadata.ruchang,undefined,'无聊天不创建聊天删除数据');
+ assert.deepEqual(structuredClone(h.shared.ruchang.personaBirthdayOverrides[scope]),{month:3,day:4});
+
+ const chat=h.mk('manual-persona-bday',{card:{description:'生日：3月14日'}});state=h.go(chat);
+ h.api.saveEvent({title:'玩家甲的生日',date:'2031-09-09',type:'birthday'});
+ const before=structuredClone(meta(chat).events);
+ h.api.deleteEvent(personaEvents(state)[0].id);
+ h.api.setPersonaBirthdayOverride({month:7,day:8},scope);state=h.api.getState();
+ assert.deepEqual(meta(chat).events,before,'覆盖不改动既有手动记录');
+ assert.deepEqual(personaEvents(state),[],'同一人的旧手动生日优先，不重复派生');
+ assert.equal(state.events.filter(e=>e.title==='玩家甲的生日').length,1);
+ assert.equal(state.events.find(e=>e.title==='玩家甲的生日').date,'2031-09-09');
+ assert.equal(state.birthdayReads.persona,'kept');
+ assert.equal(state.events.filter(e=>e.source==='card').length,1,'另一人的角色卡生日不受影响');
+
+ const same=h.mk('same-day-person',{card:{description:'生日：7月8日'}});state=h.go(same);
+ assert.deepEqual(state.events.filter(e=>e.type==='birthday').map(e=>e.source).sort(),['card','persona'],'不同人同日各保留');
 });
