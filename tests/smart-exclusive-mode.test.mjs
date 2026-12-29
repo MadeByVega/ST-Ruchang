@@ -33,7 +33,7 @@ async function host(t){
   .replace("'/scripts/group-chats.js'",`'${url('export const is_group_generating=false')}'`)
   .replace(/'\.\/ui\.js\?v=[^']+'/,`'${url('export function mountUI(api){globalThis.__exclusiveApi=api;return {refresh(){}}}')}'`)
   .replace(/'\.\/update-check\.js\?v=[^']+'/,`'${url('export function createUpdateChecker(){return {check(){},invalidate(){}}}')}'`)
-  .replace("'./memory-source.js?v=0.1.49-beta.1'",`'${url('export function readMemoryScene(c){return globalThis.__memoryProbe?globalThis.__memoryProbe(c):null}')}'`);
+  .replace("'./memory-source.js?v=0.1.49'",`'${url('export function readMemoryScene(c){return globalThis.__memoryProbe?globalThis.__memoryProbe(c):null}')}'`);
  source=source.replace(/'\.\/([a-z-]+\.js)\?v=([^']+)'/g,(_,name,version)=>`'${pathToFileURL(root+name).href}?v=${version}'`)+`\n// exclusive host ${++sequence}`;
  await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
  const api=globalThis.__exclusiveApi;

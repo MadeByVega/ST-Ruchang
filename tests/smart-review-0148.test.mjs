@@ -46,6 +46,8 @@ async function host(t){
  return {api,mk,go,handlers,flush,sent,send,finish,setHandler:f=>handler=f,get calls(){return calls;},get prompts(){return prompts;},clearPrompts(){prompts=[];},get injected(){return injected.get('ruchang')||'';}};
 }
 const meta=c=>c.chatMetadata.ruchang;
+// 周期预告和纪念日也可能出现其他日期，只核对注入中唯一的当前剧情日。
+const assertInjectedDay=(h,day)=>assert.deepEqual([...h.injected.matchAll(/^当前剧情日期：(\d{4}-\d{2}-\d{2})(?=[ 。]|$)/gm)].map(m=>m[1]),[day]);
 
 test('续写保留已确认回复的日期与天气且不重发前置；重生成/切页复用玩家投影；dryRun 不污染投影',async t=>{
  const h=await host(t);
@@ -67,7 +69,7 @@ test('续写保留已确认回复的日期与天气且不重发前置；重生�
  assert.equal(h.calls,2,'续写不额外发前置');
  assert.equal(h.api.getState().storyDate,'2030-01-10','续写保留已确认的1/10，不退回玩家投影1/9');
  assert.equal(h.api.getState().weather.regions[0].weather,'雪','续写保留已确认天气');
- assert.match(h.injected,/2030-01-10/);assert.doesNotMatch(h.injected,/2030-01-09/);
+ assertInjectedDay(h,'2030-01-10');
  h.handlers.stopped();
  // dryRun preview must not apply or clear any projection.
  h.handlers.generating('regenerate',{},true);
@@ -76,7 +78,7 @@ test('续写保留已确认回复的日期与天气且不重发前置；重生�
  h.handlers.generating('regenerate',{},false);
  assert.equal(h.calls,2,'真正重生成不额外发前置');
  assert.equal(h.api.getState().storyDate,'2030-01-09','真正重生成复用玩家已核实投影1/9');
- assert.match(h.injected,/2030-01-09/);assert.doesNotMatch(h.injected,/2030-01-10/);
+ assertInjectedDay(h,'2030-01-09');
  h.handlers.stopped();
 });
 
@@ -98,7 +100,7 @@ test('停止/切档后迟到的前置结果不能恢复已取消投影',async t=
  release();
  await rendered;await h.flush();
  assert.equal(h.api.getState().storyDate,'2030-01-04','停止后迟到结果不能恢复投影');
- assert.doesNotMatch(h.injected,/2030-01-07/);
+ assertInjectedDay(h,'2030-01-04');
  // 切档迟到的结果也不能在旧档或新档恢复投影。
  const a=h.mk('late-switch-a',[{mes:'2030-01-04。清晨。',is_user:false,send_date:'open'}]);
  h.go(a);
@@ -117,7 +119,7 @@ test('停止/切档后迟到的前置结果不能恢复已取消投影',async t=
  assert.equal(h.api.getState().storyDate,'2030-02-01');
  h.go(a);
  assert.equal(h.api.getState().storyDate,'2030-01-04','切回旧档后迟到结果也不能恢复已取消投影');
- assert.doesNotMatch(h.injected,/2030-01-07/);
+ assertInjectedDay(h,'2030-01-04');
 });
 
 test('前置排队等待计入同一总预算：上一轮卡住会到期放行、过期队列不再发请求或覆盖，失败后仍可继续',async t=>{
@@ -168,7 +170,7 @@ test('前置排队等待计入同一总预算：上一轮卡住会到期放行�
  ok.chat.push({mes:'过了三天。',is_user:true,send_date:'u'});
  await h.send(1);
  assert.equal(h.api.getState().storyDate,'2030-01-07','排队超时后新的前置仍能正常完成');
- assert.match(h.injected,/2030-01-07/);
+ assertInjectedDay(h,'2030-01-07');
 });
 
 test('协议提示词前置/后置分离、前置精简且仅带必要基准日期，不泄露周期纪念日原文',async()=>{
@@ -328,7 +330,7 @@ test('跨年次日校正走前置/后置全链路，依赖前一天基准锚点�
  c.chat.push({mes:'跨年倒计时归零，年历从十二月三十一日翻到一月一日。',is_user:true,send_date:'u1'});
  await h.send(1);
  assert.equal(h.api.getState().storyDate,'2031-01-01');
- assert.match(h.injected,/2031-01-01/);
+ assertInjectedDay(h,'2031-01-01');
  await h.finish('一月一日，新年清晨。');
  const saved=meta(c).smart.at(-1);
  assert.equal(saved.storyDate,'2031-01-01');
@@ -368,7 +370,7 @@ test('中途改思考档位：在途前置、正式识别和测试连接结果�
  h.api.updateSettings({smartThinkingLevel:'off'});
  releasePre();await renderedPre;await h.flush();
  assert.equal(h.api.getState().storyDate,'2030-01-04','改档后在途前置结果作废');
- assert.doesNotMatch(h.injected,/2030-01-07/);
+ assertInjectedDay(h,'2030-01-04');
  h.handlers.stopped();
  // 正式/手动识别在途时改档位：迟到回包 reject，不保存识别结果。
  const formal=h.mk('thinking-change-formal',[{mes:'2030-01-04。清晨。',is_user:false,send_date:'open'}]);
