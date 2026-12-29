@@ -1,7 +1,7 @@
 import '../scripts/require-test-launcher.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mountUI, describeEvent, monthGrid, addDays, diffDays, toDays, fromDays, ymdParts, ymdDate, resolveAnchor, defaultStoryYear, notifyUpdate, UPDATE_HINTS } from '../ui.js';
+import { mountUI, describeEvent, eventOnDay, monthGrid, addDays, diffDays, toDays, fromDays, ymdParts, ymdDate, resolveAnchor, defaultStoryYear, notifyUpdate, UPDATE_HINTS } from '../ui.js';
 import { getPromptView, buildInjection, getCycleInfo } from '../cycle.js';
 import { getDatePromptView } from '../date-prompt.js';
 
@@ -769,8 +769,9 @@ test('纪念日提醒开关已撤掉；告诉角色纪念日在日历纪念日�
     ui.open('settings');
     assert.equal(overlays(doc)[0].findAll(n => n.tagName === 'LABEL' && n.textContent.startsWith('纪念日提醒')).length, 0, 'no reminders switch in settings');
     assert.doesNotMatch(overlays(doc)[0].textContent, /纪念日提醒/);
-    // 撤下开关不应重新打开旧档已关闭的本地提醒。
-    assert.doesNotMatch(doc.body.findAll(n => hasCls(n, 'rc-bar'))[0].textContent, /约会 10天/);
+    // 0.1.46-beta.2：旧档隐藏的 remindersEnabled:false 不再挡住细栏近 30 天的提醒，也不重新出现开关
+    assert.match(doc.body.findAll(n => hasCls(n, 'rc-bar'))[0].textContent, /约会 10天/);
+    assert.ok(!api.calls.some(c => c[0] === 'updateSettings' && Object.hasOwn(c[1], 'remindersEnabled')), 'the old value is not rewritten');
     ui.open('calendar');
     const tell = () => annTell(overlays(doc)[0]);
     assert.ok(tell().closest('rc-tell-block'), 'same tell block as date and weather');
@@ -2206,12 +2207,12 @@ test('current profile: weather merges people at the same place with the same wea
     t2.ui.destroy();
 });
 
-test('ui.js imports cycle.js, smart.js and weather-context.js with the 0.1.46-beta.1 cache key', async () => {
+test('ui.js imports cycle.js, smart.js and weather-context.js with the 0.1.46-beta.2 cache key', async () => {
     const { readFile } = await import('node:fs/promises');
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
-    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.46-beta\.1'/);
-    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.46-beta\.1'/);
-    assert.match(src, /from '\.\/smart\.js\?v=0\.1\.46-beta\.1'/);
+    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.46-beta\.2'/);
+    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.46-beta\.2'/);
+    assert.match(src, /from '\.\/smart\.js\?v=0\.1\.46-beta\.2'/);
     assert.doesNotMatch(src, /\?v=0\.1\.45'/);
 });
 
@@ -7796,7 +7797,7 @@ test('0.1.27 an opening without a written day reads like the story: no 推算 or
 
 test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newest first, plain words only', async () => {
     const { CHANGELOG } = await import('../ui.js');
-    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.46-beta.1', '0.1.45', '0.1.44', '0.1.43', '0.1.42', '0.1.41', '0.1.40', '0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
+    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.46-beta.2', '0.1.46-beta.1', '0.1.45', '0.1.44', '0.1.43', '0.1.42', '0.1.41', '0.1.40', '0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
     const all = CHANGELOG.flatMap(x => x[1]).join('');
     // 不含私人信息或技术细节：路径、邮箱、网址、账号句柄、模型名
     assert.doesNotMatch(all, /[A-Za-z]:[\\/]|\/(?:home|Users)\/|@[\w-]+\.\w|https?:\/\/|\bwww\.|@\w{2,}|Claude|GPT|聊天记录/);
@@ -7817,7 +7818,10 @@ test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newe
     assert.equal(ov.findAll(n => hasCls(n, 'rc-title'))[0].textContent, '潮汐月信', 'plugin title has no version');
     fold.open = true; fold.dispatch('toggle');
     ov = overlays(t.doc)[0];
-    const [updateLog, currentLog, previous, latest, release, ...logs] = ov.findAll(n => hasCls(n, 'rc-log'));
+    const [beta2Log, updateLog, currentLog, previous, latest, release, ...logs] = ov.findAll(n => hasCls(n, 'rc-log'));
+    assert.equal(beta2Log.attributes['data-version'], '0.1.46-beta.2');
+    for (const change of ['月历', '日期下方', '剧情今天', '纪念日', '生日', '自定义', '其他', '选填内容', '告诉角色', '生日也告诉角色', '只在记录当天', '细栏', '引导']) assert.ok(beta2Log.textContent.includes(change), change);
+    for (const internal of ['note', 'id', 'includeBirthdays', 'remindersEnabled', '里程碑']) assert.equal(beta2Log.textContent.includes(internal), false, internal);
     assert.equal(updateLog.attributes['data-version'], '0.1.46-beta.1');
     for (const change of ['告诉角色', '照常记录', '生日也告诉角色', '只给我看', '2 月 29 日', '重新保存', '月历下方', '默认起算日', '统一更新提示', 'TT', '另选模型', '误报', '自定义连接', '第一次见面', '第一次约会', '周年纪念']) assert.ok(updateLog.textContent.includes(change), change);
     for (const internal of ['分稿', '旧版平铺', '不会替你开启或改动任何功能']) assert.equal(updateLog.textContent.includes(internal), false, internal);
@@ -7831,7 +7835,7 @@ test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newe
     for (const change of ['长聊天', '补识别当前一轮', '额外计费', '不会自动重试', '每楼只显示当前回复', '空状态栏占位符', '重复请求', '采取避孕措施']) {
         assert.ok(release.textContent.includes(change), change);
     }
-    assert.deepEqual(logs.map(n => n.attributes['data-version']), CHANGELOG.slice(5).map(([version]) => version));
+    assert.deepEqual(logs.map(n => n.attributes['data-version']), CHANGELOG.slice(6).map(([version]) => version));
     assert.equal(logs[0].attributes['data-version'], '0.1.41');
     for (const change of ['生日', '不规律', '明天下雨，后天放晴', '亲密记录', '受孕日', '可能计费', '最近 10 轮', '诊断摘要', '共同叙事提示']) {
         assert.ok(logs[0].textContent.includes(change), change);
@@ -10024,4 +10028,1070 @@ test('最近识别只有实际重试才显示次数和最终结果',()=>{
  assert.match(panel().textContent,/请求次数 3（首次 1 次，重试 2 次）/);
  t.api.raw.smartStatus={kind:'failed',detailVersion:1,retryCount:2,reason:'network',floor:3};t.ui.refresh();assert.match(panel().textContent,/重试 2 次仍失败/);
  t.api.raw.smartStatus={kind:'ok',detailVersion:1,floor:3};t.ui.refresh();assert.doesNotMatch(panel().textContent,/重试 2 次|请求次数 3/);t.ui.destroy();
+});
+
+// ---------- 0.1.46-beta.2 纪念日：选中日下方就地添加、三类、可选内容、细栏提醒 ----------
+const evEdits = root => root.findAll(n => hasCls(n, 'rc-ev-edit'));
+const evTitle = root => root.findAll(n => n.tagName === 'INPUT' && n.attributes.placeholder === '纪念日名称')[0];
+const evNote = root => root.findAll(n => n.tagName === 'TEXTAREA' && n.attributes['aria-label'] === '纪念日内容')[0];
+const evYmd = (root, k) => root.findAll(n => n.tagName === 'INPUT' && hasCls(n, 'rc-ymd-' + k) && n.closest('rc-ev-edit'))[0];
+const evKinds = root => root.findAll(n => n.attributes.role === 'radiogroup' && n.attributes['aria-label'] === '类型')[0];
+
+test('0.1.46-beta.2 选中日“添加纪念日”在这天下方展开、带入日期、滚到可见不聚焦；不改剧情日；保存后收起', async () => {
+    const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; });
+    ui.open('calendar');
+    const ov = () => overlays(doc)[0];
+    const monthCard = () => ov().findAll(n => hasCls(n, 'rc-month-card'))[0];
+    const ann = () => ov().findAll(n => hasCls(n, 'rc-ann'))[0];
+    const cell = d => ov().findAll(n => n.tagName === 'BUTTON' && n.attributes['aria-label'] === d)[0];
+    cell('2025-03-14').dispatch('click');
+    doc.scrolls.length = 0;
+    byText(ov(), '添加纪念日').dispatch('click');
+    const edit = evEdits(ov());
+    assert.equal(edit.length, 1, 'one editor, no duplicate form');
+    assert.ok(monthCard().contains(edit[0]), 'opens inside the month card, under the selected day');
+    assert.ok(!ann().contains(edit[0]), 'not at the bottom card');
+    const kids = monthCard().children;
+    const dayRow = kids.findIndex(n => n.findAll(x => hasCls(x, 'rc-day-actions')).length);
+    assert.equal(kids.indexOf(edit[0]), dayRow + 1, 'right below the day row');
+    assert.ok(hasCls(edit[0], 'rc-ev-day'));
+    assert.equal(evYmd(ov(), 'y').value, '2025'); assert.equal(evYmd(ov(), 'm').value, '3'); assert.equal(evYmd(ov(), 'd').value, '14');
+    assert.ok(doc.scrolls.some(([n, o]) => hasCls(n, 'rc-ev-edit') && o?.block === 'nearest'), 'scrolled into view nearby');
+    assert.ok(!['INPUT', 'TEXTAREA'].includes(doc.activeElement?.tagName), 'no auto focus, no phone keyboard');
+    assert.equal(byText(ov(), '添加纪念日'), undefined, 'the day button hides while its form is open');
+    ui.refresh();
+    assert.equal(doc.scrolls.filter(([n]) => hasCls(n, 'rc-ev-edit')).length, 1, 'scrolls only once');
+    evTitle(ov()).value = '第一次看海'; evTitle(ov()).dispatch('input');
+    byText(edit[0], '保存').dispatch('click');
+    await tick(); await tick();
+    const saved = api.calls.filter(c => c[0] === 'saveEvent').at(-1)[1];
+    assert.equal(saved.date, '2025-03-14');
+    assert.equal(saved.type, 'anniversary');
+    assert.equal(Object.hasOwn(saved, 'note'), false, 'empty note adds no new field');
+    assert.equal(api.raw.storyDate, '2025-03-10', 'story date untouched');
+    assert.ok(!api.calls.some(c => ['setStoryDate', 'setDateMode'].includes(c[0])));
+    assert.equal(evEdits(ov()).length, 0, 'closed after saving');
+    ui.destroy();
+});
+
+test('0.1.46-beta.2 就地草稿：宿主刷新保留；没写内容时跟着改选的日子，写了就不串日期；改天气、＋ 和 改 不覆盖；换聊天丢弃', async () => {
+    const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; s.weatherChatKey = 'chat-1'; });
+    api.setWeatherDay = async () => {};
+    ui.open('calendar');
+    const ov = () => overlays(doc)[0];
+    const cell = d => ov().findAll(n => n.tagName === 'BUTTON' && n.attributes['aria-label'] === d)[0];
+    const ann = () => ov().findAll(n => hasCls(n, 'rc-ann'))[0];
+    cell('2025-03-14').dispatch('click');
+    byText(ov(), '添加纪念日').dispatch('click');
+    // 还没写：点别的日子，日期跟过去
+    cell('2025-03-16').dispatch('click');
+    assert.equal(evEdits(ov()).length, 1);
+    assert.equal(evYmd(ov(), 'd').value, '16', 'an empty draft follows the newly picked day');
+    // 写了内容：再点别的日子，草稿留在原日期
+    evTitle(ov()).value = '搬家'; evTitle(ov()).dispatch('input');
+    evNote(ov()).value = '第一晚吃了泡面'; evNote(ov()).dispatch('input');
+    assert.equal(ui.hasUnsavedWork(), true);
+    cell('2025-03-20').dispatch('click');
+    assert.equal(evEdits(ov()).length, 1);
+    assert.equal(evYmd(ov(), 'd').value, '16', 'a written draft keeps its own date');
+    assert.equal(evTitle(ov()).value, '搬家');
+    // 宿主刷新
+    api.raw.storyDate = '2025-03-11'; ui.refresh();
+    assert.equal(evTitle(ov()).value, '搬家'); assert.equal(evNote(ov()).value, '第一晚吃了泡面');
+    // 改这天天气：草稿还在
+    byText(ov(), '改这天天气').dispatch('click');
+    assert.equal(evTitle(ov()).value, '搬家', 'weather editor does not drop it');
+    // 纪念日卡的 ＋ 与 改：不覆盖写了的草稿，只把它滚到眼前
+    doc.scrolls.length = 0;
+    byAria(ann(), '添加纪念日').dispatch('click');
+    assert.equal(evEdits(ov()).length, 1, 'no second form');
+    assert.equal(evTitle(ov()).value, '搬家');
+    assert.ok(doc.scrolls.some(([n]) => hasCls(n, 'rc-ev-edit')), 'brought back into view');
+    byText(ann(), '改').dispatch('click');
+    assert.equal(evTitle(ov()).value, '搬家');
+    assert.ok(!api.calls.some(c => c[0] === 'saveEvent'));
+    // 取消选中这天：写了的草稿仍在
+    cell('2025-03-20').dispatch('click');
+    assert.equal(evTitle(ov()).value, '搬家');
+    // 换聊天：草稿丢弃，不带到新聊天
+    api.raw.weatherChatKey = 'chat-2'; ui.refresh();
+    assert.equal(evEdits(ov()).length, 0, 'dropped on chat switch');
+    assert.equal(ui.hasUnsavedWork(), false);
+    ui.destroy();
+});
+
+test('0.1.46-beta.2 纪念日卡 ＋ 就近展开；列表记录原处编辑；空草稿取消选中即收起', async () => {
+    const { doc, ui } = setup(s => { s.settings.onboardingDone = true; });
+    ui.open('calendar');
+    const ov = () => overlays(doc)[0];
+    const ann = () => ov().findAll(n => hasCls(n, 'rc-ann'))[0];
+    const cell = d => ov().findAll(n => n.tagName === 'BUTTON' && n.attributes['aria-label'] === d)[0];
+    doc.scrolls.length = 0;
+    byAria(ann(), '添加纪念日').dispatch('click');
+    assert.equal(evEdits(ov()).length, 1);
+    assert.ok(ann().contains(evEdits(ov())[0]), '＋ opens in the anniversary card');
+    assert.equal(evYmd(ov(), 'd').value, '10', 'defaults to story today');
+    assert.ok(doc.scrolls.some(([n]) => hasCls(n, 'rc-ev-edit')));
+    byText(evEdits(ov())[0], '取消').dispatch('click');
+    byText(ann(), '改').dispatch('click');
+    const item = evEdits(ov())[0];
+    assert.ok(ann().contains(item) && !hasCls(item, 'rc-ev-day'), 'existing record edits in place');
+    byText(item, '取消').dispatch('click');
+    cell('2025-03-14').dispatch('click');
+    byText(ov(), '添加纪念日').dispatch('click');
+    cell('2025-03-14').dispatch('click');
+    assert.equal(evEdits(ov()).length, 0, 'an empty day draft closes when the day is unselected');
+    ui.destroy();
+});
+
+test('0.1.46-beta.2 类型只有 纪念日｜生日｜自定义；旧初遇等归纪念日、未改类别原样保存；具体名称和天数保留', async () => {
+    const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true;
+        s.events = [{ id: 'a1', title: '初遇', date: '2025-01-01', type: 'first_meet', source: 'auto' },
+            { id: 'r1', title: '在一起', date: '2024-12-01', type: 'relationship', source: 'manual' },
+            { id: 'o1', title: '搬家', date: '2025-02-01', type: 'other', source: 'manual' }]; });
+    ui.open('calendar');
+    const ov = () => overlays(doc)[0];
+    const ann = () => ov().findAll(n => hasCls(n, 'rc-ann'))[0];
+    const items = () => ann().findAll(n => hasCls(n, 'rc-item'));
+    const hint = t => items().find(n => n.textContent.includes(t)).findAll(n => hasCls(n, 'rc-hint'))[0].textContent;
+    assert.match(hint('初遇'), /2025-01-01 · 纪念日 · 第69天/);
+    assert.match(hint('在一起'), / · 纪念日 · 第100天/);
+    assert.match(hint('搬家'), / · 自定义 · /);
+    for (const word of ['初次约会', '其他', 'first_meet', 'relationship']) assert.doesNotMatch(ann().textContent, new RegExp(word));
+    byText(items().find(n => n.textContent.includes('初遇')), '改').dispatch('click');
+    const kinds = evKinds(ov());
+    assert.deepEqual(kinds.children.map(n => n.textContent), ['纪念日', '生日', '自定义']);
+    assert.equal(kinds.findAll(n => n.attributes['aria-checked'] === 'true')[0].textContent, '纪念日', 'old first_meet shows as 纪念日');
+    assert.equal(ui.hasUnsavedWork(), false, 'opening is not a change');
+    byText(evEdits(ov())[0], '保存').dispatch('click');
+    await tick(); await tick();
+    let saved = api.calls.filter(c => c[0] === 'saveEvent').at(-1)[1];
+    assert.equal(saved.type, 'first_meet', 'unchanged kind keeps the original type');
+    assert.equal(saved.title, '初遇');
+    // 改成生日再改回纪念日：仍是原类型
+    byText(items().find(n => n.textContent.includes('在一起')), '改').dispatch('click');
+    byText(evKinds(ov()), '生日').dispatch('click');
+    assert.equal(ui.hasUnsavedWork(), true);
+    byText(evKinds(ov()), '纪念日').dispatch('click');
+    assert.equal(ui.hasUnsavedWork(), false, 'back to the same kind is no change');
+    byText(evEdits(ov())[0], '保存').dispatch('click');
+    await tick(); await tick();
+    assert.equal(api.calls.filter(c => c[0] === 'saveEvent').at(-1)[1].type, 'relationship');
+    // 真改类别才转换
+    byText(items().find(n => n.textContent.includes('搬家')), '改').dispatch('click');
+    assert.equal(evKinds(ov()).findAll(n => n.attributes['aria-checked'] === 'true')[0].textContent, '自定义');
+    byText(evKinds(ov()), '纪念日').dispatch('click');
+    byText(evEdits(ov())[0], '保存').dispatch('click');
+    await tick(); await tick();
+    saved = api.calls.filter(c => c[0] === 'saveEvent').at(-1)[1];
+    assert.equal(saved.type, 'anniversary');
+    ui.destroy();
+});
+
+test('0.1.46-beta.2 内容：选填多行纯文本，空不带字段、编辑清空即清掉；列表可回看且不撑破窄屏；说明跟“告诉角色”与暂停走，不加开关', async () => {
+    const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; s.events = [{ id: 'n1', title: '第一次牵手', date: '2025-03-10', type: 'anniversary', source: 'manual', note: '在桥上\n下着小雨' }]; });
+    ui.open('calendar');
+    const ov = () => overlays(doc)[0];
+    const ann = () => ov().findAll(n => hasCls(n, 'rc-ann'))[0];
+    const shown = ann().findAll(n => hasCls(n, 'rc-ev-note-text'))[0];
+    assert.equal(shown.textContent, '在桥上\n下着小雨', 'note shown for review, newlines kept');
+    assert.ok(shown.tagName !== 'TEXTAREA' && shown.findAll(n => n.tagName === 'SCRIPT').length === 0);
+    const switches = () => ov().findAll(n => n.tagName === 'INPUT' && n.type === 'checkbox').length;
+    const before = switches();
+    byText(ann(), '改').dispatch('click');
+    assert.equal(switches(), before, 'no new switch');
+    assert.equal(evNote(ov()).value, '在桥上\n下着小雨');
+    const hintText = () => ov().findAll(n => hasCls(n, 'rc-ev-note-hint'))[0].textContent;
+    assert.equal(hintText(), '提醒时，内容会一起告诉角色。');
+    evNote(ov()).value = '在桥上\n下着小雨\n<b>伞</b>'; evNote(ov()).dispatch('input');
+    assert.equal(ui.hasUnsavedWork(), true, 'note edit is unsaved work');
+    byText(evEdits(ov())[0], '保存').dispatch('click');
+    await tick(); await tick();
+    assert.equal(api.calls.filter(c => c[0] === 'saveEvent').at(-1)[1].note, '在桥上\n下着小雨\n<b>伞</b>', 'plain text as typed');
+    const shownNote = ann().findAll(n => hasCls(n, 'rc-ev-note-text'))[0];
+    assert.equal(shownNote.textContent, '在桥上\n下着小雨\n<b>伞</b>');
+    assert.equal(shownNote.findAll(n => n.tagName === 'B').length, 0, 'never markup');
+    byText(ann(), '改').dispatch('click');
+    evNote(ov()).value = '   '; evNote(ov()).dispatch('input');
+    byText(evEdits(ov())[0], '保存').dispatch('click');
+    await tick(); await tick();
+    const cleared = api.calls.filter(c => c[0] === 'saveEvent').at(-1)[1];
+    assert.equal(Object.hasOwn(cleared, 'note'), false, 'clearing removes the field');
+    assert.equal(Object.hasOwn(api.raw.events[0], 'note'), false);
+    // 说明跟随“告诉角色”与全局暂停
+    byText(ann(), '改').dispatch('click');
+    api.raw.settings.anniversaries.enabled = false; ui.refresh();
+    assert.equal(hintText(), '“告诉角色”关着，内容只给你看。');
+    api.raw.settings.anniversaries.enabled = true; api.raw.settings.injectEnabled = false; ui.refresh();
+    assert.equal(hintText(), '现在暂停发给角色，内容只给你看。');
+    const css = await (await import('node:fs/promises')).readFile(new URL('../style.css', import.meta.url), 'utf8');
+    const rule = /\.rc-root \.rc-ev-note-text\s*\{([^}]*)\}/.exec(css)?.[1] || '';
+    for (const p of [/white-space:\s*pre-wrap/, /overflow-wrap:\s*anywhere/, /max-height:/, /overflow-y:\s*auto/]) assert.match(rule, p);
+    ui.destroy();
+});
+
+test('0.1.46-beta.2 会发给角色：内容只在实际发送原文里有时列在纪念日下；卡和人设生日仍要“也告诉角色”', async () => {
+    const { doc, ui, api } = setup(s => { s.settings.onboardingDone = true;
+        s.events = [{ id: 'n1', title: '第一次牵手', date: '2025-03-10', type: 'anniversary', source: 'manual', note: '在桥上' },
+            { id: 'card-birthday-x', title: '乙生日', date: '2025-03-10', type: 'birthday', source: 'card', note: '卡里写的' }]; });
+    let actual = '今天是第一次牵手。';
+    const pv = api.getPromptView;
+    api.getPromptView = (kind, mode) => (kind === 'anniversaries' ? { actual, template: '' } : pv(kind, mode));
+    const gs = api.getState;
+    api.getState = () => { const st = gs(); st.preview += '\n' + actual; return st; };
+    ui.refresh();
+    const sendText = () => { ui.open('settings'); return overlays(doc)[0].findAll(n => hasCls(n, 'rc-sendview'))[0].textContent; };
+    assert.match(sendText(), /第一次牵手/);
+    assert.doesNotMatch(sendText(), /在桥上/, 'not listed while the real text lacks it');
+    actual = '今天是第一次牵手：在桥上。卡里写的'; ui.refresh();
+    assert.match(sendText(), /在桥上/, 'listed once the real text carries it');
+    assert.doesNotMatch(sendText(), /卡里写的|乙生日/, 'derived birthday stays out until included');
+    ui.destroy();
+});
+
+test('0.1.46-beta.2 细栏近 30 天提醒：旧 remindersEnabled:false 不挡；仍守总开关、细栏和纪念日功能', () => {
+    const bar = doc => doc.body.findAll(n => hasCls(n, 'rc-bar'))[0];
+    const t = setup(s => { s.settings.onboardingDone = true; s.settings.remindersEnabled = false; s.events.push({ id: 'b1', title: '约会', date: '2025-03-20', type: 'other' }); });
+    assert.match(bar(t.doc).textContent, /约会 10天/);
+    t.api.raw.settings.calendarEnabled = false; t.ui.refresh();
+    assert.doesNotMatch(bar(t.doc).textContent, /约会/, 'calendar off hides it');
+    t.api.raw.settings.calendarEnabled = true; t.api.raw.settings.barEnabled = false; t.ui.refresh();
+    assert.equal(bar(t.doc), undefined, 'bar off');
+    t.api.raw.settings.barEnabled = true; t.api.raw.settings.enabled = false; t.ui.refresh();
+    assert.equal(bar(t.doc), undefined, 'plugin off');
+    t.api.raw.settings.enabled = true; delete t.api.raw.settings.calendarEnabled; t.ui.refresh();
+    assert.match(bar(t.doc).textContent, /约会 10天/, 'missing calendarEnabled counts as on, like elsewhere');
+    t.ui.destroy();
+});
+
+// ---------- 0.1.46-beta.2 收尾回归：同日原处只一份编辑器、换日/跨年保存可见、生日私密范围、当天细栏 ----------
+const dayEventsNode = (ov, date) => ov.findAll(n => hasCls(n, 'rc-day-events') && (date === undefined || n.attributes['data-date'] === date))[0];
+const dayItem = (root, id) => root?.findAll(n => n.attributes['data-ev-id'] === id)[0];
+const dayOpenBtn = (root, id) => dayItem(root, id)?.findAll(n => hasCls(n, 'rc-day-ev-open'))[0];
+
+test('0.1.46-beta.2 同日原地查看与原处改：点记录原地只渲染一份编辑器，底部仅全列表，顺序月历→天候→纪念日，保存/取消回到该日', async () => {
+    const { doc, api, ui } = setup(s => {
+        s.settings.onboardingDone = true;
+        s.events = [
+            { id: 'e1', title: '一起搬家', date: '2025-03-14', type: 'anniversary', source: 'manual', note: '打包纸箱\n下午出发' },
+            { id: 'e2', title: '旧事', date: '2024-03-14', type: 'first_meet', source: 'manual' },
+            { id: 'e3', title: '远方聚会', date: '2025-03-20', type: 'other', source: 'manual' },
+        ];
+    });
+    ui.open('calendar');
+    const ov = () => overlays(doc)[0];
+    const monthCard = () => ov().findAll(n => hasCls(n, 'rc-month-card'))[0];
+    const ann = () => ov().findAll(n => hasCls(n, 'rc-ann'))[0];
+    const cell = d => ov().findAll(n => n.tagName === 'BUTTON' && n.attributes['aria-label'] === d)[0];
+
+    cell('2025-03-14').dispatch('click');
+    const bodyKids = monthCard().parentNode.children;
+    const idxMonth = bodyKids.indexOf(monthCard()), idxWx = bodyKids.findIndex(n => hasCls(n, 'rc-weather')), idxAnn = bodyKids.indexOf(ann());
+    assert.ok(idxMonth >= 0 && idxMonth < idxWx && idxWx < idxAnn, 'order stays month calendar -> weather -> full anniversary list');
+    const dayList = dayEventsNode(monthCard(), '2025-03-14');
+    assert.ok(dayList && monthCard().contains(dayList));
+    assert.ok(dayItem(dayList, 'e1') && dayItem(dayList, 'e2'), 'same-day and yearly-mapped record both visible below the day');
+    assert.ok(!dayItem(dayList, 'e3'), 'other day record not pulled in');
+    assert.ok(dayList.textContent.includes('打包纸箱\n下午出发'), 'note visible right under selected day');
+    assert.ok(dayList.textContent.includes('原记录 2024-03-14'), 'cross-year occurrence labels original date');
+    const openE1 = dayOpenBtn(dayList, 'e1');
+    const editWord = openE1.findAll(n => hasCls(n, 'rc-day-ev-edit-word'))[0];
+    assert.equal(openE1.tagName, 'BUTTON');
+    assert.equal(editWord?.textContent, '编辑');
+    assert.equal(editWord.parentNode, openE1, 'lightweight 编辑 sits inside the same single button');
+    assert.ok(openE1.findAll(n => hasCls(n, 'rc-day-ev-title')).length === 1, 'title span kept');
+    assert.equal(ann().findAll(n => hasCls(n, 'rc-item')).length, 3, 'bottom list still lists every record');
+    assert.equal(evEdits(ann()).length, 0);
+
+    // 点该记录在原处改：只有这一份编辑器，底部不渲染第二份
+    dayOpenBtn(dayList, 'e1').dispatch('click');
+    assert.equal(evEdits(ov()).length, 1, 'clicking a day record renders exactly one editor');
+    assert.ok(dayEventsNode(monthCard(), '2025-03-14').contains(evEdits(ov())[0]), 'editor replaces the record in place');
+    assert.equal(evEdits(ann()).length, 0, 'bottom full list has no second editor');
+    assert.equal(ann().findAll(n => hasCls(n, 'rc-item')).length, 3, 'bottom full list still shows all records while editing');
+    assert.equal(evNote(ov()).value, '打包纸箱\n下午出发');
+
+    evNote(ov()).value = '改了又取消'; evNote(ov()).dispatch('input');
+    byText(evEdits(ov())[0], '取消').dispatch('click');
+    assert.equal(evEdits(ov()).length, 0, 'cancel closes editor');
+    assert.ok(!api.calls.some(c => c[0] === 'saveEvent'), 'cancel writes nothing');
+    assert.ok(hasCls(cell('2025-03-14'), 'rc-sel'), 'still on the same selected day after cancel');
+    assert.ok(dayEventsNode(monthCard(), '2025-03-14').textContent.includes('打包纸箱\n下午出发'), 'original note restored in day view');
+
+    // 就地保存：选中日下方当场看到新内容，不复制记录，也不多加编辑器
+    dayOpenBtn(dayEventsNode(monthCard(), '2025-03-14'), 'e1').dispatch('click');
+    evNote(ov()).value = '就地保存的新内容\n第二行'; evNote(ov()).dispatch('input');
+    byText(evEdits(ov())[0], '保存').dispatch('click');
+    await tick(); await tick();
+    assert.equal(evEdits(ov()).length, 0, 'editor closed after save');
+    assert.ok(hasCls(cell('2025-03-14'), 'rc-sel'), 'selected day unchanged after saving on it');
+    const afterDay = dayEventsNode(monthCard(), '2025-03-14');
+    assert.ok(afterDay?.textContent.includes('就地保存的新内容\n第二行'), 'saved content immediately visible under selected day');
+    assert.equal(api.raw.events.filter(e => e.id === 'e1').length, 1, 'no duplicate record');
+    assert.equal(ann().findAll(n => hasCls(n, 'rc-item')).length, 3);
+    assert.equal(evEdits(ann()).length, 0);
+
+    // 长内容轻量展开：默认收起两行样式，点展开看全文，再点收起；DOM 文本始终完整
+    const longNote = '很长的内容第一行\n第二行\n' + '补充细节'.repeat(30);
+    api.raw.events.find(e => e.id === 'e2').note = longNote; ui.refresh();
+    const e2box = () => dayItem(dayEventsNode(monthCard(), '2025-03-14'), 'e2').findAll(n => hasCls(n, 'rc-ev-note-text'))[0];
+    const moreBtn = () => dayItem(dayEventsNode(monthCard(), '2025-03-14'), 'e2').findAll(n => hasCls(n, 'rc-ev-note-more'))[0];
+    assert.ok(hasCls(e2box(), 'rc-ev-note-clamp') && moreBtn().textContent === '展开');
+    assert.equal(e2box().textContent, longNote, 'clamping is visual only, never text loss');
+    moreBtn().dispatch('click');
+    assert.ok(!hasCls(e2box(), 'rc-ev-note-clamp') && moreBtn().textContent === '收起' && moreBtn().attributes['aria-expanded'] === 'true');
+    moreBtn().dispatch('click');
+    assert.ok(hasCls(e2box(), 'rc-ev-note-clamp'));
+    ui.destroy();
+});
+
+test('0.1.46-beta.2 列表改在选中日时不重出第二份；脏草稿换日不串记录、保存回到原日并当场可见', async () => {
+    const { doc, api, ui } = setup(s => {
+        s.settings.onboardingDone = true;
+        s.events = [
+            { id: 'r1', title: 'A记录', date: '2025-03-14', type: 'anniversary', source: 'manual' },
+            { id: 'r2', title: 'B记录', date: '2025-03-20', type: 'anniversary', source: 'manual' },
+        ];
+    });
+    ui.open('calendar');
+    const ov = () => overlays(doc)[0];
+    const monthCard = () => ov().findAll(n => hasCls(n, 'rc-month-card'))[0];
+    const ann = () => ov().findAll(n => hasCls(n, 'rc-ann'))[0];
+    const cell = d => ov().findAll(n => n.tagName === 'BUTTON' && n.attributes['aria-label'] === d)[0];
+
+    cell('2025-03-14').dispatch('click');
+    dayOpenBtn(monthCard(), 'r1').dispatch('click');
+    assert.equal(evEdits(ov()).length, 1);
+    assert.equal(evEdits(monthCard()).length, 1);
+    assert.equal(evEdits(ann()).length, 0, 'day edit no longer duplicates into list editor');
+
+    // 未改动的旧记录编辑切到别的日子自动收起，只剩新选日的记录列表
+    cell('2025-03-20').dispatch('click');
+    assert.equal(evEdits(ov()).length, 0);
+    assert.ok(dayItem(dayEventsNode(monthCard(), '2025-03-20'), 'r2'));
+
+    // 改了内容的 day 草稿换日不丢、不串进新选日列表，保存后回到原记录所在选中日
+    cell('2025-03-14').dispatch('click');
+    dayOpenBtn(monthCard(), 'r1').dispatch('click');
+    evNote(ov()).value = '原日草稿'; evNote(ov()).dispatch('input');
+    cell('2025-03-20').dispatch('click');
+    assert.equal(evEdits(ov()).length, 1, 'still exactly one editor');
+    assert.equal(evEdits(ann()).length, 0, 'never duplicated in bottom list');
+    const d20List = dayEventsNode(monthCard(), '2025-03-20');
+    assert.ok(d20List && !d20List.textContent.includes('原日草稿') && !evEdits(d20List).length, 'draft is not written or rendered inside the newly selected day list');
+    assert.match(monthCard().textContent, /正在改 3月14日.*的记录/, 'origin day clearly labelled');
+    byText(evEdits(ov())[0], '保存').dispatch('click');
+    await tick(); await tick();
+    assert.equal(api.raw.events.find(e => e.id === 'r1').note, '原日草稿');
+    assert.equal(Object.hasOwn(api.raw.events.find(e => e.id === 'r2'), 'note'), false, 'other day record untouched');
+    assert.ok(hasCls(cell('2025-03-14'), 'rc-sel'), 'returned to the day that owns the saved record');
+    assert.ok(dayEventsNode(monthCard(), '2025-03-14')?.textContent.includes('原日草稿'), 'saved record visible under selected day');
+
+    // 底部列表点改：只在列表原位渲染一份，选中日下方不跟着复制编辑器
+    cell('2025-03-20').dispatch('click');
+    const r2Row = ann().findAll(n => hasCls(n, 'rc-item') && n.textContent.includes('B记录'))[0];
+    byText(r2Row, '改').dispatch('click');
+    assert.equal(evEdits(ov()).length, 1);
+    assert.ok(ann().contains(evEdits(ov())[0]), 'list edit stays in list');
+    assert.equal(evEdits(monthCard()).length, 0, 'month card does not also render an editor for list edit');
+    byText(evEdits(ov())[0], '取消').dispatch('click');
+    assert.equal(evEdits(ov()).length, 0);
+
+    // 换聊天时即使 day 编辑写脏也直接丢弃，不带入新聊天
+    dayOpenBtn(monthCard(), 'r2').dispatch('click');
+    evTitle(ov()).value = '聊天一草稿'; evTitle(ov()).dispatch('input');
+    assert.equal(ui.hasUnsavedWork(), true);
+    api.raw.weatherChatKey = 'chat-other'; ui.refresh();
+    assert.equal(evEdits(ov()).length, 0, 'day edit draft dropped on chat switch');
+    assert.equal(ui.hasUnsavedWork(), false);
+    ui.destroy();
+});
+
+test('0.1.46-beta.2 闰日/跨年/老类型/other 与月历点同映射：原 date 不改；换日期保存后当前选中日能看到该记录', async () => {
+    const leap = { type: 'anniversary', date: '2024-02-29' };
+    assert.equal(eventOnDay(leap, '2024-02-29'), true);
+    assert.equal(eventOnDay(leap, '2025-02-28'), true, '2/29 maps to 2/28 in non-leap year like month dots');
+    assert.equal(eventOnDay(leap, '2025-03-01'), false);
+    assert.equal(leap.date, '2024-02-29', 'mapping never mutates original date');
+    assert.equal(eventOnDay({ type: 'other', date: '2024-02-29' }, '2025-02-28'), false, 'manual 自定义/other never repeats yearly');
+    assert.equal(eventOnDay({ type: 'first_date', date: '2024-02-29' }, '2025-02-28'), true, 'old type maps like month dot');
+    assert.equal(eventOnDay({ type: 'relationship', date: '2023-05-01' }, '2025-05-01'), true);
+
+    const { doc, api, ui } = setup(s => {
+        s.settings.onboardingDone = true; s.storyDate = '2025-02-27';
+        s.events = [
+            { id: 'leap1', title: '闰日纪念', date: '2024-02-29', type: 'anniversary', source: 'manual' },
+            { id: 'oth1', title: '一次性聚餐', date: '2024-02-15', type: 'other', source: 'manual' },
+            { id: 'old1', title: '初次约会那天', date: '2024-02-28', type: 'first_date', source: 'auto' },
+        ];
+    });
+    ui.open('calendar');
+    const ov = () => overlays(doc)[0];
+    const cell = d => ov().findAll(n => n.tagName === 'BUTTON' && n.attributes['aria-label'] === d)[0];
+    assert.ok(!cell('2025-02-15').findAll(n => hasCls(n, 'rc-dot')).length, 'other does not draw a dot next year');
+    assert.ok(cell('2025-02-28').findAll(n => hasCls(n, 'rc-dot')).length, 'non-other yearly dot drawn');
+
+    cell('2025-02-28').dispatch('click');
+    let dayList = dayEventsNode(ov(), '2025-02-28');
+    assert.ok(dayItem(dayList, 'leap1') && dayItem(dayList, 'old1') && !dayItem(dayList, 'oth1'), 'day list matches month dot mapping');
+
+    dayOpenBtn(dayList, 'leap1').dispatch('click');
+    assert.equal(evYmd(ov(), 'y').value, '2024');
+    assert.equal(evYmd(ov(), 'm').value, '2');
+    assert.equal(evYmd(ov(), 'd').value, '29', 'editor keeps original leap date, not rewritten to current year');
+    evNote(ov()).value = '闰日补注'; evNote(ov()).dispatch('input');
+    byText(evEdits(ov())[0], '保存').dispatch('click');
+    await tick(); await tick();
+    const savedLeap = api.calls.filter(c => c[0] === 'saveEvent').at(-1)[1];
+    assert.equal(savedLeap.date, '2024-02-29');
+    assert.equal(savedLeap.type, 'anniversary');
+    assert.equal(savedLeap.note, '闰日补注');
+    assert.ok(hasCls(cell('2025-02-28'), 'rc-sel'), 'after saving yearly occurrence stays on the day the user was viewing');
+    assert.ok(dayEventsNode(ov(), '2025-02-28')?.textContent.includes('闰日补注'), 'record still visible on selected mapped day');
+
+    // 新建后改日期跨月保存：当前选中日落到新日期并当场显示这条记录，剧情今天不变
+    cell('2025-02-27').dispatch('click');
+    byText(ov(), '添加纪念日').dispatch('click');
+    evTitle(ov()).value = '改期看雪'; evTitle(ov()).dispatch('input');
+    typeYmd(evEdits(ov())[0], '纪念日日期', '2025', '3', '2');
+    byText(evEdits(ov())[0], '保存').dispatch('click');
+    await tick(); await tick();
+    assert.ok(hasCls(cell('2025-03-02'), 'rc-sel'), 'selected day follows the saved new date');
+    assert.ok(dayEventsNode(ov(), '2025-03-02')?.textContent.includes('改期看雪'), 'saved record visible right below the selected day');
+    assert.equal(api.raw.storyDate, '2025-02-27', 'story today never changed');
+    ui.destroy();
+});
+
+test('0.1.46-beta.2 卡/人设生日（含已存成 manual 的派生 id）：只改内容不改私密范围、保留 id 与 type、提示变手动与授权、note 无 maxlength 不截尾、无新开关', async () => {
+    const { doc, api, ui } = setup(s => {
+        s.settings.onboardingDone = true;
+        s.settings.anniversaries.includeBirthdays = false;
+        s.events = [
+            { id: 'card-birthday-abc', title: '乙生日', date: '2025-03-14', type: 'birthday', source: 'card' },
+            { id: 'persona-birthday-def', title: '我生日', date: '2025-03-14', type: 'birthday', source: 'persona' },
+            { id: 'card-birthday-saved', title: '旧存卡生日', date: '2025-03-14', type: 'birthday', source: 'manual', note: '原本只给自己看' },
+        ];
+    });
+    ui.open('calendar');
+    const ov = () => overlays(doc)[0];
+    const cell = d => ov().findAll(n => n.tagName === 'BUTTON' && n.attributes['aria-label'] === d)[0];
+    const checkboxes = () => ov().findAll(n => n.tagName === 'INPUT' && n.attributes.type === 'checkbox').length;
+    const hintText = () => ov().findAll(n => hasCls(n, 'rc-ev-note-hint'))[0].textContent;
+
+    cell('2025-03-14').dispatch('click');
+    const beforeSwitches = checkboxes();
+    dayOpenBtn(ov(), 'card-birthday-abc').dispatch('click');
+    assert.equal(evEdits(ov()).length, 1);
+    assert.equal(checkboxes(), beforeSwitches, 'no new switch added');
+    assert.equal(evKinds(ov()), undefined, 'card birthday type is not switchable into a bypassing kind');
+    assert.ok(ov().findAll(n => hasCls(n, 'rc-fixed-kind'))[0].textContent === '生日');
+    const bdayHint = ov().findAll(n => hasCls(n, 'rc-ev-bday-hint'))[0].textContent;
+    assert.match(bdayHint, /会成为手动记录/);
+    assert.doesNotMatch(bdayHint, /发送|主开关|告诉角色|只给你看|会随/);
+    assert.equal(bdayHint.split('。').filter(Boolean).length, 1, 'bdayNotice is one short sentence without repeating send rules');
+    assert.equal(hintText(), '“生日也告诉角色”未开，这条生日的内容只给你看。');
+    assert.equal(evNote(ov()).attributes.maxlength, undefined, 'no maxlength on note');
+
+    const longNote = Array.from({ length: 80 }, (_, i) => `第${i + 1}行：记住这一天的细节`).join('\n') + '\n最后一行绝不能被吞掉';
+    assert.ok(longNote.length > 1000);
+    evNote(ov()).value = longNote; evNote(ov()).dispatch('input');
+    assert.equal(evNote(ov()).value, longNote, 'input is never cut to 500 chars');
+    byText(evEdits(ov())[0], '保存').dispatch('click');
+    await tick(); await tick();
+
+    const saved = api.calls.filter(c => c[0] === 'saveEvent').at(-1)[1];
+    assert.equal(saved.id, 'card-birthday-abc', 'card birthday id prefix preserved');
+    assert.equal(saved.type, 'birthday', 'original birthday type kept');
+    assert.equal(saved.source, 'manual', 'host save turns derived birthday into manual record');
+    assert.equal(saved.note, longNote, 'every line and the final line saved intact');
+    assert.equal(Object.hasOwn(api.raw.events.find(e => e.id === 'card-birthday-saved'), 'note') && api.raw.events.find(e => e.id === 'card-birthday-saved').note, '原本只给自己看');
+
+    // 保存成 manual 后身份标签与私密提示仍按派生 id 识别，第一次编辑前后“只给自己看”范围不变
+    const savedDayItem = ov().findAll(n => hasCls(n, 'rc-day-ev') && n.textContent.includes('乙生日'))[0];
+    assert.ok(savedDayItem.textContent.includes('角色卡'), 'still tagged as card birthday after becoming manual');
+    const annCard = ov().findAll(n => hasCls(n, 'rc-ann'))[0];
+    const savedListItem = annCard.findAll(n => hasCls(n, 'rc-item') && n.textContent.includes('乙生日'))[0];
+    assert.ok(savedListItem.textContent.includes('角色卡') && !savedListItem.textContent.includes('2025'), 'list tag and month-day stay like derived birthday');
+    dayOpenBtn(dayEventsNode(ov(), '2025-03-14'), 'card-birthday-abc').dispatch('click');
+    assert.equal(evNote(ov()).value, longNote, 'long note reopens complete, no swallowed tail');
+    assert.equal(hintText(), '“生日也告诉角色”未开，这条生日的内容只给你看。', 'privacy unchanged after first save');
+
+    api.raw.settings.anniversaries.includeBirthdays = true; ui.refresh();
+    assert.equal(hintText(), '提醒时，内容会一起告诉角色。');
+    assert.doesNotMatch(ov().findAll(n => hasCls(n, 'rc-ev-bday-hint'))[0].textContent, /告诉角色|发送/);
+    api.raw.settings.injectEnabled = false; ui.refresh();
+    assert.equal(hintText(), '现在暂停发给角色，内容只给你看。', 'pause wins even when birthday sharing allowed');
+    api.raw.settings.injectEnabled = true; api.raw.settings.anniversaries.enabled = false; ui.refresh();
+    assert.equal(hintText(), '“告诉角色”关着，内容只给你看。');
+    api.raw.settings.anniversaries.enabled = true;
+    byText(evEdits(ov())[0], '取消').dispatch('click');
+
+    // 人设生日同样保留 persona-birthday- 前缀与原生日类型
+    dayOpenBtn(dayEventsNode(ov(), '2025-03-14'), 'persona-birthday-def').dispatch('click');
+    evNote(ov()).value = '人设生日小注'; evNote(ov()).dispatch('input');
+    byText(evEdits(ov())[0], '保存').dispatch('click');
+    await tick(); await tick();
+    const savedP = api.calls.filter(c => c[0] === 'saveEvent').at(-1)[1];
+    assert.equal(savedP.id, 'persona-birthday-def');
+    assert.equal(savedP.type, 'birthday');
+    assert.equal(savedP.note, '人设生日小注');
+    assert.equal(evEdits(ov()).length, 0, 'closed after saving');
+    ui.destroy();
+});
+
+test('0.1.46-beta.2 内容提示与“会发给角色”预览：当天/周年/里程碑同规则、多行原样、跟随告诉角色/暂停/includeBirthdays/customEmpty 与真实原文', async () => {
+    const { doc, api, ui } = setup(s => {
+        s.settings.onboardingDone = true; s.storyDate = '2031-03-20';
+        s.events = [
+            { id: 'mDay', title: '今天聚会', date: '2031-03-20', type: 'anniversary', source: 'manual', note: '带伞\n穿外套' },
+            { id: 'y1', title: '初遇纪念', date: '2030-03-20', type: 'relationship', source: 'manual', note: '周年回看' },
+            { id: 'ms1', title: '百天旧约', date: addDays('2031-03-20', -99), type: 'anniversary', source: 'manual', note: '百日快乐' },
+            { id: 'card-birthday-xyz', title: '卡生日', date: '2031-03-20', type: 'birthday', source: 'manual', note: '卡生日秘密' },
+        ];
+    });
+    // 模拟与后端约定的发送契约：派生生日 id 前缀仍受 includeBirthdays 约束；note 随各条原有提醒一起拼入，内部换行不动
+    let simState = null, simActual = '';
+    const factsFor = (st, onlyEv) => {
+        const one = structuredClone(st);
+        one.settings.anniversaries = { ...(one.settings.anniversaries || {}), mode: 'notice', templates: {}, customInstruction: '' };
+        one.events = onlyEv ? [{ ...onlyEv, note: undefined }] : onlyEv === undefined ? one.events.map(e => ({ ...e, note: undefined })) : [];
+        return getPromptView(one, 'anniversaries', 'notice').actual;
+    };
+    const buildSim = (includeNotes = true) => {
+        simState = structuredClone(api.raw);
+        const clean = structuredClone(simState);
+        clean.events = (clean.events || []).filter(ev => {
+            const id = typeof ev.id === 'string' ? ev.id : '';
+            const derived = id.startsWith('card-birthday-') || id.startsWith('persona-birthday-');
+            return !derived || (ev.type === 'birthday' && simState.settings.anniversaries?.includeBirthdays === true);
+        });
+        let facts = factsFor(clean);
+        if (facts) {
+            for (const ev of clean.events) {
+                const f = factsFor(clean, ev);
+                if (f && facts.includes(f) && includeNotes && typeof ev.note === 'string' && ev.note.trim()) facts = facts.replace(f, `${f}：${ev.note.trim()}`);
+            }
+        }
+        const mode = simState.settings.anniversaries?.mode || 'notice';
+        const tpl = getPromptView(simState, 'anniversaries', mode).template || '';
+        simActual = !facts || !tpl || mode === 'player' ? '' : (tpl.includes('{内容}') ? tpl.replace('{内容}', facts) : `${facts}。${tpl}`);
+    };
+    const origPv = api.getPromptView, origGs = api.getState;
+    api.getPromptView = (kind, mode) => kind === 'anniversaries'
+        ? { ...origPv(kind, mode), actual: (mode || 'notice') === (simState.settings.anniversaries?.mode || 'notice') ? simActual : '' }
+        : origPv(kind, mode);
+    api.getState = () => { const st = origGs(); st.preview = [st.preview, simActual].filter(Boolean).join('\n'); return st; };
+    const refreshSim = (notes = true) => { buildSim(notes); ui.refresh(); };
+    const sendLines = () => { ui.open('settings'); const t = profileText(overlays(doc)[0], 'anniversaries'); ui.open('calendar'); return t; };
+    const ov = () => overlays(doc)[0];
+
+    refreshSim(true);
+    assert.deepEqual(sendLines(), ['今天聚会', '带伞\n穿外套', '初遇纪念 1周年', '周年回看', '百天旧约 第100天', '百日快乐'],
+        'notes accompany day, yearly and milestone reminders when really in sent text, keeping line breaks');
+    assert.ok(!sendLines().join('\n').includes('卡生日秘密'), 'saved-as-manual card birthday id stays private without includeBirthdays');
+
+    api.raw.settings.anniversaries.includeBirthdays = true; refreshSim(true);
+    assert.ok(sendLines().includes('卡生日') && sendLines().includes('卡生日秘密'), 'authorized birthday note appears when actually sent');
+    api.raw.settings.anniversaries.includeBirthdays = false; refreshSim(true);
+
+    // 原文里还没带 note（如旧原文/未刷新）：只读预览不把内容冒充成已发送
+    refreshSim(false);
+    const withoutNoteLines = sendLines();
+    assert.ok(withoutNoteLines.includes('今天聚会') && withoutNoteLines.includes('初遇纪念 1周年') && !withoutNoteLines.some(x => x.includes('穿外套') || x.includes('周年回看') || x.includes('百日快乐')));
+
+    // 打开选中日编辑器核对提示文案（不写工程说明、不提“只在当天”）
+    ov().findAll(n => n.tagName === 'BUTTON' && n.attributes['aria-label'] === '2031-03-20')[0].dispatch('click');
+    dayOpenBtn(dayEventsNode(ov(), '2031-03-20'), 'mDay').dispatch('click');
+    const hintText = () => ov().findAll(n => hasCls(n, 'rc-ev-note-hint'))[0]?.textContent;
+    assert.equal(hintText(), '提醒时，内容会一起告诉角色。');
+    assert.doesNotMatch(hintText(), /500|字|里程碑|当天.*才|只在当天/);
+
+    api.raw.settings.anniversaries.enabled = false; refreshSim(true);
+    assert.equal(hintText(), '“告诉角色”关着，内容只给你看。');
+    assert.equal(profileOf((ui.open('settings'), ov()), 'anniversaries'), undefined, 'tell off: no preview section');
+    ui.open('calendar');
+    api.raw.settings.anniversaries.enabled = true; api.raw.settings.injectEnabled = false; refreshSim(true);
+    assert.equal(hintText(), '现在暂停发给角色，内容只给你看。');
+    assert.equal(profileOf((ui.open('settings'), ov()), 'anniversaries'), undefined, 'paused: no preview section');
+    ui.open('calendar');
+
+    // 自定义模板留空：customEmpty 命中，提示与真实预览一致；填上模板后恢复随提醒发送
+    api.raw.settings.injectEnabled = true;
+    Object.assign(api.raw.settings.anniversaries, { mode: 'custom', templates: { custom: '' }, customInstruction: '' });
+    refreshSim(true);
+    assert.equal(hintText(), '自定义模板未填写，现在不会发给角色。');
+    assert.equal(profileOf((ui.open('settings'), ov()), 'anniversaries'), undefined, 'empty custom template not previewed as sent');
+    ui.open('calendar');
+    api.raw.settings.anniversaries.templates = { custom: '请记得：{内容}' };
+    refreshSim(true);
+    assert.equal(hintText(), '提醒时，内容会一起告诉角色。');
+    assert.ok(sendLines().includes('带伞\n穿外套'), 'custom template carrying note is previewed once it really sends');
+    ui.destroy();
+});
+
+test('0.1.46-beta.2 细栏当天也提醒具体名称：不带0天不丢名字、周年/里程碑语义保留、仍按最近一条', () => {
+    const barEvent = doc => doc.body.findAll(n => hasCls(n, 'rc-bar'))[0]?.findAll(n => hasCls(n, 'rc-event'))[0];
+    // 工单实测场景：2031-02-17 只有 2031-02-19「一起搬家」这一条，remindersEnabled 为 false
+    const t = setup(s => {
+        s.settings.onboardingDone = true; s.settings.remindersEnabled = false; s.storyDate = '2031-02-17';
+        s.events = [{ id: 'move', title: '一起搬家', date: '2031-02-19', type: 'anniversary', source: 'manual' }];
+    });
+    assert.equal(barEvent(t.doc)?.textContent, '一起搬家 2天', '2 days before');
+    t.api.raw.storyDate = '2031-02-18'; t.ui.refresh();
+    assert.equal(barEvent(t.doc)?.textContent, '一起搬家 1天', '1 day before');
+    t.api.raw.storyDate = '2031-02-19'; t.ui.refresh();
+    assert.equal(barEvent(t.doc)?.textContent, '今天 一起搬家', 'on the day itself the specific name stays and no 0天 appears');
+    assert.doesNotMatch(barEvent(t.doc).textContent, /0天|第100天/);
+
+    // 周年当天：保留周年语义与具体名称
+    t.api.raw.events = [{ id: 'yr', title: '一起看海', date: '2030-02-19', type: 'anniversary', source: 'manual' }]; t.ui.refresh();
+    assert.equal(barEvent(t.doc).textContent, '今天 一起看海 1周年');
+
+    // 里程碑当天：保留里程碑语义与具体名称
+    t.api.raw.events = [{ id: 'ms', title: '初遇那天', date: addDays('2031-02-19', -99), type: 'anniversary', source: 'manual' }]; t.ui.refresh();
+    assert.equal(barEvent(t.doc).textContent, '今天 初遇那天 第100天');
+
+    // 仍只展示最近一条：今天的优先于两天后的，只画一颗事件 chip
+    t.api.raw.events.push({ id: 'soon', title: '后天吃饭', date: '2031-02-21', type: 'anniversary', source: 'manual' }); t.ui.refresh();
+    const chips = t.doc.body.findAll(n => hasCls(n, 'rc-bar'))[0].findAll(n => hasCls(n, 'rc-chip') && hasCls(n, 'rc-event'));
+    assert.equal(chips.length, 1, 'only the nearest event chip is shown');
+    assert.match(chips[0].textContent, /初遇那天/);
+    t.ui.destroy();
+});
+
+test('0.1.46-beta.2 窄屏 CSS：390 保存区留滚动余量、长标题断行、内容展开与长文滚动规则齐全；类型标签不被注入 KIND_LABELS 覆盖', async () => {
+    const css = await (await import('node:fs/promises')).readFile(new URL('../style.css', import.meta.url), 'utf8');
+    const rule = sel => new RegExp(`\\.rc-root ${sel.replace(/\./g, '\\.')}\\s*\\{([^}]*)\\}`).exec(css)?.[1] || '';
+    const editRule = rule('.rc-ev-edit');
+    const sm = /scroll-margin-bottom:\s*(\d+)px/.exec(editRule);
+    assert.ok(sm && Number(sm[1]) >= 20, 'editor scroll margin leaves room below Save button on 390px screens');
+    assert.match(rule('textarea.rc-input.rc-long-text.rc-ev-note-input'), /max-height:/);
+    assert.match(rule('textarea.rc-input.rc-long-text'), /overflow-y:\s*auto/);
+    assert.match(rule('.rc-day-ev-open'), /white-space:\s*normal/);
+    assert.match(rule('.rc-day-ev-open'), /flex-wrap:\s*nowrap/);
+    assert.match(rule('.rc-day-ev-title'), /flex:\s*1 1 auto/);
+    assert.match(rule('.rc-day-ev-title'), /overflow-wrap:\s*anywhere/);
+    assert.match(rule('.rc-day-ev-edit-word'), /flex:\s*0 0 auto/);
+    assert.match(rule('.rc-ev-note-text'), /overflow-y:\s*auto/);
+    assert.match(rule('.rc-ev-note-text.rc-ev-note-clamp'), /overflow:\s*hidden/);
+
+    const { doc, ui } = setup(s => { s.settings.onboardingDone = true; });
+    ui.open('calendar');
+    byText(overlays(doc)[0], '＋').dispatch('click');
+    assert.deepEqual(evKinds(overlays(doc)[0]).children.map(n => n.textContent), ['纪念日', '生日', '自定义'], 'editor type labels never become date/cycle/weather injection labels');
+    ui.open('settings');
+    const injLabels = openAdvanced(doc).findAll(n => hasCls(n, 'rc-inject-k')).map(n => n.textContent);
+    for (const label of ['日期', '周期', '纪念日', '天气']) assert.ok(injLabels.includes(label), `injection label ${label} intact`);
+    ui.destroy();
+});
+
+test('引导“其他”ⓘ：内嵌与原生弹出都沿用通用 explained 网格，标签/开关/ⓘ 同行不挤，说明另起一行；默认起算日输入不受影响', async () => {
+    const css = await (await import('node:fs/promises')).readFile(new URL('../style.css', import.meta.url), 'utf8');
+    assert.doesNotMatch(css, /\.rc-onboard \.rc-explained\s*\{[^}]*display:\s*flex/, 'onboarding must not override the shared explained grid with flex');
+    assert.match(/\.rc-root \.rc-explained\s*\{([^}]*)\}/.exec(css)?.[1] || '', /display:\s*grid/);
+    assert.match(/\.rc-root \.rc-explained\s*\{([^}]*)\}/.exec(css)?.[1] || '', /grid-template-columns:\s*minmax\(0, 1fr\) 24px/);
+    assert.match(/\.rc-root \.rc-explained \.rc-info-btn\s*\{([^}]*)\}/.exec(css)?.[1] || '', /grid-column:\s*2;\s*grid-row:\s*1/);
+    assert.match(/\.rc-root \.rc-explained \.rc-info-body\s*\{([^}]*)\}/.exec(css)?.[1] || '', /grid-column:\s*1 \/ -1/);
+
+    const inlineEnv = setupReal(s => { s.storyDate = null; }, withSetup);
+    const inlineOb = obCard(inlineEnv.doc);
+
+    const popEnv = setupReal(s => { s.storyDate = null; }, withSetup);
+    const pops = installNativePopup(popEnv.doc);
+    popEnv.ui.refresh();
+    assert.equal(pops.length, 1);
+    const roots = [['inline', inlineOb], ['popup', pops[0].dlg]];
+
+    for (const [where, ob] of roots) {
+        for (const [label, initiallyOn] of [['亲密记录', true], ['读取记忆插件', false]]) {
+            const exp = ob.findAll(n => hasCls(n, 'rc-explained') && n.children.some(c => c.tagName === 'LABEL' && c.textContent.startsWith(label)))[0];
+            assert.ok(exp, `${where}: ${label} uses .rc-explained`);
+            const swLabel = exp.children.find(c => c.tagName === 'LABEL');
+            const input = swLabel.findAll(n => n.tagName === 'INPUT' && n.attributes.type === 'checkbox')[0];
+            const infoBtn = byAria(exp, `说明：${label}`);
+            const infoWrap = infoBtn.parentNode;
+            const body = infoWrap.findAll(n => hasCls(n, 'rc-info-body'))[0];
+            assert.equal(exp.children.filter(c => c.tagName === 'LABEL').length, 1, `${where}: one switch label`);
+            assert.equal(body.hidden, true, `${where}: folded initially`);
+            assert.equal(input.checked, initiallyOn);
+            infoBtn.dispatch('click');
+            assert.equal(body.hidden, false, `${where}: explanation opens`);
+            assert.equal(input.checked, initiallyOn, `${where}: opening info never toggles switch`);
+            infoBtn.dispatch('click');
+            assert.equal(body.hidden, true, `${where}: explanation closes again`);
+        }
+        const startExp = ob.findAll(n => hasCls(n, 'rc-explained') && hasCls(n, 'rc-first-start'))[0];
+        assert.ok(startExp && byAria(startExp, '说明：默认起算日'), `${where}: start-day explained block intact`);
+        assert.ok(startExp.findAll(n => n.tagName === 'INPUT' && n.attributes.type === 'number').length === 1, `${where}: start-day number input intact`);
+    }
+    popEnv.ui.destroy();
+    inlineEnv.ui.destroy();
+});
+
+test('纪念日发送预览不虚报：第2000天等非固定档不算里程碑，子串 note/同名事件不混入，真实固定档仍列出', () => {
+    const story = '2031-02-17';
+    const day2000 = addDays(story, -1999); // 1999 天前 -> 第 2000 天
+    assert.equal(diffDays(story, day2000), 1999);
+    assert.equal(describeEvent({ title: '纪念两千天', date: day2000, type: 'anniversary' }, story).next.in, 0, 'old describeEvent next alone would falsely flag day 2000');
+    assert.notEqual(day2000.slice(5), story.slice(5), 'not a yearly anniversary');
+
+    const { doc, ui, api } = setup(s => {
+        s.settings.onboardingDone = true; s.storyDate = story;
+        s.events = [
+            { id: 't1', title: '合影留念', date: story, type: 'anniversary', source: 'manual', note: '公园长椅' },
+            { id: 't2', title: '纪念两千天', date: day2000, type: 'anniversary', source: 'manual', note: '长椅' },
+            { id: 't3', title: '合影留念', date: addDays(story, -500), type: 'other', source: 'manual', note: '五百天悄悄话' },
+            { id: 't4', title: '一三一四', date: addDays(story, -1313), type: 'anniversary', source: 'manual', note: '纪念日那天' },
+        ];
+    });
+    ui.open('settings');
+    const ov = overlays(doc)[0];
+    const lines = profileText(ov, 'anniversaries');
+    assert.deepEqual(lines, ['合影留念', '公园长椅', '一三一四 第1314天', '纪念日那天'], 'preview lists exactly the real reminders and their actually-sent notes');
+    const sendviewText = ov.findAll(n => hasCls(n, 'rc-sendview'))[0].textContent;
+    assert.ok(!sendviewText.includes('纪念两千天') && !sendviewText.includes('2000') && !sendviewText.includes('五百天') && !sendviewText.includes('悄悄话'));
+    assert.equal(api.getPromptView('anniversaries', 'notice').actual, '合影留念：纪念日：公园长椅；一三一四：第1314天里程碑：纪念日那天');
+    ui.destroy();
+});
+
+test('纪念日发送预览的闰日回落与生日边界：平年 2/28 提醒 2/29，闰年 2/28 不提前，生日不算里程碑', () => {
+    const { doc, ui, api } = setup(s => {
+        s.settings.onboardingDone = true; s.storyDate = '2025-02-28';
+        s.events = [
+            { id: 'la', title: '闰日之约', date: '2024-02-29', type: 'anniversary', source: 'manual' },
+            { id: 'lb', title: '小满生日', date: '2024-02-29', type: 'birthday', source: 'manual' },
+            { id: 'ms', title: '非档一千五', date: addDays('2025-02-28', -1499), type: 'anniversary', source: 'manual' },
+        ];
+    });
+    ui.open('settings');
+    const lines = () => profileText(overlays(doc)[0], 'anniversaries');
+    assert.deepEqual(lines(), ['闰日之约 1周年', '小满生日'], '2/29 falls back to 2/28 in non-leap year for both anniversary and birthday');
+
+    api.raw.storyDate = '2028-02-28'; ui.refresh(); // 2028 是闰年，2/28 不是 2/29 的回落提醒日
+    assert.equal(profileText(overlays(doc)[0], 'anniversaries'), undefined, 'no anniversary row on 2/28 of a leap year');
+    api.raw.storyDate = '2028-02-29'; ui.refresh();
+    assert.deepEqual(lines(), ['闰日之约 4周年', '小满生日'], 'leap day itself reminds 4th anniversary and birthday');
+    ui.destroy();
+});
+
+test('P1 纪念日编辑中底部不可删同一条；外部已删目标保存不复活不假报已保存；新建与普通删除不受影响', async () => {
+    const { doc, api, ui } = setup(s => {
+        s.settings.onboardingDone = true;
+        s.events = [
+            { id: 'm-active', title: '当前在改', date: '2025-03-14', type: 'anniversary', source: 'manual', note: '原注' },
+            { id: 'm-other', title: '另一条记录', date: '2025-03-15', type: 'anniversary', source: 'manual' },
+        ];
+    });
+    ui.open('calendar');
+    const ov = () => overlays(doc)[0];
+    const ann = () => ov().findAll(n => hasCls(n, 'rc-ann'))[0];
+    const cell = d => ov().findAll(n => n.tagName === 'BUTTON' && n.attributes['aria-label'] === d)[0];
+    const rowOf = t => ann().findAll(n => hasCls(n, 'rc-item') && n.textContent.includes(t))[0];
+    const delBtns = row => row.findAll(n => n.tagName === 'BUTTON' && (n.textContent === '删' || n.textContent === '确认删'));
+
+    cell('2025-03-14').dispatch('click');
+    dayOpenBtn(ov(), 'm-active').dispatch('click');
+    assert.equal(evEdits(ov()).length, 1);
+    evNote(ov()).value = '写到一半的修改'; evNote(ov()).dispatch('input');
+
+    assert.equal(delBtns(rowOf('当前在改')).length, 0, 'bottom row hides delete/confirm-delete while this id is being edited');
+    assert.equal(delBtns(rowOf('另一条记录')).length, 1, 'other rows keep normal delete');
+    byText(rowOf('另一条记录'), '删').dispatch('click');
+    assert.ok(byText(rowOf('另一条记录'), '确认删'), 'two-step confirm still used for other rows');
+    byText(rowOf('另一条记录'), '确认删').dispatch('click');
+    await tick(); await tick();
+    assert.deepEqual(api.calls.filter(c => c[0] === 'deleteEvent').map(c => c[1]), ['m-other']);
+    assert.deepEqual(api.raw.events.map(e => e.id), ['m-active']);
+    assert.equal(evEdits(ov()).length, 1, 'single editor stays open');
+    assert.equal(evNote(ov()).value, '写到一半的修改');
+
+    // 外部已删（尚未推送 refresh），点保存：重新读取最新状态核对，不写、不复活、不假称已保存
+    api.raw.events = [];
+    byText(evEdits(ov())[0], '保存').dispatch('click');
+    await tick(); await tick();
+    assert.equal(api.calls.filter(c => c[0] === 'saveEvent').length, 0, 'saveEvent never called for deleted target');
+    assert.equal(api.raw.events.length, 0, 'manual record stays deleted (no 0->1 resurrection)');
+    const msgTexts = ov().findAll(n => hasCls(n, 'rc-msg') && n.attributes.role === 'status').map(n => n.textContent);
+    assert.ok(msgTexts.some(t => t.includes('已被删除或不存在')), 'shows explicit not-saved reason');
+    assert.ok(!msgTexts.includes('已保存'), 'does not show 已保存');
+    assert.equal(evEdits(ov()).length, 1, 'draft stays open so player can cancel');
+    byText(evEdits(ov())[0], '取消').dispatch('click');
+    assert.equal(evEdits(ov()).length, 0);
+
+    // deleted:true 标记也视为已失效目标
+    api.raw.events = [{ id: 'm-flag', title: '带删除标记', date: '2025-03-14', type: 'anniversary', source: 'manual' }];
+    ui.refresh();
+    dayOpenBtn(ov(), 'm-flag')?.dispatch('click'); // 选中日是 3-16 时 dayOpenBtn 不在选日列表则从底部列表改
+    if (!evEdits(ov()).length) byText(rowOf('带删除标记'), '改').dispatch('click');
+    evNote(ov()).value = '改了再被标删'; evNote(ov()).dispatch('input');
+    api.raw.events[0].deleted = true;
+    byText(evEdits(ov())[0], '保存').dispatch('click');
+    await tick(); await tick();
+    assert.equal(api.calls.filter(c => c[0] === 'saveEvent').length, 0, 'deleted-flagged record also not saved');
+    byText(evEdits(ov())[0], '取消').dispatch('click');
+
+    // 新建草稿首次保存正常
+    cell('2025-03-16').dispatch('click');
+    if (!cell('2025-03-16').className.includes('rc-sel')) cell('2025-03-16').dispatch('click');
+    byText(ov(), '添加纪念日').dispatch('click');
+    evTitle(ov()).value = '全新第一条'; evTitle(ov()).dispatch('input');
+    byText(evEdits(ov())[0], '保存').dispatch('click');
+    await tick(); await tick();
+    assert.equal(api.calls.filter(c => c[0] === 'saveEvent').length, 1, 'new draft still saves on first try');
+    assert.equal(api.raw.events.filter(e => e.title === '全新第一条').length, 1);
+    assert.equal(evEdits(ov()).length, 0);
+    ui.destroy();
+});
+
+test('P2 编辑中取消选日/换选日/设为今天/手动改剧情今天均有唯一可操作编辑器，原日期与草稿不丢，换聊天不写错', async () => {
+    const { doc, api, ui } = setup(s => {
+        s.settings.onboardingDone = true; s.storyDate = '2025-03-10'; s.dateMode = 'manual'; s.weatherChatKey = 'chat-1';
+        s.events = [
+            { id: 'ev-a', title: '原记录A', date: '2025-03-14', type: 'anniversary', source: 'manual', note: '原注' },
+            { id: 'ev-b', title: '原记录B', date: '2025-03-20', type: 'anniversary', source: 'manual' },
+        ];
+    });
+    ui.open('calendar');
+    const ov = () => overlays(doc)[0];
+    const cell = d => ov().findAll(n => n.tagName === 'BUTTON' && n.attributes['aria-label'] === d)[0];
+    const selectDay = d => { if (!hasCls(cell(d), 'rc-sel')) cell(d).dispatch('click'); };
+    const ymdOf = () => ['y', 'm', 'd'].map(k => evYmd(ov(), k).value);
+
+    // 1) 已有记录写脏后取消选日：编辑器不消失、能点取消/保存；点 ＋/改 不覆盖且滚向真实存在的编辑器
+    selectDay('2025-03-14');
+    dayOpenBtn(ov(), 'ev-a').dispatch('click');
+    evNote(ov()).value = '取消选日也不丢的注'; evNote(ov()).dispatch('input');
+    cell('2025-03-14').dispatch('click'); // 反选 -> ui.selected = null
+    assert.equal(evEdits(ov()).length, 1, 'editor stays rendered when selection cleared');
+    assert.equal(evNote(ov()).value, '取消选日也不丢的注');
+    assert.deepEqual(ymdOf(), ['2025', '3', '14']);
+    doc.scrolls.length = 0;
+    byAria(ov().findAll(n => hasCls(n, 'rc-ann'))[0], '添加纪念日').dispatch('click');
+    assert.equal(evEdits(ov()).length, 1);
+    assert.equal(evNote(ov()).value, '取消选日也不丢的注');
+    assert.ok(doc.scrolls.some(([n]) => hasCls(n, 'rc-ev-edit') && n.isConnected), 'scrolls to a connected editor');
+    byText(evEdits(ov())[0], '保存').dispatch('click');
+    await tick(); await tick();
+    assert.equal(api.raw.events.find(e => e.id === 'ev-a').note, '取消选日也不丢的注');
+    assert.equal(api.raw.events.length, 2);
+    assert.equal(evEdits(ov()).length, 0);
+
+    // 2) 写脏后点日期行的“设为今天”（内部把 ui.selected 清空）：编辑器仍在，取消后不写入
+    selectDay('2025-03-14');
+    dayOpenBtn(ov(), 'ev-a').dispatch('click');
+    evTitle(ov()).value = '改名草稿'; evTitle(ov()).dispatch('input');
+    const dayRow = ov().findAll(n => hasCls(n, 'rc-day-row'))[0];
+    byText(dayRow, '设为今天').dispatch('click');
+    await tick(); await tick();
+    assert.equal(api.raw.storyDate, '2025-03-14');
+    assert.equal(evEdits(ov()).length, 1, 'editor survives 设为今天 clearing ui.selected');
+    assert.equal(evTitle(ov()).value, '改名草稿');
+    assert.deepEqual(ymdOf(), ['2025', '3', '14']);
+    byText(evEdits(ov())[0], '取消').dispatch('click');
+    assert.equal(evEdits(ov()).length, 0);
+    assert.equal(api.raw.events.find(e => e.id === 'ev-a').title, '原记录A', 'cancelled draft never written');
+
+    // 3) 手动选日调整剧情今天（picking）：过程中与选完后编辑器都唯一可见，保存仍落原记录原日期
+    selectDay('2025-03-20');
+    dayOpenBtn(ov(), 'ev-b').dispatch('click');
+    evNote(ov()).value = '改剧情日期间写的内容'; evNote(ov()).dispatch('input');
+    byAria(storyCard(ov()), '今天').dispatch('click'); // 打开 storyPick（手动模式）
+    assert.equal(evEdits(ov()).length, 1, 'editor stays reachable even while picking story date');
+    cell('2025-03-22').dispatch('click'); // picking 点格设剧情今天，宿主回调后 ui.storyPick/ui.selected 清空
+    await tick(); await tick();
+    assert.equal(api.raw.storyDate, '2025-03-22');
+    assert.equal(evEdits(ov()).length, 1, 'editor still visible after story date pick cleared selection');
+    assert.equal(evNote(ov()).value, '改剧情日期间写的内容');
+    assert.deepEqual(ymdOf(), ['2025', '3', '20'], 'record date untouched by story date change');
+    byText(evEdits(ov())[0], '保存').dispatch('click');
+    await tick(); await tick();
+    const evB = api.raw.events.find(e => e.id === 'ev-b');
+    assert.equal(evB.note, '改剧情日期间写的内容');
+    assert.equal(evB.date, '2025-03-20', 'saved to original record date, not new story day');
+    assert.equal(api.raw.events.length, 2, 'no extra record created');
+
+    // 4) 新建写脏草稿：反选与改选其他日子都保留原草稿日期和内容，保存落自己日期
+    selectDay('2025-03-21');
+    byText(ov(), '添加纪念日').dispatch('click');
+    evTitle(ov()).value = '跨日新建草稿'; evTitle(ov()).dispatch('input');
+    evNote(ov()).value = '新建细节'; evNote(ov()).dispatch('input');
+    cell('2025-03-21').dispatch('click'); // 反选
+    assert.equal(evEdits(ov()).length, 1);
+    cell('2025-03-25').dispatch('click'); // 改选 3-25
+    assert.equal(evEdits(ov()).length, 1);
+    assert.equal(evTitle(ov()).value, '跨日新建草稿');
+    assert.deepEqual(ymdOf(), ['2025', '3', '21'], 'dirty new draft keeps its own date instead of following selection');
+    byText(evEdits(ov())[0], '保存').dispatch('click');
+    await tick(); await tick();
+    const added = api.raw.events.find(e => e.title === '跨日新建草稿');
+    assert.ok(added && added.date === '2025-03-21' && added.note === '新建细节');
+    assert.equal(api.raw.events.length, 3);
+
+    // 5) 换聊天：写脏草稿丢弃，旧 DOM 按钮也不会再写入
+    selectDay('2025-03-14');
+    dayOpenBtn(ov(), 'ev-a').dispatch('click');
+    evNote(ov()).value = '聊天一未存草稿'; evNote(ov()).dispatch('input');
+    const staleSave = byText(evEdits(ov())[0], '保存');
+    const savesBefore = api.calls.filter(c => c[0] === 'saveEvent').length;
+    api.raw.weatherChatKey = 'chat-2'; ui.refresh();
+    assert.equal(evEdits(ov()).length, 0, 'draft dropped on chat switch');
+    assert.equal(ui.hasUnsavedWork(), false);
+    staleSave.dispatch('click');
+    await tick(); await tick();
+    assert.equal(api.calls.filter(c => c[0] === 'saveEvent').length, savesBefore, 'stale editor save button after chat switch writes nothing');
+    assert.equal(api.raw.events.find(e => e.id === 'ev-a').note, '取消选日也不丢的注', 'stored event note unchanged');
+    ui.destroy();
+});
+
+test('自定义(other)一次性：保留原日倒计时/提醒与原日发送，过期无周年/里程碑/闰日回落，不在他人提醒日混入预览', async () => {
+    const o = { title: '闰日自定义', date: '2024-02-29', type: 'other' };
+    assert.equal(describeEvent(o, '2024-02-25').text, '4天后');
+    assert.equal(describeEvent(o, '2024-02-25').next.in, 4, 'future countdown kept');
+    assert.equal(describeEvent(o, '2024-02-29').text, '就是今天');
+    assert.equal(describeEvent(o, '2024-02-29').next.in, 0, 'original day still today');
+    for (const d of ['2024-03-01', addDays('2024-02-29', 99), '2025-02-28', '2025-03-01']) {
+        const r = describeEvent(o, d);
+        assert.equal(r.next, null, `no next reminder for other after original day (${d})`);
+        assert.doesNotMatch(r.text, /周年|还有\d+天|第\d+天/);
+    }
+    const normalLeap = describeEvent({ title: '普通纪念', date: '2024-02-29', type: 'anniversary' }, '2025-02-28');
+    assert.match(normalLeap.text, /1周年/); // 其他类型的周年与闰日回落不受影响
+
+    // 细栏：临近首次倒计时与原日提醒保留，过后不再出现
+    const bar = doc => doc.body.findAll(n => hasCls(n, 'rc-bar'))[0];
+    const evChip = doc => bar(doc).findAll(n => hasCls(n, 'rc-chip') && hasCls(n, 'rc-event'))[0];
+    const t = setup(s => {
+        s.settings.onboardingDone = true; s.settings.remindersEnabled = false; s.storyDate = '2031-02-17';
+        s.events = [{ id: 'bar-other', title: '一起搬家', date: '2031-02-19', type: 'other', source: 'manual' }];
+    });
+    assert.equal(evChip(t.doc)?.textContent, '一起搬家 2天');
+    t.api.raw.storyDate = '2031-02-19'; t.ui.refresh();
+    assert.equal(evChip(t.doc)?.textContent, '今天 一起搬家');
+    t.api.raw.storyDate = '2031-02-20'; t.ui.refresh();
+    assert.equal(evChip(t.doc), undefined, 'no bar reminder after one-time custom day passed');
+    t.ui.destroy();
+
+    // 预览：原日真实发送时按原模板/开关显示名称与内容；过期周年日与第100天（含子串 note）不混入
+    const p = setup(s => {
+        s.settings.onboardingDone = true; s.storyDate = '2031-02-17';
+        s.events = [
+            { id: 'ot-today', title: '今天自定义', date: '2031-02-17', type: 'other', source: 'manual', note: '只原日这次' },
+            { id: 'ot-ann', title: '去年自定义', date: '2030-02-17', type: 'other', source: 'manual', note: '旧周年附注' },
+            { id: 'ot-100', title: '百日自定义', date: addDays('2031-02-17', -99), type: 'other', source: 'manual', note: '只原日' },
+        ];
+    });
+    const actualNotice = p.api.getPromptView('anniversaries', 'notice').actual;
+    assert.match(actualNotice, /今天自定义/);
+    assert.ok(!actualNotice.includes('去年自定义') && !actualNotice.includes('百日自定义'), 'real backend excludes past other on anniversary/day100');
+    const lines = () => { p.ui.open('settings'); return profileText(overlays(p.doc)[0], 'anniversaries'); };
+    assert.deepEqual(lines(), ['今天自定义', '只原日这次'], 'expired other titles and substring notes never enter preview alongside real reminders');
+
+    p.api.raw.settings.anniversaries.enabled = false; p.ui.refresh(); // 「告诉角色」关
+    assert.equal(profileText(overlays(p.doc)[0], 'anniversaries'), undefined, 'tell off -> nothing sent or previewed');
+    p.api.raw.settings.anniversaries.enabled = true; p.api.raw.settings.anniversaries.mode = 'care'; p.ui.refresh();
+    assert.ok(lines().includes('今天自定义') && lines().includes('只原日这次'), 'follows existing template/mode when original day reminder is sent');
+    p.ui.destroy();
+});
+
+test('自定义列表不显示错误下次里程碑，极短提示只提醒原日；不改类别时保留 type/id，改为“纪念日”后恢复周年', async () => {
+    const { doc, api, ui } = setup(s => {
+        s.settings.onboardingDone = true; s.storyDate = '2025-03-10';
+        s.events = [
+            { id: 'o-keep', title: '旧自定义', date: '2024-03-10', type: 'other', source: 'manual' },
+            { id: 'o-next', title: '快满百日', date: addDays('2025-03-10', -90), type: 'other', source: 'manual' },
+        ];
+    });
+    ui.open('calendar');
+    const ov = () => overlays(doc)[0];
+    const ann = () => ov().findAll(n => hasCls(n, 'rc-ann'))[0];
+    const itemOf = title => ann().findAll(n => hasCls(n, 'rc-item') && n.textContent.includes(title))[0];
+
+    const keepText = itemOf('旧自定义').textContent;
+    assert.match(keepText, /自定义/);
+    assert.match(keepText, /365天前/);
+    assert.doesNotMatch(keepText, /周年|还有\d+天|第\d+天/, 'historical custom shows elapsed date only, not wrong next milestone');
+    assert.doesNotMatch(itemOf('快满百日').textContent, /还有9天|第100天/);
+
+    byText(itemOf('旧自定义'), '改').dispatch('click');
+    assert.equal(evKinds(ov()).findAll(n => n.attributes['aria-checked'] === 'true')[0].textContent, '自定义');
+    assert.equal(ov().findAll(n => hasCls(n, 'rc-ev-note-hint'))[0].textContent, '只在记录当天把内容告诉角色。');
+    api.raw.settings.anniversaries.enabled = false; ui.refresh();
+    assert.equal(ov().findAll(n => hasCls(n, 'rc-ev-note-hint'))[0].textContent, '“告诉角色”关着，内容只给你看。', 'off switch still wins over custom one-time hint');
+    api.raw.settings.anniversaries.enabled = true; ui.refresh();
+    assert.equal(ov().findAll(n => hasCls(n, 'rc-ev-note-hint'))[0].textContent, '只在记录当天把内容告诉角色。');
+    byText(evEdits(ov())[0], '保存').dispatch('click');
+    await tick(); await tick();
+    let saved = api.calls.filter(c => c[0] === 'saveEvent').at(-1)[1];
+    assert.equal(saved.type, 'other', 'unchanged custom keeps type other');
+    assert.equal(saved.id, 'o-keep', 'id unchanged');
+
+    byText(itemOf('旧自定义'), '改').dispatch('click');
+    byText(evKinds(ov()), '纪念日').dispatch('click');
+    assert.equal(ov().findAll(n => hasCls(n, 'rc-ev-note-hint'))[0].textContent, '提醒时，内容会一起告诉角色。');
+    byText(evEdits(ov())[0], '保存').dispatch('click');
+    await tick(); await tick();
+    saved = api.calls.filter(c => c[0] === 'saveEvent').at(-1)[1];
+    assert.equal(saved.type, 'anniversary', 'switching to 纪念日 sets type anniversary');
+    assert.equal(saved.id, 'o-keep');
+    const savedHintLine = itemOf('旧自定义').findAll(n => hasCls(n, 'rc-hint'))[0].textContent;
+    assert.match(savedHintLine, / · 纪念日 · /, 'list kind label becomes 纪念日');
+    assert.doesNotMatch(savedHintLine, /自定义/, 'kind label no longer says 自定义');
+    const onAnniv = describeEvent(saved, '2026-03-10');
+    assert.equal(onAnniv.next.in, 0);
+    assert.equal(onAnniv.next.label, '2周年', 'yearly anniversary reminder restored after switching type (2024->2026)');
+    assert.equal(describeEvent(saved, '2025-03-10').next.label, '1周年');
+    assert.ok(api.raw.events.every(e => e.id !== 'o-keep' || e.type === 'anniversary'));
+    ui.destroy();
+});
+
+test('选中日操作区最终 CSS：限定 .rc-day-row、合并去重与 SVG 只一份、:empty 隐藏、wrap 兜底不拆词、旧 WebView 无 mask 不显实色、危险/禁用/聚焦分层', async () => {
+    const css = await (await import('node:fs/promises')).readFile(new URL('../style.css', import.meta.url), 'utf8');
+    const marker = css.indexOf('/* 选中日操作区（最终选定稿合并值）');
+    assert.ok(marker > 0, 'merged selected-day CSS section present');
+    const section = css.slice(marker);
+
+    const stripped = section.replace(/\/\*[\s\S]*?\*\//g, '');
+    const withoutAtRules = stripped.replace(/@(supports|media)[^{]*\{/g, '');
+    for (const chunk of withoutAtRules.split('}')) {
+        const open = chunk.lastIndexOf('{');
+        if (open < 0) continue;
+        const sels = chunk.slice(0, open).split(/,\s*\n/).map(s => s.trim()).filter(Boolean);
+        for (const s of sels) assert.ok(s.startsWith('.rc-root .rc-day-row'), `scoped selector: ${s}`);
+    }
+
+    const bodies = sel => [...section.matchAll(new RegExp(`(?:^|\\n)${sel.replace(/\./g, '\\.')}\\s*\\{([^}]*)\\}`, 'gm'))].map(m => m[1]).join('\n');
+    const row = bodies('.rc-root .rc-day-row');
+    assert.equal([...section.matchAll(/(?:^|\n)\.rc-root \.rc-day-row\s*\{/g)].length, 1, 'single merged .rc-day-row block');
+    assert.match(row, /column-gap:\s*12px/);
+    assert.match(row, /row-gap:\s*0/);
+    const acts = bodies('.rc-root .rc-day-row .rc-day-actions');
+    assert.match(acts, /display:\s*flex/);
+    assert.doesNotMatch(acts, /display:\s*grid/);
+    assert.match(acts, /justify-content:\s*center/);
+    assert.match(acts, /flex-wrap:\s*wrap/); // 320/确认态放不下时整枚换行兜底，不横向溢出
+    assert.match(acts, /gap:\s*2px 8px/);
+    assert.match(bodies('.rc-root .rc-day-row .rc-day-actions:empty'), /display:\s*none/);
+    const actBtn = bodies('.rc-root .rc-day-row .rc-day-actions > .rc-btn');
+    assert.match(actBtn, /flex:\s*0 0 auto/);
+    assert.match(actBtn, /width:\s*auto/);
+    assert.match(actBtn, /min-height:\s*36px/);
+    assert.match(actBtn, /white-space:\s*nowrap/); // 不把短词折成竖排
+    assert.match(bodies('.rc-root .rc-day-row > .rc-btn'), /font-size:\s*12px/);
+    assert.match(bodies('.rc-root .rc-day-row > span.rc-grow'), /font-size:\s*16px/);
+
+    // 手绘圈 SVG 只定义一次（-webkit-mask-image 与 mask-image 各引用一次同一路径），且全部放进 @supports 遮罩块
+    assert.equal((section.match(/M22%2010\.6/g) || []).length, 2, 'one SVG shape shared by prefixed and standard mask only');
+    const supportsStart = section.indexOf('@supports ((');
+    assert.ok(supportsStart > 0);
+    const beforeSupports = section.slice(0, supportsStart);
+    const afterSupports = section.slice(supportsStart);
+    assert.doesNotMatch(beforeSupports, /::after/, 'no ::after rule outside mask @supports (no solid fallback box)');
+    assert.ok(afterSupports.includes('.rc-root .rc-day-row .rc-day-actions > .rc-btn.rc-danger::after'), 'danger ring inside mask guard');
+
+    // 分层顺序：.rc-danger 在 hover 之后，disabled 在 .rc-danger 之后且 ::after content:none，键盘聚焦椭圆在 mask 块内
+    assert.ok(section.indexOf('.rc-btn.rc-danger {') > section.indexOf('.rc-btn:focus-visible,'));
+    assert.ok(section.indexOf(':is(:disabled') > section.indexOf('.rc-btn.rc-danger {'));
+    assert.match(section, /content:\s*none/);
+    assert.match(afterSupports, /:focus-visible::after,\s*\n\s*\.rc-root \.rc-day-row \.rc-day-actions > \.rc-btn:focus-visible::after\s*\{\s*opacity:\s*0\.78/);
+    assert.match(section, /pointer-events:\s*none/);
 });

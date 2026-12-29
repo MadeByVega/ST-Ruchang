@@ -492,6 +492,45 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
     color: var(--rc-muted);
 }
 .rc-edit { background: none; padding: 6px 0; }
+/* 纪念日编辑：选中日下方展开时与上面的日期行用细线隔开；内容框比提示词模板矮，长内容框内滚动不撑破窄屏。
+   scroll-margin 给 scrollIntoView 留出上下余量，390 宽手机带提示和两行内容时保存键不贴底。 */
+.rc-root .rc-ev-edit { display: flex; flex-direction: column; gap: 6px; min-width: 0; max-width: 100%; scroll-margin-top: 10px; scroll-margin-bottom: 28px; }
+.rc-root .rc-ev-day, .rc-root .rc-ann > .rc-ev-edit { border-top: 1px solid var(--rc-line); padding-top: 8px; margin-top: 2px; }
+.rc-root .rc-ev-btns { padding-bottom: 4px; }
+.rc-root .rc-ev-note { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.rc-root textarea.rc-input.rc-long-text.rc-ev-note-input { min-height: 3.6em; max-height: 30vh; max-height: min(30dvh, 12em); }
+.rc-root .rc-ev-note-hint, .rc-root .rc-ev-bday-hint, .rc-root .rc-ev-origin-hint { overflow-wrap: anywhere; word-break: break-word; line-height: 1.35; }
+.rc-root .rc-ev-fixed-kind { gap: 3px; }
+.rc-root .rc-fixed-kind { font-size: .95em; }
+/* 选中日当场回看：一条记录一行可点标题，长标题断行不撑破窄屏，内容长可展开 */
+.rc-root .rc-day-events { display: flex; flex-direction: column; gap: 2px; min-width: 0; max-width: 100%; scroll-margin-top: 10px; scroll-margin-bottom: 24px; }
+.rc-root .rc-day-ev { display: flex; flex-direction: column; gap: 1px; min-width: 0; padding: 2px 0; border-top: 1px dashed var(--rc-line); }
+.rc-root .rc-day-ev:first-child { border-top: 0; }
+.rc-root .rc-day-ev-open {
+    display: flex; flex-wrap: nowrap; align-items: center; justify-content: flex-start; gap: 4px 8px;
+    width: 100%; min-width: 0; min-height: 30px; margin: 0; padding: 3px 6px;
+    text-align: left; white-space: normal; overflow-wrap: anywhere; word-break: break-word;
+}
+.rc-root .rc-day-ev-title { flex: 1 1 auto; min-width: 0; white-space: normal; overflow-wrap: anywhere; word-break: break-word; }
+.rc-root .rc-day-ev-edit-word { flex: 0 0 auto; color: var(--rc-muted); font-size: .84em; text-decoration: underline; white-space: nowrap; }
+.rc-root .rc-day-ev .rc-tag, .rc-root .rc-item-title .rc-tag { flex: 0 0 auto; }
+.rc-root .rc-day-ev-meta { margin-top: 0; overflow-wrap: anywhere; }
+.rc-root .rc-ev-stray { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.rc-root .rc-ev-note-wrap { min-width: 0; }
+.rc-root .rc-ev-note-more { min-height: 24px; padding: 1px 6px; font-size: .84em; }
+/* 列表里回看内容：保留换行，默认轻量收起两行可展开；展开后最多约七行，再长在框内滚动不吞尾 */
+.rc-root .rc-ev-note-text {
+    margin-top: 2px; font-size: .9em; line-height: 1.4; color: var(--rc-muted);
+    white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word;
+    max-height: 7em; overflow-y: auto; overscroll-behavior: contain;
+}
+.rc-root .rc-ev-note-text.rc-ev-note-clamp { max-height: 2.8em; overflow: hidden; }
+.rc-root .rc-item > .rc-grow { min-width: 0; }
+.rc-root .rc-item > .rc-btn { flex: 0 0 auto; }
+.rc-root .rc-item-title { flex-wrap: wrap; min-width: 0; }
+.rc-root .rc-item-title > span { min-width: 0; overflow-wrap: anywhere; word-break: break-word; }
+.rc-root .rc-item-title > .rc-tag { flex: 0 0 auto; }
+.rc-root .rc-profile-sub { white-space: pre-wrap; }
 .rc-phase { display: flex; gap: 6px; align-items: center; }
 .rc-phase > .rc-input:first-child:not(.rc-grow) { width: 34%; flex: 0 0 34%; }
 /* 阶段描述：多行可见，手机短行不截断 */
@@ -1192,8 +1231,90 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 .rc-root .rc-ob-sec { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding-top: 10px; border-top: 1px solid var(--rc-line); }
 .rc-root .rc-ob-sec:first-child { border-top: 0; padding-top: 2px; }
 .rc-root .rc-ob-h { font-size: 0.82em; font-weight: 600; letter-spacing: 0.06em; opacity: 0.7; }
-.rc-root .rc-onboard .rc-explained { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .rc-root .rc-ob-foot { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; border-top: 1px solid var(--rc-line); }
 .rc-root .rc-ob-foot .rc-ob-actions { margin-top: 0; }
 .rc-root .rc-ob-bday-note { display: block; overflow-wrap: anywhere; }
 .rc-discovery-timing .rc-variation { flex-wrap: wrap; }
+
+/* 选中日操作区（最终选定稿合并值）：日期含星期居左、“设为今天”居右；下一行 0–3 个短操作自然宽成组居中。
+   只有被按到/键盘聚焦的那一项浮出手绘细椭圆圈，纯文字无常驻方块；旧 WebView 不支持 mask 时不挂实色背景，绝不遮挡文字。 */
+.rc-root .rc-day-row {
+    display: flex; flex-wrap: wrap; align-items: center; column-gap: 12px; row-gap: 0;
+    background: transparent; border: 0; box-shadow: none;
+}
+.rc-root .rc-day-row > span.rc-grow {
+    display: inline-flex; align-items: center; flex: 1 1 auto; min-width: 0; min-height: 34px;
+    color: var(--rc-fg); font-size: 16px; font-weight: 600; line-height: 1.35; letter-spacing: normal; white-space: nowrap;
+}
+.rc-root .rc-day-row .rc-day-actions {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
+    flex: 0 0 100%; width: 100%; min-width: 0; margin: 0; padding: 0; gap: 2px 8px;
+    border: 0; border-radius: 0; background: transparent; background-image: none; box-shadow: none;
+}
+.rc-root .rc-day-row .rc-day-actions:empty { display: none; }
+.rc-root .rc-day-row > .rc-btn,
+.rc-root .rc-day-row .rc-day-actions > .rc-btn {
+    appearance: none; -webkit-appearance: none; position: relative;
+    display: inline-flex; align-items: center; justify-content: center;
+    margin: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none;
+    line-height: 1.3; letter-spacing: normal; text-align: center; text-decoration: none; cursor: pointer;
+    min-width: 0; outline: none; -webkit-tap-highlight-color: transparent; transition: color 0.18s ease;
+}
+.rc-root .rc-day-row > .rc-btn {
+    flex: 0 0 auto; min-height: 34px; padding: 5px 7px; color: var(--rc-accent);
+    font-size: 12px; font-weight: 500; white-space: nowrap;
+}
+.rc-root .rc-day-row .rc-day-actions > .rc-btn {
+    flex: 0 0 auto; width: auto; max-width: 100%; min-height: 36px; padding: 5px 8px; color: var(--rc-accent);
+    font-size: 13px; font-weight: 400; white-space: nowrap; overflow-wrap: normal;
+}
+.rc-root .rc-day-row > .rc-btn:hover,
+.rc-root .rc-day-row > .rc-btn:active,
+.rc-root .rc-day-row > .rc-btn:focus,
+.rc-root .rc-day-row .rc-day-actions > .rc-btn:hover,
+.rc-root .rc-day-row .rc-day-actions > .rc-btn:active,
+.rc-root .rc-day-row .rc-day-actions > .rc-btn:focus {
+    background: transparent; border-color: transparent; box-shadow: none; outline: none;
+}
+.rc-root .rc-day-row > .rc-btn:focus-visible,
+.rc-root .rc-day-row .rc-day-actions > .rc-btn:focus-visible { background: transparent; box-shadow: none; }
+.rc-root .rc-day-row .rc-day-actions > .rc-btn.rc-danger { color: var(--rc-period); font-weight: 600; }
+.rc-root .rc-day-row > .rc-btn:is(:disabled, [disabled], [aria-disabled="true"]),
+.rc-root .rc-day-row .rc-day-actions > .rc-btn:is(:disabled, [disabled], [aria-disabled="true"]) {
+    color: var(--rc-muted); font-weight: 400; opacity: 0.6; background: transparent;
+    box-shadow: none; cursor: default;
+}
+@supports ((-webkit-mask-image: url("")) or (mask-image: url(""))) {
+    .rc-root .rc-day-row > .rc-btn::after,
+    .rc-root .rc-day-row .rc-day-actions > .rc-btn::after {
+        content: ""; position: absolute; top: 2px; bottom: 2px; left: 50%; height: auto;
+        width: calc(100% + 0.4em); transform: translateX(-50%);
+        margin: 0; padding: 0; border: 0; box-shadow: none; pointer-events: none;
+        background-color: var(--rc-accent); opacity: 0;
+        transition: opacity 0.26s ease-out 0.03s;
+        -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%20120%2044'%20preserveAspectRatio='none'%3E%3Cpath%20d='M22%2010.6%20C37%205.4%2070%203.8%2098%206.6%20C110%207.8%20115.2%2014.2%20113.6%2022.4%20C112%2030.6%2093%2036.8%2067%2038.4%20C43%2039.8%2016%2036.2%208.2%2028.8%20C3.4%2021.8%207.6%2012.4%2025.8%209.2'%20fill='none'%20stroke='%23fff'%20stroke-width='1.4'%20stroke-linecap='round'%20stroke-linejoin='round'%20vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
+        mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%20120%2044'%20preserveAspectRatio='none'%3E%3Cpath%20d='M22%2010.6%20C37%205.4%2070%203.8%2098%206.6%20C110%207.8%20115.2%2014.2%20113.6%2022.4%20C112%2030.6%2093%2036.8%2067%2038.4%20C43%2039.8%2016%2036.2%208.2%2028.8%20C3.4%2021.8%207.6%2012.4%2025.8%209.2'%20fill='none'%20stroke='%23fff'%20stroke-width='1.4'%20stroke-linecap='round'%20stroke-linejoin='round'%20vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
+        -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
+        -webkit-mask-position: center; mask-position: center;
+        -webkit-mask-size: 100% 100%; mask-size: 100% 100%; mask-mode: alpha;
+    }
+    @media (hover: hover) and (pointer: fine) {
+        .rc-root .rc-day-row > .rc-btn:hover::after,
+        .rc-root .rc-day-row .rc-day-actions > .rc-btn:hover::after { opacity: 0.55; }
+    }
+    .rc-root .rc-day-row > .rc-btn:focus-visible::after,
+    .rc-root .rc-day-row .rc-day-actions > .rc-btn:focus-visible::after { opacity: 0.78; }
+    .rc-root .rc-day-row > .rc-btn:active::after,
+    .rc-root .rc-day-row .rc-day-actions > .rc-btn:active::after { opacity: 0.88; transition: none; }
+    @media (hover: none), (pointer: coarse) {
+        .rc-root .rc-day-row > .rc-btn:hover:not(:active):not(:focus-visible)::after,
+        .rc-root .rc-day-row .rc-day-actions > .rc-btn:hover:not(:active):not(:focus-visible)::after { opacity: 0; }
+    }
+    .rc-root .rc-day-row .rc-day-actions > .rc-btn.rc-danger::after { background-color: var(--rc-period); }
+    .rc-root .rc-day-row > .rc-btn:is(:disabled, [disabled], [aria-disabled="true"])::after,
+    .rc-root .rc-day-row .rc-day-actions > .rc-btn:is(:disabled, [disabled], [aria-disabled="true"])::after { content: none; }
+    @media (prefers-reduced-motion: reduce) {
+        .rc-root .rc-day-row > .rc-btn::after,
+        .rc-root .rc-day-row .rc-day-actions > .rc-btn::after { transition: none; }
+    }
+}

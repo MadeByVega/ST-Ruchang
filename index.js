@@ -4,26 +4,26 @@ import * as stScript from '/script.js';
 import * as stGroup from '/scripts/group-chats.js';
 import * as stExtensions from '/scripts/extensions.js';
 import * as stOpenAI from '/scripts/openai.js';
-import * as uiModule from './ui.js?v=0.1.46-beta.1';
-import { getCycleInfo, projectAutomaticCycleDate, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind, intimacyEvent, pregnancyOpportunityEvent, intimacyOf, intimacyBelongs, smartIntimacyBelongs, cardBirthday } from './cycle.js?v=0.1.46-beta.1';
-import { addDays, deriveTimeline, deriveTimelineWithMessageDates, openingTimeConstraint, openingFirstDate, memoryFirstDate, recentFirstDate, fingerprint, messagesHashPrefixes, legacyFoldMatches, validDate, stripHiddenSceneBlocks } from './timeline.js?v=0.1.46-beta.1';
-import { defaults, settings as storedSettings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.46-beta.1';
-import * as smartModule from './smart.js?v=0.1.46-beta.1';
-import { createCustomConnections } from './custom-connections.js?v=0.1.46-beta.1';
-import { currentPregnancySnapshot, currentPregnancyIdentity, changePregnancyNotice, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, judgeIntimacy, tryManualPregnancy, pregnancyDetails, pregnancyOpportunityOwner, pregnancyLossPlan, lossDismissed, dismissLoss, lossAnnounced, announceLoss, messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './pregnancy.js?v=0.1.46-beta.1';
-import { getDatePromptView } from './date-prompt.js?v=0.1.46-beta.1';
-import { createUpdateReloadGuard } from './update-reload.js?v=0.1.46-beta.1';
-import { expectedLines, checkAssembled } from './request-check.js?v=0.1.46-beta.1';
-import { createUpdateChecker } from './update-check.js?v=0.1.46-beta.1';
-import { listModels, getSavedProfile } from './models.js?v=0.1.46-beta.1';
-import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId, cardResidenceRegion, fixedSceneFields, openingLocationOf, openingLocationFromScene } from './weather-context.js?v=0.1.46-beta.1';
-import * as memorySource from './memory-source.js?v=0.1.46-beta.1';
-import { cycleSchemeSnapshot, applyCycleSchemeSnapshot, schemeModeOf, firstStartDayOf, firstStartDate } from './cycle-schemes.js?v=0.1.46-beta.1';
+import * as uiModule from './ui.js?v=0.1.46-beta.2';
+import { getCycleInfo, projectAutomaticCycleDate, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind, intimacyEvent, pregnancyOpportunityEvent, intimacyOf, intimacyBelongs, smartIntimacyBelongs, cardBirthday } from './cycle.js?v=0.1.46-beta.2';
+import { addDays, deriveTimeline, deriveTimelineWithMessageDates, openingTimeConstraint, openingFirstDate, memoryFirstDate, recentFirstDate, fingerprint, messagesHashPrefixes, legacyFoldMatches, validDate, stripHiddenSceneBlocks } from './timeline.js?v=0.1.46-beta.2';
+import { defaults, settings as storedSettings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.46-beta.2';
+import * as smartModule from './smart.js?v=0.1.46-beta.2';
+import { createCustomConnections } from './custom-connections.js?v=0.1.46-beta.2';
+import { currentPregnancySnapshot, currentPregnancyIdentity, changePregnancyNotice, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, judgeIntimacy, tryManualPregnancy, pregnancyDetails, pregnancyOpportunityOwner, pregnancyLossPlan, lossDismissed, dismissLoss, lossAnnounced, announceLoss, messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './pregnancy.js?v=0.1.46-beta.2';
+import { getDatePromptView } from './date-prompt.js?v=0.1.46-beta.2';
+import { createUpdateReloadGuard } from './update-reload.js?v=0.1.46-beta.2';
+import { expectedLines, checkAssembled } from './request-check.js?v=0.1.46-beta.2';
+import { createUpdateChecker } from './update-check.js?v=0.1.46-beta.2';
+import { listModels, getSavedProfile } from './models.js?v=0.1.46-beta.2';
+import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId, cardResidenceRegion, fixedSceneFields, openingLocationOf, openingLocationFromScene } from './weather-context.js?v=0.1.46-beta.2';
+import * as memorySource from './memory-source.js?v=0.1.46-beta.2';
+import { cycleSchemeSnapshot, applyCycleSchemeSnapshot, schemeModeOf, firstStartDayOf, firstStartDate } from './cycle-schemes.js?v=0.1.46-beta.2';
 const readMemoryScene=memorySource.readMemoryScene;
 
 const {recognize,testSmartConnection,buildSmartStatusRows,smartFailureKind,CUSTOM_PREFIX}=smartModule;
 // The version belongs to the running code, not to the currently selected reply.
-const PLUGIN_VERSION='0.1.46-beta.1';
+const PLUGIN_VERSION='0.1.46-beta.2';
 // One stable account-scoped id for the "smart recognition is now either/or" notice.
 // It intentionally contains no version, chat, card or persona identity.
 const RECOGNITION_UPDATE_SEEN='anniversary-birthdays-v2';
@@ -517,7 +517,7 @@ function recentPair(){
     return {read,clear};
 }
 const timelineVariants=recentPair(),weatherVariants=recentPair();
-let view, weatherKey='', weatherEngine=null, weatherMonths=new Map(), seenChat=null, seenEvents=new Set(), observedChat=null, observedCount=0, recognizing=0, reloadGuard, updateChecker, requestCheck=null, requestCheckChat=null, activeRequest=null;
+let view, weatherKey='', weatherEngine=null, weatherMonths=new Map(), seenChat=null, seenEvents=new Set(), seenToastOn=false, observedChat=null, observedCount=0, recognizing=0, reloadGuard, updateChecker, requestCheck=null, requestCheckChat=null, activeRequest=null;
 // Cycle prompt helpers expect one story.date for every profile. When an estimated
 // date is kept away from an incompatible pregnancy record, give each profile its
 // own effective cycle date without changing the public story date.
@@ -2197,11 +2197,12 @@ function publishState(s) {
     selectedTail=last&&!last.is_user?{session:autoSession,key:autoContextKey(c),index:c.chat.length-1,page:replyPage(last),mes:last.mes}:null;
     c.setExtensionPrompt('ruchang',s.settings.enabled ? s.preview || '' : '',1,Math.min(1,c.chat.length),false,0);
     const current=new Set(s.events.filter(e=>e.source==='auto').map(e=>e.id));
-    if (seenChat===chatKey(c) && c.chatId && s.settings.enabled && s.settings.calendarEnabled && s.settings.remindersEnabled) {
+    const toastOn=s.settings.enabled && s.settings.calendarEnabled;
+    if (seenChat===chatKey(c) && c.chatId && toastOn && seenToastOn) {
         const added=s.events.filter(e=>e.source==='auto' && !seenEvents.has(e.id));
         if (added.length && globalThis.toastr) toastr.info(`收好了：${added.map(e=>e.title).join('、')}`, '潮汐月信', {timeOut:3000,preventDuplicates:true});
     }
-    seenChat=chatKey(c); seenEvents=current;
+    seenChat=chatKey(c); seenEvents=current; seenToastOn=toastOn;
     const previous=renderFrame,serial=++publishSerial;
     renderFrame={state:s,serial,revision:messageRevision,memoryRevision,chat:c.chat,metadata:c.chatMetadata,settings:globalData(c).settings,
         scope:JSON.stringify([chatKey(c),user_avatar ?? null,characterIdentity(c),c.name1,c.name2]),tail:tailSignature(c)};

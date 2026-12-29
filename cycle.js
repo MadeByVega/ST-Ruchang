@@ -1,10 +1,10 @@
-import { discoveryInstruction } from './discovery.js?v=0.1.46-beta.1';
-import { SPECIAL_PRESETS, CHARACTER_TEMPLATES } from './profile-copy.js?v=0.1.46-beta.1';
-import { getAboSettings, getAboProfile, getAboContext, getAboPhase } from './abo-cycle.js?v=0.1.46-beta.1';
-export { getAboSettings, getAboProfile } from './abo-cycle.js?v=0.1.46-beta.1';
-export { SPECIAL_PRESETS, ABO_PRESETS, CHARACTER_TEMPLATES, CHARACTER_DISCOVERY_TEXTS } from './profile-copy.js?v=0.1.46-beta.1';
-export { DEFAULT_DISCOVERY_TEXTS } from './discovery.js?v=0.1.46-beta.1';
-export { cardBirthday } from './card-birthday.js?v=0.1.46-beta.1';
+import { discoveryInstruction } from './discovery.js?v=0.1.46-beta.2';
+import { SPECIAL_PRESETS, CHARACTER_TEMPLATES } from './profile-copy.js?v=0.1.46-beta.2';
+import { getAboSettings, getAboProfile, getAboContext, getAboPhase } from './abo-cycle.js?v=0.1.46-beta.2';
+export { getAboSettings, getAboProfile } from './abo-cycle.js?v=0.1.46-beta.2';
+export { SPECIAL_PRESETS, ABO_PRESETS, CHARACTER_TEMPLATES, CHARACTER_DISCOVERY_TEXTS } from './profile-copy.js?v=0.1.46-beta.2';
+export { DEFAULT_DISCOVERY_TEXTS } from './discovery.js?v=0.1.46-beta.2';
+export { cardBirthday } from './card-birthday.js?v=0.1.46-beta.2';
 
 // Fictional story simulation. All dates are story dates in UTC day units.
 const DAY = 86400000;
@@ -1030,14 +1030,19 @@ function anniversaryNotes(events, storyDate, includeBirthdays = false) {
     if (today === null || !Array.isArray(events)) return [];
     return events.flatMap(event => {
         if (!event || event.deleted || !ANNIVERSARY_TYPES.has(event.type)) return [];
-        // 从角色卡/人设读到的生日默认只在日历和细栏显示；仅显式选择
-        // includeBirthdays === true 且其他发送开关全部允许时才随纪念日发送。
-        if (event.source === 'card' || event.source === 'persona') {
+        // 从角色卡/人设读到的生日（含保存为手动后保留 persona-birthday-/card-birthday- 的稳定 id）
+        // 默认只在日历和细栏显示；仅显式选择 includeBirthdays === true 且其他发送开关全部允许时才随纪念日发送。
+        const id = typeof event.id === 'string' ? event.id : '';
+        const derivedBirthday = event.source === 'card' || event.source === 'persona'
+            || id.startsWith('card-birthday-') || id.startsWith('persona-birthday-');
+        if (derivedBirthday) {
             if (event.type !== 'birthday' || includeBirthdays !== true) return [];
         }
         const origin = parseDate(event.date);
         const title = cleanText(event.title);
         if (origin === null || origin > today || !title) return [];
+        const note = typeof event.note === 'string' ? event.note.trim() : '';
+        const withNote = fact => note ? `${fact}：${note}` : fact;
         const days = today - origin + 1;
         const years = Number(storyDate.slice(0, 4)) - Number(event.date.slice(0, 4));
         const monthDay = event.date.slice(5);
@@ -1048,11 +1053,14 @@ function anniversaryNotes(events, storyDate, includeBirthdays = false) {
             // Birthdays are annual month-day reminders; never add ages, generic
             // milestone counts or full-year anniversary wording. A title that
             // already names a birthday ("小满生日") is used as-is.
-            return days === 1 || annual ? [title.endsWith('生日') ? title : `${title}：生日`] : [];
+            return days === 1 || annual ? [withNote(title.endsWith('生日') ? title : `${title}：生日`)] : [];
         }
-        if (days === 1) return [`${title}：纪念日`];
-        if (annual) return [`${title}：满${years}周年`];
-        return MILESTONES.has(days) ? [`${title}：第${days}天里程碑`] : [];
+        if (days === 1) return [withNote(`${title}：纪念日`)];
+        // 自定义(other)只在记录原日期提醒一次，不按周年/里程碑重复，闰日也不在次年回落；
+        // 数据与类型原样保留，玩家想每年提醒可自行改为纪念日类型。
+        if (event.type === 'other') return [];
+        if (annual) return [withNote(`${title}：满${years}周年`)];
+        return MILESTONES.has(days) ? [withNote(`${title}：第${days}天里程碑`)] : [];
     });
 }
 

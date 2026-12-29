@@ -1,11 +1,11 @@
 // 潮汐月信 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.46-beta.1';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.46-beta.2';
 // 命名空间读取可选导出（如 DEFAULT_LACTATION_DESCRIPTION）：周期模块未提供时不影响加载
-import * as cycleModule from './cycle.js?v=0.1.46-beta.1';
+import * as cycleModule from './cycle.js?v=0.1.46-beta.2';
 // 命名空间导入：主线的 sceneWeatherPeople 只用于显示分组；缺失时按各人原地区分组。
 // hasSeparateOutdoorScenes(people) 判断这一批人是否确认异地；缺失时只按真实地区保守判断
-import * as weatherContext from './weather-context.js?v=0.1.46-beta.1';
-import { CUSTOM_PREFIX, smartLimits, smartRetryCount } from './smart.js?v=0.1.46-beta.1';
+import * as weatherContext from './weather-context.js?v=0.1.46-beta.2';
+import { CUSTOM_PREFIX, smartLimits, smartRetryCount } from './smart.js?v=0.1.46-beta.2';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -15,6 +15,18 @@ const TYPE_LABELS = {
     anniversary: '纪念日',
     other: '其他',
 };
+// 手动只分三类；旧的初遇、初次约会、在一起仍按原 type 保存（自动周年与里程碑不变），显示和编辑时归“纪念日”
+const EVENT_KIND_LABELS = { anniversary: '纪念日', birthday: '生日', other: '自定义' };
+const eventKind = t => (t === 'birthday' || t === 'other' ? t : 'anniversary');
+// 角色卡/人设生日的稳定 id 前缀：保存成 manual 后 source 会变，沿用 id 仍能识别并保护原生日发送选择
+const CARD_BDAY_ID = 'card-birthday-', PERSONA_BDAY_ID = 'persona-birthday-';
+function birthdayOriginOf(ev) {
+    if (!ev || typeof ev !== 'object') return null;
+    const id = typeof ev.id === 'string' ? ev.id : '';
+    if (id.startsWith(CARD_BDAY_ID)) return 'card';
+    if (id.startsWith(PERSONA_BDAY_ID)) return 'persona';
+    return ev.source === 'card' || ev.source === 'persona' ? ev.source : null;
+}
 // player 只给自己看，不发送
 const MODE_LABELS = {
     player: '不告诉',
@@ -193,6 +205,12 @@ const MODULES = [
 const FIRST_START_INFO = '只填几号，月份由月信按剧情日期自己选。第一次从剧情今天往前最近的这一天起算，当月没有这一天，就用当月最后一天起算。之后按设定的周期天数推算。留空自动安排。';
 // 更新日志：随插件内置，离线可看；新版本在最前，每版几句用户能懂的话
 export const CHANGELOG = [
+    ['0.1.46-beta.2', [
+        '在月历上选中日期后，可直接在日期下方添加或编辑纪念日，不会改动剧情今天。也可以留在纪念日卡片里添加。',
+        '纪念日类型只留“纪念日”“生日”“自定义”，旧的初遇、初次约会、在一起等记录照常保留。每条记录可另写选填内容，随原来的“告诉角色”规则发送。从角色卡和人设读到的生日仍按“生日也告诉角色”的选择发送。',
+        '“自定义”（原来的“其他”）在原日期前 30 天内，细栏仍会显示第一次倒计时，但只在记录当天把标题和内容告诉角色。它不会每年重复，闰日也不会在次年提前。想每年提醒可把类型改成“纪念日”。',
+        '细栏的临近提醒和引导说明显示恢复正常。旧版关过的提醒开关不再挡住提醒，也不会弹出以前的记录。',
+    ]],
     ['0.1.46-beta.1', [
         '关闭「告诉角色」时，纪念日和生日照常记录，只有打开并允许发送时才发给角色。从角色卡和人设读到的生日默认只给你看，可在更新提示或纪念日卡片里选择“生日也告诉角色”，也能随时改回只给我看；关掉再开不会改变这个选择。',
         '生日当天和每年同一天会标成“生日”（2 月 29 日在平年按 2 月 28 日提醒），不再算成第 100/520 天里程碑或满周年，也不编年龄。删掉的人设生日，重新保存月日后会恢复显示；已有的手动生日仍优先。',
@@ -386,6 +404,13 @@ function shortDate(date) {
     const m = DATE_RE.exec(String(date ?? ''));
     return m ? `${+m[2]}月${+m[3]}日` : '';
 }
+/** 选中日与月历圆点同一套映射：同一天直接算，其他类型不跨年重复，其余按 yearly 映射到选中日年份（含 2/29 平年落 2/28）；绝不改原 date。 */
+export function eventOnDay(event, date) {
+    if (!event || toDays(event.date) == null || toDays(date) == null) return false;
+    if (event.date === date) return true;
+    const y = +date.slice(0, 4);
+    return event.type !== 'other' && +event.date.slice(0, 4) < y && yearly(event.date, y) === date;
+}
 function weekday(date) {
     const d = toDays(date);
     return d == null ? '' : '周' + WEEK[(new Date(d * DAY_MS).getUTCDay())];
@@ -427,6 +452,12 @@ export function describeEvent(event, storyDate) {
         return { text: left === 0 ? '就是今天' : `还有${left}天`, next: { in: left, label: '生日' } };
     }
     if (diff < 0) return { text: `${-diff}天后`, next: { in: -diff, label: event.title || TYPE_LABELS[event.type] || '' } };
+    if (event.type === 'other') {
+        // 自定义一次性：只提醒原日，过后不再有周年、里程碑或闰日次年回落提醒（next 为 null，细栏不再显示它的后续提醒）
+        return diff === 0
+            ? { text: '就是今天', next: { in: 0, label: event.title || TYPE_LABELS.other } }
+            : { text: `${diff}天前`, next: null };
+    }
     const dayNo = diff + 1;
     const candidates = [];
     const ms = MILESTONES.find(m => m >= dayNo) ?? Math.ceil(dayNo / 1000) * 1000;
@@ -1571,23 +1602,42 @@ export function mountUI(api) {
             push('cycle', items, r);
         }
         if (sent.has('anniversaries') && story) {
-            const today = todayEvents(story);
+            const today = todayEvents(story, sent.get('anniversaries')?.actual);
             if (today.length) push('anniversaries', [{ key: 'anniversaries', label: '纪念日', lines: today }]);
         }
         return out;
     }
-    // 剧情今天正好是纪念日或里程碑的事件
-    function todayEvents(story) {
-        // 角色卡和人设派生生日默认只给玩家看；玩家选了“生日也告诉角色”（includeBirthdays）才算进来，与真实注入保持一致
+    // 预览只列今天按实际提醒口径确实提醒的事件：同日、周年（含 2/29 平年回落 2/28）、固定里程碑档，或生日当天/每年生日。
+    // 不取 describeEvent 的 next：它把 2000 天等任意千日也算作里程碑，后台并不发送。整项是否发送仍只认 sendRows 的真实 sent。
+    function todayEvents(story, actual = '') {
         const withBirthdays = S().anniversaries?.includeBirthdays === true;
+        const sentText = String(actual || '');
+        const today = toDays(story);
+        if (today == null) return [];
+        const types = ['first_meet', 'first_date', 'relationship', 'birthday', 'anniversary', 'other'];
         return (state?.events || []).flatMap(ev => {
-            if (!withBirthdays && (ev?.source === 'card' || ev?.source === 'persona')) return [];
-            const title = str(ev?.title) || TYPE_LABELS[ev?.type] || '';
-            if (!title || toDays(ev.date) == null || toDays(ev.date) > toDays(story)) return [];
-            if (ev.date === story) return [title];
-            const next = describeEvent(ev, story).next;
-            if (next?.in !== 0) return [];
-            return [ev.type === 'birthday' || next.label === title ? title : `${title} ${next.label}`];
+            if (!ev || ev.deleted || !types.includes(ev.type)) return [];
+            const origin = toDays(ev.date);
+            if (origin == null || origin > today) return [];
+            if (birthdayOriginOf(ev)) {
+                if (ev.type !== 'birthday' || !withBirthdays) return [];
+            } else if (ev.source === 'card' || ev.source === 'persona') return [];
+            const title = str(ev.title);
+            if (!title) return [];
+            const days = today - origin + 1;
+            const years = +story.slice(0, 4) - +ev.date.slice(0, 4);
+            const annual = years > 0 && yearly(ev.date, +story.slice(0, 4)) === story;
+            let label = '';
+            if (ev.type === 'birthday') {
+                if (days !== 1 && !annual) return [];
+                label = title;
+            } else if (days === 1) label = title;
+            else if (ev.type === 'other') return []; // 自定义只在原日提醒，不因同日有其他提醒而混入周年/里程碑
+            else if (annual) label = `${title} ${years}周年`;
+            else if (MILESTONES.includes(days)) label = `${title} 第${days}天`;
+            else return [];
+            const n = typeof ev.note === 'string' ? ev.note.trim() : '';
+            return n && sentText.includes(n) ? [label, { text: n, sub: true }] : [label];
         });
     }
     function profileView(rows) {
@@ -1704,11 +1754,21 @@ export function mountUI(api) {
     }
     // ---------- 常驻细栏 ----------
     function nextEvent() {
-        if (!S().calendarEnabled || !state?.storyDate) return null;
+        if (S().calendarEnabled === false || toDays(state?.storyDate) == null) return null;
         let best = null;
         for (const ev of state.events || []) {
+            if (!ev || ev.deleted || toDays(ev.date) == null) continue;
             const d = describeEvent(ev, state.storyDate);
-            if (d.next && d.next.in <= 30 && (!best || d.next.in < best.in)) best = { ...d.next, title: ev.title };
+            const title = str(ev.title) || TYPE_LABELS[ev.type] || '';
+            let cand = null;
+            // 当天（原始日、周年或里程碑当天）也提醒，具体名称不丢、不写“0天”
+            if (ev.date === state.storyDate || d.next?.in === 0) {
+                const sub = ev.type === 'birthday' || ev.date === state.storyDate ? '' : (d.next?.label || '');
+                cand = { in: 0, title, label: sub, todayText: `今天 ${title && sub ? `${title} ${sub}` : title || sub}`.trim() };
+            } else if (d.next && d.next.in > 0 && d.next.in <= 30) {
+                cand = { in: d.next.in, label: d.next.label, title: ev.title };
+            }
+            if (cand && (!best || cand.in < best.in)) best = cand;
         }
         return best;
     }
@@ -1785,9 +1845,10 @@ export function mountUI(api) {
         }
         const count=pregnancyNotices().length;
         if(count)chips.push(actBtn(`● 新孕情 ${count}`, 'preg-notice', null, 'rc-chip', '查看新孕情'));
-        const ne = s.remindersEnabled !== false ? nextEvent() : null;
+        // 旧版隐藏的 remindersEnabled 不再挡住近 30 天的提醒；只看总开关、细栏和纪念日功能
+        const ne = nextEvent();
         // 生日当天用真实标题（如“小林生日”），不把名字吞成“生日”
-        if (ne) chips.push(actBtn(ne.in === 0 ? `今天 ${ne.label === TYPE_LABELS.birthday && str(ne.title) ? str(ne.title) : ne.label}` : `${ne.title || ne.label} ${ne.in}天`, 'popup', 'calendar', 'rc-chip rc-event', '纪念日'));
+        if (ne) chips.push(actBtn(ne.in === 0 ? (ne.todayText || `今天 ${ne.title || ne.label}`) : `${ne.title || ne.label} ${ne.in}天`, 'popup', 'calendar', 'rc-chip rc-event', '纪念日'));
         if (!chips.length) chips.push(actBtn('潮汐月信', 'popup', null, 'rc-chip', '打开潮汐月信'));
         const node = el('div', { class: 'rc-root rc-bar', role: 'toolbar', 'aria-label': '潮汐月信' },
             el('div', { class: 'rc-bar-chips' }, chips),
@@ -1878,22 +1939,105 @@ export function mountUI(api) {
     }
 
     // ---------- 日历页 ----------
+    // 纪念日草稿：at='day' 在月历选中日下方（新建或原处改当天记录），at='list' 在纪念日卡里；整页同一时刻最多渲染一份编辑器。
+    // origType：编辑旧记录时原来的 type，未切换类别就原样保留；派生生日另靠 id 前缀识别来源与发送权限。
+    const newEventDraft = (date, at) => ({ date: date || '', type: 'anniversary', title: '', note: '', at });
+    const eventTouched = d => !!d && (d.id ? eventDirty(d) : (!!String(d.title || '').trim() || !!String(d.note || '').trim() || !!d.ymd?.touched));
+    // 打开编辑：已有写脏的草稿时不覆盖，只把它滚到眼前；未改动的旧记录草稿可以直接换一条打开
+    function openEvent(draft) {
+        if (ui.editing && eventTouched(ui.editing)) { ui.msg = '先保存或取消正在写的纪念日'; ui.focusEvent = true; refresh(); return; }
+        ui.editing = draft; ui.confirmDel = null; ui.focusEvent = true;
+        refresh();
+    }
+    const goToDay = date => {
+        if (toDays(date) == null) return;
+        ui.selected = date;
+        if (ui.view && ui.view !== date.slice(0, 7)) { ui.view = date.slice(0, 7); ui.viewManual = ui.view !== String(state?.storyDate || '').slice(0, 7); }
+    };
+    const eventTag = ev => birthdayOriginOf(ev) === 'card' ? '角色卡' : birthdayOriginOf(ev) === 'persona' ? '我的人设' : ev?.source === 'auto' ? '自动' : null;
+    // 列表/选中日共用的内容回看：保留换行、纯文本；较长内容先轻量收起两行，点“展开”看全文（再长在框内滚动，不吞尾）
+    function eventNoteView(ev, key) {
+        const raw = typeof ev?.note === 'string' ? ev.note.trim() : '';
+        if (!raw) return null;
+        ui.evNoteOpen ??= new Set();
+        const long = raw.length > 60 || raw.split('\n').length > 2;
+        const open = long && ui.evNoteOpen.has(key);
+        const box = el('div', { class: 'rc-ev-note-text' + (long && !open ? ' rc-ev-note-clamp' : ''), text: raw });
+        if (!long) return box;
+        const more = btn(open ? '收起' : '展开', () => {
+            const next = !ui.evNoteOpen.has(key);
+            if (next) ui.evNoteOpen.add(key); else ui.evNoteOpen.delete(key);
+            box.className = 'rc-ev-note-text' + (next ? '' : ' rc-ev-note-clamp');
+            more.textContent = next ? '收起' : '展开';
+            more.setAttribute('aria-expanded', String(next));
+        }, 'rc-link rc-ev-note-more', open ? '收起内容' : '展开完整内容');
+        more.setAttribute('aria-expanded', String(open));
+        return el('div', { class: 'rc-ev-note-wrap' }, box, more);
+    }
+    // 内容是否随提醒告诉角色：沿用纪念日卡的“告诉角色”和全局主开关，不另设开关；当天、周年和原有里程碑同一条规则
+    function eventNoteHint(draft) {
+        const s = S(), ann = s.anniversaries || {}, mode = ann.mode || 'notice';
+        if (s.enabled === false) return '插件已停用，内容只给你看。';
+        if (s.injectEnabled === false) return '现在暂停发给角色，内容只给你看。';
+        if (s.calendarEnabled === false) return '纪念日已关闭，内容只给你看。';
+        if (ann.enabled === false || mode === 'player' || mode === 'off') return '“告诉角色”关着，内容只给你看。';
+        if (customEmpty('anniversaries', mode)) return '自定义模板未填写，现在不会发给角色。';
+        if (birthdayOriginOf(draft) && ann.includeBirthdays !== true) return '“生日也告诉角色”未开，这条生日的内容只给你看。';
+        if (draft?.type === 'other') return '只在记录当天把内容告诉角色。';
+        return '提醒时，内容会一起告诉角色。';
+    }
     function eventEditor(draft) {
-        // 直接编辑 ui.editing，外部刷新重建面板时保留已输入内容；日期用紧凑年月日，类型用内嵌选择
+        // 直接编辑 ui.editing，外部刷新重建面板时保留已输入内容；日期用紧凑年月日（原记录年份不改成年份翻页年）
         const p = draft.ymd ??= ymdParts(draft.date, defaultStoryYear(state));
-        return el('div', { class: 'rc-card rc-edit' },
+        const protectedBday = birthdayOriginOf(draft);
+        // 内容不限字数、不设 maxlength；保留自然换行，长文框内可滚动到底
+        const note = longTextArea({ class: 'rc-input rc-ev-note-input', rows: '2', placeholder: '选填，想让角色记住的细节', value: draft.note || '',
+            oninput: e => { draft.note = e.target.value; } }, '纪念日内容');
+        const bdayNotice = protectedBday
+            ? el('small', { class: 'rc-hint rc-ev-bday-hint', text: draft.source === 'card' || draft.source === 'persona' ? '保存后这条生日会成为手动记录，不重复出现。' : '这条生日已是手动记录，不重复出现。' })
+            : null;
+        const kindRow = protectedBday
+            ? el('div', { class: 'rc-field rc-ev-fixed-kind' }, el('span', { class: 'rc-field-label', text: '类型' }), el('span', { class: 'rc-fixed-kind', text: EVENT_KIND_LABELS.birthday }))
+            : optRow('类型', eventKind(draft.type), EVENT_KIND_LABELS, v => { draft.type = draft.origType && eventKind(draft.origType) === v ? draft.origType : v; refresh(); });
+        return el('div', { class: 'rc-card rc-edit rc-ev-edit' + (draft.at === 'day' ? ' rc-ev-day' : ''), role: 'group', 'aria-label': draft.id ? '编辑纪念日' : '添加纪念日' },
             field('名称', el('input', { class: 'rc-input', type: 'text', value: draft.title || '', placeholder: '纪念日名称', oninput: e => { draft.title = e.target.value; } })),
             el('div', { class: 'rc-field' }, el('span', { class: 'rc-field-label', text: '日期' }),
                 ymdInputs(p, () => { draft.date = ymdDate(p) || (ymdEmpty(p) ? '' : '?'); }, '纪念日日期')),
-            optRow('类型', TYPE_LABELS[draft.type] ? draft.type : 'anniversary', TYPE_LABELS, v => { draft.type = v; refresh(); }),
-            el('div', { class: 'rc-row rc-end' },
-                btn('取消', () => { ui.editing = null; refresh(); }, 'rc-ghost'),
+            kindRow,
+            bdayNotice,
+            el('div', { class: 'rc-field rc-ev-note' }, el('span', { class: 'rc-field-label', text: '内容' }), note,
+                el('small', { class: 'rc-hint rc-ev-note-hint', text: eventNoteHint(draft) })),
+            el('div', { class: 'rc-row rc-end rc-ev-btns' },
+                btn('取消', () => {
+                    if (ui.editing === draft) ui.editing = null;
+                    if (ui.msg === '先保存或取消正在写的纪念日') ui.msg = '';
+                    if (draft.at === 'day') { goToDay(draft.originDay || ui.selected); ui.focusDayEvents = true; }
+                    refresh();
+                }, 'rc-ghost'),
                 btn('保存', () => {
+                    if (ui.editing !== draft) return; // 已关闭/换聊天丢弃/被替换的旧按钮不再触发写入
                     const title = String(draft.title || '').trim();
                     if (!title || toDays(draft.date) == null) { ui.msg = '请填写名称和有效日期'; refresh(); return; }
+                    const text = String(draft.note ?? '').trim();
+                    const type = protectedBday ? (draft.origType || 'birthday') : TYPE_LABELS[draft.type] ? draft.type : 'other';
+                    const payload = { id: draft.id || newId(), title, date: draft.date, type, source: 'manual', ...(text ? { note: text } : {}) };
+                    const token = scopeOf(state);
                     act(async () => {
-                        await api.saveEvent({ id: draft.id || newId(), title, date: draft.date, type: TYPE_LABELS[draft.type] ? draft.type : 'other', source: 'manual' });
-                        ui.editing = null;
+                        if (scopeOf(state) !== token) throw new Error('聊天或人设已切换，这条纪念日没有保存，请重新操作。');
+                        const live = typeof api.getState === 'function' ? api.getState() : state;
+                        if (!live || typeof live !== 'object' || scopeOf(live) !== token) throw new Error('聊天或人设已切换，这条纪念日没有保存，请重新操作。');
+                        // 编辑既有记录时先核对它仍存在且未删除：已删/已消失的旧草稿不复活、不假报已保存；新建草稿（无 id）照常首次保存
+                        if (draft.id && !(live.events || []).some(e => e && e.id === draft.id && !e.deleted)) {
+                            throw new Error('这条纪念日已被删除或不存在，没有重新保存。如需新增，请取消后重新添加。');
+                        }
+                        await api.saveEvent(payload);
+                        if (ui.editing === draft) ui.editing = null;
+                        // 保存后回到能看到这条记录的选中日：原选日仍能映出它就留在原选日（含跨年周年/闰日），否则落到新日期
+                        if (draft.at === 'day' && ui.tab === 'calendar' && !ui.editing) {
+                            const probe = { type: payload.type, date: payload.date };
+                            goToDay([ui.selected, draft.originDay, payload.date].find(d => d && eventOnDay(probe, d)) || payload.date);
+                            ui.focusDayEvents = true;
+                        }
                     }, '已保存');
                 }, 'rc-primary')));
     }
@@ -2435,6 +2579,19 @@ export function mountUI(api) {
         if (!ui.view && picking && eraY) ui.view = ui.viewPick = `${pad4(+eraY)}-01`;
         const wxOn = weatherOn();
         const month = wxOn ? monthWeather(ui.view) : null;
+        // 选中日的纪念日草稿：新建空草稿跟着改选的日子走、取消选中收起；写脏的草稿留在原日期不串。
+        // 已有记录的原处编辑：未改动换日即收起；改过则草稿保留在原归属日（originDay），切到别的日子也不把内容写进那一天
+        {
+            const dd = ui.editing && ui.editing.at === 'day' ? ui.editing : null;
+            if (dd && !dd.id && !eventTouched(dd) && (dd.date !== ui.selected || !ui.selected || picking)) ui.editing = ui.selected && !picking ? newEventDraft(ui.selected, 'day') : null;
+            else if (dd?.id) {
+                dd.originDay ??= ui.selected;
+                if (ui.selected !== dd.originDay && !eventTouched(dd)) ui.editing = null;
+            }
+        }
+        const dayDraft = !!ui.view && s.calendarEnabled !== false && !!ui.editing && !ui.editing.id && ui.editing.at === 'day';
+        // 整页只挂一份编辑器的落点标记：只要日历区在显示，任何编辑草稿（含取消选日、设剧情今天后）都有唯一可操作的位置
+        let editorRendered = false;
         if (ui.view) {
             // 月历：平时与细栏同一份（玩家优先）；进阶模式两份都开时跟随正在编辑的档案并标名，可在图例上一键改看另一人
             const shown = s.cycleEnabled !== false ? calendarProfile() : { info: null, cycle: {}, name: '' };
@@ -2511,6 +2668,36 @@ export function mountUI(api) {
                 ui.wDay = { date: ui.selected, id, vals: { ...vals }, orig: vals };
                 refresh();
             };
+            // 选中日原地查看：名称与内容直接在日期下方列出；点一条就在这一条的位置展开编辑，取消/保存后回到这一天
+            let dayEditorPlaced = false;
+            const showDayEvents = !!ui.selected && !picking && s.calendarEnabled !== false;
+            const dayEvents = showDayEvents ? events.filter(ev => eventOnDay(ev, ui.selected)) : [];
+            const dayListNode = dayEvents.length
+                ? el('div', { class: 'rc-day-events', 'data-date': ui.selected }, dayEvents.map(ev => {
+                    if (ui.editing?.id && ui.editing.at === 'day' && ui.editing.originDay === ui.selected && ev.id === ui.editing.id) {
+                        dayEditorPlaced = true; editorRendered = true;
+                        return eventEditor(ui.editing);
+                    }
+                    const tag = eventTag(ev), title = ev.title || TYPE_LABELS[ev.type] || '未命名';
+                    const startEdit = () => openEvent({ ...ev, origType: ev.type, at: 'day', originDay: ui.selected });
+                    const openBtn = el('button', { type: 'button', class: 'rc-btn rc-day-ev-open', 'aria-label': `编辑 ${title}`, title: '点按在原处修改', onclick: startEdit },
+                        el('span', { class: 'rc-day-ev-title', text: title }), tag ? el('span', { class: 'rc-tag', text: tag }) : null,
+                        el('span', { class: 'rc-day-ev-edit-word', 'aria-hidden': 'true', text: '编辑' }));
+                    return el('div', { class: 'rc-day-ev', 'data-ev-id': ev.id },
+                        openBtn,
+                        ev.type !== 'birthday' && ev.date !== ui.selected ? el('small', { class: 'rc-hint rc-day-ev-meta', text: `原记录 ${fullDate(ev.date)}` }) : null,
+                        eventNoteView(ev, `day:${ui.selected}:${ev.id}`));
+                }))
+                : null;
+            // 写脏草稿在原选日之外（换了选日、取消选日或调整剧情今天）：不塞进新选日列表，在月历卡内标明原归属日继续可改可存可取消
+            let strayDayEdit = null;
+            if (s.calendarEnabled !== false && !editorRendered && ui.editing?.id && ui.editing.at === 'day' && !dayEditorPlaced) {
+                editorRendered = true;
+                strayDayEdit = el('div', { class: 'rc-ev-stray' },
+                    el('small', { class: 'rc-hint rc-ev-origin-hint', text: `正在改 ${dayText(ui.editing.originDay) || ui.editing.originDay || '原选日'} 的记录，未保存内容保留，不会串到这一天。` }),
+                    eventEditor(ui.editing));
+            }
+            const dayDraftNode = dayDraft && !editorRendered ? (editorRendered = true, eventEditor(ui.editing)) : null;
             out.push(el('div', { class: 'rc-card rc-month-card' + (picking ? ' rc-picking' : '') },
                 el('div', { class: 'rc-row rc-center rc-between' },
                     btn('‹', () => { ui.view = shiftMonth(ui.view, -1); ui.viewManual = ui.view !== storyOk?.slice(0, 7); refresh(); }, 'rc-icon', '上个月'),
@@ -2543,13 +2730,17 @@ export function mountUI(api) {
                 s.cycleEnabled !== false && !picking && shown.owner === 'user' && !isChar() && firstStartShown()
                     && !ui.editing && !ui.personaBday && !ui.wDay && !ui.wEdit
                     ? el('div', { class: 'rc-row rc-end rc-first-start-go' }, btn('默认起算日 ›', goCyclePlan, 'rc-link rc-first-start-link', '去周期页方案里设默认起算日')) : null,
-                ui.selected && !picking ? el('div', { class: 'rc-row rc-center' },
+                ui.selected && !picking ? el('div', { class: 'rc-row rc-center rc-day-row' },
                     el('span', { class: 'rc-grow', text: dayText(ui.selected) }),
                     ui.selected !== story ? btn('设为今天', () => act(async () => { const d = ui.selected; await api.setStoryDate(d); ui.selected = null; ui.view = d.slice(0, 7); ui.viewManual = false; }, '已设为今天'), 'rc-ghost') : null,
                     el('div', { class: 'rc-day-actions' },
                         canDay && !ui.wDay ? btn('改这天天气', openDay, 'rc-ghost', '只改这一天的天气') : null,
-                        s.calendarEnabled !== false ? btn('添加纪念日', () => { ui.editing = { date: ui.selected, type: 'anniversary', title: '' }; refresh(); }, 'rc-ghost') : null,
+                        s.calendarEnabled !== false && !(ui.editing?.at === 'day' && !ui.editing.id) ? btn('添加纪念日', () => openEvent(newEventDraft(ui.selected, 'day')), 'rc-ghost') : null,
                         ityOn ? intimacyDayBtn(ui.selected, storyOk, ityDays) : null)) : null,
+                // 选中日的“添加纪念日”就在这里展开，日期已带入；不改剧情日期
+                dayDraftNode,
+                dayListNode,
+                strayDayEdit,
                 ui.selected && !picking && ityOn && ui.ityDel === ui.selected && ityDays[ui.selected] && C().pregnancy?.conceivedDate === ui.selected
                     ? el('small', { class: 'rc-hint rc-warn rc-ity-warn', text: '这天的亲密是这次怀孕的来源，删掉后这次孕期也会撤销。' }) : null,
                 // 点开有亲密的这天：只读这天的判定详情，不剧透、不改数据
@@ -2588,7 +2779,7 @@ export function mountUI(api) {
                     'aria-label': personaStatus, onclick: editPersonaBirthday }));
             const list = el('div', { class: 'rc-card rc-ann' },
                 el('div', { class: 'rc-row rc-center rc-between' }, el('b', { text: '纪念日' }),
-                    btn('＋', () => { ui.editing = { date: ui.selected || story || '', type: 'anniversary', title: '' }; refresh(); }, 'rc-icon', '添加纪念日')),
+                    btn('＋', () => openEvent(newEventDraft(ui.selected || story || '', 'list')), 'rc-icon', '添加纪念日')),
                 // 读取生日：角色卡和我的人设各一个开关，默认开；默认只给玩家看，发不发看下方“告诉角色纪念日”
                 el('div', { class: 'rc-card-bday', role: 'group', 'aria-label': '生日来源' },
                     el('div', { class: 'rc-bday-pair' },
@@ -2605,21 +2796,29 @@ export function mountUI(api) {
                     btn('取消', () => { ui.personaBday = null; refresh(); }, 'rc-ghost'),
                     overrideDate ? btn('清除，恢复自动', () => { const draft = ui.personaBday; act(async () => { if (!draft || draft !== ui.personaBday || draft.scope !== scope || !scope) return; await api.setPersonaBirthdayOverride(null, scope); if (ui.personaBday === draft && draft.scope === scope) ui.personaBday = null; }); }, 'rc-link') : null));
             }
-            if (ui.editing && !ui.editing.id) list.appendChild(eventEditor(ui.editing));
+            // 底部只作全部列表：已在月历挂出的草稿不在这里重复；万一月历未显示，兜底在列表保证唯一可操作的编辑器
+            if (ui.editing && !ui.editing.id && ui.editing.at !== 'day' && !editorRendered) {
+                editorRendered = true; list.appendChild(eventEditor(ui.editing));
+            }
+            if (ui.editing && !editorRendered) { editorRendered = true; list.appendChild(eventEditor(ui.editing)); }
             if (!events.length && !ui.editing) list.appendChild(el('small', { class: 'rc-hint', text: '还没有记录，剧情里的纪念日和生日会自动加入。' }));
             const listed = new Set();
             for (const ev of events) {
                 if (listed.has(ev.id)) continue;
                 listed.add(ev.id);
-                if (ui.editing?.id === ev.id) { list.appendChild(eventEditor(ui.editing)); continue; }
-                const d = describeEvent(ev, story);
+                if (ui.editing?.id === ev.id && ui.editing.at !== 'day' && !editorRendered) {
+                    editorRendered = true; list.appendChild(eventEditor(ui.editing)); continue;
+                }
+                const d = describeEvent(ev, story), tag = eventTag(ev);
                 list.appendChild(el('div', { class: 'rc-item' },
                     el('div', { class: 'rc-grow' },
                         el('div', { class: 'rc-item-title' }, el('span', { text: ev.title || TYPE_LABELS[ev.type] || '未命名' }),
-                            ev.source === 'auto' ? el('span', { class: 'rc-tag', text: '自动' }) : ev.source === 'card' ? el('span', { class: 'rc-tag', text: '角色卡' }) : ev.source === 'persona' ? el('span', { class: 'rc-tag', text: '我的人设' }) : null),
-                        el('small', { class: 'rc-hint', text: [ev.source === 'card' || ev.source === 'persona' ? shortDate(ev.date) : fullDate(ev.date), TYPE_LABELS[ev.type], d.text].filter(Boolean).join(' · ') })),
-                    btn('改', () => { ui.editing = { ...ev }; ui.confirmDel = null; refresh(); }, 'rc-ghost', '编辑'),
-                    ui.confirmDel === ev.id
+                            tag ? el('span', { class: 'rc-tag', text: tag }) : null),
+                        el('small', { class: 'rc-hint', text: [birthdayOriginOf(ev) ? shortDate(ev.date) : fullDate(ev.date), EVENT_KIND_LABELS[eventKind(ev.type)], d.text].filter(Boolean).join(' · ') }),
+                        eventNoteView(ev, `list:${ev.id}`)),
+                    btn('改', () => openEvent({ ...ev, origType: ev.type, at: 'list' }), 'rc-ghost', '编辑'),
+                    // 正在编辑这条记录时不提供删除入口（普通记录的二次确认删除不变）
+                    ui.editing?.id === ev.id ? null : ui.confirmDel === ev.id
                         ? btn('确认删', () => act(async () => { await api.deleteEvent(ev.id); ui.confirmDel = null; }, '已删除'), 'rc-danger')
                         : btn('删', () => { ui.confirmDel = ev.id; refresh(); }, 'rc-ghost', '删除')));
             }
@@ -5081,6 +5280,21 @@ export function mountUI(api) {
             const row = target && ui.wEdit ? q(target, 'rc-cur') : null;
             try { (row || target)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); } catch { /* 旧 WebView 忽略 */ }
         }
+        // 刚展开的纪念日编辑：在面板滚动区里就近滚到可见，名称到保存尽量都露出来；不聚焦输入框，手机上不弹键盘
+        if (ui.focusEvent && ui.open) {
+            ui.focusEvent = false;
+            const root = ui.where === 'inline' ? q(drawer, 'rc-inline') : (popup && !popup.closing ? popup.host : overlay);
+            const go = () => { const t = q(root, 'rc-ev-edit'); if (connected(t)) { try { t.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); } catch { /* 旧 WebView 忽略 */ } } };
+            go();
+            try { globalThis.requestAnimationFrame?.(() => { if (!ui.destroyed && ui.open) go(); }); } catch { /* 忽略 */ }
+        } else if (ui.focusEvent && !ui.open) ui.focusEvent = false;
+        // 选中日就地保存/取消后：回到这天并把当天记录区（无记录则日期行）就近滚入视野，不聚焦输入框
+        if (ui.focusDayEvents && ui.open && ui.tab === 'calendar') {
+            ui.focusDayEvents = false;
+            const root = ui.where === 'inline' ? q(drawer, 'rc-inline') : (popup && !popup.closing ? popup.host : overlay);
+            const t = q(root, 'rc-day-events') || q(root, 'rc-day-row');
+            try { if (connected(t)) t.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); } catch { /* 旧 WebView 忽略 */ }
+        } else if (ui.focusDayEvents && (!ui.open || ui.tab !== 'calendar')) ui.focusDayEvents = false;
         // 从月历“查看判定”跳回周期页：把对应日期那一行滚到可见处
         if (ui.focusPreg && ui.open) {
             const date = ui.focusPreg; ui.focusPreg = null; ui.pregFocus = null;
@@ -5577,9 +5791,9 @@ export function mountUI(api) {
     const isField = t => !!t && ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName) && !['checkbox', 'radio', 'button'].includes(t.type ?? t.getAttribute?.('type'));
     function eventDirty(d) {
         if (!d) return false;
-        if (!d.id) return !!String(d.title || '').trim();
+        if (!d.id) return !!String(d.title || '').trim() || !!String(d.note || '').trim() || !!d.ymd?.touched;
         const ev = (state?.events || []).find(x => x.id === d.id);
-        return !ev || ['title', 'date', 'type'].some(k => String(d[k] ?? '') !== String(ev[k] ?? ''));
+        return !ev || ['title', 'date', 'type'].some(k => String(d[k] ?? '') !== String(ev[k] ?? '')) || String(d.note ?? '').trim() !== String(ev.note ?? '').trim();
     }
     function connDirty(d) {
         if (!d) return false;
