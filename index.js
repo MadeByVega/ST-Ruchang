@@ -4,26 +4,26 @@ import * as stScript from '/script.js';
 import * as stGroup from '/scripts/group-chats.js';
 import * as stExtensions from '/scripts/extensions.js';
 import * as stOpenAI from '/scripts/openai.js';
-import * as uiModule from './ui.js?v=0.1.46-beta.2';
-import { getCycleInfo, projectAutomaticCycleDate, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind, intimacyEvent, pregnancyOpportunityEvent, intimacyOf, intimacyBelongs, smartIntimacyBelongs, cardBirthday } from './cycle.js?v=0.1.46-beta.2';
-import { addDays, deriveTimeline, deriveTimelineWithMessageDates, openingTimeConstraint, openingFirstDate, memoryFirstDate, recentFirstDate, fingerprint, messagesHashPrefixes, legacyFoldMatches, validDate, stripHiddenSceneBlocks } from './timeline.js?v=0.1.46-beta.2';
-import { defaults, settings as storedSettings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.46-beta.2';
-import * as smartModule from './smart.js?v=0.1.46-beta.2';
-import { createCustomConnections } from './custom-connections.js?v=0.1.46-beta.2';
-import { currentPregnancySnapshot, currentPregnancyIdentity, changePregnancyNotice, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, judgeIntimacy, tryManualPregnancy, pregnancyDetails, pregnancyOpportunityOwner, pregnancyLossPlan, lossDismissed, dismissLoss, lossAnnounced, announceLoss, messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './pregnancy.js?v=0.1.46-beta.2';
-import { getDatePromptView } from './date-prompt.js?v=0.1.46-beta.2';
-import { createUpdateReloadGuard } from './update-reload.js?v=0.1.46-beta.2';
-import { expectedLines, checkAssembled } from './request-check.js?v=0.1.46-beta.2';
-import { createUpdateChecker } from './update-check.js?v=0.1.46-beta.2';
-import { listModels, getSavedProfile } from './models.js?v=0.1.46-beta.2';
-import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId, cardResidenceRegion, fixedSceneFields, openingLocationOf, openingLocationFromScene } from './weather-context.js?v=0.1.46-beta.2';
-import * as memorySource from './memory-source.js?v=0.1.46-beta.2';
-import { cycleSchemeSnapshot, applyCycleSchemeSnapshot, schemeModeOf, firstStartDayOf, firstStartDate } from './cycle-schemes.js?v=0.1.46-beta.2';
+import * as uiModule from './ui.js?v=0.1.46-beta.3';
+import { getCycleInfo, projectAutomaticCycleDate, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind, intimacyEvent, pregnancyOpportunityEvent, intimacyOf, intimacyBelongs, smartIntimacyBelongs, cardBirthday } from './cycle.js?v=0.1.46-beta.3';
+import { addDays, deriveTimeline, deriveTimelineWithMessageDates, openingTimeConstraint, openingFirstDate, memoryFirstDate, recentFirstDate, fingerprint, messagesHashPrefixes, legacyFoldMatches, validDate, stripHiddenSceneBlocks } from './timeline.js?v=0.1.46-beta.3';
+import { defaults, settings as storedSettings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.46-beta.3';
+import * as smartModule from './smart.js?v=0.1.46-beta.3';
+import { createCustomConnections } from './custom-connections.js?v=0.1.46-beta.3';
+import { currentPregnancySnapshot, currentPregnancyIdentity, changePregnancyNotice, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, judgeIntimacy, tryManualPregnancy, pregnancyDetails, pregnancyOpportunityOwner, pregnancyLossPlan, lossDismissed, dismissLoss, lossAnnounced, announceLoss, messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './pregnancy.js?v=0.1.46-beta.3';
+import { getDatePromptView } from './date-prompt.js?v=0.1.46-beta.3';
+import { createUpdateReloadGuard } from './update-reload.js?v=0.1.46-beta.3';
+import { expectedLines, checkAssembled } from './request-check.js?v=0.1.46-beta.3';
+import { createUpdateChecker } from './update-check.js?v=0.1.46-beta.3';
+import { listModels, getSavedProfile } from './models.js?v=0.1.46-beta.3';
+import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId, cardResidenceRegion, fixedSceneFields, openingLocationOf, openingLocationFromScene } from './weather-context.js?v=0.1.46-beta.3';
+import * as memorySource from './memory-source.js?v=0.1.46-beta.3';
+import { cycleSchemeSnapshot, applyCycleSchemeSnapshot, schemeModeOf, firstStartDayOf, firstStartDate } from './cycle-schemes.js?v=0.1.46-beta.3';
 const readMemoryScene=memorySource.readMemoryScene;
 
 const {recognize,testSmartConnection,buildSmartStatusRows,smartFailureKind,CUSTOM_PREFIX}=smartModule;
 // The version belongs to the running code, not to the currently selected reply.
-const PLUGIN_VERSION='0.1.46-beta.2';
+const PLUGIN_VERSION='0.1.46-beta.3';
 // One stable account-scoped id for the "smart recognition is now either/or" notice.
 // It intentionally contains no version, chat, card or persona identity.
 const RECOGNITION_UPDATE_SEEN='anniversary-birthdays-v2';
@@ -2164,6 +2164,16 @@ function state(previous=null) {
         weatherKey=wk;weatherMonths=new Map();
     }
     model.weather=weatherEngine.current;
+    // Non-serialised, chat-bound snapshot for the currently rendered panel.
+    // The write path always re-derives and rechecks the live scene independently.
+    const sceneEngine=weatherEngine, sceneChat=model.weatherChatKey, primaryRegion=model.weather?.regions?.[0]?.id;
+    Object.defineProperty(model,'weatherSceneContext',{value(id){
+        if(typeof id!=='string'||!sceneChat)return null;
+        const regional=id.startsWith('region:'),sceneId=regional?primaryRegion:id;
+        if(!sceneId||(regional&&!sceneEngine?.hasRegion(sceneId)))return null;
+        const sceneKey=sceneEngine?.sceneKey(sceneId);
+        return typeof sceneKey==='string'&&sceneKey?{chatKey:sceneChat,sceneKey}:null;
+    },enumerable:false});
     model.cycleInfo=cycleInfo;
     {
         const on=intimacyOn(opts),records=on ? currentIntimacy(c) : [];
@@ -2247,6 +2257,77 @@ function setRegionWeather(id,patch) {
     if(Object.hasOwn(patch,'temperature'))addRegionEvent(item,'temperature',day,patch.temperature===null||patch.temperature===''?null:{value:patch.temperature,startDate:day});
     if(Object.hasOwn(patch,'indoorTemperature'))addRegionEvent(item,'indoorTemperature',day,patch.indoorTemperature===null||patch.indoorTemperature===''?null:{value:patch.indoorTemperature,startDate:day,scene:JSON.stringify([target,location.region,location.place,location.room])});
     if(Object.hasOwn(patch,'climate')) {const v=patch.climate;addRegionEvent(item,'climate',day,v===null?null:{type:v.type,...(v.type==='custom'?{min:v.min,max:v.max,weatherTypes:v.weatherTypes||[]}:{}) ,startDate:day});}
+    c.saveMetadataDebounced();refresh();
+}
+// 单日校正的统一原子入口：室外天气/温度写入当日覆盖，室温只在剧情今天的当前场景复用原手动室温存储。
+// 先全量校验并在副本上算好结果，再一次写入并保存一次，避免分两次接口半保存或把旧草稿写到新场景。
+function setWeatherDayScene(id,date,patch,expected) {
+    const c=requireChat();
+    if(!validDate(date)||!validWeatherId(id))throw new Error('日期或人物无效');
+    const restoring=patch===null && expected?.dayDraft===true;
+    if(restoring)patch={weather:null,temperature:null};
+    if(!patch||typeof patch!=='object'||Array.isArray(patch))throw new Error('天候无效');
+    const keys=['weather','temperature','indoorTemperature'];
+    for(const k of Object.keys(patch))if(!keys.includes(k))throw new Error('天候字段无效');
+    if(expected!==undefined&&(expected===null||typeof expected!=='object'||Array.isArray(expected)))throw new Error('保存条件无效');
+    const hasWeather=Object.hasOwn(patch,'weather'),hasTemp=Object.hasOwn(patch,'temperature'),hasIndoor=Object.hasOwn(patch,'indoorTemperature');
+    if(!hasWeather&&!hasTemp&&!hasIndoor)return;
+    let weatherVal,tempVal,indoorVal;
+    if(hasWeather){if(patch.weather!==null&&typeof patch.weather!=='string')throw new Error('天气无效');weatherVal=typeof patch.weather==='string'?patch.weather.trim().slice(0,80):'';}
+    if(hasTemp){const v=patch.temperature;if(v===null)tempVal=null;else if(typeof v==='number'&&Number.isFinite(v)&&v>=-90&&v<=60)tempVal=v;else throw new Error('室外温度无效');}
+    if(hasIndoor){const v=patch.indoorTemperature;if(v===null||v==='')indoorVal=null;else if(typeof v==='number'&&Number.isFinite(v)&&v>=-90&&v<=60)indoorVal=v;else throw new Error('室内温度无效');}
+    const opts=settings(c);
+    if(opts.enabled===false||opts.weatherEnabled===false)throw new Error('天候功能已关闭，未保存');
+    if(hasWeather&&!restoring&&opts.weatherCondition===false)throw new Error('天气开关已关闭，未保存');
+    if(hasTemp&&!restoring&&(opts.weatherTempEnabled===false||opts.weatherTemperature===false))throw new Error('室外温度开关已关闭，未保存');
+    if(hasIndoor&&(opts.weatherTempEnabled===false||opts.weatherIndoor===false))throw new Error('室内温度开关已关闭，未保存');
+    const snapshot=state(),d=chatData(c);
+    if(expected){
+        if(expected.chatKey!==undefined&&expected.chatKey!==chatKey(c))throw new Error('聊天已切换，这次修改没有保存');
+        if(expected.storyDate!==undefined&&expected.storyDate!==snapshot.storyDate)throw new Error('剧情日期已变化，请重新打开后再保存');
+        if(expected.id!==undefined&&expected.id!==id)throw new Error('编辑对象已变化，这次修改没有保存');
+    }
+    const isRegion=id.startsWith('region:');
+    // A day editor supplies the exact scene captured when opened. Check it for
+    // every field before preparing or mutating either indoor or outdoor data.
+    if(expected?.dayDraft===true){
+        const sceneId=isRegion?snapshot.weather?.regions?.[0]?.id:id;
+        const current=sceneId && (!isRegion || weatherEngine?.hasRegion(sceneId)) ? weatherEngine?.sceneKey(sceneId) : null;
+        if(typeof expected.sceneKey!=='string'||!expected.sceneKey||typeof current!=='string'||!current||current!==expected.sceneKey){
+            const err=new Error('天气场景已变化，请重新打开后再编辑');err.code='WEATHER_SCENE_CHANGED';throw err;
+        }
+        if(expected.date!==date)throw new Error('编辑日期已变化，请重新打开后再编辑');
+    }
+    let regionItem=null,personItem=null;
+    if(hasIndoor) {
+        if(!validDate(snapshot.storyDate)||snapshot.storyDate!==date)throw new Error('室温只能改剧情今天的当前场景');
+        if(isRegion){
+            const regions=Array.isArray(snapshot.weather?.regions)?snapshot.weather.regions:[];
+            if(!regions.length||regions[0]?.id!==id||!weatherEngine?.hasRegion(id))throw new Error('当前场景已变化，室温未保存，请重新打开');
+            if(expected?.region!==undefined&&(weatherEngine.regionInfo(id)?.region||'')!==String(expected.region||''))throw new Error('当前场景地区已变化，室温未保存，请重新打开');
+            if(expected?.sceneKey!==undefined&&weatherEngine.sceneKey(id)!==expected.sceneKey)throw new Error('当前场景已变化，室温未保存，请重新打开');
+            regionItem={...(d.weatherRegionManual?.[id]||{})};
+            addRegionEvent(regionItem,'indoorTemperature',date,indoorVal===null?null:{value:indoorVal,startDate:date,scene:weatherEngine.sceneKey(id)});
+        }else{
+            const people=Array.isArray(snapshot.weather?.people)?snapshot.weather.people:[];
+            const cur=people.find(p=>p&&p.id===id);
+            if(!cur)throw new Error('该人物不在当前场景，室温未保存');
+            if(expected?.region!==undefined&&(cur.region||'')!==String(expected.region||''))throw new Error('当前场景地区已变化，室温未保存，请重新打开');
+            personItem={...(d.weatherManual?.[id]||{})};
+            if(indoorVal===null)delete personItem.indoorTemperature;
+            else personItem.indoorTemperature={value:indoorVal,scene:weatherEngine?.sceneKey(id)};
+        }
+    }
+    const field=isRegion?'weatherRegionDays':'weatherDays',next={...(d[field]?.[date]?.[id]||{})};
+    if(hasWeather){if(weatherVal)next.weather=weatherVal;else delete next.weather;}
+    if(hasTemp){if(tempVal===null)delete next.temperature;else next.temperature=tempVal;}
+    // 以下才开始写入真实 metadata；上面任何一步失败都不会留下半截修改
+    if(hasWeather||hasTemp) {
+        if(!next.weather&&next.temperature==null) {
+            if(d[field]?.[date]){const dayMap={...d[field][date]};delete dayMap[id];if(!Object.keys(dayMap).length){const all={...(d[field]||{})};delete all[date];d[field]=all;}else d[field]={...d[field],[date]:dayMap};}
+        } else d[field]={...(d[field]||{}),[date]:{...(d[field]?.[date]||{}),[id]:next}};
+    }
+    if(hasIndoor){if(isRegion)d.weatherRegionManual={...(d.weatherRegionManual||{}),[id]:regionItem};else d.weatherManual={...(d.weatherManual||{}),[id]:personItem};}
     c.saveMetadataDebounced();refresh();
 }
 function unlockRegionWeather(id,field) {
@@ -2434,6 +2515,7 @@ const api={
         return getPromptView(kind==='cycle'?withCycleDates({...s,cyclePromptDates:s.cyclePromptDates}):s,kind,mode);
     },
     getWeatherMonth(month) {if(!/^\d{4}-(?:0[1-9]|1[0-2])$/.test(month))throw new Error('月份无效');stateForRender();if(!weatherEngine)return {};if(weatherMonths.has(month))return weatherMonths.get(month);const result={};for(let day=1;day<=31;day++){const date=`${month}-${String(day).padStart(2,'0')}`;if(validDate(date))result[date]=weatherEngine.forDate(date);}if(weatherMonths.size>=12)weatherMonths.delete(weatherMonths.keys().next().value);weatherMonths.set(month,result);return result;},
+    getWeatherDaySceneContext(id) {const c=requireChat(),snapshot=state();if(!validWeatherId(id))return null;const isRegion=id.startsWith('region:'),sceneId=isRegion?snapshot.weather?.regions?.[0]?.id:id;const sceneKey=sceneId&&(!isRegion||weatherEngine?.hasRegion(sceneId))?weatherEngine?.sceneKey(sceneId):null;return typeof sceneKey==='string' && sceneKey ? {chatKey:chatKey(c),sceneKey} : null;},
     getWeatherForDate(date) {if(!validDate(date))throw new Error('日期无效');return api.getWeatherMonth(date.slice(0,7))[date] || {date,time:null,people:[]};},
     setWeatherPerson(id,patch) {if(typeof id==='string' && id.startsWith('region:'))return setRegionWeather(id,patch);const c=requireChat(), d=chatData(c);if(!validWeatherId(id)||!patch||typeof patch!=='object')throw new Error('人物或天候无效');const startDate=(Object.hasOwn(patch,'weather')||Object.hasOwn(patch,'temperature'))?state().storyDate:null;d.weatherManual??={};const item=d.weatherManual[id]??={};
         if(['region','place','room'].some(k=>Object.hasOwn(patch,k))) {const previous=item.location||{},location=Object.fromEntries(['region','place','room'].map(k=>{const value=Object.hasOwn(patch,k)?patch[k]:previous[k];return [k,typeof value==='string'?value.trim().slice(0,80):''];}));if(Object.values(location).some(Boolean))item.location=location;else delete item.location;}
@@ -2455,6 +2537,7 @@ const api={
         else {d[field]??={};d[field][date]??={};d[field][date][id]=next;}
         c.saveMetadataDebounced();refresh();
     },
+    setWeatherDayScene,
     // 恢复默认设置：只重置下面这些插件通用开关（白名单）。智能识别和读取记忆插件回到默认关；
     // 已关掉的“记录亲密”保持关闭，不因重置重新开始记录。连接、密钥、模型选择、模板、方案、绑定、
     // 周期模式和共享方式、梦境卡、引导状态以及所有聊天数据都不动

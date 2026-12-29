@@ -1,11 +1,11 @@
 // 潮汐月信 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.46-beta.2';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.46-beta.3';
 // 命名空间读取可选导出（如 DEFAULT_LACTATION_DESCRIPTION）：周期模块未提供时不影响加载
-import * as cycleModule from './cycle.js?v=0.1.46-beta.2';
+import * as cycleModule from './cycle.js?v=0.1.46-beta.3';
 // 命名空间导入：主线的 sceneWeatherPeople 只用于显示分组；缺失时按各人原地区分组。
 // hasSeparateOutdoorScenes(people) 判断这一批人是否确认异地；缺失时只按真实地区保守判断
-import * as weatherContext from './weather-context.js?v=0.1.46-beta.2';
-import { CUSTOM_PREFIX, smartLimits, smartRetryCount } from './smart.js?v=0.1.46-beta.2';
+import * as weatherContext from './weather-context.js?v=0.1.46-beta.3';
+import { CUSTOM_PREFIX, smartLimits, smartRetryCount } from './smart.js?v=0.1.46-beta.3';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -205,6 +205,12 @@ const MODULES = [
 const FIRST_START_INFO = '只填几号，月份由月信按剧情日期自己选。第一次从剧情今天往前最近的这一天起算，当月没有这一天，就用当月最后一天起算。之后按设定的周期天数推算。留空自动安排。';
 // 更新日志：随插件内置，离线可看；新版本在最前，每版几句用户能懂的话
 export const CHANGELOG = [
+    ['0.1.46-beta.3', [
+        '点选日期时小星星会短暂飞出并消失，选中框仍会保留。',
+        '改天气和添加或编辑纪念日时，表单从面板底部浮出。',
+        '剧情今天可以校正当前场景的室温，其他日子只调整天气和室外温度。',
+        '补记亲密在原位完成，删除时需要再次确认，减少误触。',
+    ]],
     ['0.1.46-beta.2', [
         '在月历上选中日期后，可直接在日期下方添加或编辑纪念日，不会改动剧情今天。也可以留在纪念日卡片里添加。',
         '纪念日类型只留“纪念日”“生日”“自定义”，旧的初遇、初次约会、在一起等记录照常保留。每条记录可另写选填内容，随原来的“告诉角色”规则发送。从角色卡和人设读到的生日仍按“生日也告诉角色”的选择发送。',
@@ -1032,10 +1038,14 @@ export function mountUI(api) {
         const inHead = !!q(old, 'rc-head')?.contains?.(doc.activeElement);
         const inOwner = !!q(old, 'rc-owner')?.contains?.(doc.activeElement);
         const fk = (oldTab === newTab && (sameOwner || inOwner)) || inHead ? focusKey(old) : null;
+        const oldDrawer = q(old, 'rc-day-drawer'), newDrawer = q(sheet, 'rc-day-drawer');
+        const oldInnerScroll = oldDrawer && newDrawer && oldDrawer.getAttribute('data-drawer-key') === newDrawer.getAttribute('data-drawer-key')
+            ? q(oldDrawer, 'rc-drawer-fields')?.scrollTop : null;
         if (old && old.parentNode) { old.parentNode.insertBefore(sheet, old); old.remove(); }
         else container.appendChild(sheet);
         const body = q(sheet, 'rc-body');
         if (body) body.scrollTop = newTab ? (ui.scroll[newTab] || 0) : prevScroll;
+        if (oldInnerScroll != null) { const nf = q(newDrawer, 'rc-drawer-fields'); if (nf) nf.scrollTop = oldInnerScroll; }
         restoreFocus(sheet, fk);
     }
 
@@ -1081,7 +1091,8 @@ export function mountUI(api) {
     // 宿主在写入时会推送新状态（hostRefresh）：操作进行中只收下状态、不立即重绘，结束时用这份状态重绘一次，
     // 不再额外 getState；宿主没有推送（旧宿主、写入失败）时照旧重新读取。排队中还有后续操作时，中间那次不重绘
     let pending = 0, chain = Promise.resolve();
-    function act(fn, okMsg = '', { queue = false } = {}) {
+    function act(fn, okMsg = '', options = {}) {
+        const { queue = false, onError = null, onSuccessDraw = null, scope = null } = options || {};
         if (pending && !queue) { ui.msg = '上一步还在处理，请稍后再点。'; refresh(); return Promise.resolve(); }
         const idle = pending === 0;
         pending++;
@@ -1094,14 +1105,27 @@ export function mountUI(api) {
                 ui.msg = okMsg;
                 ok = true;
             } catch (err) {
-                ui.msg = '出错了：' + (err?.message || String(err));
-                if (!ui.open) ui.notice = ui.msg; // 面板未打开时在扩展设置里就地显示
+                const failMsg = '出错了：' + (err?.message || String(err));
+                if (typeof onError === 'function') { try { onError(err, failMsg); } catch { /* 局部提示异常不影响收尾 */ } }
+                else ui.msg = failMsg;
+                if (!ui.open) ui.notice = ui.msg || failMsg; // 面板未打开时在扩展设置里就地显示
                 globalThis.console?.error?.('[潮汐月信]', err);
             } finally {
                 pending--;
                 ui.busy = pending > 0;
                 if (!ui.destroyed) {
-                    if (!ok || ui.pushSeq === seq) { clearPushWait(); refresh(); }
+                    if (ok && typeof onSuccessDraw === 'function' && ui.open && ui.tab === 'calendar' && (!scope || scope === wxScope(state))) {
+                        clearPushWait();
+                        try {
+                            if (ui.pushSeq === seq) {
+                                const fresh = api.getState();
+                                if (!fullState(fresh)) { refresh(); return; }
+                                readState(fresh);
+                            }
+                            if (scope && scope !== wxScope(state)) draw();
+                            else onSuccessDraw();
+                        } catch (err) { report('更新日历', err); refresh(); }
+                    } else if (!ok || ui.pushSeq === seq) { clearPushWait(); refresh(); }
                     else if (pending === 0 || ui.msg) { clearPushWait(); draw(); }
                     // 还有排队的写入且无提示：留给最后一步重绘（推送等待计时仍兜底）
                 }
@@ -1240,7 +1264,8 @@ export function mountUI(api) {
         ui.conn = null; ui.confirmConn = null; ui.modelDrafts = {}; ui.smartLimitDraft = undefined; // 关闭面板即丢弃未保存的连接和识别参数草稿
         ui.folds.delete('smart-limits');
         ui.anchor = null; ui.storyPick = null; ui.storyAsk = false; ui.pregResult = null; ui.pregReg = null; ui.pregEnd = false; ui.discOpen = false; ui.scheme = null; ui.specialAsk = null; ui.personaBday = null; ui.aboSupDays = undefined; // 收起小月历；验孕棒结果与孕周草稿不跨次保留
-        ui.wEdit = null; ui.wDay = null; ui.wHist = null; ui.focusWeather = false; ui.back = null;
+        ui.wEdit = null; ui.wDay = null; ui.wHist = null; ui.monthCache = null; ui.focusWeather = false; ui.back = null;
+        resetDayFlowState();
         refresh();
         // 内嵌面板收起后把焦点交还给抽屉按钮，不滚动页面
         if (inlineFocus) { try { q(drawer, 'rc-open-main')?.focus?.({ preventScroll: true }); } catch { /* 忽略 */ } }
@@ -1941,13 +1966,32 @@ export function mountUI(api) {
     // ---------- 日历页 ----------
     // 纪念日草稿：at='day' 在月历选中日下方（新建或原处改当天记录），at='list' 在纪念日卡里；整页同一时刻最多渲染一份编辑器。
     // origType：编辑旧记录时原来的 type，未切换类别就原样保留；派生生日另靠 id 前缀识别来源与发送权限。
-    const newEventDraft = (date, at) => ({ date: date || '', type: 'anniversary', title: '', note: '', at });
+    const newEventDraft = (date, at) => ({ date: date || '', ...(at === 'day' ? { originDay: date || '' } : {}), type: 'anniversary', title: '', note: '', at });
     const eventTouched = d => !!d && (d.id ? eventDirty(d) : (!!String(d.title || '').trim() || !!String(d.note || '').trim() || !!d.ymd?.touched));
-    // 打开编辑：已有写脏的草稿时不覆盖，只把它滚到眼前；未改动的旧记录草稿可以直接换一条打开
+    const wDayDirty = w => !!w && Object.keys(w.vals || {}).some(k => String(w.vals[k] ?? '').trim() !== String(w.orig?.[k] ?? '').trim());
+    // 选中日触发的天气与纪念日共用月信面板内同一个底部抽屉；列表里的 ＋/改 仍留在原列表卡内。
+    // 任何写脏的草稿都不会被另一次点击悄悄覆盖。
     function openEvent(draft) {
-        if (ui.editing && eventTouched(ui.editing)) { ui.msg = '先保存或取消正在写的纪念日'; ui.focusEvent = true; refresh(); return; }
-        ui.editing = draft; ui.confirmDel = null; ui.focusEvent = true;
-        refresh();
+        const isDay = draft.at === 'day';
+        if (ui.wDay && wDayDirty(ui.wDay)) { showLocalDrawerMsg('先保存或取消正在改的天气'); return; }
+        if (ui.editing && eventTouched(ui.editing)) {
+            if (ui.editing.at === 'day') showLocalDrawerMsg('先保存或取消正在写的纪念日');
+            else if (isDay) showDayNoteMsg(ui.selected, '先保存或取消正在写的纪念日');
+            else { ui.msg = '先保存或取消正在写的纪念日'; ui.focusEvent = true; refresh(); }
+            return;
+        }
+        if (isDay && ui.editing?.at === 'day' && ui.editing.id === draft.id && (ui.editing.originDay || ui.editing.date) === (draft.originDay || draft.date)) { layoutDayDrawer(); return; }
+        if (ui.wDay) ui.wDay = null;
+        ui.confirmDel = null;
+        if (!isDay) {
+            ui.drawerSession = null; ui.drawerNotice = '';
+            ui.editing = draft; ui.focusEvent = true;
+            refresh(); return;
+        }
+        draft.originDay ??= ui.selected || draft.date || '';
+        ui.editing = draft; ui.focusEvent = false;
+        beginDrawerSession('event', draft.originDay, { action: 'event' });
+        updateCalendarMonth(true);
     }
     const goToDay = date => {
         if (toDays(date) == null) return;
@@ -1986,60 +2030,108 @@ export function mountUI(api) {
         if (draft?.type === 'other') return '只在记录当天把内容告诉角色。';
         return '提醒时，内容会一起告诉角色。';
     }
+    // 抽屉内的局部报错只改这一行提示节点的文字与显隐，不重建面板、不抢输入焦点，也不撑动 .rc-body
+    function setNodeHidden(n, hide) {
+        if (!n) return;
+        n.hidden = !!hide;
+        if (n.attributes) {
+            if (hide) n.setAttribute('hidden', '');
+            else if (typeof n.removeAttribute === 'function') n.removeAttribute('hidden');
+            else delete n.attributes.hidden;
+        }
+    }
+    function setLocalError(draft, errNode, text) {
+        draft.error = text || '';
+        if (errNode) { errNode.textContent = draft.error; setNodeHidden(errNode, !draft.error); }
+
+    }
     function eventEditor(draft) {
         // 直接编辑 ui.editing，外部刷新重建面板时保留已输入内容；日期用紧凑年月日（原记录年份不改成年份翻页年）
         const p = draft.ymd ??= ymdParts(draft.date, defaultStoryYear(state));
         const protectedBday = birthdayOriginOf(draft);
+        const inDrawer = draft.at === 'day';
+        let errNode = null;
+        const clearErr = () => { if (draft.error) setLocalError(draft, errNode, ''); };
         // 内容不限字数、不设 maxlength；保留自然换行，长文框内可滚动到底
         const note = longTextArea({ class: 'rc-input rc-ev-note-input', rows: '2', placeholder: '选填，想让角色记住的细节', value: draft.note || '',
-            oninput: e => { draft.note = e.target.value; } }, '纪念日内容');
+            oninput: e => { draft.note = e.target.value; clearErr(); } }, '纪念日内容');
         const bdayNotice = protectedBday
             ? el('small', { class: 'rc-hint rc-ev-bday-hint', text: draft.source === 'card' || draft.source === 'persona' ? '保存后这条生日会成为手动记录，不重复出现。' : '这条生日已是手动记录，不重复出现。' })
             : null;
+        const noteHint = el('small', { class: 'rc-hint rc-ev-note-hint', text: eventNoteHint(draft) });
         const kindRow = protectedBday
             ? el('div', { class: 'rc-field rc-ev-fixed-kind' }, el('span', { class: 'rc-field-label', text: '类型' }), el('span', { class: 'rc-fixed-kind', text: EVENT_KIND_LABELS.birthday }))
-            : optRow('类型', eventKind(draft.type), EVENT_KIND_LABELS, v => { draft.type = draft.origType && eventKind(draft.origType) === v ? draft.origType : v; refresh(); });
-        return el('div', { class: 'rc-card rc-edit rc-ev-edit' + (draft.at === 'day' ? ' rc-ev-day' : ''), role: 'group', 'aria-label': draft.id ? '编辑纪念日' : '添加纪念日' },
-            field('名称', el('input', { class: 'rc-input', type: 'text', value: draft.title || '', placeholder: '纪念日名称', oninput: e => { draft.title = e.target.value; } })),
-            el('div', { class: 'rc-field' }, el('span', { class: 'rc-field-label', text: '日期' }),
-                ymdInputs(p, () => { draft.date = ymdDate(p) || (ymdEmpty(p) ? '' : '?'); }, '纪念日日期')),
-            kindRow,
-            bdayNotice,
-            el('div', { class: 'rc-field rc-ev-note' }, el('span', { class: 'rc-field-label', text: '内容' }), note,
-                el('small', { class: 'rc-hint rc-ev-note-hint', text: eventNoteHint(draft) })),
-            el('div', { class: 'rc-row rc-end rc-ev-btns' },
-                btn('取消', () => {
+            : optRow('类型', eventKind(draft.type), EVENT_KIND_LABELS, v => {
+                draft.type = draft.origType && eventKind(draft.origType) === v ? draft.origType : v;
+                noteHint.textContent = eventNoteHint(draft); // 选项与说明就地更新，不整页重绘
+            });
+        const nameField = field('名称', el('input', { class: 'rc-input', type: 'text', value: draft.title || '', placeholder: '纪念日名称', oninput: e => { draft.title = e.target.value; clearErr(); } }));
+        const dateField = el('div', { class: 'rc-field' }, el('span', { class: 'rc-field-label', text: '日期' }),
+            ymdInputs(p, () => { draft.date = ymdDate(p) || (ymdEmpty(p) ? '' : '?'); clearErr(); }, '纪念日日期'));
+        const noteField = el('div', { class: 'rc-field rc-ev-note' }, el('span', { class: 'rc-field-label', text: '内容' }), note, noteHint);
+        const cancelBtn = btn('取消', () => {
+            if (ui.editing !== draft) return;
+            if (draft.at === 'day') { cancelDayDraft(draft); return; }
+            ui.editing = null;
+            if (ui.msg === '先保存或取消正在写的纪念日') ui.msg = '';
+            refresh();
+        }, 'rc-ghost');
+        const saveBtn = btn('保存', () => {
+            if (ui.editing !== draft || ui.busy) return; // 已关闭/换聊天丢弃/被替换的旧按钮不再触发写入
+            const title = String(draft.title || '').trim();
+            if (!title || toDays(draft.date) == null) {
+                if (inDrawer) { setLocalError(draft, errNode, '请填写名称和有效日期'); return; }
+                ui.msg = '请填写名称和有效日期'; refresh(); return;
+            }
+            const text = String(draft.note ?? '').trim();
+            const type = protectedBday ? (draft.origType || 'birthday') : TYPE_LABELS[draft.type] ? draft.type : 'other';
+            const payload = { id: draft.id || newId(), title, date: draft.date, type, source: 'manual', ...(text ? { note: text } : {}) };
+            const token = scopeOf(state), wxToken = wxScope(state);
+            const birthdaySnapshot = st => ({
+                reads: st?.birthdayReads, override: st?.personaBirthdayOverride,
+                derived: (st?.events || []).filter(e => birthdayOriginOf(e)).map(e => [e.id, e.date, e.title, e.source]),
+            });
+            const birthdayBefore = birthdaySnapshot(state);
+            act(async () => {
+                if (scopeOf(state) !== token || wxScope(state) !== wxToken) throw new Error('聊天或人设已切换，这条纪念日没有保存，请重新操作。');
+                const live = typeof api.getState === 'function' ? api.getState() : state;
+                if (!live || typeof live !== 'object' || scopeOf(live) !== token) throw new Error('聊天或人设已切换，这条纪念日没有保存，请重新操作。');
+                // 编辑既有记录时先核对它仍存在且未删除：已删/已消失的旧草稿不复活、不假报已保存；新建草稿（无 id）照常首次保存
+                if (draft.id && !(live.events || []).some(e => e && e.id === draft.id && !e.deleted)) {
+                    throw new Error('这条纪念日已被删除或不存在，没有重新保存。如需新增，请取消后重新添加。');
+                }
+                await api.saveEvent(payload);
+                if (draft.at === 'day' && ui.tab === 'calendar') {
+                    // 保存后回到发起的当天与操作附近；若改到了新日期且原日已看不到这条记录，则落到新日期当场可见
+                    const session = ui.drawerSession;
+                    const probe = { type: payload.type, date: payload.date };
+                    const originDay = draft.originDay || session?.originDay || payload.date;
+                    const target = [originDay, session?.originSelected, payload.date].find(d => d && eventOnDay(probe, d)) || payload.date;
                     if (ui.editing === draft) ui.editing = null;
-                    if (ui.msg === '先保存或取消正在写的纪念日') ui.msg = '';
-                    if (draft.at === 'day') { goToDay(draft.originDay || ui.selected); ui.focusDayEvents = true; }
-                    refresh();
-                }, 'rc-ghost'),
-                btn('保存', () => {
-                    if (ui.editing !== draft) return; // 已关闭/换聊天丢弃/被替换的旧按钮不再触发写入
-                    const title = String(draft.title || '').trim();
-                    if (!title || toDays(draft.date) == null) { ui.msg = '请填写名称和有效日期'; refresh(); return; }
-                    const text = String(draft.note ?? '').trim();
-                    const type = protectedBday ? (draft.origType || 'birthday') : TYPE_LABELS[draft.type] ? draft.type : 'other';
-                    const payload = { id: draft.id || newId(), title, date: draft.date, type, source: 'manual', ...(text ? { note: text } : {}) };
-                    const token = scopeOf(state);
-                    act(async () => {
-                        if (scopeOf(state) !== token) throw new Error('聊天或人设已切换，这条纪念日没有保存，请重新操作。');
-                        const live = typeof api.getState === 'function' ? api.getState() : state;
-                        if (!live || typeof live !== 'object' || scopeOf(live) !== token) throw new Error('聊天或人设已切换，这条纪念日没有保存，请重新操作。');
-                        // 编辑既有记录时先核对它仍存在且未删除：已删/已消失的旧草稿不复活、不假报已保存；新建草稿（无 id）照常首次保存
-                        if (draft.id && !(live.events || []).some(e => e && e.id === draft.id && !e.deleted)) {
-                            throw new Error('这条纪念日已被删除或不存在，没有重新保存。如需新增，请取消后重新添加。');
-                        }
-                        await api.saveEvent(payload);
-                        if (ui.editing === draft) ui.editing = null;
-                        // 保存后回到能看到这条记录的选中日：原选日仍能映出它就留在原选日（含跨年周年/闰日），否则落到新日期
-                        if (draft.at === 'day' && ui.tab === 'calendar' && !ui.editing) {
-                            const probe = { type: payload.type, date: payload.date };
-                            goToDay([ui.selected, draft.originDay, payload.date].find(d => d && eventOnDay(probe, d)) || payload.date);
-                            ui.focusDayEvents = true;
-                        }
-                    }, '已保存');
-                }, 'rc-primary')));
+                    prepareDayReturn(session, target);
+                    goToDay(target);
+                } else if (ui.editing === draft) ui.editing = null;
+            }, inDrawer ? '' : '已保存', inDrawer ? { scope: wxToken, onSuccessDraw: () => {
+                updateCalendarMonth(false); updateEventListRow(payload.id);
+                const birthdayAfter = birthdaySnapshot(state);
+                if (JSON.stringify(birthdayBefore) !== JSON.stringify(birthdayAfter)) {
+                    refreshBirthdaySource();
+                    for (const id of new Set([...birthdayBefore.derived, ...birthdayAfter.derived].map(row => row[0])))
+                        if (id !== payload.id) updateEventListRow(id);
+                }
+                renderBar();
+            }, onError: err => { if (ui.editing === draft) draft.error = errText(err); } } : undefined);
+        }, 'rc-primary');
+        if (inDrawer) {
+            const fields = el('div', { class: 'rc-drawer-fields' }, nameField, dateField, kindRow, bdayNotice, noteField);
+            errNode = el('small', { class: 'rc-hint rc-warn rc-drawer-error', role: 'alert', text: draft.error || '' });
+            setNodeHidden(errNode, !draft.error);
+            return el('div', { class: 'rc-card rc-edit rc-ev-edit rc-ev-day', role: 'group', 'aria-label': draft.id ? '编辑纪念日' : '添加纪念日' },
+                fields, errNode, el('div', { class: 'rc-row rc-end rc-ev-btns rc-drawer-foot' }, cancelBtn, saveBtn));
+        }
+        return el('div', { class: 'rc-card rc-edit rc-ev-edit', role: 'group', 'aria-label': draft.id ? '编辑纪念日' : '添加纪念日' },
+            nameField, dateField, kindRow, bdayNotice, noteField,
+            el('div', { class: 'rc-row rc-end rc-ev-btns' }, cancelBtn, saveBtn));
     }
     // 剧情日期自动/手动：宿主 state.dateMode 优先；旧宿主没有时按来源推断
     function storyMode() {
@@ -2132,9 +2224,11 @@ export function mountUI(api) {
     // 月历一次取整月（宿主按聊天与月份缓存）；没有该接口时退回逐日读取
     function monthWeather(ym) {
         if (!ym || typeof api.getWeatherMonth !== 'function') return null;
+        if (ui.monthCache?.ym === ym && ui.monthCache.scope === wxScope(state)) return ui.monthCache.data;
         try {
             const m = api.getWeatherMonth(ym);
-            return m && typeof m === 'object' && typeof m.then !== 'function' ? m : null;
+            if (m && typeof m === 'object' && typeof m.then !== 'function') { ui.monthCache = { ym, scope: wxScope(state), data: m }; return m; }
+            return null;
         } catch (err) { globalThis.console?.warn?.('[潮汐月信] 读取月天候失败', err); return null; }
     }
     function weatherFor(date, month) {
@@ -2352,51 +2446,142 @@ export function mountUI(api) {
             !inline && parts.length ? el('div', { class: 'rc-wx-line' }, parts) : null,
             order.map(r => r[1]()));
     }
-    // 单日天气：默认只改这一天，不改剧情日；恢复即清除当日覆盖
+    // 单日天气：默认只改这一天，不改剧情日；恢复即清除当日覆盖。
+    // 室温只在剧情今天的有效当前场景出现，复用宿主原手动场景室温存储，不给室温加跨天覆盖、不锁死室外。
+    function dayWeatherChoices(src, isToday, rmode) {
+        if (rmode) {
+            const first = src?.regions?.[0];
+            if (isToday && first && typeof first.id === 'string' && first.id) return [first];
+            return editRegions(src);
+        }
+        return editPeople(src);
+    }
+    const dayTempStr = v => (tempOf(v) == null ? '' : String(tempOf(v)));
+    function dayWeatherVals(p, inOk) {
+        return { weather: str(p?.weather), temperature: dayTempStr(p?.temperature), indoorTemperature: inOk ? dayTempStr(p?.indoorTemperature) : '' };
+    }
+    function todayIndoorTargetOk(id, rmode) {
+        const cur = state?.weather;
+        if (!cur || typeof cur !== 'object') return false;
+        if (rmode) return Array.isArray(cur.regions) && !!cur.regions[0] && cur.regions[0].id === id;
+        return !!pick(cur, id);
+    }
+    function makeDayWeatherDraft(date, storyOk, month) {
+        const inOk = indoorOn(), isToday = date === storyOk && !!storyOk;
+        const src = isToday && state?.weather ? state.weather : weatherFor(date, month || monthWeather(String(date).slice(0, 7))).data;
+        const rmode = regionMode(src) || (src == null && regionMode(state?.weather));
+        const choices = dayWeatherChoices(src, isToday, rmode);
+        const id = rmode ? (choices[0]?.id || UNKNOWN_REGION) : (choices.some(x => x.id === 'user') ? 'user' : choices[0]?.id) || 'user';
+        const p = (rmode ? choices.find(x => x.id === id) : (pick(src, id) || choices.find(x => x.id === id))) || {};
+        const vals = dayWeatherVals(p, inOk);
+        let context = null;
+        try { context = typeof state?.weatherSceneContext === 'function' ? state.weatherSceneContext(id) : api.getWeatherDaySceneContext?.(id) || null; } catch { /* invalid scene: save will refuse */ }
+        return { date, id, vals: { ...vals }, orig: { ...vals }, originDay: date, scope: wxScope(state), storyAtOpen: state?.storyDate ?? null, sceneRegion: str(p.region), sceneContext: context, error: '' };
+    }
     function dayEditor(month) {
         const w = ui.wDay;
         const s = S();
-        const dayData = weatherFor(w.date, month).data;
+        const storyOk = toDays(state?.storyDate) != null ? state.storyDate : null;
+        const isToday = w.date === storyOk && !!storyOk;
+        // 今天的读数始终从当前场景 state.weather 读；其他日子读这一天的快照
+        const dayData = isToday && state?.weather ? state.weather : weatherFor(w.date, month || monthWeather(String(w.date).slice(0, 7))).data;
         const rmode = regionMode(dayData) || (dayData == null && regionMode(state?.weather));
-        // 按地区：只校正这天快照的当前场景；宿主换了 id 时不按旧 id 写入
-        const choices = rmode ? editRegions(dayData) : editPeople(dayData);
-        if (rmode && !choices.some(x => x.id === w.id)) {
-            const r0 = choices[0], vals = { weather: str(r0.weather), temperature: tempOf(r0.temperature) == null ? '' : String(tempOf(r0.temperature)) };
-            Object.assign(w, { id: r0.id, vals: { ...vals }, orig: vals });
-        }
-        const nameOf = x => (rmode ? regionLabel(x, choices.indexOf(x), choices.length, s) : personName(x));
+        const choices = dayWeatherChoices(dayData, isToday, rmode);
+        // 不按场景变化悄悄重定向 w.id：原目标不在当前名单里就明确提示，不写入新场景
+        const targetOk = choices.some(x => x.id === w.id);
+        const nameOf = x => (rmode ? regionLabel(x, Math.max(0, choices.indexOf(x)), choices.length, s) : personName(x));
         const p = (rmode ? choices.find(x => x.id === w.id) : pick(dayData, w.id)) || choices.find(x => x.id === w.id) || { id: w.id };
-        const wxOk = s.weatherCondition !== false, tOk = outdoorTempOn(s);
-        const input = (k, label, attrs) => field(label, el('input', { class: 'rc-input', type: 'text', autocomplete: 'off', 'aria-label': label, value: w.vals[k] ?? '', oninput: e => { w.vals[k] = e.target.value; }, ...attrs }));
+        const wxOk = s.weatherCondition !== false, tOk = outdoorTempOn(s), inOk = indoorOn();
+        const curIndoorOk = isToday && targetOk && w.scope === wxScope(state) && w.storyAtOpen === (state?.storyDate ?? null)
+            && todayIndoorTargetOk(w.id, rmode) && (!rmode || str(dayData?.regions?.[0]?.region) === w.sceneRegion);
+        const showIndoor = inOk && isToday, indoorEditable = showIndoor && curIndoorOk;
+        let errNode = null;
+        const fail = msg => { setLocalError(w, errNode, msg); };
+        const clearErr = () => { if (w.error && !w.invalid) setLocalError(w, errNode, ''); };
+        const input = (k, label, attrs) => field(label, el('input', { class: 'rc-input', type: 'text', autocomplete: 'off', 'aria-label': label, value: w.vals[k] ?? '',
+            oninput: e => { w.vals[k] = e.target.value; clearErr(); }, ...attrs }));
+        const closeSaved = (session, targetDay, text) => {
+            ui.wDay = null; ui.wHist = null;
+            if (text) ui.dayStatus = { date: targetDay, text, scope: w.scope };
+            prepareDayReturn(session, targetDay);
+            goToDay(targetDay);
+        };
         // 只提交用户真的改了、且开关开启的字段；没改的字段不带上，避免把当天的模拟值锁死（如晴改雪时不锁温度）
         const save = () => {
-            const changed = k => String(w.vals[k] ?? '').trim() !== String(w.orig[k] ?? '').trim();
+            if (ui.wDay !== w || ui.busy || w.invalid) return;
+            if (ui.selected !== w.date || !w.sceneContext?.sceneKey || !w.sceneContext?.chatKey) { w.invalid = true; fail('天气场景或日期已变化，请重新打开后再编辑'); return; }
+            const sNow = S(), curStory = state?.storyDate || null, storyNowOk = toDays(curStory) != null;
+            if (!targetOk) { fail('这一天原来的场景已变化，请取消后重新选择。'); return; }
+            const wxNow = sNow.weatherCondition !== false, tNow = outdoorTempOn(sNow), inNow = indoorOn();
             const patch = {};
-            if (wxOk && changed('weather')) patch.weather = String(w.vals.weather ?? '').trim() || null;
-            if (tOk && changed('temperature')) {
+            if (wxNow && changedKey(w, 'weather')) patch.weather = String(w.vals.weather ?? '').trim() || null;
+            if (tNow && changedKey(w, 'temperature')) {
                 const t = tempInput(w.vals.temperature);
-                if (t === undefined) { ui.msg = '温度请填 -90 到 60 的数字'; refresh(); return; }
+                if (t === undefined) { fail('温度请填 -90 到 60 的数字'); return; }
                 patch.temperature = t;
             }
-            if (!Object.keys(patch).length) { ui.wDay = null; refresh(); return; }
-            act(async () => { await api.setWeatherDay(w.id, w.date, patch); ui.wDay = null; ui.wHist = null; }, '已改这一天');
+            if (inNow && changedKey(w, 'indoorTemperature')) {
+                // 室内与室外一起校验：室内已不允许保存时整单拒绝，绝不只写一半
+                if (!storyNowOk || w.date !== curStory || !indoorEditable || !todayIndoorTargetOk(w.id, rmode)) { fail('当前场景或剧情日期已变化，这次修改没有保存，请重新打开后再改。'); return; }
+                const n = tempInput(w.vals.indoorTemperature);
+                if (n === undefined) { fail('室内温度请填 -90 到 60 的数字'); return; }
+                patch.indoorTemperature = n;
+            }
+            const hasIndoorPatch = Object.hasOwn(patch, 'indoorTemperature');
+            const hasOutdoorPatch = Object.hasOwn(patch, 'weather') || Object.hasOwn(patch, 'temperature');
+            if (hasIndoorPatch && typeof api.setWeatherDayScene !== 'function' && typeof api.setWeatherPerson !== 'function') { fail('当前版本不能保存室温修改，这次没有写入。'); return; }
+            if (hasOutdoorPatch && typeof api.setWeatherDay !== 'function') { fail('当前版本不能修改这一天天气，这次没有写入。'); return; }
+            if (!Object.keys(patch).length) { closeSaved(ui.drawerSession, ui.drawerSession?.originSelected || w.originDay || w.date, ''); refresh(); return; }
+            const session = ui.drawerSession, targetDay = session?.originSelected || w.originDay || w.date, scope = w.scope;
+            act(async () => {
+                if (ui.wDay !== w || wxScope(state) !== scope) throw new Error('聊天或页面已切换，这次修改没有保存，请重新操作。');
+                if (ui.selected !== w.date) throw new Error('编辑日期已变化，请重新打开后再编辑');
+                if (typeof api.setWeatherDayScene !== 'function') throw new Error('当前版本无法校验天气场景，请更新后重新打开');
+                await api.setWeatherDayScene(w.id, w.date, patch, { chatKey: w.sceneContext.chatKey, storyDate: w.storyAtOpen, date: w.date, sceneKey: w.sceneContext.sceneKey, dayDraft: true });
+                if (ui.wDay === w) closeSaved(session, targetDay, '已改这一天');
+            }, '', { scope, onSuccessDraw: () => { updateCalendarMonth(false); renderBar(); }, onError: err => { if (ui.wDay === w) { w.invalid = true; w.error = err?.code === 'WEATHER_SCENE_CHANGED' ? '天气场景已变化，请重新打开后再编辑' : errText(err); } } });
         };
-        return el('div', { class: 'rc-card rc-edit rc-wx-day' },
-            // 旧宿主仍可选择人物；按地区时只校正当前场景
-            choices.length > 1 ? segPick(w.id, choices.map(x => [x.id, nameOf(x)]), k => {
+        const restore = () => {
+            if (ui.wDay !== w || ui.busy || w.invalid) return;
+            const session = ui.drawerSession, targetDay = session?.originSelected || w.originDay || w.date, scope = w.scope;
+            act(async () => {
+                if (ui.wDay !== w || wxScope(state) !== scope) throw new Error('聊天或页面已切换，未恢复。');
+                if (ui.selected !== w.date || !w.sceneContext?.sceneKey || !w.sceneContext?.chatKey || typeof api.setWeatherDayScene !== 'function') throw new Error('天气场景或日期已变化，请重新打开后再编辑');
+                await api.setWeatherDayScene(w.id, w.date, null, { chatKey: w.sceneContext.chatKey, storyDate: w.storyAtOpen, date: w.date, sceneKey: w.sceneContext.sceneKey, dayDraft: true });
+                closeSaved(session, targetDay, '已恢复');
+            }, '', { scope, onSuccessDraw: () => { updateCalendarMonth(false); renderBar(); }, onError: err => { if (ui.wDay === w) { w.invalid = true; w.error = err?.code === 'WEATHER_SCENE_CHANGED' ? '天气场景已变化，请重新打开后再编辑' : errText(err); } } });
+        };
+        const whoRow = choices.length > 1 && !rmode
+            ? segPick(w.id, choices.map(x => [x.id, nameOf(x)]), k => {
+                if (ui.wDay !== w) return;
+                if (wDayDirty(w)) { fail('先保存或取消当前修改，再换人。'); return; }
                 const q2 = pick(dayData, k) || {};
-                const vals = { weather: str(q2.weather), temperature: tempOf(q2.temperature) == null ? '' : String(tempOf(q2.temperature)) };
-                ui.wDay = { date: w.date, id: k, vals: { ...vals }, orig: vals }; refresh();
-            }, '改谁的天气') : el('b', { text: nameOf(choices[0] || p) }),
-            el('div', { class: 'rc-row' },
+                const vals = dayWeatherVals(q2, indoorOn());
+                let sceneContext = null; try { sceneContext = typeof state?.weatherSceneContext === 'function' ? state.weatherSceneContext(k) : api.getWeatherDaySceneContext?.(k) || null; } catch { /* unavailable */ }
+                ui.wDay = { ...w, id: k, vals: { ...vals }, orig: { ...vals }, sceneRegion: str(q2.region), sceneContext, error: '' };
+                refresh();
+            }, '改谁的天气')
+            : el('b', { class: 'rc-wx-day-who', text: nameOf(p) });
+        const fields = el('div', { class: 'rc-drawer-fields' },
+            whoRow,
+            wxOk || tOk ? el('div', { class: 'rc-row' },
                 wxOk ? input('weather', '天气', { maxlength: '20', placeholder: '如 小雨' }) : null,
-                tOk ? input('temperature', '室外°C', { type: 'number', inputmode: 'decimal', step: '0.1', min: '-90', max: '60' }) : null),
-            infoText('单日天气', `只改 ${shortDate(w.date)} 这一天，不改今天的日期。`, 'weather-day'),
-            el('div', { class: 'rc-row rc-end' },
-                p.dayOverride ? btn('恢复', () => act(async () => { await api.setWeatherDay(w.id, w.date, null); ui.wDay = null; ui.wHist = null; }, '已恢复'), 'rc-link', '恢复这一天') : null,
-                btn('取消', () => { ui.wDay = null; refresh(); }, 'rc-ghost'),
-                btn('保存', save, 'rc-primary')));
+                tOk ? input('temperature', '室外°C', { type: 'number', inputmode: 'decimal', step: '0.1', min: '-90', max: '60' }) : null) : null,
+            showIndoor ? el('div', { class: 'rc-row rc-wx-day-indoor' },
+                input('indoorTemperature', '室内°C', { type: 'number', inputmode: 'decimal', step: '0.1', min: '-90', max: '60', placeholder: '留空恢复自动', disabled: !indoorEditable })) : null,
+            showIndoor && !indoorEditable ? el('small', { class: 'rc-hint rc-warn', text: '当前场景或日期已变化，室温需取消后重新打开才能改。' }) : null,
+            !isToday && inOk ? el('small', { class: 'rc-hint', text: '室温只改剧情今天的当前场景，这一天只改天气和室外。' }) : null,
+            !targetOk ? el('small', { class: 'rc-hint rc-warn', text: '这一天原来的场景已不在记录里，请取消后重新选择。' }) : null,
+            infoText('单日天气', `只改 ${shortDate(w.date)} 这一天，不改今天的日期。“恢复”只恢复这天的天气和室外温度；室温只作用于当前场景，清空后保存可恢复自动。`, 'weather-day'));
+        errNode = el('small', { class: 'rc-hint rc-warn rc-drawer-error', role: 'alert', text: w.error || '' });
+        setNodeHidden(errNode, !w.error);
+        const foot = el('div', { class: 'rc-row rc-end rc-ev-btns rc-drawer-foot' },
+            p.dayOverride && targetOk ? btn('恢复', restore, 'rc-link', '恢复这一天', ui.busy) : null,
+            btn('取消', () => { if (ui.wDay !== w) return; cancelDayWeather(w); }, 'rc-ghost'),
+            btn('保存', save, 'rc-primary', undefined, ui.busy || !targetOk));
+        return el('div', { class: 'rc-card rc-edit rc-wx-day', role: 'group', 'aria-label': '单日天气编辑' }, fields, errNode, foot);
     }
+    function changedKey(w, k) { return String(w.vals[k] ?? '').trim() !== String(w.orig?.[k] ?? '').trim(); }
     // 按地区的天候卡只列当前场景；地名仍由日历的地区开关控制。
     function regionFold(d, { date, data, note, editable, story }) {
         const s = S();
@@ -2505,17 +2690,327 @@ export function mountUI(api) {
         return d;
     }
 
-    // 月历上点开某天：没记过的补记一次亲密（剧情今天及以前），记过的可以删（点两下，防误触）
+    // 月历上点开某天：没记过的补记一次亲密（剧情今天及以前），记过的可以删（点两下，防误触）。
+    // 即时操作与二次确认就地完成，结果写在动作下方固定的轻提示行里，不插顶部横幅、不把玩家带走。
     function intimacyDayBtn(date, story, days) {
         if (typeof api.addIntimacy !== 'function' || toDays(date) == null) return null;
-        if (days[date]) {
+        const scope = wxScope(state);
+        const liveDays = () => state?.intimacy?.days || days || {};
+        const runIt = (fn, okText) => {
+            if (ui.busy || wxScope(state) !== scope || ui.selected !== date) return;
+            const startTick = ui.manualScrollTick || 0;
+            act(async () => {
+                if (wxScope(state) !== scope) throw new Error('聊天已切换，这次操作没有执行。');
+                await fn();
+                if (ui.selected === date && wxScope(state) === scope) {
+                    ui.dayStatus = { date, text: okText, scope };
+                    ui.dayReveal = { date, scope, kind: 'ity', manualTick: startTick };
+                }
+            }, '', { scope, onSuccessDraw: () => { updateCalendarMonth(false); renderBar(); }, onError: err => {
+                if (wxScope(state) === scope && ui.selected === date) {
+                    ui.dayStatus = { date, text: errText(err), warn: true, scope };
+                    ui.dayReveal = { date, scope, kind: 'ity', manualTick: startTick };
+                }
+            } });
+        };
+        let b = null;
+        if (liveDays()[date]) {
             if (typeof api.removeIntimacy !== 'function') return null;
-            return ui.ityDel === date
-                ? btn('确认删亲密', () => act(async () => { await api.removeIntimacy(date); ui.ityDel = null; }, '已删除这天的亲密记录'), 'rc-danger', '确认删除这天的亲密记录')
-                : btn('删亲密', () => { ui.ityDel = date; refresh(); }, 'rc-ghost', '删除这天的亲密记录');
+            b = ui.ityDel === date
+                ? btn('确认删亲密', () => {
+                    if (ui.ityDel !== date || !liveDays()[date]) return;
+                    runIt(() => api.removeIntimacy(date), '已删除这天的亲密记录');
+                    ui.ityDel = null;
+                }, 'rc-danger rc-ity-act', '确认删除这天的亲密记录', ui.busy)
+                : btn('删亲密', () => {
+                    if (ui.busy || wxScope(state) !== scope || ui.selected !== date || !liveDays()[date]) return;
+                    ui.ityDel = date; ui.dayStatus = null;
+                    ui.dayReveal = { date, scope, kind: 'confirm', manualTick: ui.manualScrollTick || 0 };
+                    updateCalendarMonth(true);
+                }, 'rc-ghost rc-ity-act', '删除这天的亲密记录', ui.busy);
+        } else {
+            const curStory = toDays(state?.storyDate) != null ? state.storyDate : story;
+            if (curStory && toDays(date) > toDays(curStory)) return null;
+            b = btn('补记亲密', () => {
+                if (ui.busy || liveDays()[date]) return;
+                const curS = toDays(state?.storyDate) != null ? state.storyDate : curStory;
+                if (curS && toDays(date) > toDays(curS)) return;
+                ui.ityDel = null;
+                runIt(async () => { await api.addIntimacy(date); ui.ityDel = null; }, '已补记');
+            }, 'rc-ghost rc-ity-act', '补记这天的一次亲密', ui.busy);
         }
-        if (story && toDays(date) > toDays(story)) return null;
-        return btn('补记亲密', () => act(async () => { await api.addIntimacy(date); ui.ityDel = null; }, '已补记'), 'rc-ghost', '补记这天的一次亲密');
+        const label = b.textContent; b.textContent = ''; b.appendChild(el('span', { text: label }));
+        b.setAttribute('data-day-action', 'ity');
+        return b;
+    }
+
+    // ---------- 日历底部轻抽屉、选日标记与面板内最小滚动 ----------
+    // 所有滚动只改 .rc-body.scrollTop（或其内部滚动区），绝不调用 window.scrollTo / 外层 scrollIntoView，不动背后酒馆。
+    let drawerRaf = null, uiFlowSeq = 0;
+    const dayDrawerOpen = () => !!(ui.open && ui.tab === 'calendar' && (ui.wDay || ui.editing?.at === 'day'));
+    function currentPanelRoot() {
+        return ui.where === 'inline' ? q(drawer, 'rc-inline') : (popup && !popup.closing ? popup.host : overlay);
+    }
+    const currentBody = () => q(currentPanelRoot(), 'rc-body');
+    function cancelDrawerRaf() {
+        if (drawerRaf != null && typeof globalThis.cancelAnimationFrame === 'function') {
+            try { globalThis.cancelAnimationFrame(drawerRaf); } catch { /* 已执行或环境不支持 */ }
+        }
+        drawerRaf = null;
+    }
+    function resetDayFlowState() {
+        ui.drawerSession = null; ui.drawerNotice = ''; ui.pendingReturn = null; ui.drawerFresh = false;
+        ui.ityDel = null; ui.dayStatus = null; ui.dayReveal = null; ui.focusDayEvents = false;
+        cancelDrawerRaf();
+    }
+    function beginDrawerSession(kind, originDay, focus) {
+        const draft = ui.wDay || (ui.editing?.at === 'day' ? ui.editing : null);
+        if (!ui.drawerSession || ui.drawerSession.scope !== wxScope(state) || ui.drawerSession.draft !== draft) {
+            ui.drawerSession = {
+                key: ++uiFlowSeq, draft, kind, originDay: originDay || ui.selected || '', originSelected: ui.selected,
+                view: ui.view, scrollTop: currentBody()?.scrollTop || 0, focus: focus || { action: kind === 'weather' ? 'weather' : 'event' },
+                scope: wxScope(state), manualTick: ui.manualScrollTick || 0, revealed: false,
+            };
+            ui.drawerFresh = true;
+        } else {
+            ui.drawerSession.kind = kind;
+            ui.drawerSession.originDay = originDay || ui.drawerSession.originDay || ui.drawerSession.originSelected;
+        }
+        ui.drawerNotice = ''; ui.focusDayEvents = false;
+    }
+    function drawerOriginDay() {
+        if (ui.wDay) return ui.wDay.originDay || ui.wDay.date || '';
+        if (ui.editing?.at === 'day') return ui.editing.originDay || ui.editing.date || '';
+        return '';
+    }
+    function drawerNoteText() {
+        if (ui.drawerNotice) return ui.drawerNotice;
+        const origin = drawerOriginDay();
+        if (origin && ui.selected !== origin) {
+            return ui.wDay ? `正在改 ${shortDate(origin)}的天气，不会写到当前选中的日子。` : `正在改 ${shortDate(origin)}的记录，不会写到当前选中的日子。`;
+        }
+        return '';
+    }
+    function showLocalDrawerMsg(text) {
+        ui.drawerNotice = text || '';
+        const d = q(currentPanelRoot(), 'rc-day-drawer'), n = q(d, 'rc-day-drawer-note');
+        if (n) { n.textContent = ui.drawerNotice; setNodeHidden(n, !ui.drawerNotice); return; }
+        if (ui.open && ui.tab === 'calendar') refresh();
+    }
+    function showDayNoteMsg(date, text, warn = false) {
+        if (!date) return;
+        ui.dayStatus = { date, text: text || '', warn, scope: wxScope(state) };
+        const note = q(currentPanelRoot(), 'rc-day-note');
+        if (note && ui.selected === date && !q(note, 'rc-ity-warn')) {
+            note.textContent = ui.dayStatus.text;
+            setCls(note, 'rc-warn', !!warn);
+        } else if (ui.open && ui.tab === 'calendar') refresh();
+    }
+    function prepareDayReturn(session, targetDay) {
+        const body = currentBody();
+        const base = session || { view: ui.view, scrollTop: body?.scrollTop || 0, focus: null, scope: wxScope(state), key: ++uiFlowSeq };
+        ui.drawerSession = null; ui.drawerNotice = ''; ui.drawerFresh = false; ui.focusDayEvents = false;
+        cancelDrawerRaf();
+        ui.pendingReturn = { viewAtOpen: base.view ?? ui.view, scrollTop: base.scrollTop || 0, focus: base.focus || null, scope: base.scope || wxScope(state), targetDay, key: base.key };
+    }
+    function cancelDayDraft(draft) {
+        if (ui.editing !== draft) return;
+        const session = ui.drawerSession;
+        ui.editing = null;
+        const target = draft.originDay || session?.originDay || session?.originSelected || draft.date;
+        prepareDayReturn(session, target);
+        if (toDays(target) != null) goToDay(target);
+        updateCalendarMonth(true);
+    }
+    function cancelDayWeather(w) {
+        if (ui.wDay !== w) return;
+        const session = ui.drawerSession;
+        ui.wDay = null;
+        const target = session?.originSelected || w.originDay || w.date;
+        prepareDayReturn(session, target);
+        if (toDays(target) != null) goToDay(target);
+        updateCalendarMonth(true);
+    }
+    function cancelActiveDayDrawer() {
+        if (ui.wDay) { cancelDayWeather(ui.wDay); return; }
+        if (ui.editing?.at === 'day') { cancelDayDraft(ui.editing); return; }
+    }
+    function dayDrawerKey() {
+        if (!ui.drawerSession) return '';
+        const w = ui.wDay, e = ui.editing;
+        const key = w ? `w:${w.date}:${w.id}` : e?.at === 'day' ? `e:${e.id || 'new'}:${e.originDay || e.date}` : '';
+        return key ? `${ui.drawerSession.key}:${key}` : '';
+    }
+    function buildDayDrawer() {
+        if (!ui.open || ui.tab !== 'calendar') return null;
+        let editorNode = null, titleText = '';
+        if (ui.wDay) {
+            const m = monthWeather(String(ui.wDay.date || '').slice(0, 7));
+            editorNode = dayEditor(m);
+            titleText = `${shortDate(ui.wDay.date) || ui.wDay.date || '所选日'} · 改天气`;
+        } else if (ui.editing?.at === 'day') {
+            editorNode = eventEditor(ui.editing);
+            const od = ui.editing.originDay || ui.editing.date || '';
+            titleText = `${ui.editing.id ? '编辑纪念日' : '添加纪念日'} · ${shortDate(od) || '所选日'}`;
+        } else return null;
+        if (!ui.drawerSession) beginDrawerSession(ui.wDay ? 'weather' : 'event', drawerOriginDay(), { action: ui.wDay ? 'weather' : 'event' });
+        const noteText = drawerNoteText();
+        const closeX = btn('×', cancelActiveDayDrawer, 'rc-icon rc-day-drawer-x', '收起编辑');
+        const noteNode = el('small', { class: 'rc-hint rc-day-drawer-note', text: noteText });
+        setNodeHidden(noteNode, !noteText);
+        return el('div', { class: 'rc-day-drawer' + (ui.drawerFresh ? ' rc-drawer-enter' : ''), role: 'dialog', 'aria-label': titleText, 'data-drawer-key': dayDrawerKey() },
+            el('div', { class: 'rc-day-drawer-head' }, el('b', { class: 'rc-day-drawer-title', text: titleText }), closeX),
+            noteNode,
+            editorNode);
+    }
+
+    // DOM 与几何小工具：同时兼容真实浏览器与测试里的轻量假 DOM（没有 style / getBoundingClientRect 时安全跳过）
+    function findNodes(root, pred, sel = '*') {
+        if (!root) return [];
+        if (root.findAll) return root.findAll(pred);
+        try { return [...(root.querySelectorAll?.(sel) || [])].filter(pred); } catch { return []; }
+    }
+    function setCls(n, cls, on) {
+        if (!n) return;
+        const parts = String(n.className || '').split(/\s+/).filter(Boolean).filter(c => c !== cls);
+        if (on) parts.push(cls);
+        n.className = parts.join(' ');
+    }
+    function parseStyleAttr(text) {
+        const out = {};
+        for (const part of String(text || '').split(';')) {
+            const i = part.indexOf(':');
+            if (i > 0) out[part.slice(0, i).trim()] = part.slice(i + 1).trim();
+        }
+        return out;
+    }
+    function applyStyle(n, props) {
+        if (!n) return;
+        if (n.style) { for (const [k, v] of Object.entries(props)) { try { n.style[k] = v; } catch { /* 忽略单项样式失败 */ } } return; }
+        const map = parseStyleAttr(n.getAttribute?.('style'));
+        for (const [k, v] of Object.entries(props)) map[k.replace(/[A-Z]/g, m => '-' + m.toLowerCase())] = String(v);
+        n.setAttribute?.('style', Object.entries(map).filter(([, v]) => v !== '').map(([k, v]) => `${k}: ${v}`).join('; '));
+    }
+    function applyVar(n, name, value) {
+        if (!n) return;
+        if (n.style?.setProperty) { try { n.style.setProperty(name, value); } catch { /* 忽略 */ } return; }
+        const map = parseStyleAttr(n.getAttribute?.('style'));
+        map[name] = String(value);
+        n.setAttribute?.('style', Object.entries(map).map(([k, v]) => `${k}: ${v}`).join('; '));
+    }
+    function rectOf(n) {
+        try {
+            if (typeof n?.getBoundingClientRect !== 'function') return null;
+            const r = n.getBoundingClientRect();
+            return r && Number.isFinite(r.top) && Number.isFinite(r.left) ? r : null;
+        } catch { return null; }
+    }
+    const reducedMotion = () => { try { return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches === true; } catch { return false; } };
+    function viewportBounds() {
+        const vv = globalThis.visualViewport;
+        const vh = vv && Number.isFinite(vv.height) && vv.height > 0 ? vv.height : 0;
+        const h = vh || doc.documentElement?.clientHeight || globalThis.innerHeight || 0;
+        if (!h) return null;
+        const top = vv && Number.isFinite(vv.offsetTop) ? Math.max(0, vv.offsetTop) : 0;
+        const left = vv && Number.isFinite(vv.offsetLeft) ? Math.max(0, vv.offsetLeft) : 0;
+        const w = (vv && Number.isFinite(vv.width) && vv.width > 0 ? vv.width : 0) || doc.documentElement?.clientWidth || globalThis.innerWidth || 0;
+        return { top, bottom: top + h, left, right: left + (w || 100000), width: w, height: h };
+    }
+    // .rc-body 在视口（含 visualViewport 键盘缩小与原生 Popup 对话框边界）内实际可见的矩形
+    function bodyVisibleRect(body) {
+        const r = rectOf(body);
+        if (!r || !(r.bottom > r.top)) return null;
+        let top = r.top, bottom = r.bottom, left = r.left, right = r.right;
+        const vb = viewportBounds();
+        if (vb) { top = Math.max(top, vb.top); bottom = Math.min(bottom, vb.bottom); left = Math.max(left, vb.left); right = Math.min(right, vb.right); }
+        if (popup && !popup.closing) {
+            const dr = rectOf(popup.p?.dlg);
+            if (dr && dr.bottom > dr.top) { top = Math.max(top, dr.top); bottom = Math.min(bottom, dr.bottom); left = Math.max(left, dr.left); right = Math.min(right, dr.right); }
+        }
+        if (!(bottom > top && right > left)) return null;
+        return { top, bottom, left, right, width: right - left, height: bottom - top };
+    }
+    function scrollBodyTo(body, top) {
+        if (!body) return;
+        const max = Number.isFinite(body.scrollHeight) && Number.isFinite(body.clientHeight) ? Math.max(0, body.scrollHeight - body.clientHeight) : null;
+        const target = Math.max(0, max == null ? Math.round(top) : Math.min(max, Math.round(top)));
+        body.scrollTop = target;
+        if (ui.tab === 'calendar') (ui.scroll ??= {}).calendar = target;
+    }
+    // 把视口坐标区间 [topEdge, bottomEdge] 最小幅度移进 [clearTop, clearBottom]；已在里面就一步不动
+    function revealSpanInBody(body, topEdge, bottomEdge, clearTop, clearBottom) {
+        if (!body || !(clearBottom > clearTop)) return false;
+        const m = 6, lo = clearTop + m, hi = Math.max(lo, clearBottom - m);
+        if (topEdge >= lo && bottomEdge <= hi) return false;
+        const span = bottomEdge - topEdge, band = hi - lo;
+        let delta;
+        if (span <= band) delta = topEdge < lo ? topEdge - lo : bottomEdge - hi;
+        else delta = bottomEdge - hi;
+        const before = body.scrollTop || 0;
+        scrollBodyTo(body, before + delta);
+        return (body.scrollTop || 0) !== before;
+    }
+    let selectScrollRaf = null;
+    function revealSelectedActions() {
+        const body = currentBody(), vis = bodyVisibleRect(body);
+        const cell = rectOf(findDayCell(body, ui.selected)), actions = rectOf(q(body, 'rc-day-row')), note = rectOf(q(body, 'rc-day-note'));
+        if (!body || !vis || !cell || !actions) return;
+        const top = Math.min(cell.top, actions.top), bottom = Math.max(cell.bottom, actions.bottom, note?.bottom ?? -Infinity);
+        const lo = vis.top + 8, hi = vis.bottom - 8;
+        const delta = bottom - top <= hi - lo ? (top < lo ? top - lo : Math.max(0, bottom - hi)) : Math.max(0, bottom - hi);
+        if (!delta) return;
+        const start = body.scrollTop || 0, max = Math.max(0, body.scrollHeight - body.clientHeight);
+        const dest = Math.max(0, Math.min(max, start + delta));
+        if (reducedMotion() || typeof globalThis.requestAnimationFrame !== 'function') { scrollBodyTo(body, dest); return; }
+        if (selectScrollRaf != null) globalThis.cancelAnimationFrame?.(selectScrollRaf);
+        const tick = ui.manualScrollTick || 0, date = ui.selected;
+        let began = null;
+        const frame = now => {
+            if (ui.destroyed || dayDrawerOpen() || ui.selected !== date || (ui.manualScrollTick || 0) !== tick || !connected(body)) { selectScrollRaf = null; return; }
+            began ??= now;
+            const t = Math.min(1, Math.max(0, (now - began) / 150));
+            scrollBodyTo(body, start + (dest - start) * (1 - (1 - t) ** 2));
+            selectScrollRaf = t < 1 ? globalThis.requestAnimationFrame(frame) : null;
+        };
+        selectScrollRaf = globalThis.requestAnimationFrame(frame);
+    }
+    function layoutDayDrawer() {
+        const root = currentPanelRoot(), sheet = q(root, 'rc-sheet'), body = q(root, 'rc-body'), box = q(sheet, 'rc-day-drawer');
+        if (!sheet || !body || !box) return null;
+        const vis = bodyVisibleRect(body), sr = rectOf(sheet);
+        if (!vis || !sr) return { sheet, body, box, vis: null };
+        const m = 8, availH = Math.max(0, vis.bottom - vis.top);
+        const maxH = Math.max(72, Math.floor(availH - m * 2));
+        const bottomOff = Math.max(0, Math.round(sr.bottom - vis.bottom + m));
+        let leftOff = Math.max(4, Math.round(vis.left - sr.left + 4)), rightOff = Math.max(4, Math.round(sr.right - vis.right + 4));
+        if (sr.width > 0 && leftOff + rightOff > sr.width - 80) { leftOff = 6; rightOff = 6; }
+        applyStyle(box, { maxHeight: `${maxH}px`, bottom: `${bottomOff}px`, left: `${leftOff}px`, right: `${rightOff}px` });
+        const dr = rectOf(box);
+        applyVar(sheet, '--rc-drawer-h', `${Math.ceil(dr && dr.height > 0 ? dr.height : Math.min(maxH, 260))}px`);
+        revealDrawerFocus(box);
+        return { sheet, body, box, vis, drawerRect: dr };
+    }
+    function revealDrawerFocus(box) {
+        const target = doc.activeElement, fields = q(box, 'rc-drawer-fields');
+        if (!fields || !target || !fields.contains?.(target)) return;
+        const f = rectOf(fields), t = rectOf(target), foot = rectOf(q(box, 'rc-drawer-foot'));
+        if (!f || !t) return;
+        const bottom = Math.min(f.bottom, foot?.top ?? f.bottom) - 6;
+        if (t.bottom > bottom) fields.scrollTop += t.bottom - bottom;
+        else if (t.top < f.top + 6) fields.scrollTop -= f.top + 6 - t.top;
+    }
+    function findDayCell(body, date) {
+        if (!body || !date) return null;
+        return findNodes(body, n => n.tagName === 'BUTTON' && String(n.className || '').split(/\s+/).includes('rc-cell') && n.getAttribute?.('aria-label') === date, 'button')[0] || null;
+    }
+    function restoreFocusToOpener(body, focus) {
+        if (!body || !focus) return;
+        let node = null;
+        if (focus.action) node = findNodes(body, n => n.tagName === 'BUTTON' && n.getAttribute?.('data-day-action') === focus.action, 'button')[0];
+        else if (focus.evId) node = findNodes(body, n => n.getAttribute?.('data-day-ev-id') === focus.evId, 'button')[0];
+        if (node && connected(node) && typeof node.focus === 'function') {
+            try { node.focus({ preventScroll: true }); } catch { /* 旧 WebView 忽略 */ }
+        }
     }
     // 亲密记录：日历上只留一个开关。开着时已有记录就画心形和图例，关着时都藏起来（不删数据）。
     function intimacyFold(ity) {
@@ -2545,12 +3040,81 @@ export function mountUI(api) {
             el('div', { class: 'rc-preg-day-row', text: parts.join(' · ') }),
             !day.judged ? el('small', { class: 'rc-hint', text: '这天有亲密记录，但可能未见明确受孕机会、当时未开启怀孕或无法确定对象，不补判。' }) : null);
     }
-    function renderCalendar() {
+    function eventListRow(ev, story) {
+        const d = describeEvent(ev, story), tag = eventTag(ev);
+        return el('div', { class: 'rc-item', 'data-event-id': ev.id },
+                    el('div', { class: 'rc-grow' },
+                        el('div', { class: 'rc-item-title' }, el('span', { text: ev.title || TYPE_LABELS[ev.type] || '未命名' }),
+                            tag ? el('span', { class: 'rc-tag', text: tag }) : null),
+                        el('small', { class: 'rc-hint', text: [birthdayOriginOf(ev) ? shortDate(ev.date) : fullDate(ev.date), EVENT_KIND_LABELS[eventKind(ev.type)], d.text].filter(Boolean).join(' · ') }),
+                        eventNoteView(ev, `list:${ev.id}`)),
+                    btn('改', () => openEvent({ ...ev, origType: ev.type, at: 'list' }), 'rc-ghost', '编辑'),
+                    // 正在编辑这条记录时不提供删除入口（普通记录的二次确认删除不变）
+                    ui.editing?.id === ev.id ? null : ui.confirmDel === ev.id
+                        ? btn('确认删', () => act(async () => { await api.deleteEvent(ev.id); ui.confirmDel = null; }, '已删除'), 'rc-danger')
+                        : btn('删', () => { ui.confirmDel = ev.id; refresh(); }, 'rc-ghost', '删除'));
+    }
+    function updateEventListRow(id) {
+        const list = q(currentPanelRoot(), 'rc-ann');
+        if (!list) return;
+        const existing = findNodes(list, n => n.getAttribute?.('data-event-id') === id, '.rc-item')[0];
+        const event = (state?.events || []).find(e => e.id === id);
+        if (!event) { existing?.remove(); return; }
+        q(list, 'rc-ann-empty')?.remove();
+        const row = eventListRow(event, state?.storyDate || null);
+        existing?.remove();
+        const rows = findNodes(list, n => n.getAttribute?.('data-event-id'), '.rc-item');
+        const later = rows.find(n => {
+            const other = (state?.events || []).find(e => e.id === n.getAttribute('data-event-id'));
+            return other && String(other.date).localeCompare(String(event.date)) > 0;
+        });
+        list.insertBefore(row, later || q(list, 'rc-tell-block'));
+    }
+    function birthdaySourceBlock(s, events) {
+            const reads = state?.birthdayReads && typeof state.birthdayReads === 'object' ? state.birthdayReads : {};
+            const override = state?.personaBirthdayOverride && typeof state.personaBirthdayOverride === 'object' ? state.personaBirthdayOverride : {};
+            const scope = typeof override.scope === 'string' && override.scope ? override.scope : null;
+            if (ui.personaBday && ui.personaBday.scope !== scope) ui.personaBday = null;
+            const autoPersona = events.find(e => e?.source === 'persona' && e?.type === 'birthday' && toDays(e.date) != null);
+            const overrideDate = Number.isInteger(override.month) && Number.isInteger(override.day) ? { month: override.month, day: override.day } : null;
+            const autoDate = autoPersona ? { month: +autoPersona.date.slice(5, 7), day: +autoPersona.date.slice(8, 10) } : null;
+            const birthdayText = d => `${d.month}月${d.day}日`;
+            const editPersonaBirthday = () => {
+                if (!scope || typeof api.setPersonaBirthdayOverride !== 'function') return;
+                const month = overrideDate?.month || autoDate?.month || 1, day = overrideDate?.day || autoDate?.day || 1;
+                ui.personaBday = { scope, month, day, initialMonth: month, initialDay: day };
+                refresh();
+            };
+            const readState = typeof reads.persona === 'string' ? reads.persona : '';
+            const personaStatus = s.personaBirthday === false ? '已关闭'
+                : readState === 'kept' ? '已有记录 · 改'
+                    : readState === 'deleted' ? '已删除 · 重新填'
+                        : overrideDate && readState === 'found' ? `手选${birthdayText(overrideDate)} · 改`
+                            : autoDate && readState === 'found' ? `已读到${birthdayText(autoDate)} · 改`
+                                : scope ? '未读到 · 手选' : '未读到';
+            const personaSource = el('div', { class: 'rc-bday-source' },
+                toggle('读取我的人设生日', s.personaBirthday !== false, v => { ui.personaBday = null; setS({ personaBirthday: v }); }),
+                el('button', { type: 'button', class: 'rc-bday-status', disabled: !scope || s.personaBirthday === false, text: personaStatus,
+                    'aria-label': personaStatus, onclick: editPersonaBirthday }));
+            const block = el('div', { class: 'rc-card-bday', role: 'group', 'aria-label': '生日来源' },
+                el('div', { class: 'rc-bday-pair' },
+                    toggle('读取角色卡生日', s.cardBirthday !== false, v => setS({ cardBirthday: v }), BDAY_READ[s.cardBirthday === false ? 'off' : reads.card] || null),
+                    personaSource),
+                infoText('生日来源', '只读写明的本人生日，每年标在月历上；读不到或写得含糊就不加。发不发看下方「告诉角色」。', 'birthdays'));
+            return { block, scope, overrideDate };
+    }
+    function refreshBirthdaySource() {
+        const old = q(currentPanelRoot(), 'rc-card-bday');
+        if (!old?.parentNode) return;
+        const { block } = birthdaySourceBlock(S(), state?.events || []);
+        old.parentNode.insertBefore(block, old); old.remove();
+    }
+    function renderCalendar(monthOnly = false) {
         const s = S();
         const story = state?.storyDate || null;
         const out = [];
         // 剧情今天与自动/手动始终可用；timeEnabled 只管聊天里显示和发给角色
-        out.push(storyCard(story));
+        if (!monthOnly) out.push(storyCard(story));
         // 剧情今天卡可能刚收起自动模式下残留的输入，之后再看是否在选日
         const picking = !!ui.storyPick;
         const events = (state?.events || []).slice().sort((a, b) => String(a.date).localeCompare(String(b.date)));
@@ -2579,19 +3143,14 @@ export function mountUI(api) {
         if (!ui.view && picking && eraY) ui.view = ui.viewPick = `${pad4(+eraY)}-01`;
         const wxOn = weatherOn();
         const month = wxOn ? monthWeather(ui.view) : null;
-        // 选中日的纪念日草稿：新建空草稿跟着改选的日子走、取消选中收起；写脏的草稿留在原日期不串。
-        // 已有记录的原处编辑：未改动换日即收起；改过则草稿保留在原归属日（originDay），切到别的日子也不把内容写进那一天
-        {
-            const dd = ui.editing && ui.editing.at === 'day' ? ui.editing : null;
-            if (dd && !dd.id && !eventTouched(dd) && (dd.date !== ui.selected || !ui.selected || picking)) ui.editing = ui.selected && !picking ? newEventDraft(ui.selected, 'day') : null;
-            else if (dd?.id) {
-                dd.originDay ??= ui.selected;
-                if (ui.selected !== dd.originDay && !eventTouched(dd)) ui.editing = null;
-            }
-        }
-        const dayDraft = !!ui.view && s.calendarEnabled !== false && !!ui.editing && !ui.editing.id && ui.editing.at === 'day';
-        // 整页只挂一份编辑器的落点标记：只要日历区在显示，任何编辑草稿（含取消选日、设剧情今天后）都有唯一可操作的位置
+        // 选中日草稿在底部抽屉里打开后，归属日与已写内容固定：切选/反选月历只改选中反馈，不追改草稿日期、不收起草稿
+        const dd = ui.editing && ui.editing.at === 'day' ? ui.editing : null;
+        if (dd) dd.originDay ??= dd.date || ui.selected || '';
+        const scopeAtRender = wxScope(state);
+        // 底部列表内联编辑（at='list'）只渲染一份；at='day' 的编辑只在抽屉里渲染，不进列表
         let editorRendered = false;
+        const canDayFor = date => !!(date && wxOn && typeof api.setWeatherDay === 'function'
+            && (s.weatherCondition !== false || outdoorTempOn(s) || (date === storyOk && indoorOn(s))));
         if (ui.view) {
             // 月历：平时与细栏同一份（玩家优先）；进阶模式两份都开时跟随正在编辑的档案并标名，可在图例上一键改看另一人
             const shown = s.cycleEnabled !== false ? calendarProfile() : { info: null, cycle: {}, name: '' };
@@ -2644,7 +3203,20 @@ export function mountUI(api) {
                     // 选剧情今天时，点这张月历的日子即设为剧情今天（手动）；平时只是选中查看
                     const onclick = picking
                         ? () => act(async () => { await api.setStoryDate(d); ui.storyPick = null; ui.selected = null; }, '已设为今天')
-                        : () => { ui.selected = ui.selected === d ? null : d; refresh(); };
+                        : () => {
+                            if (wxScope(state) !== scopeAtRender) return; // 换聊天后留在旧屏幕上的格子不再改新页面状态
+                            const next = ui.selected === d ? null : d;
+                            ui.selected = next;
+                            if (ui.wDay && next !== ui.wDay.date) {
+                                ui.wDay.invalid = true;
+                                setLocalError(ui.wDay, q(q(currentPanelRoot(), 'rc-wx-day'), 'rc-drawer-error'), '编辑日期已变化，请重新打开后再编辑');
+                            }
+                            if (ui.ityDel && ui.ityDel !== next) ui.ityDel = null;
+                            ui.dayStatus = null;
+                            ui.dayReveal = null;
+                            updateCalendarMonth(true, !!next);
+                            if (next && !dayDrawerOpen()) revealSelectedActions();
+                        };
                     // 格子天气只按这一天自己的名单取：玩家的或确认共同的室外天气，或与详情同一份的唯一场景天气（见 calendarWeather）
                     let cw = month && s.weatherCondition !== false ? cellWx(month[d]) : null;
                     // 剧情今天点开时详情读 state.weather：月数据里这天缺失或没有可用天气时，格子也用同一份（只限今天这一格）
@@ -2655,55 +3227,83 @@ export function mountUI(api) {
                         hearts && ityDays[d] ? el('i', { class: 'rc-heart', 'aria-hidden': 'true', text: '♥' }) : null,
                         wx ? el('i', { class: 'rc-wx-ico', 'data-wx': weatherKind(wx), 'aria-hidden': 'true', text: weatherIcon(wx) }) : null);
                 }));
-            const canDay = wxOn && typeof api.setWeatherDay === 'function' && (s.weatherCondition !== false || outdoorTempOn(s));
-            if (ui.wDay && ui.wDay.date !== ui.selected) ui.wDay = null;
-            // 按地区只改当天第一行；旧宿主默认改玩家，仍可在编辑里换人
+            const gridWrap = el('div', { class: 'rc-grid-wrap', 'data-month': ui.view }, grid);
+            // 按地区只改当天第一行；旧宿主默认改玩家，仍可在编辑里换人。重复点同一动作不重开草稿、不吞已写内容。
             const openDay = () => {
-                const data = weatherFor(ui.selected, month).data;
-                const rmode = regionMode(data) || (data == null && regionMode(state?.weather));
-                const choices = rmode ? editRegions(data) : editPeople(data);
-                const id = rmode ? choices[0].id : (choices.some(x => x.id === 'user') ? 'user' : choices[0]?.id) || 'user';
-                const p = (rmode ? choices[0] : pick(data, id)) || {};
-                const vals = { weather: str(p.weather), temperature: tempOf(p.temperature) == null ? '' : String(tempOf(p.temperature)) };
-                ui.wDay = { date: ui.selected, id, vals: { ...vals }, orig: vals };
-                refresh();
+                const date = ui.selected, sNow = S();
+                if (!date || !canDayFor(date) || ui.busy) return;
+                if (ui.wDay) {
+                    if (ui.wDay.date === date && ui.wDay.scope === scopeAtRender) { layoutDayDrawer(); return; }
+                    if (wDayDirty(ui.wDay)) { showLocalDrawerMsg('先保存或取消正在改的天气'); return; }
+                }
+                if (ui.editing) {
+                    if (eventTouched(ui.editing)) {
+                        if (ui.editing.at === 'day') showLocalDrawerMsg('先保存或取消正在写的纪念日');
+                        else showDayNoteMsg(date, '先保存或取消正在写的纪念日');
+                        return;
+                    }
+                    ui.editing = null;
+                }
+                ui.wDay = makeDayWeatherDraft(date, storyOk, month);
+                ui.confirmDel = null;
+                beginDrawerSession('weather', date, { action: 'weather' });
+                updateCalendarMonth(true);
             };
-            // 选中日原地查看：名称与内容直接在日期下方列出；点一条就在这一条的位置展开编辑，取消/保存后回到这一天
-            let dayEditorPlaced = false;
             const showDayEvents = !!ui.selected && !picking && s.calendarEnabled !== false;
             const dayEvents = showDayEvents ? events.filter(ev => eventOnDay(ev, ui.selected)) : [];
             const dayListNode = dayEvents.length
                 ? el('div', { class: 'rc-day-events', 'data-date': ui.selected }, dayEvents.map(ev => {
-                    if (ui.editing?.id && ui.editing.at === 'day' && ui.editing.originDay === ui.selected && ev.id === ui.editing.id) {
-                        dayEditorPlaced = true; editorRendered = true;
-                        return eventEditor(ui.editing);
-                    }
                     const tag = eventTag(ev), title = ev.title || TYPE_LABELS[ev.type] || '未命名';
-                    const startEdit = () => openEvent({ ...ev, origType: ev.type, at: 'day', originDay: ui.selected });
-                    const openBtn = el('button', { type: 'button', class: 'rc-btn rc-day-ev-open', 'aria-label': `编辑 ${title}`, title: '点按在原处修改', onclick: startEdit },
+                    const startEdit = () => {
+                        if (!ui.selected || wxScope(state) !== scopeAtRender) return;
+                        openEvent({ ...ev, origType: ev.type, at: 'day', originDay: ui.selected });
+                    };
+                    const openBtn = el('button', { type: 'button', class: 'rc-btn rc-day-ev-open', 'aria-label': `编辑 ${title}`, title: '点按修改这天记录', onclick: startEdit },
                         el('span', { class: 'rc-day-ev-title', text: title }), tag ? el('span', { class: 'rc-tag', text: tag }) : null,
                         el('span', { class: 'rc-day-ev-edit-word', 'aria-hidden': 'true', text: '编辑' }));
-                    return el('div', { class: 'rc-day-ev', 'data-ev-id': ev.id },
+                    openBtn.setAttribute('data-day-ev-id', ev.id);
+                    openBtn.setAttribute('aria-haspopup', 'dialog');
+                    const editingThis = ui.editing?.id === ev.id && ui.editing.at === 'day';
+                    if (editingThis) openBtn.setAttribute('aria-expanded', 'true');
+                    return el('div', { class: 'rc-day-ev' + (editingThis ? ' rc-editing' : ''), 'data-ev-id': ev.id },
                         openBtn,
                         ev.type !== 'birthday' && ev.date !== ui.selected ? el('small', { class: 'rc-hint rc-day-ev-meta', text: `原记录 ${fullDate(ev.date)}` }) : null,
                         eventNoteView(ev, `day:${ui.selected}:${ev.id}`));
                 }))
                 : null;
-            // 写脏草稿在原选日之外（换了选日、取消选日或调整剧情今天）：不塞进新选日列表，在月历卡内标明原归属日继续可改可存可取消
-            let strayDayEdit = null;
-            if (s.calendarEnabled !== false && !editorRendered && ui.editing?.id && ui.editing.at === 'day' && !dayEditorPlaced) {
-                editorRendered = true;
-                strayDayEdit = el('div', { class: 'rc-ev-stray' },
-                    el('small', { class: 'rc-hint rc-ev-origin-hint', text: `正在改 ${dayText(ui.editing.originDay) || ui.editing.originDay || '原选日'} 的记录，未保存内容保留，不会串到这一天。` }),
-                    eventEditor(ui.editing));
+            const actionBtns = [];
+            if (ui.selected && !picking) {
+                if (canDayFor(ui.selected)) {
+                    const wb = btn('改这天天气', openDay, 'rc-ghost', '只改这一天的天气', ui.busy);
+                    wb.setAttribute('data-day-action', 'weather'); wb.setAttribute('aria-expanded', String(!!ui.wDay && ui.wDay.date === ui.selected));
+                    actionBtns.push(wb);
+                }
+                if (s.calendarEnabled !== false) {
+                    const eb = btn('添加纪念日', () => { if (ui.selected) openEvent(newEventDraft(ui.selected, 'day')); }, 'rc-ghost', undefined, ui.busy);
+                    eb.setAttribute('data-day-action', 'event'); eb.setAttribute('aria-expanded', String(!!ui.editing && ui.editing.at === 'day'));
+                    actionBtns.push(eb);
+                }
+                const ib = ityOn ? intimacyDayBtn(ui.selected, storyOk, ityDays) : null;
+                if (ib) actionBtns.push(ib);
             }
-            const dayDraftNode = dayDraft && !editorRendered ? (editorRendered = true, eventEditor(ui.editing)) : null;
+            const setTodayBtn = ui.selected && !picking && ui.selected !== story
+                ? btn('设为今天', () => { const d = ui.selected; if (!d) return; act(async () => { await api.setStoryDate(d); ui.selected = null; ui.view = d.slice(0, 7); ui.viewManual = false; }, '已设为今天'); }, 'rc-ghost rc-day-set-today', undefined, ui.busy)
+                : null;
+            if (setTodayBtn) setTodayBtn.setAttribute('data-day-action', 'set-today');
+            const dayRowNode = ui.selected && !picking && actionBtns.length
+                ? el('div', { class: 'rc-row rc-center rc-day-row' }, el('div', { class: 'rc-day-actions' }, actionBtns)) : null;
+            const ityWarnOn = !!(ui.selected && !picking && ityOn && ui.ityDel === ui.selected && ityDays[ui.selected] && C().pregnancy?.conceivedDate === ui.selected);
+            const daySt = ui.selected && ui.dayStatus?.date === ui.selected && ui.dayStatus.scope === scopeAtRender ? ui.dayStatus : null;
+            const dayNoteNode = ui.selected && !picking
+                ? el('div', { class: 'rc-day-note' + (daySt?.warn && !ityWarnOn ? ' rc-warn' : ''), role: 'status', 'aria-live': 'polite' },
+                    ityWarnOn ? el('small', { class: 'rc-hint rc-warn rc-ity-warn', text: '这天的亲密是这次怀孕的来源，删掉后这次孕期也会撤销。' }) : (daySt?.text || ''))
+                : null;
             out.push(el('div', { class: 'rc-card rc-month-card' + (picking ? ' rc-picking' : '') },
                 el('div', { class: 'rc-row rc-center rc-between' },
-                    btn('‹', () => { ui.view = shiftMonth(ui.view, -1); ui.viewManual = ui.view !== storyOk?.slice(0, 7); refresh(); }, 'rc-icon', '上个月'),
+                    btn('‹', () => { ui.view = shiftMonth(ui.view, -1); ui.viewManual = ui.view !== storyOk?.slice(0, 7); updateCalendarMonth(false); }, 'rc-icon', '上个月'),
                     el('b', { text: state?.dateEstimated === true && state?.dateYearKnown === false ? `${+ui.view.slice(5)}月` : `${+ui.view.slice(0, 4)}年${+ui.view.slice(5)}月` }),
-                    btn('›', () => { ui.view = shiftMonth(ui.view, 1); ui.viewManual = ui.view !== storyOk?.slice(0, 7); refresh(); }, 'rc-icon', '下个月')),
-                grid,
+                    btn('›', () => { ui.view = shiftMonth(ui.view, 1); ui.viewManual = ui.view !== storyOk?.slice(0, 7); updateCalendarMonth(false); }, 'rc-icon', '下个月')),
+                gridWrap,
                 // 还没有完整的剧情今天：这张月历只供浏览（看天气、选日校正），不标今天
                 !storyOk && !picking ? el('small', { class: 'rc-hint rc-browse', text: '仅浏览，还没有设定今天的日期。' }) : null,
                 s.cycleEnabled !== false && (sInfo || shown.both) ? el('div', { class: 'rc-legend' },
@@ -2725,67 +3325,30 @@ export function mountUI(api) {
                             ? (marks.size ? [el('span', { class: 'rc-lg rc-special', text: str(specialOf(shown.cycle, SPECIAL_KINDS.includes(sInfo.kind) ? sInfo.kind : kindOf(shown.cycle))?.stages[0]?.name) || '首阶段' }), el('span', { class: 'rc-lg rc-spred', text: '预计' })] : null)
                         : [el('span', { class: 'rc-lg rc-period', text: '经期' }), el('span', { class: 'rc-lg rc-pred', text: '预计' }),
                             hasOvu(marks) ? el('span', { class: 'rc-lg rc-ovu', text: '排卵' }) : null]) : null,
-                // 默认起算日只在周期页“方案”里设；这里只带路，不改剧情日、不换档案。还没有剧情日期时也给入口。
-                // 正在填纪念日、人设生日或天气时不出现，免得一点就丢了没保存的内容
-                s.cycleEnabled !== false && !picking && shown.owner === 'user' && !isChar() && firstStartShown()
-                    && !ui.editing && !ui.personaBday && !ui.wDay && !ui.wEdit
-                    ? el('div', { class: 'rc-row rc-end rc-first-start-go' }, btn('默认起算日 ›', goCyclePlan, 'rc-link rc-first-start-link', '去周期页方案里设默认起算日')) : null,
-                ui.selected && !picking ? el('div', { class: 'rc-row rc-center rc-day-row' },
-                    el('span', { class: 'rc-grow', text: dayText(ui.selected) }),
-                    ui.selected !== story ? btn('设为今天', () => act(async () => { const d = ui.selected; await api.setStoryDate(d); ui.selected = null; ui.view = d.slice(0, 7); ui.viewManual = false; }, '已设为今天'), 'rc-ghost') : null,
-                    el('div', { class: 'rc-day-actions' },
-                        canDay && !ui.wDay ? btn('改这天天气', openDay, 'rc-ghost', '只改这一天的天气') : null,
-                        s.calendarEnabled !== false && !(ui.editing?.at === 'day' && !ui.editing.id) ? btn('添加纪念日', () => openEvent(newEventDraft(ui.selected, 'day')), 'rc-ghost') : null,
-                        ityOn ? intimacyDayBtn(ui.selected, storyOk, ityDays) : null)) : null,
-                // 选中日的“添加纪念日”就在这里展开，日期已带入；不改剧情日期
-                dayDraftNode,
+                // 默认起算日只在周期页“方案”里设；这里只带路，不改剧情日、不换档案。位置固定不随编辑开关消失，避免日历上移。
+                el('div', { class: 'rc-row rc-first-start-go rc-day-top' },
+                    s.cycleEnabled !== false && !picking && shown.owner === 'user' && !isChar() && firstStartShown()
+                        ? btn('默认起算日 ›', goCyclePlan, 'rc-link rc-first-start-link', '去周期页方案里设默认起算日') : null, setTodayBtn),
+                // 选中日行去掉大字日期：非今天“设为今天”靠右一行，下面 0–3 个动作自然宽成组居中；按钮在编辑中也不消失，动作不左右跳
+                dayRowNode,
+                dayNoteNode,
+                // 选中日记录仍在原处查看；点“编辑”在底部抽屉里改，列表本身不插入/抽走编辑器而上下跳
                 dayListNode,
-                strayDayEdit,
-                ui.selected && !picking && ityOn && ui.ityDel === ui.selected && ityDays[ui.selected] && C().pregnancy?.conceivedDate === ui.selected
-                    ? el('small', { class: 'rc-hint rc-warn rc-ity-warn', text: '这天的亲密是这次怀孕的来源，删掉后这次孕期也会撤销。' }) : null,
                 // 点开有亲密的这天：只读这天的判定详情，不剧透、不改数据
                 ui.selected && !picking && ityDays[ui.selected] ? pregnancyDayBlock(ui.selected) : null,
-                ui.selected && !picking && canDay && ui.wDay ? dayEditor(month) : null,
                 monthHearts ? el('div', { class: 'rc-legend rc-ity-legend' }, el('span', { class: 'rc-lg rc-ity', text: `♥ 亲密 · 本月 ${Object.keys(ityDays).filter(d => d.slice(0, 7) === ui.view).length} 天` })) : null,
                 intimacyFold(ity)));
         }
+        if (monthOnly) return out;
         if (wxOn) { const wf = weatherFold(story, month); wf.appendChild(weatherControls()); out.push(wf); }
         if (s.calendarEnabled !== false) {
             // 纪念日卡：上面是两个生日来源开关（成组），分隔线下面是记录列表，最后是“告诉角色纪念日”
-            const reads = state?.birthdayReads && typeof state.birthdayReads === 'object' ? state.birthdayReads : {};
-            const override = state?.personaBirthdayOverride && typeof state.personaBirthdayOverride === 'object' ? state.personaBirthdayOverride : {};
-            const scope = typeof override.scope === 'string' && override.scope ? override.scope : null;
-            if (ui.personaBday && ui.personaBday.scope !== scope) ui.personaBday = null;
-            const autoPersona = events.find(e => e?.source === 'persona' && e?.type === 'birthday' && toDays(e.date) != null);
-            const overrideDate = Number.isInteger(override.month) && Number.isInteger(override.day) ? { month: override.month, day: override.day } : null;
-            const autoDate = autoPersona ? { month: +autoPersona.date.slice(5, 7), day: +autoPersona.date.slice(8, 10) } : null;
-            const birthdayText = d => `${d.month}月${d.day}日`;
-            const editPersonaBirthday = () => {
-                if (!scope || typeof api.setPersonaBirthdayOverride !== 'function') return;
-                const month = overrideDate?.month || autoDate?.month || 1, day = overrideDate?.day || autoDate?.day || 1;
-                ui.personaBday = { scope, month, day, initialMonth: month, initialDay: day };
-                refresh();
-            };
-            const readState = typeof reads.persona === 'string' ? reads.persona : '';
-            const personaStatus = s.personaBirthday === false ? '已关闭'
-                : readState === 'kept' ? '已有记录 · 改'
-                    : readState === 'deleted' ? '已删除 · 重新填'
-                        : overrideDate && readState === 'found' ? `手选${birthdayText(overrideDate)} · 改`
-                            : autoDate && readState === 'found' ? `已读到${birthdayText(autoDate)} · 改`
-                                : scope ? '未读到 · 手选' : '未读到';
-            const personaSource = el('div', { class: 'rc-bday-source' },
-                toggle('读取我的人设生日', s.personaBirthday !== false, v => { ui.personaBday = null; setS({ personaBirthday: v }); }),
-                el('button', { type: 'button', class: 'rc-bday-status', disabled: !scope || s.personaBirthday === false, text: personaStatus,
-                    'aria-label': personaStatus, onclick: editPersonaBirthday }));
+            const { block: birthdayBlock, scope, overrideDate } = birthdaySourceBlock(s, events);
             const list = el('div', { class: 'rc-card rc-ann' },
                 el('div', { class: 'rc-row rc-center rc-between' }, el('b', { text: '纪念日' }),
                     btn('＋', () => openEvent(newEventDraft(ui.selected || story || '', 'list')), 'rc-icon', '添加纪念日')),
                 // 读取生日：角色卡和我的人设各一个开关，默认开；默认只给玩家看，发不发看下方“告诉角色纪念日”
-                el('div', { class: 'rc-card-bday', role: 'group', 'aria-label': '生日来源' },
-                    el('div', { class: 'rc-bday-pair' },
-                        toggle('读取角色卡生日', s.cardBirthday !== false, v => setS({ cardBirthday: v }), BDAY_READ[s.cardBirthday === false ? 'off' : reads.card] || null),
-                        personaSource),
-                    infoText('生日来源', '只读写明的本人生日，每年标在月历上；读不到或写得含糊就不加。发不发看下方「告诉角色」。', 'birthdays')));
+                birthdayBlock);
             if (ui.personaBday && ui.personaBday.scope === scope) {
                 const maxDay = new Date(Date.UTC(2000, ui.personaBday.month, 0)).getUTCDate();
                 ui.personaBday.day = Math.min(ui.personaBday.day, maxDay);
@@ -2796,12 +3359,11 @@ export function mountUI(api) {
                     btn('取消', () => { ui.personaBday = null; refresh(); }, 'rc-ghost'),
                     overrideDate ? btn('清除，恢复自动', () => { const draft = ui.personaBday; act(async () => { if (!draft || draft !== ui.personaBday || draft.scope !== scope || !scope) return; await api.setPersonaBirthdayOverride(null, scope); if (ui.personaBday === draft && draft.scope === scope) ui.personaBday = null; }); }, 'rc-link') : null));
             }
-            // 底部只作全部列表：已在月历挂出的草稿不在这里重复；万一月历未显示，兜底在列表保证唯一可操作的编辑器
-            if (ui.editing && !ui.editing.id && ui.editing.at !== 'day' && !editorRendered) {
+            // 底部只作全部列表：at='day' 的选中日编辑只在抽屉里挂，底部绝不重复；at='list' 的草稿沿用原列表内联位置
+            if (ui.editing && ui.editing.at !== 'day' && !editorRendered) {
                 editorRendered = true; list.appendChild(eventEditor(ui.editing));
             }
-            if (ui.editing && !editorRendered) { editorRendered = true; list.appendChild(eventEditor(ui.editing)); }
-            if (!events.length && !ui.editing) list.appendChild(el('small', { class: 'rc-hint', text: '还没有记录，剧情里的纪念日和生日会自动加入。' }));
+            if (!events.length && !(ui.editing && ui.editing.at !== 'day')) list.appendChild(el('small', { class: 'rc-hint rc-ann-empty', text: '还没有记录，剧情里的纪念日和生日会自动加入。' }));
             const listed = new Set();
             for (const ev of events) {
                 if (listed.has(ev.id)) continue;
@@ -2809,18 +3371,7 @@ export function mountUI(api) {
                 if (ui.editing?.id === ev.id && ui.editing.at !== 'day' && !editorRendered) {
                     editorRendered = true; list.appendChild(eventEditor(ui.editing)); continue;
                 }
-                const d = describeEvent(ev, story), tag = eventTag(ev);
-                list.appendChild(el('div', { class: 'rc-item' },
-                    el('div', { class: 'rc-grow' },
-                        el('div', { class: 'rc-item-title' }, el('span', { text: ev.title || TYPE_LABELS[ev.type] || '未命名' }),
-                            tag ? el('span', { class: 'rc-tag', text: tag }) : null),
-                        el('small', { class: 'rc-hint', text: [birthdayOriginOf(ev) ? shortDate(ev.date) : fullDate(ev.date), EVENT_KIND_LABELS[eventKind(ev.type)], d.text].filter(Boolean).join(' · ') }),
-                        eventNoteView(ev, `list:${ev.id}`)),
-                    btn('改', () => openEvent({ ...ev, origType: ev.type, at: 'list' }), 'rc-ghost', '编辑'),
-                    // 正在编辑这条记录时不提供删除入口（普通记录的二次确认删除不变）
-                    ui.editing?.id === ev.id ? null : ui.confirmDel === ev.id
-                        ? btn('确认删', () => act(async () => { await api.deleteEvent(ev.id); ui.confirmDel = null; }, '已删除'), 'rc-danger')
-                        : btn('删', () => { ui.confirmDel = ev.id; refresh(); }, 'rc-ghost', '删除')));
+                list.appendChild(eventListRow(ev, story));
             }
             const ann = s.anniversaries || {};
             // 纪念日卡的“告诉角色”：开关只管发不发，关着也照常记录；旧的“不告诉”（mode:'player'）显示为关，打开时一并改为“仅告知”。
@@ -3490,13 +4041,13 @@ export function mountUI(api) {
     function goCalendar(date) {
         ui.tab = 'calendar'; ui.back = null; ui.msg = '';
         ui.view = String(date).slice(0, 7); ui.viewManual = true; ui.selected = date;
-        ui.editing = null; ui.storyPick = null; ui.storyAsk = false;
+        ui.editing = null; ui.wDay = null; ui.drawerSession = null; ui.ityDel = null; ui.storyPick = null; ui.storyAsk = false;
         refresh();
     }
     // 月历某天的“查看判定”：回到周期页，展开“亲密与判定”并定位到这一天
     function goCyclePreg(date) {
         ui.tab = 'cycle'; ui.back = null; ui.msg = '';
-        ui.editing = null; ui.anchor = null; ui.storyPick = null; ui.storyAsk = false;
+        ui.editing = null; ui.wDay = null; ui.drawerSession = null; ui.ityDel = null; ui.anchor = null; ui.storyPick = null; ui.storyAsk = false;
         ui.pregResult = null; ui.pregReg = null; ui.pregEnd = false; ui.specialAsk = null; ui.resetAsk = null;
         for (const k of PREG_FOLDS) if (k !== 'preg-intimacy') ui.folds.delete(k);
         ui.folds.add('preg-intimacy');
@@ -3504,8 +4055,14 @@ export function mountUI(api) {
         refresh();
     }
     // 月历的“默认起算日 ›”：到周期页展开方案并滚到这一项。纯跳转，不调用 api，不改剧情日、方案绑定或编辑档案；
-    // 有未保存草稿时链接不出现，这里不清任何草稿
+    // 链接在月历上位置固定（进编辑不消失上移）；有写脏草稿时不带玩家跳走、不清草稿，只就地提示
     function goCyclePlan() {
+        if (eventTouched(ui.editing) || wDayDirty(ui.wDay) || ui.personaBday || ui.wEdit) {
+            if (ui.wDay || ui.editing?.at === 'day') showLocalDrawerMsg('先保存或取消正在写的编辑');
+            else showDayNoteMsg(ui.selected, '先保存或取消正在写的编辑');
+            return;
+        }
+        ui.editing = null; ui.wDay = null; ui.drawerSession = null; ui.ityDel = null;
         ui.tab = 'cycle'; ui.back = null; ui.msg = '';
         ui.bindPick = null;
         ui.planOpen = true; ui.focusFirstStart = true;
@@ -5230,21 +5787,76 @@ export function mountUI(api) {
         }
     }
 
+    // Redraw just the affected calendar card, keeping its grid and any open
+    // editor nodes on selection so typing, focus and event handlers survive.
+    function updateCalendarMonth(keepGrid, animateSelection = false) {
+        const root = currentPanelRoot(), old = q(root, 'rc-month-card');
+        if (!old?.parentNode || !ui.open || ui.tab !== 'calendar') { refresh(); return; }
+        const nodes = renderCalendar(true), next = nodes.find(n => String(n.className || '').split(/\s+/).includes('rc-month-card'));
+        if (!next) return;
+        if (keepGrid) {
+            const existing = q(old, 'rc-grid-wrap'), replacement = q(next, 'rc-grid-wrap');
+            if (existing && replacement?.parentNode && existing.getAttribute?.('data-month') === ui.view) {
+                for (const cell of findNodes(existing, n => n.tagName === 'BUTTON' && String(n.className || '').split(/\s+/).includes('rc-cell'), 'button')) {
+                    const selected = cell.getAttribute?.('aria-label') === ui.selected;
+                    setCls(cell, 'rc-sel', selected);
+                    q(cell, 'rc-day-spark')?.remove();
+                    if (selected && animateSelection && !reducedMotion()) {
+                        const icon = el('span', { class: 'rc-day-spark-icon' });
+                        const mark = el('span', { class: 'rc-day-spark', 'aria-hidden': 'true' }, icon);
+                        icon.addEventListener('animationend', e => { if (e.target === icon) mark.remove(); }, { once: true });
+                        cell.appendChild(mark);
+                    }
+                }
+                replacement.parentNode.insertBefore(existing, replacement); replacement.remove();
+            }
+        }
+        old.parentNode.insertBefore(next, old); old.remove();
+        // The selected-day weather detail is the only other area bound to the
+        // selection. Keep the controls and an unrelated active editor intact.
+        const weather = q(root, 'rc-weather'), oldWeatherBody = q(weather, 'rc-wx-body');
+        if (weather && oldWeatherBody && !ui.wEdit) {
+            const freshWeather = weatherFold(state?.storyDate || null, monthWeather(ui.view));
+            const freshBody = q(freshWeather, 'rc-wx-body');
+            if (freshBody) { oldWeatherBody.parentNode.insertBefore(freshBody, oldWeatherBody); oldWeatherBody.remove(); }
+        }
+        const list = q(root, 'rc-ann');
+        for (const row of findNodes(list, n => n.getAttribute?.('data-event-id'), '.rc-item')) {
+            const id = row.getAttribute('data-event-id'), del = findNodes(row, n => n.tagName === 'BUTTON' && (n.textContent === '删' || n.textContent === '确认删'), 'button')[0];
+            if (ui.editing?.id === id) del?.remove();
+            else if (!del && (state?.events || []).some(ev => ev.id === id)) {
+                row.appendChild(ui.confirmDel === id
+                    ? btn('确认删', () => act(async () => { await api.deleteEvent(id); ui.confirmDel = null; }, '已删除'), 'rc-danger')
+                    : btn('删', () => { ui.confirmDel = id; refresh(); }, 'rc-ghost', '删除'));
+            }
+        }
+        const sheet = q(root, 'rc-sheet'), current = q(sheet, 'rc-day-drawer');
+        if (dayDrawerOpen() && (!current || current.getAttribute('data-drawer-key') !== dayDrawerKey())) {
+            const nextDrawer = buildDayDrawer();
+            if (nextDrawer) { if (current) { sheet.insertBefore(nextDrawer, current); current.remove(); } else sheet.appendChild(nextDrawer); }
+        } else if (current && !dayDrawerOpen()) current.remove();
+        const note = q(q(sheet, 'rc-day-drawer'), 'rc-day-drawer-note');
+        if (note) { const text = drawerNoteText(); note.textContent = text; setNodeHidden(note, !text); }
+        setCls(sheet, 'rc-has-drawer', dayDrawerOpen());
+        runDayFlowPostRender();
+    }
     function buildSheet() {
         const tabs = { calendar: '日历', cycle: '周期', settings: '设置' };
         const notes = [ui.notice, ui.hostError, ...Object.values(ui.errors)].filter(Boolean);
         const body = el('div', { class: 'rc-body' }, panelBody());
-        return el('div', { class: 'rc-sheet', 'data-tab': ui.tab, 'data-owner': ui.tab === 'cycle' && (dual() || isChar()) ? ownerOf(state) : null,
+        const drawerNode = buildDayDrawer();
+        return el('div', { class: 'rc-sheet' + (drawerNode ? ' rc-has-drawer' : ''), 'data-tab': ui.tab, 'data-owner': ui.tab === 'cycle' && (dual() || isChar()) ? ownerOf(state) : null,
             // 周期与设置页记下作用域：换人设/档案后不把焦点（与正在编辑的原生输入）套到新档案的同位置控件上
             'data-scope': ui.tab === 'cycle' || ui.tab === 'settings' ? cycleToken() : null },
             el('div', { class: 'rc-head' },
                 el('b', { class: 'rc-title', text: '潮汐月信' }),
                 el('div', { class: 'rc-tabs', role: 'tablist' },
-                    Object.entries(tabs).map(([k, t]) => el('button', { type: 'button', role: 'tab', 'aria-selected': String(ui.tab === k), class: 'rc-tab' + (ui.tab === k ? ' rc-on' : ''), text: t, onclick: () => { ui.tab = k; ui.back = null; ui.msg = ''; ui.editing = null; ui.anchor = null; ui.storyPick = null; ui.storyAsk = false; ui.pregResult = null; ui.pregReg = null; ui.pregEnd = false; ui.specialAsk = null; ui.resetAsk = null; refresh(); } }))),
+                    Object.entries(tabs).map(([k, t]) => el('button', { type: 'button', role: 'tab', 'aria-selected': String(ui.tab === k), class: 'rc-tab' + (ui.tab === k ? ' rc-on' : ''), text: t, onclick: () => { ui.tab = k; ui.back = null; ui.msg = ''; ui.editing = null; ui.wDay = null; ui.drawerSession = null; ui.drawerNotice = ''; ui.ityDel = null; ui.dayStatus = null; ui.dayReveal = null; ui.pendingReturn = null; cancelDrawerRaf(); ui.anchor = null; ui.storyPick = null; ui.storyAsk = false; ui.pregResult = null; ui.pregReg = null; ui.pregEnd = false; ui.specialAsk = null; ui.resetAsk = null; refresh(); } }))),
                 btn('×', closePanel, 'rc-icon rc-close', '关闭')),
             notes.length ? el('div', { class: 'rc-msg rc-error', role: 'alert', text: notes.join('；') + '（详情见控制台 [潮汐月信]）' }) : null,
             ui.msg ? el('div', { class: 'rc-msg', role: 'status', text: ui.msg }) : null,
-            body);
+            body,
+            drawerNode);
     }
     function closeFloating() {
         if (popup) { const r = popup; popup = null; closeNative(r); }
@@ -5267,10 +5879,53 @@ export function mountUI(api) {
         }
         return true;
     }
+    function runDayFlowPostRender() {
+        const inCal = ui.open && ui.tab === 'calendar';
+        if (!inCal) { cancelDrawerRaf(); ui.drawerFresh = false; ui.dayReveal = null; return; }
+        const root = currentPanelRoot(), body = q(root, 'rc-body');
+        ui.drawerFresh = false;
+        if (ui.pendingReturn) {
+            const ret = ui.pendingReturn; ui.pendingReturn = null;
+            if (body && ret.scope === wxScope(state)) {
+                if (ui.view === ret.viewAtOpen || !bodyVisibleRect(body)) {
+                    const max = Number.isFinite(body.scrollHeight) && Number.isFinite(body.clientHeight) ? Math.max(0, body.scrollHeight - body.clientHeight) : ret.scrollTop;
+                    scrollBodyTo(body, Math.min(Math.max(0, ret.scrollTop), max));
+                } else {
+                    const cr = rectOf(findDayCell(body, ret.targetDay) || q(body, 'rc-day-row')), vis = bodyVisibleRect(body);
+                    if (cr && vis) revealSpanInBody(body, cr.top, cr.bottom, vis.top, vis.bottom);
+                }
+                restoreFocusToOpener(body, ret.focus);
+            }
+            return;
+        }
+        if (dayDrawerOpen()) {
+            const laid = layoutDayDrawer();
+            ui.dayReveal = null; // 抽屉开着时切选日期不移动背景滚动
+            ui.drawerNotice = ''; // 一次性冲突提示已画进当前 DOM；下一次渲染回到实时归属日说明
+            return;
+        }
+        if (ui.dayReveal) {
+            const rv = ui.dayReveal; ui.dayReveal = null;
+            if (body && rv.scope === wxScope(state) && (ui.manualScrollTick || 0) === rv.manualTick) {
+                const vis = bodyVisibleRect(body);
+                if (vis) {
+                    if (rv.kind === 'select') {
+                        const cr = rectOf(findDayCell(body, ui.selected || rv.date)), ar = rectOf(q(body, 'rc-day-actions'));
+                        if (cr && ar) revealSpanInBody(body, Math.min(cr.top, ar.top), Math.max(cr.bottom, ar.bottom), vis.top, vis.bottom);
+                        else if (cr) revealSpanInBody(body, cr.top, cr.bottom, vis.top, vis.bottom);
+                    } else {
+                        const fr = rectOf(q(body, 'rc-preg-day') || q(body, 'rc-day-note') || q(body, 'rc-day-actions'));
+                        if (fr) revealSpanInBody(body, fr.top, fr.bottom, vis.top, vis.bottom);
+                    }
+                }
+            }
+        }
+    }
     function renderPanel() {
         renderPanelInner();
         // 新弹层直接挂载首屏，不一定经过 placeSheet。置顶只在打开当次生效。
         ui.calendarStart = false;
+        runDayFlowPostRender();
         // 细栏天候点开后，把天候折叠滚到面板可见处（只滚面板内部）
         if (ui.focusWeather && ui.open) {
             ui.focusWeather = false;
@@ -5280,15 +5935,16 @@ export function mountUI(api) {
             const row = target && ui.wEdit ? q(target, 'rc-cur') : null;
             try { (row || target)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); } catch { /* 旧 WebView 忽略 */ }
         }
-        // 刚展开的纪念日编辑：在面板滚动区里就近滚到可见，名称到保存尽量都露出来；不聚焦输入框，手机上不弹键盘
-        if (ui.focusEvent && ui.open) {
+        // 列表内联纪念日编辑仍就近滚到可见；底部抽屉里的编辑已固定在可视区，绝不走 scrollIntoView 去滚外层页面
+        if (ui.focusEvent && ui.open && ui.editing?.at !== 'day') {
             ui.focusEvent = false;
             const root = ui.where === 'inline' ? q(drawer, 'rc-inline') : (popup && !popup.closing ? popup.host : overlay);
             const go = () => { const t = q(root, 'rc-ev-edit'); if (connected(t)) { try { t.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); } catch { /* 旧 WebView 忽略 */ } } };
             go();
-            try { globalThis.requestAnimationFrame?.(() => { if (!ui.destroyed && ui.open) go(); }); } catch { /* 忽略 */ }
-        } else if (ui.focusEvent && !ui.open) ui.focusEvent = false;
-        // 选中日就地保存/取消后：回到这天并把当天记录区（无记录则日期行）就近滚入视野，不聚焦输入框
+            try { globalThis.requestAnimationFrame?.(() => { if (!ui.destroyed && ui.open && ui.tab === 'calendar' && ui.editing?.at !== 'day') go(); }); } catch { /* 忽略 */ }
+        } else if (ui.focusEvent) ui.focusEvent = false;
+        // 选中日就地保存/取消后：回到这天并把当天记录区就近滚入视野；抽屉流程由 runDayFlowPostRender 只滚 .rc-body 处理
+        if (ui.focusDayEvents && dayDrawerOpen()) ui.focusDayEvents = false;
         if (ui.focusDayEvents && ui.open && ui.tab === 'calendar') {
             ui.focusDayEvents = false;
             const root = ui.where === 'inline' ? q(drawer, 'rc-inline') : (popup && !popup.closing ? popup.host : overlay);
@@ -5898,6 +6554,7 @@ export function mountUI(api) {
     function readState(v) {
         if (v && (v.weatherChatKey !== state?.weatherChatKey || v.cycleSchemeScope !== state?.cycleSchemeScope || !v.smartStatus)) ui.smartCursor = null;
         state = v && typeof v === 'object' ? v : state;
+        ui.monthCache = null;
         const personaScope = typeof state?.personaBirthdayOverride?.scope === 'string' ? state.personaBirthdayOverride.scope : null;
         if (ui.personaScope !== undefined && personaScope !== ui.personaScope) ui.personaBday = null;
         ui.personaScope = personaScope;
@@ -5906,7 +6563,8 @@ export function mountUI(api) {
             // 换聊天（含同名不同聊天、面板关闭时）：旧卡的月份、选中日、日期与纪念日草稿都不带过来
             ui.view = null; ui.viewStory = undefined; ui.viewManual = false; ui.selected = null;
             ui.storyPick = null; ui.storyAsk = false; if (ui.msg === YMD_MSG) ui.msg = '';
-            ui.editing = null; ui.confirmDel = null; ui.anchor = null; ui.discOpen = false; ui.scheme = null; }
+            ui.editing = null; ui.confirmDel = null; ui.anchor = null; ui.discOpen = false; ui.scheme = null;
+            resetDayFlowState(); }
         ui.wxScope = scope;
         // 周期作用域换了（同一聊天换玩家人设、换编辑档案、开关进阶模式、换聊天）：丢掉旧作用域的周期草稿、确认与临时结果；
         // 日历、天候等与周期无关的状态不在这里清
@@ -6050,6 +6708,8 @@ export function mountUI(api) {
         const n = actTarget(e);
         // div 形式的魔法棒项需要自己响应 Enter/空格；button 由浏览器转成 click
         if (n && n.tagName !== 'BUTTON' && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault?.(); runAct(n, e); return; }
+        // 抽屉开着时 Esc 只收起当前编辑并回到发起处，不触发原生 Popup / 面板整体关闭
+        if (e.key === 'Escape' && dayDrawerOpen()) { e.preventDefault?.(); e.stopPropagation?.(); e.stopImmediatePropagation?.(); cancelActiveDayDrawer(); return; }
         if (e.key === 'Escape' && ui.pregNoticeId) {e.preventDefault?.();closePregnancyNotice();return;}
         if (e.key === 'Escape' && recLayer) { e.preventDefault?.(); closeRecognitionNotice(); return; }
         // 原生 Popup 自己处理 Esc
@@ -6066,11 +6726,29 @@ export function mountUI(api) {
     const onFieldChange = e => { dirtyFields.delete(e?.target); };
     doc.addEventListener?.('input', onFieldInput, true);
     doc.addEventListener?.('change', onFieldChange, true);
-    const onDown = e => { if (!ui.destroyed) hold(e); };
+    const onDown = e => { if (!ui.destroyed) { hold(e); onUserScroll(e); } };
     const onUp = () => { if (ui.hold) release(400); }; // 没有后续 click（如拖动）时稍后放开
     const onCancel = () => { if (ui.hold) release(0); };
     const PTR = [['pointerdown', onDown], ['mousedown', onDown], ['touchstart', onDown], ['pointerup', onUp], ['mouseup', onUp], ['touchend', onUp], ['pointercancel', onCancel], ['touchcancel', onCancel]];
     for (const [t, f] of PTR) doc.addEventListener?.(t, f, true);
+    // 用户在 .rc-body 里滚轮/触摸/拖动时记下记号：后台操作完成时不把手动滚动抢回
+    function onUserScroll(e) {
+        if (ui.destroyed) return;
+        let t = e?.target;
+        if (t && t.nodeType === 3) t = t.parentNode;
+        if (t?.closest?.('.rc-body')) ui.manualScrollTick = (ui.manualScrollTick || 0) + 1;
+    }
+    doc.addEventListener?.('wheel', onUserScroll, true);
+    doc.addEventListener?.('touchmove', onUserScroll, true);
+    const onViewportResize = () => {
+        if (ui.destroyed || !ui.open || ui.tab !== 'calendar') return;
+        if (dayDrawerOpen()) layoutDayDrawer();
+
+    };
+    const onDrawerFocusIn = e => { if (!ui.destroyed && e?.target?.closest?.('.rc-day-drawer')) layoutDayDrawer(); };
+    doc.addEventListener?.('focusin', onDrawerFocusIn, true);
+    globalThis.visualViewport?.addEventListener?.('resize', onViewportResize);
+    globalThis.addEventListener?.('resize', onViewportResize);
 
     refresh();
     return {
@@ -6089,6 +6767,13 @@ export function mountUI(api) {
             doc.removeEventListener?.('change', onChange, true);
             doc.removeEventListener?.('keydown', onKey, true);
             for (const [t, f] of PTR) doc.removeEventListener?.(t, f, true);
+            doc.removeEventListener?.('wheel', onUserScroll, true);
+            doc.removeEventListener?.('touchmove', onUserScroll, true);
+            doc.removeEventListener?.('focusin', onDrawerFocusIn, true);
+            globalThis.visualViewport?.removeEventListener?.('resize', onViewportResize);
+            globalThis.removeEventListener?.('resize', onViewportResize);
+            cancelDrawerRaf();
+            if (selectScrollRaf != null) globalThis.cancelAnimationFrame?.(selectScrollRaf);
             clearTimeout(holdTimer);
             clearPushWait();
             clearTimeout(hideTimer);

@@ -126,6 +126,7 @@ dialog.rc-dialog::backdrop { background: transparent; }
 /* 无 showModal 时的退路：尽量压过宿主层级 */
 dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 .rc-sheet {
+    position: relative;
     width: 100%;
     max-width: 520px;
     /* 三页同高：标题与页签固定，中间滚动，切页不跳高度 */
@@ -868,7 +869,7 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 .rc-inline:empty, .rc-ob-slot:empty { display: none; }
 .rc-inline, .rc-ob-slot { margin-top: 6px; scroll-margin-top: 8px; }
 .rc-inline .rc-sheet, .rc-ob-slot .rc-sheet {
-    position: static;
+    position: relative;
     max-width: none;
     border: 1px solid var(--rc-line);
     border-radius: 12px;
@@ -1236,15 +1237,11 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 .rc-root .rc-ob-bday-note { display: block; overflow-wrap: anywhere; }
 .rc-discovery-timing .rc-variation { flex-wrap: wrap; }
 
-/* 选中日操作区（最终选定稿合并值）：日期含星期居左、“设为今天”居右；下一行 0–3 个短操作自然宽成组居中。
-   只有被按到/键盘聚焦的那一项浮出手绘细椭圆圈，纯文字无常驻方块；旧 WebView 不支持 mask 时不挂实色背景，绝不遮挡文字。 */
+/* 选中日操作区（最终选定稿合并值）：去掉重复大字日期，非今天“设为今天”靠右；下一行 0–3 个短操作自然宽成组居中。
+   手绘细椭圆圈只给下排动作按压/键盘聚焦，不设常驻方块，“设为今天”与抽屉等其它控件不挂圈；旧 WebView 不支持 mask 时不画圈。 */
 .rc-root .rc-day-row {
-    display: flex; flex-wrap: wrap; align-items: center; column-gap: 12px; row-gap: 0;
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; column-gap: 12px; row-gap: 2px;
     background: transparent; border: 0; box-shadow: none;
-}
-.rc-root .rc-day-row > span.rc-grow {
-    display: inline-flex; align-items: center; flex: 1 1 auto; min-width: 0; min-height: 34px;
-    color: var(--rc-fg); font-size: 16px; font-weight: 600; line-height: 1.35; letter-spacing: normal; white-space: nowrap;
 }
 .rc-root .rc-day-row .rc-day-actions {
     display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
@@ -1260,14 +1257,19 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
     line-height: 1.3; letter-spacing: normal; text-align: center; text-decoration: none; cursor: pointer;
     min-width: 0; outline: none; -webkit-tap-highlight-color: transparent; transition: color 0.18s ease;
 }
+.rc-root .rc-day-top > .rc-day-set-today,
 .rc-root .rc-day-row > .rc-btn {
-    flex: 0 0 auto; min-height: 34px; padding: 5px 7px; color: var(--rc-accent);
+    flex: 0 0 auto; min-height: 30px; padding: 3px 6px; color: var(--rc-accent);
     font-size: 12px; font-weight: 500; white-space: nowrap;
 }
 .rc-root .rc-day-row .rc-day-actions > .rc-btn {
     flex: 0 0 auto; width: auto; max-width: 100%; min-height: 36px; padding: 5px 8px; color: var(--rc-accent);
     font-size: 13px; font-weight: 400; white-space: nowrap; overflow-wrap: normal;
 }
+/* 亲密按钮在 补记/删/确认删 三态保持同一最小宽度，旁边两枚按钮不左右跳 */
+.rc-root .rc-day-row .rc-day-actions > .rc-btn.rc-ity-act { display: inline-grid; }
+.rc-root .rc-day-row .rc-day-actions > .rc-btn.rc-ity-act::before { content: '确认删亲密'; visibility: hidden; grid-area: 1 / 1; }
+.rc-root .rc-day-row .rc-day-actions > .rc-btn.rc-ity-act > span { grid-area: 1 / 1; }
 .rc-root .rc-day-row > .rc-btn:hover,
 .rc-root .rc-day-row > .rc-btn:active,
 .rc-root .rc-day-row > .rc-btn:focus,
@@ -1285,7 +1287,7 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
     box-shadow: none; cursor: default;
 }
 @supports ((-webkit-mask-image: url("")) or (mask-image: url(""))) {
-    .rc-root .rc-day-row > .rc-btn::after,
+    .rc-root .rc-day-top .rc-day-set-today::after,
     .rc-root .rc-day-row .rc-day-actions > .rc-btn::after {
         content: ""; position: absolute; top: 2px; bottom: 2px; left: 50%; height: auto;
         width: calc(100% + 0.4em); transform: translateX(-50%);
@@ -1298,23 +1300,104 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
         -webkit-mask-position: center; mask-position: center;
         -webkit-mask-size: 100% 100%; mask-size: 100% 100%; mask-mode: alpha;
     }
-    @media (hover: hover) and (pointer: fine) {
-        .rc-root .rc-day-row > .rc-btn:hover::after,
-        .rc-root .rc-day-row .rc-day-actions > .rc-btn:hover::after { opacity: 0.55; }
-    }
-    .rc-root .rc-day-row > .rc-btn:focus-visible::after,
-    .rc-root .rc-day-row .rc-day-actions > .rc-btn:focus-visible::after { opacity: 0.78; }
-    .rc-root .rc-day-row > .rc-btn:active::after,
-    .rc-root .rc-day-row .rc-day-actions > .rc-btn:active::after { opacity: 0.88; transition: none; }
-    @media (hover: none), (pointer: coarse) {
-        .rc-root .rc-day-row > .rc-btn:hover:not(:active):not(:focus-visible)::after,
-        .rc-root .rc-day-row .rc-day-actions > .rc-btn:hover:not(:active):not(:focus-visible)::after { opacity: 0; }
-    }
+    .rc-root .rc-day-top .rc-day-set-today:active::after,
+    .rc-root .rc-day-row .rc-day-actions > .rc-btn:active::after { opacity: .88; transition: none; }
     .rc-root .rc-day-row .rc-day-actions > .rc-btn.rc-danger::after { background-color: var(--rc-period); }
-    .rc-root .rc-day-row > .rc-btn:is(:disabled, [disabled], [aria-disabled="true"])::after,
     .rc-root .rc-day-row .rc-day-actions > .rc-btn:is(:disabled, [disabled], [aria-disabled="true"])::after { content: none; }
     @media (prefers-reduced-motion: reduce) {
-        .rc-root .rc-day-row > .rc-btn::after,
         .rc-root .rc-day-row .rc-day-actions > .rc-btn::after { transition: none; }
     }
+}
+
+/* 选中日原位轻提示行：固定细高度承接 已补记/已删/恢复/冲突提示，出现与消失都不增减整页行数 */
+.rc-root .rc-day-note {
+    display: flex; align-items: center; justify-content: center; min-height: 1.3em; margin-top: -4px;
+    color: var(--rc-muted); font-size: 0.82em; line-height: 1.3; text-align: center; overflow-wrap: anywhere;
+}
+.rc-root .rc-day-note.rc-warn { color: var(--rc-period); }
+.rc-root .rc-day-note .rc-ity-warn { font-size: inherit; text-align: center; }
+.rc-root .rc-day-ev.rc-editing .rc-day-ev-open { color: var(--rc-accent); }
+
+/* A transient hand-drawn star and two flight strokes, only on selection. */
+.rc-root .rc-cell .rc-day-spark {
+    position: absolute; top: -15px; left: calc(25% - 2px); width: clamp(14px, 44%, 22px); aspect-ratio: 1;
+    transform: translateX(-50%); pointer-events: none; z-index: 2;
+}
+.rc-root .rc-cell .rc-day-spark-icon {
+    position: absolute; inset: 0; background: transparent;
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M11.06 3.43 Q12.1 2 13.02 3.47 L14.48 5.78 Q15.4 7.25 17.08 7.66 L19.72 8.29 Q21.4 8.7 20.08 10.04 L18.02 12.16 Q16.7 13.5 16.98 15.29 L17.42 18.11 Q17.7 19.9 16.1 19.17 L13.6 18.03 Q12 17.3 10.32 18.11 L7.68 19.39 Q6 20.2 6.2 18.38 L6.5 15.52 Q6.7 13.7 5.5 12.38 L3.6 10.32 Q2.4 9 4.08 8.47 L6.72 7.63 Q8.4 7.1 9.44 5.67 Z' fill='none' stroke='white' stroke-width='1.2' stroke-linecap='round' stroke-linejoin='round' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E") center / contain no-repeat;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M11.06 3.43 Q12.1 2 13.02 3.47 L14.48 5.78 Q15.4 7.25 17.08 7.66 L19.72 8.29 Q21.4 8.7 20.08 10.04 L18.02 12.16 Q16.7 13.5 16.98 15.29 L17.42 18.11 Q17.7 19.9 16.1 19.17 L13.6 18.03 Q12 17.3 10.32 18.11 L7.68 19.39 Q6 20.2 6.2 18.38 L6.5 15.52 Q6.7 13.7 5.5 12.38 L3.6 10.32 Q2.4 9 4.08 8.47 L6.72 7.63 Q8.4 7.1 9.44 5.67 Z' fill='none' stroke='white' stroke-width='1.2' stroke-linecap='round' stroke-linejoin='round' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E") center / contain no-repeat;
+    animation: rc-spark-flight .82s ease-out both;
+}
+@supports ((-webkit-mask-image: url("")) or (mask-image: url(""))) { .rc-root .rc-cell .rc-day-spark-icon { background: var(--rc-accent); } }
+.rc-root .rc-cell .rc-day-spark::before, .rc-root .rc-cell .rc-day-spark::after {
+    content: ''; position: absolute; border-top: 1px solid var(--rc-accent); border-radius: 50%; opacity: 0;
+    transform-origin: right center; animation: rc-spark-trail .82s ease-out both;
+}
+.rc-root .rc-cell .rc-day-spark::before { width: 7px; height: 2px; left: -6px; top: 5px; --trail-angle: 24deg; }
+.rc-root .rc-cell .rc-day-spark::after { width: 4px; height: 1px; left: -2px; top: 0; --trail-angle: 53deg; }
+@keyframes rc-spark-flight {
+    0% { opacity: 0; transform: translate(4px, 5px) scale(.28) rotate(-18deg); }
+    12% { opacity: 1; transform: translate(2px, 2px) scale(.68) rotate(-14deg); }
+    38% { opacity: 1; transform: translate(-1px, -2px) scale(1.16) rotate(-7deg); }
+    52%, 70% { opacity: 1; transform: scale(.98) rotate(-5deg); }
+    88% { opacity: .4; transform: translate(2px, 2px) scale(.36) rotate(-9deg); }
+    100% { opacity: 0; transform: translate(4px, 5px) scale(.2) rotate(-12deg); }
+}
+@keyframes rc-spark-trail {
+    0%, 10% { opacity: 0; transform: rotate(var(--trail-angle)) scaleX(.2); }
+    30%, 52% { opacity: .9; transform: rotate(var(--trail-angle)) scaleX(1); }
+    70% { opacity: .5; transform: rotate(var(--trail-angle)) scaleX(.7); }
+    100% { opacity: 0; transform: rotate(var(--trail-angle)) scaleX(.1); }
+}
+.rc-root .rc-day-top { justify-content: space-between; min-height: 30px; }
+.rc-root .rc-day-top .rc-day-set-today { position: relative; margin-left: auto; border: 0; background: transparent; box-shadow: none; color: var(--rc-accent); line-height: 1.3; }
+/* 月信面板内共用的底部轻编辑抽屉：浮在 .rc-body 可视区底部、不挤动月历；标题与底部按钮固定，中间内容超出才内部滚。
+   rgb(from ...) 去掉主题半透明变量的 alpha，避免其它文字穿透；不支持时回退主题底色加毛玻璃。 */
+.rc-root .rc-day-drawer {
+    position: absolute; z-index: 12; left: 10px; right: 10px; bottom: 8px; max-height: calc(100% - 16px);
+    display: flex; flex-direction: column; gap: 6px; min-width: 0; min-height: 0; padding: 8px 10px 10px;
+    border: 1px solid var(--rc-line); border-radius: 14px; box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.28);
+    background-color: var(--rc-bg); background-color: rgb(from var(--rc-bg) r g b);
+    backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+    overflow: hidden; overscroll-behavior: contain;
+}
+.rc-root .rc-day-drawer.rc-drawer-enter { animation: rc-day-drawer-in 0.16s ease-out; }
+@keyframes rc-day-drawer-in { from { opacity: 0; } to { opacity: 1; } }
+.rc-root .rc-day-drawer [hidden] { display: none !important; }
+.rc-root .rc-day-drawer-head { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; }
+.rc-root .rc-day-drawer-title { min-width: 0; color: var(--rc-fg); font-size: 0.95em; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rc-root .rc-day-drawer .rc-day-drawer-x { flex: 0 0 auto; width: 28px; min-width: 28px; min-height: 28px; padding: 0; }
+.rc-root .rc-day-drawer-note { flex: 0 0 auto; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rc-root .rc-day-drawer .rc-ev-edit,
+.rc-root .rc-day-drawer .rc-wx-day {
+    flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 0;
+    padding: 0; margin: 0; border: 0; background: none; overflow: hidden;
+}
+.rc-root .rc-day-drawer .rc-drawer-fields {
+    flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 6px;
+    padding: 2px 2px 4px; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch; scroll-padding: 8px;
+}
+.rc-root .rc-day-drawer .rc-drawer-error { flex: 0 0 auto; margin: 4px 0 0; line-height: 1.35; overflow-wrap: anywhere; }
+.rc-root .rc-day-drawer .rc-drawer-foot {
+    flex: 0 0 auto; flex-wrap: nowrap; align-items: center; justify-content: flex-end; gap: 8px;
+    margin: 0; padding: 6px 0 0; border-top: 1px solid var(--rc-line);
+}
+.rc-root .rc-day-drawer .rc-drawer-foot > .rc-btn { flex: 0 0 auto; min-height: 34px; padding: 4px 12px; white-space: nowrap; }
+.rc-root .rc-day-drawer .rc-drawer-foot > .rc-link { margin-right: auto; padding: 4px 8px; }
+.rc-root .rc-day-drawer textarea.rc-input.rc-long-text.rc-ev-note-input { min-height: 3.2em; max-height: 9em; resize: none; }
+.rc-root .rc-day-drawer .rc-info-body { flex: 0 0 auto; width: 100%; }
+@media (prefers-reduced-motion: reduce) {
+    .rc-root .rc-cell .rc-day-spark { display: none; }
+    .rc-root .rc-day-drawer.rc-drawer-enter { animation: none; }
+}
+
+
+/* Only narrow viewports need columns smaller than the cell's minimum height. */
+@media (max-width: 360px) {
+    .rc-root .rc-grid { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+    .rc-root .rc-cell { min-width: 0; aspect-ratio: auto; }
+    .rc-root .rc-day-row .rc-day-actions { gap: 2px 3px; }
+    .rc-root .rc-day-row .rc-day-actions > .rc-btn { padding-left: 0; padding-right: 0; }
 }

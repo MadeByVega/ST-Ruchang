@@ -2207,12 +2207,12 @@ test('current profile: weather merges people at the same place with the same wea
     t2.ui.destroy();
 });
 
-test('ui.js imports cycle.js, smart.js and weather-context.js with the 0.1.46-beta.2 cache key', async () => {
+test('ui.js imports cycle.js, smart.js and weather-context.js with the 0.1.46-beta.3 cache key', async () => {
     const { readFile } = await import('node:fs/promises');
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
-    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.46-beta\.2'/);
-    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.46-beta\.2'/);
-    assert.match(src, /from '\.\/smart\.js\?v=0\.1\.46-beta\.2'/);
+    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.46-beta\.3'/);
+    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.46-beta\.3'/);
+    assert.match(src, /from '\.\/smart\.js\?v=0\.1\.46-beta\.3'/);
     assert.doesNotMatch(src, /\?v=0\.1\.45'/);
 });
 
@@ -3660,6 +3660,18 @@ function wxPeople(name, extra = {}) {
         { id: 'character', name, region: '上海', place: '', room: '', weather: '晴', temperature: 20, simulated: { weather: true, temperature: true }, locks: {}, ...extra },
     ];
 }
+// Mirror the current host's scene-bound day write for the synthetic UI hosts.
+function installDayScene(api) {
+    api.getWeatherDaySceneContext = id => ({ chatKey: api.raw.weatherChatKey, sceneKey: `synthetic:${id}` });
+    api.setWeatherDayScene = async (id, date, patch, expected) => {
+        assert.equal(expected?.dayDraft, true);
+        assert.equal(expected.chatKey, api.raw.weatherChatKey);
+        assert.equal(expected.sceneKey, `synthetic:${id}`);
+        assert.equal(expected.date, date);
+        assert.equal(expected.storyDate, api.raw.storyDate);
+        return api.setWeatherDay(id, date, patch);
+    };
+}
 function setupWxDay() {
     const env = setup(s => { s.settings.onboardingDone = true; s.weather = { date: '2025-03-10', time: null, people: wxPeople('甲') }; s.weatherChatKey = 'chat-a'; });
     const { api, ui } = env;
@@ -3670,6 +3682,7 @@ function setupWxDay() {
         for (const p of days[date].people) if (p.id === id) p.dayOverride = patch !== null;
         ui.refresh();
     };
+    installDayScene(api);
     return env;
 }
 const wxDayBox = doc => overlays(doc)[0].findAll(n => hasCls(n, 'rc-wx-day'))[0];
@@ -3869,6 +3882,7 @@ function setupMulti(people, days = {}) {
     api.getWeatherMonth = ym => (ym === '2025-03' ? structuredClone(days) : {});
     api.setWeatherPerson = async (id, patch) => { api.calls.push(['setWeatherPerson', id, JSON.stringify(patch)]); };
     api.setWeatherDay = async (id, date, patch) => { api.calls.push(['setWeatherDay', id, date, JSON.stringify(patch)]); ui.refresh(); };
+    installDayScene(api);
     return env;
 }
 const MP = () => [
@@ -7138,6 +7152,7 @@ function calSetup(months, { story = '2025-06-15', today, settings = {}, mut } = 
     t.api.getWeatherMonth = ym => { t.api.calls.push(['getWeatherMonth', ym]); return structuredClone(months[ym] || {}); };
     t.api.setWeatherDay = async (...a) => { t.api.calls.push(['setWeatherDay', ...a]); };
     t.api.setWeatherPerson = async (...a) => { t.api.calls.push(['setWeatherPerson', ...a]); };
+    installDayScene(t.api);
     t.ui.refresh();
     return t;
 }
@@ -7797,7 +7812,7 @@ test('0.1.27 an opening without a written day reads like the story: no 推算 or
 
 test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newest first, plain words only', async () => {
     const { CHANGELOG } = await import('../ui.js');
-    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.46-beta.2', '0.1.46-beta.1', '0.1.45', '0.1.44', '0.1.43', '0.1.42', '0.1.41', '0.1.40', '0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
+    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.46-beta.3', '0.1.46-beta.2', '0.1.46-beta.1', '0.1.45', '0.1.44', '0.1.43', '0.1.42', '0.1.41', '0.1.40', '0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
     const all = CHANGELOG.flatMap(x => x[1]).join('');
     // 不含私人信息或技术细节：路径、邮箱、网址、账号句柄、模型名
     assert.doesNotMatch(all, /[A-Za-z]:[\\/]|\/(?:home|Users)\/|@[\w-]+\.\w|https?:\/\/|\bwww\.|@\w{2,}|Claude|GPT|聊天记录/);
@@ -7818,7 +7833,9 @@ test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newe
     assert.equal(ov.findAll(n => hasCls(n, 'rc-title'))[0].textContent, '潮汐月信', 'plugin title has no version');
     fold.open = true; fold.dispatch('toggle');
     ov = overlays(t.doc)[0];
-    const [beta2Log, updateLog, currentLog, previous, latest, release, ...logs] = ov.findAll(n => hasCls(n, 'rc-log'));
+    const [beta3Log, beta2Log, updateLog, currentLog, previous, latest, release, ...logs] = ov.findAll(n => hasCls(n, 'rc-log'));
+    assert.equal(beta3Log.attributes['data-version'], '0.1.46-beta.3');
+    for (const change of ['小星星', '短暂', '消失', '面板底部', '当前场景', '室温', '天气', '室外温度', '补记亲密', '再次确认']) assert.ok(beta3Log.textContent.includes(change), change);
     assert.equal(beta2Log.attributes['data-version'], '0.1.46-beta.2');
     for (const change of ['月历', '日期下方', '剧情今天', '纪念日', '生日', '自定义', '其他', '选填内容', '告诉角色', '生日也告诉角色', '只在记录当天', '细栏', '引导']) assert.ok(beta2Log.textContent.includes(change), change);
     for (const internal of ['note', 'id', 'includeBirthdays', 'remindersEnabled', '里程碑']) assert.equal(beta2Log.textContent.includes(internal), false, internal);
@@ -7835,7 +7852,7 @@ test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newe
     for (const change of ['长聊天', '补识别当前一轮', '额外计费', '不会自动重试', '每楼只显示当前回复', '空状态栏占位符', '重复请求', '采取避孕措施']) {
         assert.ok(release.textContent.includes(change), change);
     }
-    assert.deepEqual(logs.map(n => n.attributes['data-version']), CHANGELOG.slice(6).map(([version]) => version));
+    assert.deepEqual(logs.map(n => n.attributes['data-version']), CHANGELOG.slice(7).map(([version]) => version));
     assert.equal(logs[0].attributes['data-version'], '0.1.41');
     for (const change of ['生日', '不规律', '明天下雨，后天放晴', '亲密记录', '受孕日', '可能计费', '最近 10 轮', '诊断摘要', '共同叙事提示']) {
         assert.ok(logs[0].textContent.includes(change), change);
@@ -8111,19 +8128,26 @@ test('0.1.46 日历“默认起算日 ›”：一点到周期页展开方案并
         assert.equal(doc.scrolls.filter(([node]) => hasCls(node, 'rc-plan-start')).length, 1, 'scrolls only once');
         ui.destroy();
     }
-    // 正在填纪念日或人设生日时链接不出现，草稿不会被一点就擦掉
+    // 正在填纪念日时链接也不消失（位置不动、日历不上移）；写脏时点链接不跳走、不丢草稿
     {
         const { doc, ui, api } = setupPlan();
         ui.open('calendar');
         const ov = () => overlays(doc)[0];
         const ann = () => ov().findAll(n => hasCls(n, 'rc-ann'))[0];
+        const monthCard = () => ov().findAll(n => hasCls(n, 'rc-month-card'))[0];
+        const linkBefore = byText(monthCard(), '默认起算日 ›');
+        const idxBefore = monthCard().children.indexOf(linkBefore.parentNode);
         byAria(ann(), '添加纪念日').dispatch('click');
         const name = ann().findAll(n => n.tagName === 'INPUT' && n.attributes.placeholder === '纪念日名称')[0];
         name.value = '第一次约会'; name.dispatch('input');
-        assert.equal(byText(ov(), '默认起算日 ›'), undefined, 'hidden while an anniversary draft is open');
+        const linkDuring = byText(monthCard(), '默认起算日 ›');
+        assert.ok(linkDuring, 'still rendered while an anniversary draft is open');
+        assert.equal(monthCard().children.indexOf(linkDuring.parentNode), idxBefore, 'month-card position unchanged by opening an editor');
+        linkDuring.dispatch('click');
+        assert.equal(ov().findAll(n => hasCls(n, 'rc-sheet'))[0].getAttribute('data-tab'), 'calendar', 'dirty draft blocks navigation instead of jumping to cycle tab');
         assert.equal(ann().findAll(n => n.tagName === 'INPUT' && n.attributes.placeholder === '纪念日名称')[0].value, '第一次约会', 'draft untouched');
         byText(ann(), '取消').dispatch('click');
-        assert.ok(byText(ov(), '默认起算日 ›'), 'back once the draft is closed');
+        assert.ok(byText(monthCard(), '默认起算日 ›'), 'still present once the draft is closed');
         assert.deepEqual(api.calls, []);
         ui.destroy();
     }
@@ -10037,7 +10061,7 @@ const evNote = root => root.findAll(n => n.tagName === 'TEXTAREA' && n.attribute
 const evYmd = (root, k) => root.findAll(n => n.tagName === 'INPUT' && hasCls(n, 'rc-ymd-' + k) && n.closest('rc-ev-edit'))[0];
 const evKinds = root => root.findAll(n => n.attributes.role === 'radiogroup' && n.attributes['aria-label'] === '类型')[0];
 
-test('0.1.46-beta.2 选中日“添加纪念日”在这天下方展开、带入日期、滚到可见不聚焦；不改剧情日；保存后收起', async () => {
+test('0.1.46-beta.3 选中日“添加纪念日”在面板底部抽屉展开、带入日期、不挤月历不聚焦；不改剧情日；保存后回到原处', async () => {
     const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; });
     ui.open('calendar');
     const ov = () => overlays(doc)[0];
@@ -10049,20 +10073,28 @@ test('0.1.46-beta.2 选中日“添加纪念日”在这天下方展开、带入
     byText(ov(), '添加纪念日').dispatch('click');
     const edit = evEdits(ov());
     assert.equal(edit.length, 1, 'one editor, no duplicate form');
-    assert.ok(monthCard().contains(edit[0]), 'opens inside the month card, under the selected day');
-    assert.ok(!ann().contains(edit[0]), 'not at the bottom card');
-    const kids = monthCard().children;
-    const dayRow = kids.findIndex(n => n.findAll(x => hasCls(x, 'rc-day-actions')).length);
-    assert.equal(kids.indexOf(edit[0]), dayRow + 1, 'right below the day row');
+    const drawer = ov().findAll(n => hasCls(n, 'rc-day-drawer'))[0];
+    assert.ok(drawer && drawer.contains(edit[0]), 'opens in the shared bottom drawer');
+    assert.equal(drawer.getAttribute('role'), 'dialog');
+    assert.ok(hasCls(drawer.parentNode, 'rc-sheet') && drawer.parentNode === monthCard().parentNode.parentNode, 'drawer floats inside .rc-sheet outside .rc-body flow');
+    assert.ok(!monthCard().contains(edit[0]), 'does not push or expand the month card');
+    assert.ok(!ann().contains(edit[0]), 'not duplicated at the bottom card');
+    assert.equal(overlays(doc).filter(n => n.tagName === 'DIALOG').length, 1, 'no second dialog/popup created for the editor');
     assert.ok(hasCls(edit[0], 'rc-ev-day'));
+    const fields = edit[0].findAll(n => hasCls(n, 'rc-drawer-fields'))[0], foot = edit[0].findAll(n => hasCls(n, 'rc-drawer-foot'))[0];
+    assert.ok(fields && foot && fields.contains(evTitle(ov())) && foot.contains(byText(edit[0], '保存')) && foot.contains(byText(edit[0], '取消')), 'form scrolls internally while footer buttons stay fixed');
     assert.equal(evYmd(ov(), 'y').value, '2025'); assert.equal(evYmd(ov(), 'm').value, '3'); assert.equal(evYmd(ov(), 'd').value, '14');
-    assert.ok(doc.scrolls.some(([n, o]) => hasCls(n, 'rc-ev-edit') && o?.block === 'nearest'), 'scrolled into view nearby');
+    assert.equal(doc.scrolls.filter(([n]) => n === edit[0] || hasCls(n, 'rc-ev-edit')).length, 0, 'never uses scrollIntoView to drag outer containers');
     assert.ok(!['INPUT', 'TEXTAREA'].includes(doc.activeElement?.tagName), 'no auto focus, no phone keyboard');
-    assert.equal(byText(ov(), '添加纪念日'), undefined, 'the day button hides while its form is open');
+    const addBtn = byText(ov(), '添加纪念日');
+    assert.ok(addBtn && hasCls(addBtn.parentNode, 'rc-day-actions'), 'day button stays mounted in its action row');
+    assert.equal(addBtn.getAttribute('aria-expanded'), 'true');
+
     ui.refresh();
-    assert.equal(doc.scrolls.filter(([n]) => hasCls(n, 'rc-ev-edit')).length, 1, 'scrolls only once');
+    assert.equal(evEdits(ov()).length, 1);
+    assert.equal(doc.scrolls.filter(([n]) => hasCls(n, 'rc-ev-edit')).length, 0, 'no repeated outer scrolling');
     evTitle(ov()).value = '第一次看海'; evTitle(ov()).dispatch('input');
-    byText(edit[0], '保存').dispatch('click');
+    byText(evEdits(ov())[0], '保存').dispatch('click');
     await tick(); await tick();
     const saved = api.calls.filter(c => c[0] === 'saveEvent').at(-1)[1];
     assert.equal(saved.date, '2025-03-14');
@@ -10071,10 +10103,12 @@ test('0.1.46-beta.2 选中日“添加纪念日”在这天下方展开、带入
     assert.equal(api.raw.storyDate, '2025-03-10', 'story date untouched');
     assert.ok(!api.calls.some(c => ['setStoryDate', 'setDateMode'].includes(c[0])));
     assert.equal(evEdits(ov()).length, 0, 'closed after saving');
+    assert.equal(ov().findAll(n => hasCls(n, 'rc-day-drawer')).length, 0, 'drawer removed after saving');
+    assert.ok(hasCls(cell('2025-03-14'), 'rc-sel'), 'selection returns to the originating day');
     ui.destroy();
 });
 
-test('0.1.46-beta.2 就地草稿：宿主刷新保留；没写内容时跟着改选的日子，写了就不串日期；改天气、＋ 和 改 不覆盖；换聊天丢弃', async () => {
+test('0.1.46-beta.3 抽屉草稿：宿主刷新保留；换选日保留原编辑与原日期；改天气、＋ 和 改 不覆盖；换聊天丢弃', async () => {
     const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; s.weatherChatKey = 'chat-1'; });
     api.setWeatherDay = async () => {};
     ui.open('calendar');
@@ -10083,30 +10117,34 @@ test('0.1.46-beta.2 就地草稿：宿主刷新保留；没写内容时跟着改
     const ann = () => ov().findAll(n => hasCls(n, 'rc-ann'))[0];
     cell('2025-03-14').dispatch('click');
     byText(ov(), '添加纪念日').dispatch('click');
-    // 还没写：点别的日子，日期跟过去
+    // 打开抽屉后点别的日子：选中反馈变了，正在编辑的草稿与日期保留
     cell('2025-03-16').dispatch('click');
     assert.equal(evEdits(ov()).length, 1);
-    assert.equal(evYmd(ov(), 'd').value, '16', 'an empty draft follows the newly picked day');
+    assert.equal(evYmd(ov(), 'd').value, '14', 'open draft keeps its originating date when another day is tapped');
+    assert.ok(hasCls(cell('2025-03-16'), 'rc-sel'), 'newly tapped cell shows selection');
+    assert.equal(api.raw.storyDate, '2025-03-10', 'tapping dates never writes story date');
     // 写了内容：再点别的日子，草稿留在原日期
     evTitle(ov()).value = '搬家'; evTitle(ov()).dispatch('input');
     evNote(ov()).value = '第一晚吃了泡面'; evNote(ov()).dispatch('input');
     assert.equal(ui.hasUnsavedWork(), true);
     cell('2025-03-20').dispatch('click');
     assert.equal(evEdits(ov()).length, 1);
-    assert.equal(evYmd(ov(), 'd').value, '16', 'a written draft keeps its own date');
+    assert.equal(evYmd(ov(), 'd').value, '14', 'a written draft keeps its own date');
     assert.equal(evTitle(ov()).value, '搬家');
     // 宿主刷新
     api.raw.storyDate = '2025-03-11'; ui.refresh();
     assert.equal(evTitle(ov()).value, '搬家'); assert.equal(evNote(ov()).value, '第一晚吃了泡面');
-    // 改这天天气：草稿还在
+    // 改这天天气：不覆盖纪念日草稿，也不同时开第二个编辑器
     byText(ov(), '改这天天气').dispatch('click');
-    assert.equal(evTitle(ov()).value, '搬家', 'weather editor does not drop it');
-    // 纪念日卡的 ＋ 与 改：不覆盖写了的草稿，只把它滚到眼前
+    assert.equal(evTitle(ov()).value, '搬家', 'weather click does not drop event draft');
+    assert.equal(ov().findAll(n => hasCls(n, 'rc-wx-day')).length, 0, 'no second editor rendered at the same time');
+    // 纪念日卡的 ＋ 与 改：不覆盖写了的草稿，抽屉就地提示且不动外层滚动
     doc.scrolls.length = 0;
     byAria(ann(), '添加纪念日').dispatch('click');
     assert.equal(evEdits(ov()).length, 1, 'no second form');
     assert.equal(evTitle(ov()).value, '搬家');
-    assert.ok(doc.scrolls.some(([n]) => hasCls(n, 'rc-ev-edit')), 'brought back into view');
+    assert.match(ov().findAll(n => hasCls(n, 'rc-day-drawer'))[0].textContent, /先保存或取消正在写的纪念日/, 'conflict hint shown locally in drawer');
+    assert.equal(doc.scrolls.filter(([n]) => n !== ov() && n.isConnected && hasCls(n, 'rc-ev-edit')).length, 0, 'no scrollIntoView jump');
     byText(ann(), '改').dispatch('click');
     assert.equal(evTitle(ov()).value, '搬家');
     assert.ok(!api.calls.some(c => c[0] === 'saveEvent'));
@@ -10120,7 +10158,7 @@ test('0.1.46-beta.2 就地草稿：宿主刷新保留；没写内容时跟着改
     ui.destroy();
 });
 
-test('0.1.46-beta.2 纪念日卡 ＋ 就近展开；列表记录原处编辑；空草稿取消选中即收起', async () => {
+test('0.1.46-beta.2 纪念日卡 ＋ 就近展开；列表记录原处编辑；选中日抽屉草稿反选不丢、显式取消才收起', async () => {
     const { doc, ui } = setup(s => { s.settings.onboardingDone = true; });
     ui.open('calendar');
     const ov = () => overlays(doc)[0];
@@ -10139,8 +10177,11 @@ test('0.1.46-beta.2 纪念日卡 ＋ 就近展开；列表记录原处编辑；�
     byText(item, '取消').dispatch('click');
     cell('2025-03-14').dispatch('click');
     byText(ov(), '添加纪念日').dispatch('click');
-    cell('2025-03-14').dispatch('click');
-    assert.equal(evEdits(ov()).length, 0, 'an empty day draft closes when the day is unselected');
+    cell('2025-03-14').dispatch('click'); // 反选：抽屉草稿不丢，归属日仍是 3-14
+    assert.equal(evEdits(ov()).length, 1, 'open day drawer draft survives unselecting the day');
+    assert.equal(evYmd(ov(), 'd').value, '14');
+    byText(evEdits(ov())[0], '取消').dispatch('click');
+    assert.equal(evEdits(ov()).length, 0, 'explicit cancel closes the drawer draft');
     ui.destroy();
 });
 
@@ -10269,7 +10310,7 @@ const dayEventsNode = (ov, date) => ov.findAll(n => hasCls(n, 'rc-day-events') &
 const dayItem = (root, id) => root?.findAll(n => n.attributes['data-ev-id'] === id)[0];
 const dayOpenBtn = (root, id) => dayItem(root, id)?.findAll(n => hasCls(n, 'rc-day-ev-open'))[0];
 
-test('0.1.46-beta.2 同日原地查看与原处改：点记录原地只渲染一份编辑器，底部仅全列表，顺序月历→天候→纪念日，保存/取消回到该日', async () => {
+test('0.1.46-beta.3 同日记录查看与抽屉编辑：点记录只渲染一份抽屉编辑器，底部仅全列表，顺序月历→天候→纪念日，保存/取消回到该日', async () => {
     const { doc, api, ui } = setup(s => {
         s.settings.onboardingDone = true;
         s.events = [
@@ -10303,10 +10344,13 @@ test('0.1.46-beta.2 同日原地查看与原处改：点记录原地只渲染一
     assert.equal(ann().findAll(n => hasCls(n, 'rc-item')).length, 3, 'bottom list still lists every record');
     assert.equal(evEdits(ann()).length, 0);
 
-    // 点该记录在原处改：只有这一份编辑器，底部不渲染第二份
+    // 点该记录在底部抽屉改：只有这一份编辑器，原列表行不抽走，底部不渲染第二份
     dayOpenBtn(dayList, 'e1').dispatch('click');
     assert.equal(evEdits(ov()).length, 1, 'clicking a day record renders exactly one editor');
-    assert.ok(dayEventsNode(monthCard(), '2025-03-14').contains(evEdits(ov())[0]), 'editor replaces the record in place');
+    const drawerOfOv = ov().findAll(n => hasCls(n, 'rc-day-drawer'))[0];
+    assert.ok(drawerOfOv && drawerOfOv.contains(evEdits(ov())[0]), 'editor opens inside the bottom drawer');
+    assert.ok(!dayEventsNode(monthCard(), '2025-03-14').contains(evEdits(ov())[0]), 'day list does not swap row for inline form');
+    assert.ok(dayItem(dayEventsNode(monthCard(), '2025-03-14'), 'e1'), 'original record row stays visible without height jump');
     assert.equal(evEdits(ann()).length, 0, 'bottom full list has no second editor');
     assert.equal(ann().findAll(n => hasCls(n, 'rc-item')).length, 3, 'bottom full list still shows all records while editing');
     assert.equal(evNote(ov()).value, '打包纸箱\n下午出发');
@@ -10362,16 +10406,20 @@ test('0.1.46-beta.2 列表改在选中日时不重出第二份；脏草稿换日
     cell('2025-03-14').dispatch('click');
     dayOpenBtn(monthCard(), 'r1').dispatch('click');
     assert.equal(evEdits(ov()).length, 1);
-    assert.equal(evEdits(monthCard()).length, 1);
+    assert.equal(evEdits(monthCard()).length, 0, 'month card never renders an inline editor');
+    assert.equal(evEdits(ov().findAll(n => hasCls(n, 'rc-day-drawer'))[0]).length, 1, 'editor lives once in drawer');
     assert.equal(evEdits(ann()).length, 0, 'day edit no longer duplicates into list editor');
 
-    // 未改动的旧记录编辑切到别的日子自动收起，只剩新选日的记录列表
+    // 切到别的日子：抽屉草稿与原日期保留，新选日列表照常显示
     cell('2025-03-20').dispatch('click');
-    assert.equal(evEdits(ov()).length, 0);
+    assert.equal(evEdits(ov()).length, 1);
+    assert.equal(evYmd(ov(), 'd').value, '14', 'editor keeps original day 3-14');
     assert.ok(dayItem(dayEventsNode(monthCard(), '2025-03-20'), 'r2'));
+    byText(evEdits(ov())[0], '取消').dispatch('click');
+    if (!hasCls(cell('2025-03-14'), 'rc-sel')) cell('2025-03-14').dispatch('click');
 
     // 改了内容的 day 草稿换日不丢、不串进新选日列表，保存后回到原记录所在选中日
-    cell('2025-03-14').dispatch('click');
+    if (!hasCls(cell('2025-03-14'), 'rc-sel')) cell('2025-03-14').dispatch('click');
     dayOpenBtn(monthCard(), 'r1').dispatch('click');
     evNote(ov()).value = '原日草稿'; evNote(ov()).dispatch('input');
     cell('2025-03-20').dispatch('click');
@@ -10379,7 +10427,7 @@ test('0.1.46-beta.2 列表改在选中日时不重出第二份；脏草稿换日
     assert.equal(evEdits(ann()).length, 0, 'never duplicated in bottom list');
     const d20List = dayEventsNode(monthCard(), '2025-03-20');
     assert.ok(d20List && !d20List.textContent.includes('原日草稿') && !evEdits(d20List).length, 'draft is not written or rendered inside the newly selected day list');
-    assert.match(monthCard().textContent, /正在改 3月14日.*的记录/, 'origin day clearly labelled');
+    assert.match(ov().findAll(n => hasCls(n, 'rc-day-drawer'))[0].textContent, /正在改 3月14日.*的记录/, 'origin day clearly labelled in drawer');
     byText(evEdits(ov())[0], '保存').dispatch('click');
     await tick(); await tick();
     assert.equal(api.raw.events.find(e => e.id === 'r1').note, '原日草稿');
@@ -10812,8 +10860,10 @@ test('P1 纪念日编辑中底部不可删同一条；外部已删目标保存�
     assert.equal(api.calls.filter(c => c[0] === 'saveEvent').length, 0, 'saveEvent never called for deleted target');
     assert.equal(api.raw.events.length, 0, 'manual record stays deleted (no 0->1 resurrection)');
     const msgTexts = ov().findAll(n => hasCls(n, 'rc-msg') && n.attributes.role === 'status').map(n => n.textContent);
-    assert.ok(msgTexts.some(t => t.includes('已被删除或不存在')), 'shows explicit not-saved reason');
-    assert.ok(!msgTexts.includes('已保存'), 'does not show 已保存');
+    const localErrs = ov().findAll(n => hasCls(n, 'rc-drawer-error') && n.hidden === false).map(n => n.textContent);
+    assert.ok(localErrs.some(t => t.includes('已被删除或不存在')), 'shows explicit not-saved reason beside drawer buttons');
+    assert.ok(!msgTexts.includes('已保存') && !ov().textContent.includes('已保存'), 'does not show 已保存');
+    assert.deepEqual(msgTexts, ['已删除'], 'failed drawer save adds no new top banner; only earlier list-delete notice remains');
     assert.equal(evEdits(ov()).length, 1, 'draft stays open so player can cancel');
     byText(evEdits(ov())[0], '取消').dispatch('click');
     assert.equal(evEdits(ov()).length, 0);
@@ -10869,7 +10919,9 @@ test('P2 编辑中取消选日/换选日/设为今天/手动改剧情今天均�
     byAria(ov().findAll(n => hasCls(n, 'rc-ann'))[0], '添加纪念日').dispatch('click');
     assert.equal(evEdits(ov()).length, 1);
     assert.equal(evNote(ov()).value, '取消选日也不丢的注');
-    assert.ok(doc.scrolls.some(([n]) => hasCls(n, 'rc-ev-edit') && n.isConnected), 'scrolls to a connected editor');
+    const openDrawer = ov().findAll(n => hasCls(n, 'rc-day-drawer'))[0];
+    assert.ok(openDrawer && openDrawer.isConnected && openDrawer.contains(evEdits(ov())[0]), 'already-open drawer editor stays connected and visible');
+    assert.ok(!doc.scrolls.some(([n]) => hasCls(n, 'rc-ev-edit')), 're-opening never scrolls outer containers');
     byText(evEdits(ov())[0], '保存').dispatch('click');
     await tick(); await tick();
     assert.equal(api.raw.events.find(e => e.id === 'ev-a').note, '取消选日也不丢的注');
@@ -10880,8 +10932,8 @@ test('P2 编辑中取消选日/换选日/设为今天/手动改剧情今天均�
     selectDay('2025-03-14');
     dayOpenBtn(ov(), 'ev-a').dispatch('click');
     evTitle(ov()).value = '改名草稿'; evTitle(ov()).dispatch('input');
-    const dayRow = ov().findAll(n => hasCls(n, 'rc-day-row'))[0];
-    byText(dayRow, '设为今天').dispatch('click');
+    const dayTop = ov().findAll(n => hasCls(n, 'rc-day-top'))[0];
+    byText(dayTop, '设为今天').dispatch('click');
     await tick(); await tick();
     assert.equal(api.raw.storyDate, '2025-03-14');
     assert.equal(evEdits(ov()).length, 1, 'editor survives 设为今天 clearing ui.selected');
@@ -11044,54 +11096,29 @@ test('自定义列表不显示错误下次里程碑，极短提示只提醒原�
     ui.destroy();
 });
 
-test('选中日操作区最终 CSS：限定 .rc-day-row、合并去重与 SVG 只一份、:empty 隐藏、wrap 兜底不拆词、旧 WebView 无 mask 不显实色、危险/禁用/聚焦分层', async () => {
+test('选中日操作区 CSS：三个动作居中、按压手绘圈、确认槽稳定且不改按钮字体', async () => {
     const css = await (await import('node:fs/promises')).readFile(new URL('../style.css', import.meta.url), 'utf8');
     const marker = css.indexOf('/* 选中日操作区（最终选定稿合并值）');
-    assert.ok(marker > 0, 'merged selected-day CSS section present');
-    const section = css.slice(marker);
-
-    const stripped = section.replace(/\/\*[\s\S]*?\*\//g, '');
-    const withoutAtRules = stripped.replace(/@(supports|media)[^{]*\{/g, '');
-    for (const chunk of withoutAtRules.split('}')) {
-        const open = chunk.lastIndexOf('{');
-        if (open < 0) continue;
-        const sels = chunk.slice(0, open).split(/,\s*\n/).map(s => s.trim()).filter(Boolean);
-        for (const s of sels) assert.ok(s.startsWith('.rc-root .rc-day-row'), `scoped selector: ${s}`);
-    }
-
-    const bodies = sel => [...section.matchAll(new RegExp(`(?:^|\\n)${sel.replace(/\./g, '\\.')}\\s*\\{([^}]*)\\}`, 'gm'))].map(m => m[1]).join('\n');
-    const row = bodies('.rc-root .rc-day-row');
-    assert.equal([...section.matchAll(/(?:^|\n)\.rc-root \.rc-day-row\s*\{/g)].length, 1, 'single merged .rc-day-row block');
-    assert.match(row, /column-gap:\s*12px/);
-    assert.match(row, /row-gap:\s*0/);
-    const acts = bodies('.rc-root .rc-day-row .rc-day-actions');
-    assert.match(acts, /display:\s*flex/);
-    assert.doesNotMatch(acts, /display:\s*grid/);
-    assert.match(acts, /justify-content:\s*center/);
-    assert.match(acts, /flex-wrap:\s*wrap/); // 320/确认态放不下时整枚换行兜底，不横向溢出
-    assert.match(acts, /gap:\s*2px 8px/);
-    assert.match(bodies('.rc-root .rc-day-row .rc-day-actions:empty'), /display:\s*none/);
-    const actBtn = bodies('.rc-root .rc-day-row .rc-day-actions > .rc-btn');
-    assert.match(actBtn, /flex:\s*0 0 auto/);
-    assert.match(actBtn, /width:\s*auto/);
-    assert.match(actBtn, /min-height:\s*36px/);
-    assert.match(actBtn, /white-space:\s*nowrap/); // 不把短词折成竖排
-    assert.match(bodies('.rc-root .rc-day-row > .rc-btn'), /font-size:\s*12px/);
-    assert.match(bodies('.rc-root .rc-day-row > span.rc-grow'), /font-size:\s*16px/);
-
-    // 手绘圈 SVG 只定义一次（-webkit-mask-image 与 mask-image 各引用一次同一路径），且全部放进 @supports 遮罩块
-    assert.equal((section.match(/M22%2010\.6/g) || []).length, 2, 'one SVG shape shared by prefixed and standard mask only');
-    const supportsStart = section.indexOf('@supports ((');
-    assert.ok(supportsStart > 0);
-    const beforeSupports = section.slice(0, supportsStart);
-    const afterSupports = section.slice(supportsStart);
-    assert.doesNotMatch(beforeSupports, /::after/, 'no ::after rule outside mask @supports (no solid fallback box)');
-    assert.ok(afterSupports.includes('.rc-root .rc-day-row .rc-day-actions > .rc-btn.rc-danger::after'), 'danger ring inside mask guard');
-
-    // 分层顺序：.rc-danger 在 hover 之后，disabled 在 .rc-danger 之后且 ::after content:none，键盘聚焦椭圆在 mask 块内
-    assert.ok(section.indexOf('.rc-btn.rc-danger {') > section.indexOf('.rc-btn:focus-visible,'));
-    assert.ok(section.indexOf(':is(:disabled') > section.indexOf('.rc-btn.rc-danger {'));
-    assert.match(section, /content:\s*none/);
-    assert.match(afterSupports, /:focus-visible::after,\s*\n\s*\.rc-root \.rc-day-row \.rc-day-actions > \.rc-btn:focus-visible::after\s*\{\s*opacity:\s*0\.78/);
+    const endMarker = css.indexOf('/* 选中日原位轻提示行', marker);
+    assert.ok(marker > 0 && endMarker > marker);
+    const section = css.slice(marker, endMarker);
+    assert.doesNotMatch(section, /span\.rc-grow/);
+    assert.match(section, /\.rc-day-actions\s*\{[^}]*display:\s*flex[^}]*justify-content:\s*center[^}]*gap:/s);
+    assert.match(section, /\.rc-day-actions:empty\s*\{\s*display:\s*none/);
+    assert.match(section, /rc-day-set-today:active::after/);
+    assert.match(section, /rc-day-actions > \.rc-btn:active::after/);
+    assert.doesNotMatch(section, /:hover::after|:focus-visible::after/);
+    assert.match(section, /rc-ity-act::before\s*\{[^}]*确认删亲密[^}]*visibility:\s*hidden/s);
+    assert.equal((section.match(/(?:^|\n)\.rc-root \.rc-day-row\s*\{/g) || []).length, 1);
+    assert.match(section, /\.rc-day-actions\s*\{[^}]*flex-wrap:\s*wrap/s);
+    assert.match(section, /\.rc-day-actions > \.rc-btn\s*\{[^}]*min-height:\s*36px[^}]*white-space:\s*nowrap/s);
+    assert.equal((section.match(/M22%2010\.6/g) || []).length, 2, 'one ring shape with prefixed and standard masks');
+    const support = section.indexOf('@supports ((');
+    assert.ok(support > 0); assert.doesNotMatch(section.slice(0, support), /::after/);
+    assert.match(section.slice(support), /rc-btn\.rc-danger::after/);
+    assert.match(section.slice(support), /\[aria-disabled="true"\]\)::after\s*\{\s*content:\s*none/);
     assert.match(section, /pointer-events:\s*none/);
+    assert.match(css, /\.rc-day-top[^}]*justify-content:\s*space-between/);
+    const footer = /\.rc-drawer-foot > \.rc-btn\s*\{([^}]*)\}/.exec(css)?.[1] || '';
+    assert.ok(footer); assert.doesNotMatch(footer, /font-size|font-weight|font-family/);
 });
