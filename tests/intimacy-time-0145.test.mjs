@@ -90,11 +90,14 @@ const PERSONA = 'data:text/javascript,export%20let%20user_avatar%3D%22alice%22';
 async function host(t) {
     const handlers = {}, shared = {};
     let handler = async () => JSON.stringify({ events: [] });
-    const mk = (id, text) => ({ chatId: id, characterId: 0, groupId: null, characters: [{ name: '阿舟', avatar: `${id}.png` }], name1: '小满', name2: '阿舟',
+    const mk = (id, text) => { const c = { chatId: id, characterId: 0, groupId: null, characters: [{ name: '阿舟', avatar: `${id}.png` }], name1: '小满', name2: '阿舟',
         chat: [{ mes: '2033年2月13日。', is_user: false, send_date: `${id}-0` }, { mes: text, is_user: false, send_date: `${id}-1` }],
-        chatMetadata: {}, extensionSettings: shared, mainApi: 'openai', generateRaw: async opts => handler(opts),
+        chatMetadata: {}, extensionSettings: shared, mainApi: 'openai', chatCompletionSettings: { chat_completion_source: 'openai' }, getChatCompletionModel: () => 'mock-model',
+        generateRaw: async opts => handler(opts),
         eventTypes: { CHAT_CHANGED: 'chat', MESSAGE_SENT: 'sent', MESSAGE_RECEIVED: 'received', MESSAGE_DELETED: 'deleted', MESSAGE_EDITED: 'edited' },
-        eventSource: { on: (k, fn) => handlers[k] = fn }, saveSettingsDebounced() {}, saveMetadataDebounced() {}, setExtensionPrompt() {}, extensionPrompts: {} });
+        eventSource: { on: (k, fn) => handlers[k] = fn }, saveSettingsDebounced() {}, saveMetadataDebounced() {}, setExtensionPrompt() {}, extensionPrompts: {} };
+        c.ChatCompletionService = { sendRequest: async body => { const opts = { prompt: body.messages[0].content, responseLength: body.max_tokens }; if (typeof opts.prompt === 'string' && opts.prompt.includes('玩家新消息：\n')) return JSON.stringify({ storyDate: null, storyTime: null, weatherRegions: [] }); return handler(opts); } };
+        return c; };
     const ctx = { active: mk('none', '') };
     ctx.active.chatId = undefined; ctx.active.chat = [];
     globalThis.SillyTavern = { getContext: () => ctx.active };
@@ -106,7 +109,7 @@ async function host(t) {
     source = source.replace("'/scripts/personas.js'", `'${PERSONA}'`)
         .replace("'/scripts/user.js'", "'data:text/javascript,export%20function%20getCurrentUserHandle()%7Breturn%20%22account%22%7D'")
         .replace("'/scripts/extensions.js'", "'data:text/javascript,export%20const%20extensionTypes%3D%7B%7D'")
-        .replace("'/scripts/openai.js'", "'data:text/javascript,export%20const%20proxies%3D%5B%5D'")
+        .replace("'/scripts/openai.js'", "'data:text/javascript,export%20const%20proxies%3D%5B%5D%3Bexport%20function%20createGenerationParameters(settings,model,type,messages)%7Breturn%20%7Bchat_completion_source%3A%22openai%22%2Cmodel%3Amodel%7C%7C%22mock-model%22%2Cmessages%2Cstream%3Atrue%2Cmax_tokens%3A16%7D%3B%7D'")
         .replace("'/script.js'", "'data:text/javascript,export%20function%20isGenerating()%7Breturn%20false%7D'")
         .replace("'/scripts/group-chats.js'", "'data:text/javascript,export%20const%20is_group_generating%3Dfalse'")
         .replace(/'\.\/ui\.js\?v=[^']+'/, "'data:text/javascript,export%20function%20mountUI(api)%7BglobalThis.__intimacyTimeApi%3Dapi%3Breturn%20%7Brefresh()%7B%7D%7D%7D'");
@@ -121,6 +124,7 @@ const meta = c => c.chatMetadata.ruchang;
 const runHost = async (h, id, text, intimacy) => {
     const c = h.mk(id, text);
     h.go(c);
+    h.api.updateCycle({ enabled: true, anchorDate: '2033-02-01', length: 28, periodLength: 5, pregnancy: { enabled: true, mode: 'fixed', probability: 1 } });
     h.setHandler(async () => JSON.stringify({ storyDate: '2033-02-13', dateEvidence: { kind: 'exact', value: '2033年2月13日' }, storyTime: null, weatherRegions: [], events: [], intimacy }));
     await h.api.recognizeOnce();
     return { meta: meta(c), state: h.api.getState() };
@@ -155,6 +159,7 @@ test('真实双开关宿主：明确发生和机会为真才记录并判孕，�
     assert.equal(noChance.meta.intimacyRecords?.length, 1);
     assert.equal((noChance.meta.pregnancyAttempts || []).length, 0, 'model false opportunity does not judge');
 
+    // 智能独占模式由模型负责语义与归属判断：模型明确 happened=true 且 conceptionOpportunity=true 时直接记录并判孕，宿主不再本地复核措辞或姓名。
     for (const [i, text] of [
         '2033年2月13日。她的手指触碰着他。',
         '2033年2月13日。她用口部接触了他。',
@@ -165,8 +170,9 @@ test('真实双开关宿主：明确发生和机会为真才记录并判孕，�
         '2033年2月13日。丙青与丁紫棠今天发生了性关系。',
     ].entries()) {
         const out = await runHost(h, 'no-judge-' + i, text, yes);
-        assert.equal((out.meta.pregnancyAttempts || []).length, 0, text);
-        assert.equal(out.state.cycleProfiles.user.pregnancyNotice, null, text);
-        if (i >= 5) assert.equal((out.meta.intimacyRecords || []).length, 0, text);
+        assert.equal((out.meta.pregnancyAttempts || []).length, 1, text);
+        assert.equal(out.meta.pregnancyAttempts[0].conceived, true, text);
+        assert.equal(out.state.cycleProfiles.user.pregnancyNotice?.source, 'smart', text);
+        assert.equal((out.meta.intimacyRecords || []).length, 1, text);
     }
 });

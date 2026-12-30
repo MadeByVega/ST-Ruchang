@@ -62,6 +62,280 @@ const BRACKET_HEADER = /^\s*(?:【[^】]{1,30}】|\[[^\]]{1,30}\]|<[^>]{1,30}>)/
 // 字段名/值两边的引号（JSON/YAML 语法）只算排版
 const LEAD_QUOTES = /^[\s"'“”‘’]+/;
 const TAIL_QUOTES = /[\s"'“”‘’]+$/;
+
+// YAML 人物资料围栏：只做结构化的按行读取，不执行 YAML，不使用新依赖。
+const YAML_KEY = /(生日|出生年月日|出生日期|出生年月|出生于|出生日|出生(?![一-龥])|诞辰|生辰|birthday|birth\s*day|date\s+of\s+birth|birth\s+date|dob)/i;
+const YAML_META_WORDS = /(?:^| )(?:example|examples|sample|samples|template|templates|format|formats|demo|demos|snippet|snippets|code|codes|prompt|prompts)(?: |$)/i;
+const YAML_OTHER_WORDS = /(?:^| )(?:family|families|household|relative|relatives|relation|relations|parent|parents|mother|mum|mom|father|dad|sister|sisters|brother|brothers|sibling|siblings|spouse|husband|wife|child|children|son|sons|daughter|daughters|grandfather|grandmother|grandparent|grandparents|grandpa|grandma|aunt|uncle|cousin|cousins|friend|friends|lover|lovers|partner|partners|girlfriend|boyfriend|roommate|roommates|colleague|colleagues|coworker|coworkers|classmate|classmates|neighbor|neighbors|neighbour|neighbours|pet|pets|teacher|teachers|student|students|superior|superiors|subordinate|subordinates|other|others|npc|npcs|stranger|strangers|extras)(?: |$)/i;
+const YAML_CN_META = /示例|举例|例如|样例|模板|格式|代码|例子|提示词/;
+const YAML_CN_OTHER = new RegExp(`家庭|家人|家属|家族|亲戚|其他角色|其他人|其他人物|其他成员|配角|路人|群演|第三方|第三人|次要角色|背景角色|${RELATIVES}`, 'i');
+const YAML_ROLE_OTHER = {
+    char: /(?:^| )(?:user|users|player|players)(?: |$)/i,
+    user: /(?:^| )(?:char|chars|character|characters)(?: |$)/i,
+};
+const YAML_ROLE_KEY = /^(?:role|identity|type|position|status|occupation|category|classification|role type|character role|character type|partner type|身份|定位|类型|分类|角色定位|人物类型|角色类型)$/;
+function yamlSpaced(s) {
+    return String(s).replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[^A-Za-z0-9\u4e00-\u9fa5]+/g, ' ').toLowerCase().trim();
+}
+function yamlKeyIgnored(key, role, own) {
+    const spaced = yamlSpaced(key);
+    const protectedByOwn = !!(own && key.includes(own));
+    if (META.test(key) || YAML_CN_META.test(key) || YAML_META_WORDS.test(spaced)) return true;
+    if (YAML_CN_OTHER.test(key) || YAML_OTHER_WORDS.test(spaced)) return !protectedByOwn;
+    const other = OTHER_OF[role === 'user' ? 'user' : 'char'];
+    return !protectedByOwn && (other.test(key) || YAML_ROLE_OTHER[role === 'user' ? 'user' : 'char'].test(spaced));
+}
+function unquoteYamlScalar(value) {
+    let s = String(value).trim();
+    const pairs = { '"': '"', "'": "'", '“': '”', '‘': '’' };
+    if (s.length >= 2 && pairs[s[0]] === s[s.length - 1]) s = s.slice(1, -1).trim();
+    return s;
+}
+function stripYamlComment(s) {
+    let quote = null;
+    for (let i = 0; i < s.length; i++) {
+        const ch = s[i];
+        if (quote) {
+            if (quote === '"' && ch === '\\') { i++; continue; }
+            if (ch === quote) {
+                if (ch === "'" && s[i + 1] === "'") { i++; continue; }
+                quote = null;
+            }
+            continue;
+        }
+        if (ch === '"' || ch === "'") { quote = ch; continue; }
+        if (ch === '“') { quote = '”'; continue; }
+        if (ch === '‘') { quote = '’'; continue; }
+        if (ch === '#' && (i === 0 || /\s/.test(s[i - 1]))) return s.slice(0, i).trimEnd();
+    }
+    return s.trimEnd();
+}
+function splitYamlKeyValue(body) {
+    let quote = null;
+    for (let i = 0; i < body.length; i++) {
+        const ch = body[i];
+        if (quote) {
+            if (quote === '"' && ch === '\\') { i++; continue; }
+            if (ch === quote) {
+                if (ch === "'" && body[i + 1] === "'") { i++; continue; }
+                quote = null;
+            }
+            continue;
+        }
+        if (ch === '"' || ch === "'") { quote = ch; continue; }
+        if (ch === '“') { quote = '”'; continue; }
+        if (ch === '‘') { quote = '’'; continue; }
+        if (ch === ':') return { key: body.slice(0, i).trim(), value: body.slice(i + 1).trim() };
+    }
+    return null;
+}
+function splitYamlFlow(s) {
+    const out = [];
+    let start = 0, depth = 0, quote = null;
+    for (let i = 0; i < s.length; i++) {
+        const ch = s[i];
+        if (quote) {
+            if (quote === '"' && ch === '\\') { i++; continue; }
+            if (ch === quote) {
+                if (ch === "'" && s[i + 1] === "'") { i++; continue; }
+                quote = null;
+            }
+            continue;
+        }
+        if (ch === '"' || ch === "'") { quote = ch; continue; }
+        if (ch === '“') { quote = '”'; continue; }
+        if (ch === '‘') { quote = '’'; continue; }
+        if (ch === '[' || ch === '{' || ch === '(') depth++;
+        else if (ch === ']' || ch === '}' || ch === ')') depth = Math.max(0, depth - 1);
+        else if (ch === ',' && depth === 0) { out.push(s.slice(start, i)); start = i + 1; }
+    }
+    out.push(s.slice(start));
+    return out.map(x => x.trim()).filter(Boolean);
+}
+function yamlBirthdayKeyInfo(key) {
+    const spaced = String(key).replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ');
+    const k = YAML_KEY.exec(spaced);
+    if (!k) return null;
+    const before = spaced.slice(0, k.index).replace(/^\{(?!\{)/, '').replace(LEAD_QUOTES, '').replace(/^.*[，,、。]/, '').replace(/^[\s\-*_•·、，,（(【\[]+/, '').replace(/[的之'’s\s*_【\["“”‘’]+$/i, '').trim();
+    return { before };
+}
+function yamlRoleValueIgnored(value) {
+    const s = unquoteYamlScalar(stripYamlComment(value));
+    const spaced = yamlSpaced(s);
+    return YAML_CN_META.test(s) || YAML_META_WORDS.test(spaced) || YAML_CN_OTHER.test(s) || YAML_OTHER_WORDS.test(spaced) || /\b(?:npc|n\.p\.c\.)\b/i.test(spaced);
+}
+function yamlOwnKey(before, role, own, owners) {
+    if (!before) return true;
+    if (yamlKeyIgnored(before, role, own)) return false;
+    const extra = role === 'user' ? ['user', 'player', 'persona', 'self'] : ['character', 'char', 'self', 'main', 'main character'];
+    return [...owners, ...extra].some(o => before === o || before.endsWith(o));
+}
+function parseYamlBirthdayValue(raw) {
+    const dates = new Map();
+    const visit = value => {
+        const s = String(value).trim();
+        if (!s) return true;
+        if (s.startsWith('[') && s.endsWith(']')) {
+            const inner = s.slice(1, -1).trim();
+            if (!inner) return true;
+            for (const item of splitYamlFlow(inner)) if (!visit(item)) return false;
+            return true;
+        }
+        if (/^[|>][0-9+-]*$/.test(s)) return true;
+        const md = monthDayOf(unquoteYamlScalar(s));
+        if (md === BIRTHDAY_CONFLICT) return false;
+        if (md) dates.set(`${md.month}-${md.day}`, md);
+        return true;
+    };
+    if (!visit(raw)) return BIRTHDAY_CONFLICT;
+    return dates.size > 1 ? BIRTHDAY_CONFLICT : dates.size === 1 ? [...dates.values()][0] : null;
+}
+function yamlBirthdays(lines, { role, own, owners }) {
+    const found = new Map();
+    const frames = [];
+    let block = null;
+    const add = md => {
+        if (md === BIRTHDAY_CONFLICT) return false;
+        if (md) found.set(`${md.month}-${md.day}`, md);
+        return true;
+    };
+    const consume = raw => add(parseYamlBirthdayValue(raw));
+    const nameMatchesOwn = raw => {
+        if (!own) return false;
+        const value = unquoteYamlScalar(stripYamlComment(String(raw))).trim();
+        if (!value) return false;
+        return value === own || owners.includes(value);
+    };
+    const frameIgnored = frame => !!frame && (frame.ignored || (frame.kind === 'item' && frame.characters === true && !nameMatchesOwn(frame.name || '')));
+    const processEntry = (base, rawKey, rawValue, inheritedIgnored, frame = null) => {
+        const key = unquoteYamlScalar(rawKey).trim();
+        if (!key) return true;
+        if (frame && frame.kind === 'item' && frame.characters === true && /^(?:name|姓名)$/i.test(key)) frame.name = rawValue;
+        const isBlock = /^[|>][0-9+-]*$/.test(rawValue);
+        const info = yamlBirthdayKeyInfo(key);
+        const roleKey = YAML_ROLE_KEY.test(yamlSpaced(key)) || YAML_ROLE_KEY.test(key);
+        let ignored = inheritedIgnored || yamlKeyIgnored(key, role, own);
+        if (!ignored && roleKey && rawValue !== '' && yamlRoleValueIgnored(rawValue)) ignored = true;
+        if (info) {
+            const mine = !ignored && yamlOwnKey(info.before, role, own, owners);
+            if (!mine) {
+                if (isBlock) block = { indent: base, read: false, ignored: true };
+                else frames.push({ indent: base, kind: 'map', ignored: true });
+                return true;
+            }
+            if (isBlock) { block = { indent: base, read: true, ignored: false }; return true; }
+            if (rawValue === '') { frames.push({ indent: base, kind: 'birthday', ignored: false }); return true; }
+            return consume(rawValue);
+        }
+        if (roleKey && ignored && !inheritedIgnored) {
+            // 同一映射里声明了配角/NPC 等身份：同级的其余字段也属于此人/此类别，直到退回外层。
+            frames.push({ indent: base - 1, kind: 'map', ignored: true });
+            return true;
+        }
+        if (rawValue === '' && /^(?:characters|character\s+list|people|人物列表|角色列表)$/i.test(key)) frames.push({ indent: base, kind: 'characters', ignored });
+        else if (rawValue === '') frames.push({ indent: base, kind: 'map', ignored });
+        else if (isBlock) block = { indent: base, read: false, ignored: true };
+        else if (ignored) frames.push({ indent: base, kind: 'map', ignored: true });
+        return true;
+    };
+    for (const rawLine of lines) {
+        const norm = normalizeWidth(rawLine).replace(/[ \t]+$/, '');
+        if (!norm.trim()) continue;
+        const lead = /^[ \t]*/.exec(norm)[0];
+        const indent = lead.replace(/\t/g, '    ').length;
+        if (block) {
+            if (indent > block.indent) {
+                if (block.read && !block.ignored && !consume(norm.slice(lead.length).trim())) return BIRTHDAY_CONFLICT;
+                continue;
+            }
+            block = null;
+        }
+        let body = stripYamlComment(norm.slice(lead.length)).trim();
+        if (!body) continue;
+        if (/^(?:---|\.\.\.)$/.test(body)) { frames.length = 0; continue; }
+        if (body[0] === '-' && (body.length === 1 || body[1] === ' ' || body[1] === '\t')) {
+            const afterDash = body.slice(1);
+            const gap = /^[ \t]*/.exec(afterDash)[0];
+            const rest = afterDash.slice(gap.length).trim();
+            const contentIndent = indent + 1 + gap.replace(/\t/g, '    ').length;
+            while (frames.length) {
+                const top = frames[frames.length - 1];
+                if (top.indent > indent || (top.kind === 'item' && top.indent === indent)) frames.pop();
+                else break;
+            }
+            const parent = frames[frames.length - 1];
+            const parentIgnored = frameIgnored(parent);
+            const parentBirthday = parent && parent.kind === 'birthday';
+            const inCharacters = !!parent && parent.kind === 'characters';
+            const kv = rest ? splitYamlKeyValue(rest) : null;
+            if (rest && !kv) {
+                if (/^[|>][0-9+-]*$/.test(rest)) block = { indent, read: !!parentBirthday && !parentIgnored, ignored: !!parentIgnored };
+                else if (parentBirthday && !parentIgnored && !consume(rest)) return BIRTHDAY_CONFLICT;
+            }
+            const frame = { indent, kind: 'item', ignored: parentIgnored, characters: inCharacters, name: '' };
+            frames.push(frame);
+            if (rest && kv && !processEntry(contentIndent, kv.key, kv.value, parentIgnored, frame)) return BIRTHDAY_CONFLICT;
+            continue;
+        }
+        const kv = splitYamlKeyValue(body);
+        if (!kv) {
+            const parent = frames[frames.length - 1];
+            if (parent && parent.kind === 'birthday' && !frameIgnored(parent) && !consume(body)) return BIRTHDAY_CONFLICT;
+            continue;
+        }
+        while (frames.length && frames[frames.length - 1].indent >= indent) frames.pop();
+        const parent = frames[frames.length - 1];
+        if (!processEntry(indent, kv.key, kv.value, frameIgnored(parent), parent)) return BIRTHDAY_CONFLICT;
+    }
+    return [...found.values()];
+}
+const BIRTHDAY_EXAMPLE_MARK = /^(?:【[^】]*(?:示例|例子|举例|例如|样例|模板)[^】]*】|\[[^\]]*(?:示例|例子|举例|例如|样例|模板)[^\]]*\]|(?:示例卡?|例子|举例|例如|样例|模板)(?:资料|内容|文本)?\s*(?:[:：].*)?)$/;
+function insideHtmlComment(lines, upto) {
+    let open = false;
+    for (let i = 0; i < upto; i++) {
+        for (const m of lines[i].matchAll(/<!--|-->/g)) open = m[0] === '<!--';
+    }
+    return open;
+}
+function precedingExampleMarker(lines, at) {
+    for (let i = at - 1; i >= 0; i--) {
+        const line = lines[i].trim();
+        if (!line) continue;
+        return BIRTHDAY_EXAMPLE_MARK.test(line);
+    }
+    return false;
+}
+function tokenizeFencedText(text) {
+    const lines = text.split(/\r?\n/), tokens = [];
+    for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        const open = /^[ \t]*(`{3,}|~{3,})(.*)$/.exec(line);
+        if (open) {
+            const fence = open[1], ch = fence[0], info = open[2];
+            if (!(ch === '`' && info.includes('`'))) {
+                const close = ch === '`'
+                    ? new RegExp('^[ \\t]*`{' + fence.length + ',}[ \\t]*$')
+                    : new RegExp('^[ \\t]*~{' + fence.length + ',}[ \\t]*$');
+                const lang = info.trim().split(/\s+/)[0].toLowerCase();
+                const content = [];
+                let j = i + 1;
+                for (; j < lines.length; j++) {
+                    if (close.test(lines[j])) break;
+                    content.push(lines[j]);
+                }
+                const ignored = insideHtmlComment(lines, i) || precedingExampleMarker(lines, i);
+                if (ignored) tokens.push({ type: 'blank' });
+                else if (lang === 'yaml' || lang === 'yml') tokens.push({ type: 'yaml', lines: content });
+                else tokens.push({ type: 'blank' });
+                i = j;
+                continue;
+            }
+        }
+        const stripped = line.replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, '');
+        tokens.push({ type: 'line', value: stripped });
+    }
+    return tokens;
+}
 /**
  * 本人的生日：{ month, day } 或 null。fields 是卡（或人设）的文字字段，name 是本人名字，role 为 'char' 或 'user'。
  * 多处写了不同的月日（冲突）时返回 null，交给玩家手动加。
@@ -74,9 +348,20 @@ export function cardBirthday(fields, name = '', role = 'char') {
     const owners = [...OWNERS_OF[role === 'user' ? 'user' : 'char'], own].filter(Boolean);
     const found = new Map();
     for (const text of texts) {
-        const clean = text.slice(0, 40000).replace(/<!--[\s\S]*?-->/g, '\n').replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, '\n');
+        const sourceText = text.replace(/<!--[\s\S]*?(?:-->|$)/g, block => block.replace(/[^\r\n]/g, ' '));
+        const tokens = tokenizeFencedText(sourceText.slice(0, 40000));
+        const lines = [];
+        for (const token of tokens) {
+            if (token.type === 'yaml') {
+                const mds = yamlBirthdays(token.lines, { role, own, owners });
+                if (mds === BIRTHDAY_CONFLICT) return null;
+                for (const md of mds) found.set(`${md.month}-${md.day}`, md);
+                lines.push('');
+            } else if (token.type === 'blank') lines.push('');
+            else lines.push(...token.value.replace(/<!--[\s\S]*?-->/g, '\n').split(/\r?\n/));
+        }
         let section = '', paragraphBreak = true, pendingOwn = false;
-        for (const rawLine of clean.split(/\r?\n/)) {
+        for (const rawLine of lines) {
             const line = rawLine.trim();
             if (!line) { paragraphBreak = true; continue; }
             // 段落标题：旁人/示例段落里紧邻的括号姓名只是字段排版，不能把归属重置回本人；空行后的新段落仍可切回。

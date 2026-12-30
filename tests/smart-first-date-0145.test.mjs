@@ -17,6 +17,8 @@ async function host(t,account=null){
  const handlers={},listeners={},shared=account||{};let active,calls=0,prompts=[],handler=async()=>JSON.stringify({events:[]});
  const mk=(id,chat,meta=null)=>({chatId:id,characterId:0,groupId:null,characters:[{name:'角色乙',avatar:'synthetic.png'}],name1:'玩家甲',name2:'角色乙',chat,chatMetadata:meta||{},extensionSettings:shared,mainApi:'openai',
   eventTypes:{CHAT_CHANGED:'chat',MESSAGE_SENT:'sent',MESSAGE_RECEIVED:'received',MESSAGE_DELETED:'deleted',PERSONA_CHANGED:'persona',GENERATION_STARTED:'generating',GENERATION_ENDED:'ended',GENERATION_STOPPED:'stopped',CHARACTER_MESSAGE_RENDERED:'rendered',USER_MESSAGE_RENDERED:'userrendered',MESSAGE_EDITED:'edited',MESSAGE_SWIPED:'swiped',MESSAGE_UPDATED:'updated'},
+  chatCompletionSettings:{chat_completion_source:'openai'},getChatCompletionModel:()=> 'mock-model',
+  ChatCompletionService:{sendRequest:async body=>{const opts={prompt:body.messages[0].content,responseLength:body.max_tokens};if(typeof opts.prompt==='string'&&opts.prompt.includes('玩家新消息：\n'))return JSON.stringify({storyDate:null,storyTime:null,weatherRegions:[]});const out=Promise.resolve(handler(opts));calls++;prompts.push(opts.prompt);return out;}},
   eventSource:{on:(k,fn)=>handlers[k]=fn,makeLast:(k,fn)=>handlers[k]=fn},saveSettingsDebounced(){},saveMetadataDebounced(){},setExtensionPrompt(){},extensionPrompts:{},generateRaw:async opts=>{calls++;prompts.push(opts.prompt);return handler(opts);}});
  active=mk('boot',[]);active.chatId=undefined;
  globalThis.SillyTavern={getContext:()=>active};
@@ -28,12 +30,12 @@ async function host(t,account=null){
  source=source.replace("'/scripts/personas.js'",`'${personaUrl}'`)
   .replace("'/scripts/user.js'",`'${url('export function getCurrentUserHandle(){return "fixture"}')}'`)
   .replace("'/scripts/extensions.js'",`'${url('export const extensionTypes={}')}'`)
-  .replace("'/scripts/openai.js'",`'${url('export const proxies=[]')}'`)
+  .replace("'/scripts/openai.js'",`'${url('export const proxies=[];export function createGenerationParameters(settings,model,type,messages){return {chat_completion_source:"openai",model:model||"mock-model",messages,stream:true,max_tokens:16};}')}'`)
   .replace("'/script.js'",`'${url('export function isGenerating(){return false}')}'`)
   .replace("'/scripts/group-chats.js'",`'${url('export const is_group_generating=false')}'`)
   .replace(/'\.\/ui\.js\?v=[^']+'/,`'${url('export function mountUI(api){globalThis.__firstDateApi=api;return {refresh(){}}}')}'`)
   .replace(/'\.\/update-check\.js\?v=[^']+'/,`'${url('export function createUpdateChecker(){return {check(){},invalidate(){}}}')}'`)
-  .replace("'./memory-source.js?v=0.1.51-beta.1'",`'${url('export function readMemoryScene(c){return globalThis.__memoryProbe?globalThis.__memoryProbe(c):null}')}'`);
+  .replace("'./memory-source.js?v=0.1.51-beta.2'",`'${url('export function readMemoryScene(c){return globalThis.__memoryProbe?globalThis.__memoryProbe(c):null}')}'`);
  const timelineFile=new URL('../timeline.js',import.meta.url).href;
  const timelineWrapper=`data:text/javascript,${encodeURIComponent(`export * from "${timelineFile}";import{recentFirstDate as __recent,openingFirstDate as __opening}from"${timelineFile}";export function recentFirstDate(...a){globalThis.${counterKey}.recent++;return __recent(...a);}export function openingFirstDate(...a){globalThis.${counterKey}.opening++;return __opening(...a);}`)}`;
  source=source.replace(/'\.\/timeline\.js\?v=[^']+'/,`'${timelineWrapper}'`);
@@ -108,7 +110,7 @@ test('老存档：已授权记忆优先/未授权不读/已有智能日期或手
  await new Promise(r=>setTimeout(r,0));
  state=h.api.getState();assert.equal(state.storyDate,'2036-08-09');assert.equal(state.memorySource,'通用记忆','memoryRevision 变化后未命中缓存可刷新');
  // 智能给出确凿日期后接管，之后记忆变化不覆盖新智能日期也不反复读
- h.setHandler(async()=>JSON.stringify({storyDate:'2036-08-10',dateEvidence:{kind:'exact',value:'2036-08-10'},storyTime:'09:00',weatherRegions:[],events:[]}));
+ h.setHandler(async()=>JSON.stringify({storyDate:'2036-08-10',dateEvidence:{kind:'exact',value:'2036年8月10日'},storyTime:'09:00',weatherRegions:[],events:[]}));
  late.chat.push({mes:'2036年8月10日。新的一天。',is_user:false,send_date:'new'});
  h.handlers.chat();await h.api.recognizeOnce();
  state=h.api.getState();assert.equal(state.storyDate,'2036-08-10');assert.equal(state.memorySource,null);
@@ -174,8 +176,10 @@ test('智能接管与失败不兜底：相对/月日换算一次，未确认新�
  state=h.api.getState();assert.equal(state.storyDate,'2031-06-01');assert.equal(state.dateSource,'manual');
  h.api.setDateMode('auto');
  state=h.api.getState();assert.equal(state.storyDate,'2030-01-04');assert.equal(state.dateSource,'auto');
- // 正常生成：相对次日以可靠首屏作上下文换算一次；新回复本地日期关键词不兜底
- h.setHandler(async()=>JSON.stringify({storyDate:null,dateEvidence:{kind:'relative',value:'次日'},storyTime:'07:00',weatherRegions:[],events:[]}));
+ // 模拟正式 AI 开场识别锚点（非本地 firstDate 投影）供后续相对推进与月日年份使用。
+ c.chatMetadata.ruchang={smart:[{index:1,prefix:messagesHash(c.chat.slice(0,1)),storyDate:'2030-01-04',storyTime:'08:15',events:[]}]};
+ // 正常生成：相对次日以正式智能日期上下文换算一次；新回复本地日期关键词不兜底
+ h.setHandler(async()=>JSON.stringify({storyDate:null,dateEvidence:{kind:'relative',advanced:true,amount:1,unit:'day',value:'次日'},storyTime:'07:00',weatherRegions:[],events:[]}));
  await h.finish('07:00，天亮了。次日。');
  assert.equal(h.api.getState().storyDate,'2030-01-05');assert.equal(h.api.getState().storyTime,'07:00');
  assert.equal(h.api.getState().events.some(e=>e.source==='auto'),false);
@@ -196,7 +200,7 @@ test('智能接管与失败不兜底：相对/月日换算一次，未确认新�
  // 再打开一条没有智能日期的新聊天：未确认新楼不抢开场锚点
  const fresh=h.mk('fresh-fail',[{mes:'2030-03-01 10:00。开场。',is_user:false},{mes:'继续。',is_user:true}]);
  h.go(fresh);assert.equal(h.api.getState().storyDate,'2030-03-01');
- h.setHandler(async()=>JSON.stringify({storyDate:'2031-09-09',dateEvidence:{kind:'exact',value:'2031-09-09'},storyTime:null,weatherRegions:[],events:[]}));
+ h.setHandler(async()=>JSON.stringify({storyDate:'2031-09-09',dateEvidence:{kind:'exact',value:'2031年9月9日'},storyTime:null,weatherRegions:[],events:[]}));
  await h.finish('2031年9月9日。确凿新日。');
  assert.equal(h.api.getState().smartStatus?.kind,'ok',JSON.stringify(h.api.getState().smartStatus));
  assert.equal(fresh.chatMetadata.ruchang.smart?.length,1);
@@ -289,12 +293,14 @@ test('回放边界：旧快照缺字段可作旧档首屏；当前模式明确�
  assert.equal(h2.api.getState().storyDate,null,'重开时候选归属不符的旧记录仍标记该楼不借本地日期');
 });
 
-test('首屏明确日期作参考：同轮手动再识别“次日”不掉回原日也不重复推进',async t=>{
+test('正式智能开场锚点：同轮手动再识别“次日”不掉回原日也不重复推进；本地记忆首屏锚不作相对基准',async t=>{
  const h=await host(t);
  h.api.updateSettings({enabled:true,smartEnabled:true,smartAutoEnabled:true,calendarEnabled:true,intimacyRecord:false});
  const c=h.mk('relative-rerecognize',[{mes:'<mise-en-scene>\nNOW｜2030-01-04 08:15\n</mise-en-scene>\n清晨。',is_user:false,send_date:'open'},{mes:'继续。',is_user:true,send_date:'u'},{mes:'次日。',is_user:false,send_date:'r'}]);
+ // 模拟 AI 开场识别结果作为正式 smart 锚点（非本地 firstDate 投影）。
+ c.chatMetadata.ruchang={smart:[{index:1,prefix:messagesHash(c.chat.slice(0,1)),storyDate:'2030-01-04',events:[]}]};
  h.go(c);
- h.setHandler(async()=>JSON.stringify({storyDate:null,dateEvidence:{kind:'relative',value:'次日'},storyTime:null,weatherRegions:[],events:[]}));
+ h.setHandler(async()=>JSON.stringify({storyDate:null,dateEvidence:{kind:'relative',advanced:true,amount:1,unit:'day',value:'次日'},storyTime:null,weatherRegions:[],events:[]}));
  await h.api.recognizeOnce();
  assert.equal(h.api.getState().storyDate,'2030-01-05');
  await h.api.recognizeOnce();
@@ -302,13 +308,13 @@ test('首屏明确日期作参考：同轮手动再识别“次日”不掉回�
  await h.api.recognizeOnce();
  assert.equal(h.api.getState().storyDate,'2030-01-05','多次同轮再识别结果稳定');
  assert.equal(h.api.getState().storyTime,null,'跨到新日后不保留前一日时刻');
- // 首屏日期来自已授权记忆时同样只换算一次
+ // 本地记忆首屏锚仍是 firstDate，独占相对推进不得以本地首屏锚点做加法。
  const memory=h.mk('relative-memory',[{mes:'普通开场。',is_user:false,send_date:'open'},{mes:'继续。',is_user:true,send_date:'u'},{mes:'次日。',is_user:false,send_date:'r'}]);
  globalThis.__memoryProbe=ctx=>ctx.chatId==='relative-memory'?{index:0,text:'日期：2035-06-07\n时间：18:30',source:'通用记忆'}:null;
  h.api.updateSettings({readMemoryPlugins:true});
  h.go(memory);
- await h.api.recognizeOnce();assert.equal(h.api.getState().storyDate,'2035-06-08');
- await h.api.recognizeOnce();assert.equal(h.api.getState().storyDate,'2035-06-08','记忆首屏日期作参考时同轮再识别不重复推进');
+ await h.api.recognizeOnce();assert.equal(h.api.getState().storyDate,'2035-06-07','本地记忆首屏锚不作相对推进基准');
+ await h.api.recognizeOnce();assert.equal(h.api.getState().storyDate,'2035-06-07');
 });
 
 test('人设/聊天/候选隔离：首屏缓存不跨人设或聊天串用',async t=>{

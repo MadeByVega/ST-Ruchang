@@ -5,6 +5,7 @@ import {messagesHash} from '../timeline.js';
 import {createUpdateReloadGuard} from '../update-reload.js';
 import {createUpdateChecker} from '../update-check.js';
 import {checkAssembled} from '../request-check.js';
+import { withDirectMock } from './helpers/direct-mock.mjs';
 
 test('只读核对完整提示：支持聊天与文本，未知格式不误判',()=>{
  const expected={date:{off:false,actual:'当前剧情日期：2024-08-13。'},cycle:{off:false,actual:'周期：经期'},anniversaries:{off:true,actual:''}};
@@ -179,14 +180,14 @@ test('管理扩展入口缺失/不可用只给简短手动指路，不触达更�
 test('manifest 和模块使用同一版本 URL，旧安装目录保持不变',async()=>{
  const manifest=JSON.parse(await readFile(new URL('../manifest.json',import.meta.url),'utf8'));
  const source=await readFile(new URL('../index.js',import.meta.url),'utf8');
- assert.equal(manifest.version,'0.1.51-beta.1'); assert.equal(manifest.hooks.update,'onExtensionUpdate');
+ assert.equal(manifest.version,'0.1.51-beta.2'); assert.equal(manifest.hooks.update,'onExtensionUpdate');
  for(const [asset,expected] of [[manifest.js,'index.js'],[manifest.css,'style.css']]) {
   const base=new URL('https://example.test/scripts/extensions/third-party/ST-Ruchang/');
   const url=new URL(asset,base);
-  assert.equal(url.pathname,base.pathname+expected); assert.equal(url.search,'?v=0.1.51-beta.1');
+  assert.equal(url.pathname,base.pathname+expected); assert.equal(url.search,'?v=0.1.51-beta.2');
   assert.ok((await readFile(new URL('../'+expected,import.meta.url))).length>0);
  }
- for(const name of ['ui','cycle','timeline','storage','smart','custom-connections','pregnancy','date-prompt','update-reload','request-check','update-check','models','memory-source','cycle-schemes']) assert.ok(source.includes(`'./${name}.js?v=0.1.51-beta.1'`));
+ for(const name of ['ui','cycle','timeline','storage','smart','custom-connections','pregnancy','date-prompt','update-reload','request-check','update-check','models','memory-source','cycle-schemes']) assert.ok(source.includes(`'./${name}.js?v=0.1.51-beta.2'`));
 });
 
 test('剧情日模板始终保留事实，未启用或仅自己看不注入',async()=>{
@@ -230,13 +231,13 @@ test('上游倒序注入与截断顺序：深度1保留最新用户消息和提�
 test('酒馆适配：隔离聊天、剧情校准、智能接续及关闭清理',async()=>{
  const handlers={}, prompts=[], notices=[], injected=new Map();
  const shared={};
- const mk=(id,chat)=>({chatId:id,characterId:1,groupId:null,chat,chatMetadata:{},extensionSettings:shared,
+ const mk=(id,chat)=>(withDirectMock({chatId:id,characterId:1,groupId:null,chat,chatMetadata:{},extensionSettings:shared,
   mainApi:'openai', eventTypes:{CHAT_CHANGED:'chat',MESSAGE_SENT:'sent',MESSAGE_RECEIVED:'received',MESSAGE_EDITED:'edited',MESSAGE_DELETED:'deleted',MESSAGE_SWIPED:'swiped',GENERATION_STARTED:'generating',GENERATE_AFTER_DATA:'data',GENERATION_ENDED:'ended'},
   eventSource:{on:(key,fn)=>handlers[key]=fn,makeLast:(key,fn)=>handlers[key]=fn},saveSettingsDebounced(){},saveMetadataDebounced(){},
   setExtensionPrompt:(...args)=>{prompts.push(args);injected.set(args[0],args);},
   generateRaw:async()=>'{"storyDate":"2026-01-10","events":[{"title":"领证结婚","date":"2026-01-10","type":"other","evidence":"今天两人领证结婚了"}]}',
   ConnectionManagerRequestService:{getSupportedProfiles:()=>[{id:'p',name:'模型'}]},
- });
+ }));
  const a=mk('a',[{mes:'2026-01-01'}]),b=mk('b',[{mes:'2027-01-01'}]); let active=a;
  const localData=new Map(); globalThis.localStorage={getItem:k=>localData.get(k)||null,setItem:(k,v)=>localData.set(k,v),removeItem:k=>localData.delete(k)};
  globalThis.SillyTavern={getContext:()=>active}; globalThis.document={readyState:'complete',addEventListener(){},removeEventListener(){},querySelector(){return null;},querySelectorAll(){return [];}};
@@ -246,11 +247,11 @@ test('酒馆适配：隔离聊天、剧情校准、智能接续及关闭清理',
  source=source.replace("'/scripts/personas.js'",`'data:text/javascript,export%20let%20user_avatar%3D%22alice%22'`)
   .replace("'/scripts/user.js'",`'data:text/javascript,export%20function%20getCurrentUserHandle()%7Breturn%20%22account-a%22%7D'`)
   .replace("'/scripts/extensions.js'",`'data:text/javascript,export%20const%20extensionTypes%3D%7B%7D'`)
-  .replace("'/scripts/openai.js'",`'data:text/javascript,export%20const%20proxies%3D%5B%5D'`)
+  .replace("'/scripts/openai.js'",`'data:text/javascript,export%20const%20proxies%3D%5B%5D%3Bexport%20function%20createGenerationParameters(s%2Cm%2Ct%2Cmsgs)%7Breturn%20%7Bchat_completion_source%3A(s%26%26s.chat_completion_source)%7C%7C%22openai%22%2Cmodel%3Am%7C%7C%22mock-model%22%2Cmessages%3Amsgs%2Cstream%3Atrue%7D%3B%7D'`)
   .replace("'/script.js'",`'data:text/javascript,export%20function%20isGenerating()%7Breturn%20false%7D'`)
   .replace("'/scripts/group-chats.js'",`'data:text/javascript,export%20const%20is_group_generating%3Dfalse'`)
   .replace(/'\.\/ui\.js\?v=[^']+'/,`'data:text/javascript,export%20function%20mountUI(api)%7BglobalThis.__ruchangApi%3Dapi%3Breturn%20%7Brefresh()%7B%7D%7D%7D'`);
- for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.51-beta.1'`,`'${new URL('../'+name+'?v=0.1.51-beta.1',import.meta.url).href}'`);
+ for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.51-beta.2'`,`'${new URL('../'+name+'?v=0.1.51-beta.2',import.meta.url).href}'`);
  await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
  const api=globalThis.__ruchangApi;
  assert.equal(api.getState().storyDate,'2026-01-01'); assert.equal(api.getState().dateSource,'auto');assert.equal(api.getState().dateMode,'auto');
@@ -324,7 +325,7 @@ test('酒馆适配：隔离聊天、剧情校准、智能接续及关闭清理',
  active=a; handlers.chat(); assert.equal(api.getState().storyDate,'2026-01-12');
  api.updateSettings({enabled:true,smartEnabled:true}); let complete;
  a.generateRaw=()=>new Promise(resolve=>complete=resolve);
- const pending=api.recognizeOnce(); active=b; handlers.chat();
+ const pending=api.recognizeOnce(); for(let i=0;i<8;i++)await Promise.resolve(); active=b; handlers.chat();
  complete('{"storyDate":"2030-01-01","events":[]}');
  await assert.rejects(pending,/聊天已变化/); assert.equal(api.getState().storyDate,'2027-01-01');
  // 月历补记亲密立即按那天判定并记入当前聊天；重置后仍可使用自然判定。

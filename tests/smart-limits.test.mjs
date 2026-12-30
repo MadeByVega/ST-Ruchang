@@ -48,24 +48,23 @@ test('非 DS 各路线日常使用配置输出，测试仍只发固定短文，�
  const record=(route,prompt,maxTokens,model)=>{sent.push([route,maxTokens,model,prompt]);return dailyReply;};
  const config={chat_completion_source:'openai',openai_model:'primary'};
  const context={mainApi:'openai',chatCompletionSettings:config,
-  generateRaw:({prompt,responseLength,model})=>record('native',prompt,responseLength,model),
+  generateRaw:()=>{throw new Error('no generateRaw');},
   ConnectionManagerRequestService:{sendRequest:(id,prompt,maxTokens,options,override)=>{
    savedOptions.push(options);return {content:record(id,prompt,maxTokens,override.model),reasoning:''};
   }},
   ChatCompletionService:{sendRequest:data=>record('chat',data.messages[0].content,data.max_tokens,data.model)},
  };
- const openai={createGenerationParameters:(settings,_model,_type,messages)=>{settings.openai_model='unused';return {model:'host-default',max_tokens:12,messages};}};
+ const openai={createGenerationParameters:(settings,_model,_type,messages)=>{settings.openai_model='unused';return {model:'host-default',max_tokens:12,messages,chat_completion_source:'openai'};}};
  const textContext={...context,mainApi:'textgenerationwebui',textCompletionSettings:{type:'vllm'},getTextGenServer:()=> 'https://text.example.test',
   TextCompletionService:{processRequest:data=>record('text',data.prompt,data.max_tokens,data.model)},
  };
  t.mock.method(globalThis,'fetch',(_url,init)=>{const body=JSON.parse(init.body);const content=record('custom',body.messages[0].content,body.max_tokens,body.model);return {ok:true,json:async()=>({content})};});
  const routes=[
-  ['native',undefined,context,opts],
+  ['chat','host-default',context,opts,null,openai],
   ['saved','chosen',context,savedOpts,null,null,saved],
   ['saved','chosen',textContext,savedOpts,null,null,{route:{selected:'textgenerationwebui',type:'vllm'}}],
   ['chat','chosen',context,selectedOpts,null,openai],
-  ['text','chosen',textContext,selectedOpts],
-  ['custom','chosen',context,customOpts,connection],
+  ['custom','chosen',context,customOpts,connection,null],
  ];
  for(const [route,model,ctx,settings,custom,oa,profile] of routes){
   const configured={...settings,smartMaxTokens:3072,smartTimeoutSeconds:23};
@@ -86,11 +85,16 @@ test('非 DS 各路线日常使用配置输出，测试仍只发固定短文，�
   assert.equal(clock.active.size,0);
  }
  assert.equal(config.openai_model,'primary');
+ // 跟随 textgenerationwebui 主连接不再调 generateRaw / 不可靠 processRequest：明确 setup 拒绝。
+ let textCalls=0,rawCalls=0;
+ const unsafeText={mainApi:'textgenerationwebui',textCompletionSettings:{type:'vllm'},getTextGenServer:()=> 'https://text.example.test',generateRaw:()=>{rawCalls++;return dailyReply;},TextCompletionService:{processRequest:()=>{textCalls++;return dailyReply;}}};
+ await assert.rejects(recognize(unsafeText,{...opts,smartAutoEnabled:true},messages,null,{createGenerationParameters:async()=>({})}),/不支持安全直发/);
+ assert.equal(textCalls,0);assert.equal(rawCalls,0);
 });
 
 test('大于定时器物理边界的超时按最大整秒值调度，不会溢出成即时超时',async t=>{
- const clock=fakeClock(t),ctx={generateRaw:()=>dailyReply};
- await recognize(ctx,{...opts,smartTimeoutSeconds:2_147_484},messages);
+ const clock=fakeClock(t),ctx={mainApi:'openai',chatCompletionSettings:{chat_completion_source:'openai'},generateRaw:()=>{throw new Error('no generateRaw');},ChatCompletionService:{sendRequest:async()=>dailyReply}};
+ await recognize(ctx,{...opts,smartTimeoutSeconds:2_147_484},messages,null,{createGenerationParameters:(settings,model,type,built)=>({chat_completion_source:'openai',model:model||'mock-model',messages:built,stream:true,max_tokens:16})});
  assert.deepEqual(clock.scheduled,[2_147_483_000]);assert.equal(clock.active.size,0);
 });
 

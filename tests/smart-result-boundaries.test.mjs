@@ -6,7 +6,7 @@ import {deriveWeatherEngine} from '../weather-context.js';
 const opts={enabled:true,smartEnabled:true};
 async function run(mes,raw,scope={}){
     let calls=0;
-    try{return await recognize({generateRaw:async()=>{calls++;return raw;}},opts,[{mes}],null,null,null,scope);}
+    try{return await recognize({mainApi:'openai',chatCompletionSettings:{chat_completion_source:'openai'},generateRaw:()=>{throw new Error('no generateRaw');},ChatCompletionService:{sendRequest:async()=>{calls++;return raw;}}},opts,[{mes}],null,{createGenerationParameters:(settings,model,type,built)=>({chat_completion_source:'openai',model:model||'mock-model',messages:built,stream:true,max_tokens:16})},null,scope);}
     finally{assert.equal(calls,1);}
 }
 test('已返回的有效事件不按条数或标题字数截掉，摘要统计和实际存档相符',async()=>{

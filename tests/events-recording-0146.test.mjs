@@ -5,6 +5,7 @@ import {pathToFileURL,fileURLToPath} from 'node:url';
 import {buildSmartStatusRows,recognize} from '../smart.js';
 import {buildInjection,getPromptView} from '../cycle.js';
 import {expectedLines} from '../request-check.js';
+import { withDirectMock } from './helpers/direct-mock.mjs';
 
 const root=fileURLToPath(new URL('../',import.meta.url)).replace(/\\/g,'/');
 const url=s=>'data:text/javascript,'+encodeURIComponent(s);
@@ -14,9 +15,9 @@ async function host(t){
  const descriptors=new Map(keys.map(k=>[k,Object.getOwnPropertyDescriptor(globalThis,k)]));
  t.after(()=>{for(const [k,d] of descriptors)d?Object.defineProperty(globalThis,k,d):delete globalThis[k];});
  const handlers={},shared={};let active,calls=0,prompts=[],handler=async()=>JSON.stringify({events:[]});
- const mk=(id,chat)=>({chatId:id,characterId:0,groupId:null,characters:[{name:'角色乙',avatar:'synthetic.png'}],name1:'玩家甲',name2:'角色乙',chat,chatMetadata:{},extensionSettings:shared,mainApi:'openai',
+ const mk=(id,chat)=>(withDirectMock({chatId:id,characterId:0,groupId:null,characters:[{name:'角色乙',avatar:'synthetic.png'}],name1:'玩家甲',name2:'角色乙',chat,chatMetadata:{},extensionSettings:shared,mainApi:'openai',
   eventTypes:{CHAT_CHANGED:'chat',MESSAGE_SENT:'sent',MESSAGE_RECEIVED:'received',MESSAGE_DELETED:'deleted',PERSONA_CHANGED:'persona',GENERATION_STARTED:'generating',GENERATION_ENDED:'ended',GENERATION_STOPPED:'stopped',CHARACTER_MESSAGE_RENDERED:'rendered',USER_MESSAGE_RENDERED:'userrendered',MESSAGE_EDITED:'edited',MESSAGE_SWIPED:'swiped',MESSAGE_UPDATED:'updated'},
-  eventSource:{on:(k,fn)=>handlers[k]=fn,makeLast:(k,fn)=>handlers[k]=fn},saveSettingsDebounced(){},saveMetadataDebounced(){},setExtensionPrompt(){},extensionPrompts:{},generateRaw:async opts=>{calls++;prompts.push(opts.prompt);return handler(opts);}});
+  eventSource:{on:(k,fn)=>handlers[k]=fn,makeLast:(k,fn)=>handlers[k]=fn},saveSettingsDebounced(){},saveMetadataDebounced(){},setExtensionPrompt(){},extensionPrompts:{},generateRaw:async opts=>{calls++;prompts.push(opts.prompt);return handler(opts);}}));
  active=mk('boot',[]);active.chatId=undefined;
  globalThis.SillyTavern={getContext:()=>active};
  globalThis.document={readyState:'complete',addEventListener(){},removeEventListener(){},querySelector(){return null;},querySelectorAll(){return [];}};
@@ -26,7 +27,7 @@ async function host(t){
  source=source.replace("'/scripts/personas.js'",`'${url('export let user_avatar="fixture"')}'`)
   .replace("'/scripts/user.js'",`'${url('export function getCurrentUserHandle(){return "fixture"}')}'`)
   .replace("'/scripts/extensions.js'",`'${url('export const extensionTypes={}')}'`)
-  .replace("'/scripts/openai.js'",`'${url('export const proxies=[]')}'`)
+  .replace("'/scripts/openai.js'",`'${url('export const proxies=[];export function createGenerationParameters(s,m,t,msgs){return {chat_completion_source:(s&&s.chat_completion_source)||"openai",model:m||"mock-model",messages:msgs,stream:true};}')}'`)
   .replace("'/script.js'",`'${url('export function isGenerating(){return false}')}'`)
   .replace("'/scripts/group-chats.js'",`'${url('export const is_group_generating=false')}'`)
   .replace(/'\.\/ui\.js\?v=[^']+'/,`'${url('export function mountUI(api){globalThis.__eventsApi=api;return {refresh(){}}}')}'`)
@@ -156,16 +157,16 @@ test('智能诊断的纪念日行只认 calendarEnabled 与总开关，不被告
 
 test('直接识别保留日期原文证据和事件核验；日历关闭不问事件，告诉角色关闭仍问事件',async()=>{
  let prompt='';let calls=0;
- const context={generateRaw:async request=>{calls++;prompt=request.prompt;return JSON.stringify({storyDate:'2033-02-13',dateEvidence:{kind:'exact',value:'2033年2月13日'},events:[{title:'正式交往',date:'2033-02-13',type:'relationship',evidence:'今天两人正式交往'}]});}};
+ const context=withDirectMock({generateRaw:async request=>{calls++;prompt=request.prompt;return JSON.stringify({storyDate:'2033-02-13',dateEvidence:{kind:'exact',value:'2033年2月13日'},events:[{title:'正式交往',date:'2033-02-13',type:'relationship',evidence:'今天两人正式交往'}]});}});
  const messages=[{mes:story,is_user:false}];
  const base={enabled:true,smartEnabled:true,smartAutoEnabled:true,weatherEnabled:false,intimacyRecord:false};
- let result=await recognize(context,{...base,calendarEnabled:true,anniversaries:{enabled:false,mode:'player'}},messages);
+ let result=await recognize(withDirectMock(context),{...base,calendarEnabled:true,anniversaries:{enabled:false,mode:'player'}},messages);
  assert.equal(calls,1);assert.match(prompt,/evidence/);assert.deepEqual(result.events.map(event=>event.title),['正式交往']);
  assert.equal(JSON.stringify(result).includes('"evidence"'),false,'原文证据仍不落入可序列化结果');
- const forged=await recognize({generateRaw:async()=>JSON.stringify({storyDate:'2033-02-13',dateEvidence:{kind:'exact',value:'2033年2月13日'},events:[{title:'正式交往',date:'2033-02-13',type:'relationship',evidence:'不存在的原文'}]})},{...base,calendarEnabled:true,anniversaries:{enabled:false,mode:'player'}},messages);
+ const forged=await recognize(withDirectMock({generateRaw:async()=>JSON.stringify({storyDate:'2033-02-13',dateEvidence:{kind:'exact',value:'2033年2月13日'},events:[{title:'正式交往',date:'2033-02-13',type:'relationship',evidence:'不存在的原文'}]})}),{...base,calendarEnabled:true,anniversaries:{enabled:false,mode:'player'}},messages);
  assert.deepEqual(forged.events,[],'关闭告诉角色不能绕过原文证据核验');
  let offPrompt='';
- const off=await recognize({generateRaw:async request=>{offPrompt=request.prompt;return '{"storyDate":"2033-02-13","events":[]}';}},{...base,calendarEnabled:false,anniversaries:{enabled:true,mode:'notice'}},messages);
+ const off=await recognize(withDirectMock({generateRaw:async request=>{offPrompt=request.prompt;return '{"storyDate":"2033-02-13","events":[]}';}}),{...base,calendarEnabled:false,anniversaries:{enabled:true,mode:'notice'}},messages);
  assert.doesNotMatch(offPrompt,/"events"/);assert.deepEqual(off.events,[]);
 });
 

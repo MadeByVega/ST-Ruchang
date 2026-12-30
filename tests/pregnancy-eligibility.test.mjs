@@ -4,14 +4,15 @@ import {readFile} from 'node:fs/promises';
 import {pregnancyOpportunityEvent} from '../cycle.js';
 import {considerPregnancy, currentConception, judgeIntimacy, removeIntimacyDay, pregnancyOpportunityOwner} from '../pregnancy.js';
 import {parseSmartResult} from '../smart.js';
+import { withDirectMock } from './helpers/direct-mock.mjs';
 
 const PERSONA="data:text/javascript,export%20let%20user_avatar%3D%22alice%22";
 async function host() {
  const handlers={},shared={},prompts=[];
  let reply='{"storyDate":null,"events":[]}';
- const mk=(id,avatar,date)=>({chatId:id,characterId:0,groupId:null,characters:[{name:avatar,avatar,description:'卡设秘密：梦中交合会在现实留下真实感'}],name1:'小甲',name2:avatar,chat:[{mes:`${date}。`,is_user:false,send_date:`${id}-0`}],chatMetadata:{},extensionSettings:shared,
+ const mk=(id,avatar,date)=>(withDirectMock({chatId:id,characterId:0,groupId:null,characters:[{name:avatar,avatar,description:'卡设秘密：梦中交合会在现实留下真实感'}],name1:'小甲',name2:avatar,chat:[{mes:`${date}。`,is_user:false,send_date:`${id}-0`}],chatMetadata:{},extensionSettings:shared,
   mainApi:'openai',generateRaw:async({prompt})=>{prompts.push(prompt);return reply;},
-  eventTypes:{CHAT_CHANGED:'chat',MESSAGE_SENT:'sent',MESSAGE_RECEIVED:'received',MESSAGE_DELETED:'deleted',MESSAGE_EDITED:'edited'},eventSource:{on:(k,fn)=>handlers[k]=fn},saveSettingsDebounced(){},saveMetadataDebounced(){},setExtensionPrompt(){},extensionPrompts:{}});
+  eventTypes:{CHAT_CHANGED:'chat',MESSAGE_SENT:'sent',MESSAGE_RECEIVED:'received',MESSAGE_DELETED:'deleted',MESSAGE_EDITED:'edited'},eventSource:{on:(k,fn)=>handlers[k]=fn},saveSettingsDebounced(){},saveMetadataDebounced(){},setExtensionPrompt(){},extensionPrompts:{}}));
  const ctx={active:mk(null,'none.png','2026-01-01')};ctx.active.chatId=undefined;ctx.active.chat=[];
  globalThis.SillyTavern={getContext:()=>ctx.active};globalThis.document={readyState:'complete',addEventListener(){},removeEventListener(){},querySelector(){return null;},querySelectorAll(){return [];}};
  globalThis.location={reload(){}};globalThis.localStorage={getItem(){return null;},setItem(){},removeItem(){}};
@@ -19,7 +20,7 @@ async function host() {
  source=source.replace("'/scripts/personas.js'", `'${PERSONA}'`)
   .replace("'/scripts/user.js'", "'data:text/javascript,export%20function%20getCurrentUserHandle()%7Breturn%20%22account%22%7D'")
   .replace("'/scripts/extensions.js'", "'data:text/javascript,export%20const%20extensionTypes%3D%7B%7D'")
-  .replace("'/scripts/openai.js'", "'data:text/javascript,export%20const%20proxies%3D%5B%5D'")
+  .replace("'/scripts/openai.js'", "'data:text/javascript,export%20const%20proxies%3D%5B%5D%3Bexport%20function%20createGenerationParameters(s%2Cm%2Ct%2Cmsgs)%7Breturn%20%7Bchat_completion_source%3A(s%26%26s.chat_completion_source)%7C%7C%22openai%22%2Cmodel%3Am%7C%7C%22mock-model%22%2Cmessages%3Amsgs%2Cstream%3Atrue%7D%3B%7D'")
   .replace("'/script.js'", "'data:text/javascript,export%20function%20isGenerating()%7Breturn%20false%7D'")
   .replace("'/scripts/group-chats.js'", "'data:text/javascript,export%20const%20is_group_generating%3Dfalse'")
   .replace(/'\.\/ui\.js\?v=[^']+'/, "'data:text/javascript,export%20function%20mountUI(api)%7BglobalThis.__smartItyApi%3Dapi%3Breturn%20%7Brefresh()%7B%7D%7D%7D'");

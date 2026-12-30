@@ -12,7 +12,7 @@ const addDate=(date,days)=>new Date(Date.parse(`${date}T00:00:00Z`)+days*8640000
 async function host(){
  const handlers={},listeners={},shared={};let active,smartReply='{"storyDate":"2032-05-20","events":[]}',memoryDate=null,memoryBound=true,modelCalls=0;
  const mk=(id,chat)=>({chatId:id,characterId:0,groupId:null,characters:[{name:'角色甲',avatar:`${id}.png`}],name1:'玩家甲',name2:'角色甲',chat,chatMetadata:{},extensionSettings:shared,mainApi:'openai',
-  generateRaw:async()=>{modelCalls++;return smartReply;},eventTypes:{CHAT_CHANGED:'chat',MESSAGE_RECEIVED:'received',MESSAGE_SENT:'sent',MESSAGE_EDITED:'edited',MESSAGE_DELETED:'deleted',PERSONA_CHANGED:'persona'},eventSource:{on:(key,fn)=>handlers[key]=fn},saveSettingsDebounced(){},saveMetadataDebounced(){},setExtensionPrompt(){}});
+  generateRaw:async()=>{modelCalls++;return smartReply;},chatCompletionSettings:{chat_completion_source:'openai'},ChatCompletionService:{sendRequest:async()=>{modelCalls++;return smartReply;}},eventTypes:{CHAT_CHANGED:'chat',MESSAGE_RECEIVED:'received',MESSAGE_SENT:'sent',MESSAGE_EDITED:'edited',MESSAGE_DELETED:'deleted',PERSONA_CHANGED:'persona'},eventSource:{on:(key,fn)=>handlers[key]=fn},saveSettingsDebounced(){},saveMetadataDebounced(){},setExtensionPrompt(){}});
  active=mk('none',[]);active.chatId=undefined;
  globalThis.SillyTavern={getContext:()=>active};globalThis.document={readyState:'complete',addEventListener(){},removeEventListener(){},querySelector(){return null;},querySelectorAll(){return [];}};
  globalThis.window={addEventListener:(type,fn)=>listeners[type]=fn};globalThis.location={reload(){}};globalThis.localStorage={getItem(){return null;},setItem(){},removeItem(){}};
@@ -26,12 +26,12 @@ async function host(){
  source=source.replace("'/scripts/personas.js'",`'${PERSONA}'`)
   .replace("'/scripts/user.js'","'data:text/javascript,export%20function%20getCurrentUserHandle()%7Breturn%20%22account%22%7D'")
   .replace("'/scripts/extensions.js'","'data:text/javascript,export%20const%20extensionTypes%3D%7B%7D'")
-  .replace("'/scripts/openai.js'","'data:text/javascript,export%20const%20proxies%3D%5B%5D'")
+  .replace("'/scripts/openai.js'","'data:text/javascript,export%20const%20proxies%3D%5B%5D%3Bexport%20function%20createGenerationParameters(s%2Cm%2Ct%2Cmsgs)%7Breturn%20%7Bchat_completion_source%3A(s%26%26s.chat_completion_source)%7C%7C%22openai%22%2Cmodel%3Am%7C%7C%22mock-model%22%2Cmessages%3Amsgs%2Cstream%3Atrue%7D%3B%7D'")
   .replace("'/script.js'","'data:text/javascript,export%20function%20isGenerating()%7Breturn%20false%7D'")
   .replace("'/scripts/group-chats.js'","'data:text/javascript,export%20const%20is_group_generating%3Dfalse'")
   .replace(/'\.\/ui\.js\?v=[^']+'/,"'data:text/javascript,export%20function%20mountUI(api)%7BglobalThis.__cycleCalibrationApi%3Dapi%3Breturn%20%7Brefresh()%7B%7D%7D%7D'");
  globalThis.__cycleTimelineCalls=0;
- const timelineUrl=new URL('../timeline.js?v=0.1.51-beta.1',import.meta.url).href;
+ const timelineUrl=new URL('../timeline.js?v=0.1.51-beta.2',import.meta.url).href;
  const timelineWrapper=`data:text/javascript,${encodeURIComponent(`import * as timeline from "${timelineUrl}";export * from "${timelineUrl}";export function deriveTimelineWithMessageDates(...args){globalThis.__cycleTimelineCalls++;return timeline.deriveTimelineWithMessageDates(...args);}`)}`;
  source=source.replace(/'\.\/timeline\.js\?v=[^']+'/,`'${timelineWrapper}'`);
  source=source.replace(/'\.\/([a-z-]+\.js)\?v=([^']+)'/g,(match,name,version)=>`'${new URL('../'+name+'?v='+version,import.meta.url).href}'`)+`\n// ${Math.random()}`;

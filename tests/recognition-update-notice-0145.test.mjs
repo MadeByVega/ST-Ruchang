@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {pathToFileURL,fileURLToPath} from 'node:url';
+import { withDirectMock } from './helpers/direct-mock.mjs';
 
 const root=fileURLToPath(new URL('../',import.meta.url)).replace(/\\/g,'/');
 const url=s=>'data:text/javascript,'+encodeURIComponent(s);
@@ -11,12 +12,12 @@ async function host(t,account={}){
  const descriptors=new Map(keys.map(k=>[k,Object.getOwnPropertyDescriptor(globalThis,k)]));
  t.after(()=>{for(const [k,d] of descriptors)d?Object.defineProperty(globalThis,k,d):delete globalThis[k];});
  const handlers={},listeners={},shared=account;let active,calls=0,refreshes=0,saves=0,saveMode='ok';let handler=async()=>JSON.stringify({events:[]});
- const mk=(id,chat,extra={})=>({chatId:id,characterId:0,groupId:null,characters:[{name:'角色乙',avatar:'synthetic.png'}],name1:'玩家甲',name2:'角色乙',chat,chatMetadata:{},extensionSettings:shared,mainApi:'openai',
+ const mk=(id,chat,extra={})=>(withDirectMock({chatId:id,characterId:0,groupId:null,characters:[{name:'角色乙',avatar:'synthetic.png'}],name1:'玩家甲',name2:'角色乙',chat,chatMetadata:{},extensionSettings:shared,mainApi:'openai',
   eventTypes:{CHAT_CHANGED:'chat',MESSAGE_SENT:'sent',MESSAGE_RECEIVED:'received',MESSAGE_DELETED:'deleted',PERSONA_CHANGED:'persona',GENERATION_STARTED:'generating',GENERATION_ENDED:'ended',GENERATION_STOPPED:'stopped',CHARACTER_MESSAGE_RENDERED:'rendered',USER_MESSAGE_RENDERED:'userrendered',MESSAGE_EDITED:'edited',MESSAGE_SWIPED:'swiped',MESSAGE_UPDATED:'updated'},
   eventSource:{on:(k,fn)=>handlers[k]=fn,makeLast:(k,fn)=>handlers[k]=fn},
   saveSettingsDebounced(){saves++;if(saveMode==='throw')throw new Error('synthetic save failure');if(saveMode==='false')return false;if(saveMode==='reject')return Promise.reject(new Error('async save failure'));},
   saveMetadataDebounced(){},setExtensionPrompt(){},extensionPrompts:{},
-  generateRaw:async opts=>{calls++;return handler(opts);},...extra});
+  generateRaw:async opts=>{calls++;return handler(opts);},...extra}));
  active=mk('boot',[]);active.chatId=undefined;
  globalThis.SillyTavern={getContext:()=>active};
  globalThis.document={readyState:'complete',addEventListener(){},removeEventListener(){},querySelector(){return null;},querySelectorAll(){return [];}};
@@ -28,12 +29,12 @@ async function host(t,account={}){
  source=source.replace("'/scripts/personas.js'",`'${url('export let user_avatar="fixture"')}'`)
   .replace("'/scripts/user.js'",`'${url('export function getCurrentUserHandle(){return "account-a"}')}'`)
   .replace("'/scripts/extensions.js'",`'${url('export const extensionTypes={}')}'`)
-  .replace("'/scripts/openai.js'",`'${url('export const proxies=[]')}'`)
+  .replace("'/scripts/openai.js'",`'${url('export const proxies=[];export function createGenerationParameters(s,m,t,msgs){return {chat_completion_source:(s&&s.chat_completion_source)||"openai",model:m||"mock-model",messages:msgs,stream:true};}')}'`)
   .replace("'/script.js'",`'${url('export function isGenerating(){return globalThis.__genBusy===true}')}'`)
   .replace("'/scripts/group-chats.js'",`'${url('export const is_group_generating=false')}'`)
   .replace(/'\.\/ui\.js\?v=[^']+'/,`'${url('export function mountUI(api){globalThis.__noticeApi=api;return {refresh(){globalThis.__noticeRefresh&&globalThis.__noticeRefresh();}}}')}'`)
   .replace(/'\.\/update-check\.js\?v=[^']+'/,`'${url('export function createUpdateChecker(){return {check(){},invalidate(){}}}')}'`)
-  .replace("'./memory-source.js?v=0.1.51-beta.1'",`'${url('export function readMemoryScene(){return null}')}'`);
+  .replace("'./memory-source.js?v=0.1.51-beta.2'",`'${url('export function readMemoryScene(){return null}')}'`);
  source=source.replace(/'\.\/([a-z-]+\.js)\?v=([^']+)'/g,(_,name,version)=>`'${pathToFileURL(root+name).href}?v=${version}'`)+`\n// notice host ${++sequence}`;
  globalThis.__noticeRefresh=()=>{refreshes++;};
  await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
@@ -103,8 +104,7 @@ test('busy 使用真实宿主与插件状态，未知可选属性不会永久挡
  h.api.updateSettings({smartEnabled:true,smartAutoEnabled:true});
  h.go(smart);
  let release;h.setHandler(()=>new Promise(r=>{release=r;}));
- const pending=h.api.recognizeOnce();
- await Promise.resolve();
+ const pending=h.api.recognizeOnce(); for(let i=0;i<8;i++)await Promise.resolve(); 
  assert.equal(h.api.getRecognitionUpdateNotice().busy,true);
  release(JSON.stringify({storyDate:null,events:[]}));
  await pending;

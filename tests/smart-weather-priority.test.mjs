@@ -14,8 +14,10 @@ function state(messages,smart=[]) {
  const engine=deriveWeatherEngine({messages,storyDate:t.storyDate,storyTime:t.storyTime,messageDates:t.messageDates,smart,smartValidated:true,seed:'priority',options:opts});
  return {...t,settings:opts,weather:engine.current,engine};
 }
+const mockOpenAI={createGenerationParameters:(settings,model,type,messages)=>({chat_completion_source:'openai',model:model||'mock-model',messages,stream:true,max_tokens:16})};
+const mockCtx=send=>({mainApi:'openai',chatCompletionSettings:{chat_completion_source:'openai'},generateRaw:()=>{throw new Error('no generateRaw');},ChatCompletionService:{sendRequest:async body=>send(body)}});
 async function result(messages,weatherRegions,extra={}) {
- return recognize({generateRaw:async()=>JSON.stringify({events:[],weatherRegions,...extra})},opts,messages,null,null,null,{playerTurn:true});
+ return recognize(mockCtx(()=>JSON.stringify({events:[],weatherRegions,...extra})),opts,messages,null,mockOpenAI,null,{playerTurn:true});
 }
 const view=(messages,data)=>state(messages,data?[{...data,index:messages.length}]:[]);
 const region=s=>s.weather.regions[0];
@@ -59,7 +61,7 @@ test('NOW 雨后初晴本地读晴并标注本地，雨后夜色仍为雨后',as
   for(const reply of [{events:[]},{events:[],weatherRegions:[{weather:null,weatherEvidence:null}]},
    {events:[],weatherRegions:[{weather:'雪',temperature:-5,indoorTemperature:10}]}]){
    let prompt='';
-   const data=await recognize({generateRaw:async req=>{prompt=req.prompt;return JSON.stringify(reply);}},opts,messages,null,null,null,{playerTurn:true});
+   const data=await recognize(mockCtx(body=>{prompt=body.messages.map(item=>item.content).join('\n');return JSON.stringify(reply);}),opts,messages,null,mockOpenAI,null,{playerTurn:true});
    assert.doesNotMatch(prompt.split('剧情：\n')[0],/weatherRegions|weatherEvidence/,tail);
    const after=view(messages,data),r=region(after);
    assert.deepEqual([r.weather,r.temperature,r.indoorTemperature],[expected,19,23],tail);
@@ -134,6 +136,6 @@ test('弱词仍可过滤，语义补全仍可用，失败与缺字段保留本�
  assert.equal(region(view(semantic,filled)).weather,'阴');
  const strong=pair('地点：上海。窗外下着小雨。');
  const missing=await result(strong,[]);assert.equal(region(view(strong,missing)).weather,'小雨');
- await assert.rejects(recognize({generateRaw:async()=>{throw new Error('synthetic');}},opts,strong));
+ await assert.rejects(recognize(mockCtx(()=>{throw new Error('synthetic');}),opts,strong,null,mockOpenAI));
  assert.equal(region(view(strong)).weather,'小雨');
 });

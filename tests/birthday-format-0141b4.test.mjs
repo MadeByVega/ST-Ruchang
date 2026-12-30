@@ -51,7 +51,7 @@ test('真实宿主：标准人设描述里写成粗体或方括号的生日也�
  ctx.active=mk('a','2026-03-10');handlers.chat?.();
  api.updateSettings({injectEnabled:true});const s=api.getState();
  assert.deepEqual(s.events.filter(e=>e.type==='birthday').map(e=>[e.title,e.date,e.source]).sort(),[['乙生日','2026-03-14','card'],['甲生日','2026-05-08','persona']]);
- assert.deepEqual(s.birthdayReads,{card:'found',persona:'found'});
+ assert.deepEqual(s.birthdayReads,{card:'found',persona:'found',cardManual:null,personaManual:null,cardAutoMonthDay:{month:3,day:14},personaAutoMonthDay:{month:5,day:8}});
  assert.doesNotMatch(s.preview,/甲生日|乙生日/);
  // 共同叙事提示：新设置缺省即开启，有内容发送时附在末尾
  assert.equal(Object.hasOwn(s.settings,'backgroundGuidance'),false);

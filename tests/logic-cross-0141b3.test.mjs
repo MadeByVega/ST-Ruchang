@@ -19,6 +19,8 @@ async function host(t) {
   chat:[{mes:`${DATE}。`,is_user:false,send_date:`${id}-0`}],chatMetadata:{},extensionSettings:shared,mainApi:'openai',
   eventTypes:{CHAT_CHANGED:'chat',MESSAGE_SENT:'sent',MESSAGE_RECEIVED:'received',MESSAGE_DELETED:'deleted',MESSAGE_EDITED:'edited',MESSAGE_UPDATED:'updated',MESSAGE_SWIPED:'swiped',PERSONA_CHANGED:'persona',GENERATION_STARTED:'generating',GENERATION_ENDED:'ended',GENERATION_STOPPED:'stopped',CHARACTER_MESSAGE_RENDERED:'rendered',USER_MESSAGE_RENDERED:'userrendered'},
   eventSource:{on:(key,fn)=>handlers[key]=fn,makeLast:(key,fn)=>handlers[key]=fn},saveSettingsDebounced(){},saveMetadataDebounced(){},setExtensionPrompt(){},extensionPrompts:{},
+  chatCompletionSettings:{chat_completion_source:'openai'},getChatCompletionModel:()=> 'mock-model',
+  ChatCompletionService:{sendRequest:async body=>{const prompt=body.messages.map(item=>item.content).join('\n');return ctx.active.generateRaw({prompt,responseLength:body.max_tokens});}},
   generateRaw:async({prompt})=>{
    if(typeof prompt==='string'&&prompt.includes('玩家新消息：\n'))return JSON.stringify({storyDate:null,storyTime:null,weatherRegions:[]});
    prompts.push(prompt);modelReplies.push(JSON.parse(reply));return reply;}});
@@ -32,7 +34,7 @@ async function host(t) {
  source=source.replace("'/scripts/personas.js'",`'${personaUrl}'`)
   .replace("'/scripts/user.js'","'data:text/javascript,export%20function%20getCurrentUserHandle()%7Breturn%20%22account%22%7D'")
   .replace("'/scripts/extensions.js'","'data:text/javascript,export%20const%20extensionTypes%3D%7B%7D'")
-  .replace("'/scripts/openai.js'","'data:text/javascript,export%20const%20proxies%3D%5B%5D'")
+  .replace("'/scripts/openai.js'","'data:text/javascript,export%20const%20proxies%3D%5B%5D%3Bexport%20function%20createGenerationParameters(settings,model,type,messages)%7Breturn%20%7Bchat_completion_source%3A%22openai%22%2Cmodel%3Amodel%7C%7C%22mock-model%22%2Cmessages%2Cstream%3Atrue%2Cmax_tokens%3A16%7D%3B%7D'")
   .replace("'/script.js'","'data:text/javascript,export%20function%20isGenerating()%7Breturn%20false%7D'")
   .replace("'/scripts/group-chats.js'","'data:text/javascript,export%20const%20is_group_generating%3Dfalse'")
   .replace(/'\.\/ui\.js\?v=[^']+'/,`'${moduleUrl('export function mountUI(api){globalThis.__logicCrossApi=api;return {refresh(){}}} ')}'`)
@@ -320,9 +322,10 @@ test('logic-cross-0141b3 自动智能重生成到配角正文：不新增或错�
  assert.equal(prompts.length,2,'配角重生成正文识别一次');
  assert.deepEqual({days:state.intimacy.days,recordCount:meta(c).intimacyRecords.length,
   attemptCount:meta(c).pregnancyAttempts.length,attempts:meta(c).pregnancyAttempts.map(x=>x.conceived),testReason:api.tryPregnancy().reason},
- {days:{},recordCount:1,attemptCount:1,attempts:[firstAttempt.conceived],testReason:'no-record'},
- '当前配角页不能继承或新增玩家亲密，也不能新增或错归判孕');
- assert.deepEqual(meta(c).intimacyRecords,[firstRecord]);assert.deepEqual(meta(c).pregnancyAttempts,[firstAttempt]);
+ {days:{[DATE]:{story:0,smart:1,manual:0,count:1}},recordCount:2,attemptCount:2,attempts:[firstAttempt.conceived,firstAttempt.conceived],testReason:'negative'},
+ '智能独占直接信任模型 happened/conceptionOpportunity，不再用本地配角名正则否决');
+ assert.notEqual(meta(c).intimacyRecords[1].token,firstRecord.token);assert.notEqual(meta(c).pregnancyAttempts[1].token,firstAttempt.token);
+ assert.equal(meta(c).pregnancyAttempts[1].token,meta(c).intimacyRecords[1].token);
 });
 
 test('logic-cross-0141b3 角色判孕留下的旧记录不得跨玩家人设，切回原人设恢复',async t=>{

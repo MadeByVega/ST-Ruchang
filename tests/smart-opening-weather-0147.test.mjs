@@ -17,6 +17,8 @@ async function host(t){
  const mk=(id,chat,meta=null,card={})=>({chatId:id,characterId:0,groupId:null,characters:[{name:'阿舟',avatar:'synthetic.png',description:card.description||'',personality:card.personality||'',scenario:card.scenario||'',data:card.data||{}}],name1:'小满',name2:'阿舟',chat,chatMetadata:meta||{},extensionSettings:shared,mainApi:'openai',
   eventTypes:{CHAT_CHANGED:'chat',MESSAGE_SENT:'sent',MESSAGE_RECEIVED:'received',MESSAGE_DELETED:'deleted',PERSONA_CHANGED:'persona',GENERATION_STARTED:'generating',GENERATION_ENDED:'ended',GENERATION_STOPPED:'stopped',CHARACTER_MESSAGE_RENDERED:'rendered',USER_MESSAGE_RENDERED:'userrendered',MESSAGE_EDITED:'edited',MESSAGE_SWIPED:'swiped',MESSAGE_UPDATED:'updated',WORLD_INFO_ACTIVATED:'world'},
   eventSource:{on:(k,fn)=>handlers[k]=fn,makeLast:(k,fn)=>handlers[k]=fn},saveSettingsDebounced(){},saveMetadataDebounced(){},setExtensionPrompt(){},extensionPrompts:{},
+  chatCompletionSettings:{chat_completion_source:'openai'},getChatCompletionModel:()=> 'mock-model',
+  ChatCompletionService:{sendRequest:async body=>{const opts={prompt:body.messages.map(item=>item.content).join('\n'),responseLength:body.max_tokens};if(typeof opts.prompt==='string'&&opts.prompt.includes('玩家新消息：\n'))return JSON.stringify({storyDate:null,storyTime:null,weatherRegions:[]});calls++;prompts.push(opts.prompt);return handler(opts);}},
   generateRaw:async opts=>{
    if(typeof opts?.prompt==='string'&&opts.prompt.includes('玩家新消息：\n'))return JSON.stringify({storyDate:null,storyTime:null,weatherRegions:[]});
    calls++;prompts.push(opts.prompt);return handler(opts);}});
@@ -30,7 +32,7 @@ async function host(t){
  source=source.replace("'/scripts/personas.js'",`'${personaUrl}'`)
   .replace("'/scripts/user.js'",`'${url('export function getCurrentUserHandle(){return "fixture"}')}'`)
   .replace("'/scripts/extensions.js'",`'${url('export const extensionTypes={}')}'`)
-  .replace("'/scripts/openai.js'",`'${url('export const proxies=[]')}'`)
+  .replace("'/scripts/openai.js'",`'${url('export const proxies=[];export function createGenerationParameters(settings,model,type,messages){return {chat_completion_source:"openai",model:model||"mock-model",messages,stream:true,max_tokens:16};}')}'`)
   .replace("'/script.js'",`'${url('export function isGenerating(){return false}')}'`)
   .replace("'/scripts/group-chats.js'",`'${url('export const is_group_generating=false')}'`)
   .replace(/'\.\/ui\.js\?v=[^']+'/,`'${url('export function mountUI(api){globalThis.__openingWeatherApi=api;return {refresh(){}}}')}'`)
@@ -245,6 +247,7 @@ test('开场记忆城市保留明确天气、真实转场与 swipe 绑定且迟�
  assert.equal(state.weather.regions[0].region,'东阳市','明确转场使用目的地');
 
  // Swipe selection: floor-0 memory follows the selected swipe binding.
+ h.setHandler(async()=>respond({weatherRegions:[]}));
  const swipes=['普通开场甲。','普通开场乙。'];
  book['chat-swipe']={locationPath:['乙城','XYZ店'],id:'leaf-open'};
  const swipe=h.mk('chat-swipe',[{mes:swipes[0],swipes,swipe_id:0,extra:{bbs_leaf:{id:'leaf-open',swipe:0,delta:{}}},is_user:false,send_date:'open'}]);

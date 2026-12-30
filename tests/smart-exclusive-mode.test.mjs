@@ -15,6 +15,8 @@ async function host(t){
  const handlers={},listeners={},shared={};let active,calls=0,prompts=[],handler=async()=>JSON.stringify({events:[]});
  const mk=(id,chat)=>({chatId:id,characterId:0,groupId:null,characters:[{name:'角色乙',avatar:'synthetic.png'}],name1:'玩家甲',name2:'角色乙',chat,chatMetadata:{},extensionSettings:shared,mainApi:'openai',
   eventTypes:{CHAT_CHANGED:'chat',MESSAGE_SENT:'sent',MESSAGE_RECEIVED:'received',MESSAGE_DELETED:'deleted',PERSONA_CHANGED:'persona',GENERATION_STARTED:'generating',GENERATION_ENDED:'ended',GENERATION_STOPPED:'stopped',CHARACTER_MESSAGE_RENDERED:'rendered',USER_MESSAGE_RENDERED:'userrendered',MESSAGE_EDITED:'edited',MESSAGE_SWIPED:'swiped',MESSAGE_UPDATED:'updated'},
+  chatCompletionSettings:{chat_completion_source:'openai'},getChatCompletionModel:()=> 'mock-model',
+  ChatCompletionService:{sendRequest:async body=>{const opts={prompt:body.messages[0].content,responseLength:body.max_tokens};if(typeof opts.prompt==='string'&&opts.prompt.includes('玩家新消息：\n'))return JSON.stringify({storyDate:null,storyTime:null,weatherRegions:[]});calls++;prompts.push(opts.prompt);return handler(opts);}},
   eventSource:{on:(k,fn)=>handlers[k]=fn,makeLast:(k,fn)=>handlers[k]=fn},saveSettingsDebounced(){},saveMetadataDebounced(){},setExtensionPrompt(){},extensionPrompts:{},generateRaw:async opts=>{
    if(typeof opts?.prompt==='string'&&opts.prompt.includes('玩家新消息：\n'))return JSON.stringify({storyDate:null,storyTime:null,weatherRegions:[]});
    calls++;prompts.push(opts.prompt);return handler(opts);}});
@@ -28,12 +30,12 @@ async function host(t){
  source=source.replace("'/scripts/personas.js'",`'${url('export let user_avatar="fixture"')}'`)
   .replace("'/scripts/user.js'",`'${url('export function getCurrentUserHandle(){return "fixture"}')}'`)
   .replace("'/scripts/extensions.js'",`'${url('export const extensionTypes={}')}'`)
-  .replace("'/scripts/openai.js'",`'${url('export const proxies=[]')}'`)
+  .replace("'/scripts/openai.js'",`'${url('export const proxies=[];export function createGenerationParameters(settings,model,type,messages){return {chat_completion_source:"openai",model:model||"mock-model",messages,stream:true,max_tokens:16};}')}'`)
   .replace("'/script.js'",`'${url('export function isGenerating(){return false}')}'`)
   .replace("'/scripts/group-chats.js'",`'${url('export const is_group_generating=false')}'`)
   .replace(/'\.\/ui\.js\?v=[^']+'/,`'${url('export function mountUI(api){globalThis.__exclusiveApi=api;return {refresh(){}}}')}'`)
   .replace(/'\.\/update-check\.js\?v=[^']+'/,`'${url('export function createUpdateChecker(){return {check(){},invalidate(){}}}')}'`)
-  .replace("'./memory-source.js?v=0.1.51-beta.1'",`'${url('export function readMemoryScene(c){return globalThis.__memoryProbe?globalThis.__memoryProbe(c):null}')}'`);
+  .replace("'./memory-source.js?v=0.1.51-beta.2'",`'${url('export function readMemoryScene(c){return globalThis.__memoryProbe?globalThis.__memoryProbe(c):null}')}'`);
  source=source.replace(/'\.\/([a-z-]+\.js)\?v=([^']+)'/g,(_,name,version)=>`'${pathToFileURL(root+name).href}?v=${version}'`)+`\n// exclusive host ${++sequence}`;
  await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
  const api=globalThis.__exclusiveApi;
@@ -122,13 +124,13 @@ test('普通出行/性关系不被模型误报成纪念事件；有直接原文�
 test('智能日期锚只用与 state 同筛选的当前页有效快照；无效旧记录不参与，月日年份依赖失效不防串',async t=>{
  const h=await host(t);
  h.api.updateSettings({enabled:true,smartEnabled:true,smartAutoEnabled:true,calendarEnabled:true,intimacyRecord:false});
- const c=h.mk('anchor-valid',[{mes:'2030-01-04。清晨。',is_user:false,send_date:'open'},{mes:'继续。',is_user:true,send_date:'u'},{mes:'第一日。',is_user:false,send_date:'r'}]);
+ const c=h.mk('anchor-valid',[{mes:'2030-01-04。清晨。',is_user:false,send_date:'open'},{mes:'继续。',is_user:true,send_date:'u'},{mes:'2030-01-04。第一日。',is_user:false,send_date:'r'}]);
  h.go(c);
  h.setHandler(async()=>JSON.stringify({storyDate:'2030-01-04',dateEvidence:{kind:'exact',value:'2030-01-04'},storyTime:null,weatherRegions:[],events:[]}));
  await h.api.recognizeOnce();
  meta(c).smart.push({index:2,prefix:'bogus',binding:'other-page',roundKey:'bad',storyDate:'2031-01-01',events:[]});
  c.chat.push({mes:'继续。',is_user:true,send_date:'u2'},{mes:'次日。',is_user:false,send_date:'r2'});h.handlers.chat();
- h.setHandler(async()=>JSON.stringify({storyDate:null,dateEvidence:{kind:'relative',value:'次日'},storyTime:null,weatherRegions:[],events:[]}));
+ h.setHandler(async()=>JSON.stringify({storyDate:null,dateEvidence:{kind:'relative',advanced:true,amount:1,unit:'day',value:'次日'},storyTime:null,weatherRegions:[],events:[]}));
  await h.api.recognizeOnce();
  assert.equal(h.api.getState().storyDate,'2030-01-05','无效旧记录不能充当锚点');
 
@@ -366,11 +368,11 @@ test('模型输出的复合天气归一、室外小雨证据与回到眼前上�
  assert.deepEqual([state.weather.regions[0].region,state.weather.regions[0].weather,state.weather.regions[0].temperature],['上海','细雨',11]);
  const foreign='2033年2月13日。你在上海。电话那头说北京正在下雪，零下5℃。';
  state=await run(foreign,{region:'上海',weather:'大雪',weatherEvidence:'北京正在下雪',temperature:-5});
- assert.notEqual(state.weather.regions[0].weather,'大雪');
- assert.notEqual(state.weather.regions[0].temperature,-5);
+ assert.equal(state.weather.regions[0].weather,'大雪','独占只核对引文存在，不再用本地异地句词否决模型');
+ assert.equal(state.weather.regions[0].temperature,-5);
 });
 
-test('双开关智能判孕需模型明确肯定且当轮同一对象原文硬校验；手指口部谈论他人误报不判',async t=>{
+test('双开关智能判孕只认模型明确肯定并直接判孕；缺失或否定不判',async t=>{
  const h=await host(t);
  h.api.updateSettings({enabled:true,smartEnabled:true,smartAutoEnabled:true,calendarEnabled:true,intimacyRecord:true});
  const run=async(id,text,intimacy)=>{
@@ -384,8 +386,9 @@ test('双开关智能判孕需模型明确肯定且当轮同一对象原文硬�
  const yes={happened:true,protection:'no',dream:false,conceptionOpportunity:true};
  for(const [id,text] of [['finger','2033年2月13日。她的手指触碰着他。'],['mouth','2033年2月13日。她用口部接触了他。'],['talk','2033年2月13日。他们谈论性交。'],['other','2033年2月13日。金鹤与银狐发生了关系。']]){
   const out=await run(id,text,yes);
-  assert.equal((out.meta.pregnancyAttempts||[]).length,0,id);
-  assert.equal(out.state.cycleProfiles.user.pregnancyNotice,null,id);
+  assert.equal(out.meta.pregnancyAttempts?.length,1,id+' 独占直接信任模型 conceptionOpportunity，不再本地复核');
+  assert.equal(out.meta.pregnancyAttempts[0].conceived,true,id);
+  assert.equal(out.state.cycleProfiles.user.pregnancyNotice?.source,'smart',id);
  }
  const positive=await run('positive','2033年2月13日。我们发生了性关系。',yes);
  assert.equal(positive.meta.pregnancyAttempts?.length,1);
@@ -401,8 +404,10 @@ test('相对日期按模型证据和前轮锚点换算，不重复推进，锚�
  const h=await host(t);
  h.api.updateSettings({enabled:true,smartEnabled:true,smartAutoEnabled:true,calendarEnabled:true,intimacyRecord:false});
  const c=h.mk('relative-fix',[{mes:'2030-01-04。清晨。',is_user:false,send_date:'open'},{mes:'继续。',is_user:true,send_date:'u'},{mes:'次日。',is_user:false,send_date:'r'}]);
+ // 以正式智能开场锚点（非本地 firstDate 投影）作为前轮日期基准。
+ c.chatMetadata.ruchang={smart:[{index:1,prefix:messagesHash(c.chat.slice(0,1)),storyDate:'2030-01-04',events:[]}]};
  h.go(c);
- h.setHandler(async()=>JSON.stringify({storyDate:null,dateEvidence:{kind:'relative',value:'次日'},storyTime:null,weatherRegions:[],events:[]}));
+ h.setHandler(async()=>JSON.stringify({storyDate:null,dateEvidence:{kind:'relative',advanced:true,amount:1,unit:'day',value:'次日'},storyTime:null,weatherRegions:[],events:[]}));
  await h.api.recognizeOnce();
  assert.equal(h.api.getState().storyDate,'2030-01-05');
  assert.ok(JSON.stringify(meta(c).smart).includes('datePrefix'),'相对日期保留依赖前缀');
@@ -618,21 +623,21 @@ test('日期证据兼容仅月日与英文月份，相对日按上下文换算�
  {
   const cc=h.mk('date-relative',structuredClone(c.chat));cc.chatMetadata=structuredClone(c.chatMetadata);cc.extensionSettings=c.extensionSettings;
   h.go(cc);
-  h.setHandler(async()=>JSON.stringify({storyDate:'2033-02-14',dateEvidence:{kind:'relative',value:'第二天'},storyTime:null,weatherRegions:[],events:[]}));
+  h.setHandler(async()=>JSON.stringify({storyDate:'2033-02-14',dateEvidence:{kind:'relative',advanced:true,amount:1,unit:'day',value:'第二天'},storyTime:null,weatherRegions:[],events:[]}));
   cc.chat.push({mes:'继续。',is_user:true,send_date:'u-next'},{mes:'第二天，风波平息。',is_user:false,send_date:'current'});h.handlers.chat();
   await h.api.recognizeOnce();
   assert.equal(h.api.getState().storyDate,'2033-02-14');
  }
- // Diary date and re-counted relative rejected.
- for(const reply of [
-  {storyDate:'2032-04-05',dateEvidence:{kind:'exact',value:'2032年4月5日'},storyTime:null,weatherRegions:[],events:[]},
-  {storyDate:'2033-02-13',dateEvidence:{kind:'relative',value:'第二天'},storyTime:null,weatherRegions:[],events:[]},
+ // 独占不再用本地「日记」句词否决模型 exact；老式无结构化 relative 仍不推进。
+ for(const [reply,expected,label] of [
+  [{storyDate:'2032-04-05',dateEvidence:{kind:'exact',value:'2032年4月5日'},storyTime:null,weatherRegions:[],events:[]},'2032-04-05','引文存在且一致时接受模型 exact'],
+  [{storyDate:'2033-02-13',dateEvidence:{kind:'relative',value:'第二天'},storyTime:null,weatherRegions:[],events:[]},'2033-02-13','老式 relative 不推进'],
  ]){
   const cc=h.mk('date-reject',structuredClone(c.chat));cc.chatMetadata=structuredClone(c.chatMetadata);cc.extensionSettings=c.extensionSettings;
   h.go(cc);h.setHandler(async()=>JSON.stringify(reply));
   cc.chat.push({mes:'继续。',is_user:true,send_date:'u-next'},{mes:'日记里写着2032年4月5日。第二天，风波平息。',is_user:false,send_date:'current'});h.handlers.chat();
   await h.api.recognizeOnce();
-  assert.equal(h.api.getState().storyDate,'2033-02-13','错误日期不被采用');
+  assert.equal(h.api.getState().storyDate,expected,label);
  }
  // 旧档只开一个智能开关按关闭处理：本地模式，不外发。
  const legacy=h.mk('legacy',[{mes:'2033年2月13日。地点：上海。窗外下着小雨。室外9℃。室内21℃。',is_user:false,send_date:'old'}]);

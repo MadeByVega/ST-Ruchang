@@ -11,8 +11,9 @@ const read=(messages,data,extra={})=>deriveWeatherEngine({storyDate,messages,sma
     smart:data?[{...JSON.parse(JSON.stringify(data)),index:messages.length}]:[],...extra}).current.regions[0];
 async function simulate(messages,regions,settings={}) {
     let calls=0,prompt='';
-    const c={generateRaw:async req=>{calls++;prompt=req.prompt;return JSON.stringify({weatherRegions:regions,events:[]});}};
-    const data=await recognize(c,{...options,...settings},messages);
+    const c={mainApi:'openai',chatCompletionSettings:{chat_completion_source:'openai'},generateRaw:()=>{throw new Error('no generateRaw');},ChatCompletionService:{sendRequest:async body=>{calls++;prompt=body.messages.map(item=>item.content).join('\n');return JSON.stringify({weatherRegions:regions,events:[]});}}};
+    const openai={createGenerationParameters:(settings,model,type,built)=>({chat_completion_source:'openai',model:model||'mock-model',messages:built,stream:true,max_tokens:16})};
+    const data=await recognize(c,{...options,...settings},messages,null,openai);
     assert.equal(calls,1);assert.doesNotMatch(JSON.stringify(data),/weatherEvidence/);
     return {data,prompt};
 }

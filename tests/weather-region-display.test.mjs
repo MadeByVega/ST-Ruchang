@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {deriveWeatherEngine,getWeatherPromptView,weatherRegionId,DEFAULT_WEATHER_TEMPLATE} from '../weather-context.js';
 import {recognize} from '../smart.js';
+import { withDirectMock } from './helpers/direct-mock.mjs';
 
 const base={enabled:true,weatherEnabled:true,weatherAuto:true,weatherCondition:true,weatherTempEnabled:true,weatherTemperature:true,weatherIndoor:true,weatherInject:true,weatherMode:'notice'};
 const weatherFor=(mes,options={})=>deriveWeatherEngine({messages:[{mes,is_user:false}],storyDate:'2026-01-03',storyTime:'12:00',seed:'region-display',options:{...base,...options}}).current;
@@ -54,13 +55,13 @@ test('固定 NOW 只缺地区且无其他判断时不额外请求，已有其他
         for(const mes of [fixedNoRegion,dream]){
             let calls=0;
             const chat=[{is_user:true,mes:'继续。'},{is_user:false,mes}];
-            const result=await recognize({generateRaw:async()=>{calls++;return '{}';}},{...smartOpts,weatherRegion,calendarEnabled:false,intimacyRecord:false},chat);
+            const result=await recognize(withDirectMock({generateRaw:async()=>{calls++;return '{}';}}),{...smartOpts,weatherRegion,calendarEnabled:false,intimacyRecord:false},chat);
             assert.equal(calls,0,mes);assert.equal(result.localOnly,true);assert.equal(result.inputChars,0);
         }
     }
     let request='',calls=0;
     const chat=[{is_user:true,mes:'继续。'},{is_user:false,mes:'我站在北京街头。\n'+fixedNoRegion}];
-    const result=await recognize({generateRaw:async req=>{calls++;request=req.prompt;return JSON.stringify({events:[],weatherRegions:[{region:'北京',weather:null,weatherEvidence:null}]});}},
+    const result=await recognize(withDirectMock({generateRaw:async req=>{calls++;request=req.prompt;return JSON.stringify({events:[],weatherRegions:[{region:'北京',weather:null,weatherEvidence:null}]});}}),
         {...smartOpts,weatherRegion:false,calendarEnabled:true,anniversaries:{enabled:true},intimacyRecord:false},chat);
     assert.equal(calls,1);
     const shape=JSON.parse(request.split('剧情：\n')[0].trim().split('\n').at(-1).split('：').at(-1));
@@ -69,13 +70,13 @@ test('固定 NOW 只缺地区且无其他判断时不额外请求，已有其他
     assert.equal(result.weatherRegions.some(r=>r.weather==='雪'),false);
     const partial='<mise-en-scene>\nNOW｜2025年4月2日 9:05，天气：晴\n</mise-en-scene>';
     let partialPrompt='';
-    await recognize({generateRaw:async req=>{partialPrompt=req.prompt;return JSON.stringify({events:[],weatherRegions:[{region:'',temperature:12,indoorTemperature:20}]});}},
+    await recognize(withDirectMock({generateRaw:async req=>{partialPrompt=req.prompt;return JSON.stringify({events:[],weatherRegions:[{region:'',temperature:12,indoorTemperature:20}]});}}),
         {...smartOpts,weatherRegion:false,calendarEnabled:false,intimacyRecord:false},[{is_user:true,mes:'继续。'},{is_user:false,mes:partial}]);
     const partialShape=JSON.parse(partialPrompt.split('剧情：\n')[0].trim().split('\n').at(-1).split('：').at(-1));
     assert.deepEqual(Object.keys(partialShape.weatherRegions[0]),['region','temperature','indoorTemperature']);
     const completeWithRegion='<mise-en-scene>\nNOW｜2025年4月2日 9:05，北京，室外晴（18℃），室内21℃\n</mise-en-scene>';
     let completePrompt='';
-    const complete=await recognize({generateRaw:async req=>{completePrompt=req.prompt;return JSON.stringify({events:[],weatherRegions:[{region:'东京',weather:'雪',temperature:-5,indoorTemperature:9}]});}},
+    const complete=await recognize(withDirectMock({generateRaw:async req=>{completePrompt=req.prompt;return JSON.stringify({events:[],weatherRegions:[{region:'东京',weather:'雪',temperature:-5,indoorTemperature:9}]});}}),
         {...smartOpts,weatherRegion:true,calendarEnabled:true,anniversaries:{enabled:true},intimacyRecord:false},[{is_user:true,mes:'继续。'},{is_user:false,mes:completeWithRegion}]);
     const completeShape=JSON.parse(completePrompt.split('剧情：\n')[0].trim().split('\n').at(-1).split('：').at(-1));
     assert.equal(completeShape.weatherRegions,undefined);

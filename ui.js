@@ -1,11 +1,11 @@
 // 潮汐月信 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.51-beta.1';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.51-beta.2';
 // 命名空间读取可选导出（如 DEFAULT_LACTATION_DESCRIPTION）：周期模块未提供时不影响加载
-import * as cycleModule from './cycle.js?v=0.1.51-beta.1';
+import * as cycleModule from './cycle.js?v=0.1.51-beta.2';
 // 命名空间导入：主线的 sceneWeatherPeople 只用于显示分组；缺失时按各人原地区分组。
 // hasSeparateOutdoorScenes(people) 判断这一批人是否确认异地；缺失时只按真实地区保守判断
-import * as weatherContext from './weather-context.js?v=0.1.51-beta.1';
-import { CUSTOM_PREFIX, smartLimits, smartOutputTokens, smartRetryCount, smartFailureText, smartThinkingLevel, smartThinkingChoice, customThinkingControllable } from './smart.js?v=0.1.51-beta.1';
+import * as weatherContext from './weather-context.js?v=0.1.51-beta.2';
+import { CUSTOM_PREFIX, smartLimits, smartOutputTokens, smartRetryCount, smartFailureText, smartThinkingLevel, smartThinkingChoice, customThinkingControllable } from './smart.js?v=0.1.51-beta.2';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -203,10 +203,24 @@ const MODULES = [
     ['calendarEnabled', '纪念日'],
     ['cycleEnabled', '周期'],
 ];
+// 界面新增/改动的 ⓘ 文案集中管理（便于终审统一替换）：中性短句、无性别词
+export const UI_INFO_COPY = {
+    manageScheme: '新建或套用周期偏好方案，不改已有日期与孕期记录。',
+    smartReread: '发送角色卡或人设资料给所选模型一次，可能计费，仅手动点击才发。',
+    bdaySource: '开启智能后由模型首次或变动时读取，没读到可手填，可能计费。',
+    planScope: '选择周期参数用哪套方案偏好，下面显示当前生效范围。',
+    firstStart: '只填几号，按剧情今天往前最近一次起算，当月没这天用月底，之后按周期天数推算，留空自动。',
+};
 // 默认起算日（方案偏好 firstStartDay）的详细说明：周期页与新手引导共用
-const FIRST_START_INFO = '只填几号，按剧情今天往前找最近一次，缺这天就用月底，留空自动。';
+const FIRST_START_INFO = UI_INFO_COPY.firstStart;
 // 更新日志：随插件内置，离线可看；新版本在最前，每版几句用户能懂的话
 export const CHANGELOG = [
+    ['0.1.51-beta.2', [
+        '开启智能识别时，角色卡和人设生日由所选模型读取，资料不变不重复发送；没读到可用小铅笔手填或智能重读，本地生日也支持资料代码块。',
+        '对齐记忆插件正文结束时间标签，剧情日期与天气同步更新；开启智能识别后本地不篡改模型判断，识别请求不再改动全局连接参数。',
+        '周期阶段补充周期第几天、本次经期结束天数和距下一阶段天数，减少把卵泡期误写成刚过月经。',
+        '界面统一字级和小图标：修改与校正改用小铅笔，编辑与模板保存按钮固定在可见处，列表内滚底栏不动，说明收进 ⓘ，去掉「等剧情揭晓」开关（旧设置仍兼容）。',
+    ]],
     ['0.1.51-beta.1', [
         '编辑生日时，标题和关闭键留在原位。',
         '日历只保留亲密记录，判定详情在周期页查看。',
@@ -1196,6 +1210,7 @@ export function mountUI(api) {
         const inHead = !!q(old, 'rc-head')?.contains?.(doc.activeElement);
         const inOwner = !!q(old, 'rc-owner')?.contains?.(doc.activeElement);
         const fk = (oldTab === newTab && (sameOwner || inOwner)) || inHead ? focusKey(old) : null;
+        const prevAnn = old && sheet.getAttribute?.('data-tab') === old.getAttribute?.('data-tab') ? q(old, 'rc-ann')?.scrollTop : null;
         const oldDrawer = q(old, 'rc-day-drawer'), newDrawer = q(sheet, 'rc-day-drawer');
         const oldInnerScroll = oldDrawer && newDrawer && oldDrawer.getAttribute('data-drawer-key') === newDrawer.getAttribute('data-drawer-key')
             ? q(oldDrawer, 'rc-drawer-fields')?.scrollTop : null;
@@ -1203,6 +1218,7 @@ export function mountUI(api) {
         else container.appendChild(sheet);
         const body = q(sheet, 'rc-body');
         if (body) body.scrollTop = newTab ? (ui.scroll[newTab] || 0) : prevScroll;
+        if (prevAnn != null && q(sheet, 'rc-ann')) q(sheet, 'rc-ann').scrollTop = prevAnn;
         if (oldInnerScroll != null) { const nf = q(newDrawer, 'rc-drawer-fields'); if (nf) nf.scrollTop = oldInnerScroll; }
         restoreFocus(sheet, fk);
     }
@@ -1405,6 +1421,7 @@ export function mountUI(api) {
     function openPanel(tab, where = 'popup') {
         // 酒馆收起抽屉不一定会关闭内嵌面板。通用入口每次都从月历顶部打开，刷新与切页仍保留位置。
         if (!tab) tab = 'calendar';
+        if (!ui.open || tab !== ui.tab) { closeCalSheetState(); ui.cardBday = null; }
         ui.calendarStart = tab === 'calendar' && !ui.focusWeather;
         if (ui.calendarStart && ui.scroll) ui.scroll.calendar = 0;
         ui.open = true;
@@ -1423,6 +1440,7 @@ export function mountUI(api) {
         ui.folds.delete('smart-limits');
         ui.anchor = null; ui.storyPick = null; ui.storyAsk = false; ui.pregResult = null; ui.pregReg = null; ui.pregEnd = false; ui.discOpen = false; ui.scheme = null; ui.specialAsk = null; ui.personaBday = null; ui.aboSupDays = undefined; // 收起小月历；验孕棒结果与孕周草稿不跨次保留
         ui.wEdit = null; ui.wDay = null; ui.wHist = null; ui.monthCache = null; ui.focusWeather = false; ui.back = null;
+        ui.cardBday = null; ui.promptEditOpen?.clear?.(); closeCalSheetState(); clearFirstStartHl();
         cancelPanelReveal();
         resetDayFlowState();
         refresh();
@@ -1526,6 +1544,39 @@ export function mountUI(api) {
     // 入口按钮不挂直接监听，由 document 捕获阶段按 data-rc-act 委托处理：宿主克隆/替换节点或主题拦截冒泡时仍有效
     function actBtn(text, actName, tab, cls = '', title) {
         return el('button', { type: 'button', class: 'rc-btn ' + cls, text, title, 'aria-label': title, 'data-rc-act': actName, 'data-rc-tab': tab });
+    }
+    // 内联简洁线条图标：stroke=currentColor，无 emoji，createElementNS 兼容真实浏览器与轻量假 DOM
+    function svgNode(tag, attrs = {}, ...kids) {
+        const n = typeof doc.createElementNS === 'function' ? doc.createElementNS('http://www.w3.org/2000/svg', tag) : doc.createElement(tag);
+        for (const [k, v] of Object.entries(attrs)) if (v != null && v !== false) n.setAttribute(k, String(v));
+        for (const c of kids.flat(3)) if (c != null && c !== false) n.appendChild(c);
+        return n;
+    }
+    const ICON_PATHS = {
+        pencil: [['path', { d: 'M12 20h9' }], ['path', { d: 'M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z' }]],
+        trash: [['path', { d: 'M3 6h18' }], ['path', { d: 'M8 6V4h8v2' }], ['path', { d: 'M19 6l-1 14H6L5 6' }], ['path', { d: 'M10 11v5M14 11v5' }]],
+        chevR: [['path', { d: 'M9 5l7 7-7 7' }]],
+        book: [['path', { d: 'M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z' }], ['path', { d: 'M4 20.5V5.5' }]],
+        sliders: [['path', { d: 'M4 7h10M18 7h2M4 17h4M12 17h8' }], ['path', { d: 'M14 4v6M8 14v6' }]],
+        back: [['path', { d: 'M15 18l-6-6 6-6' }]],
+    };
+    function iconSvg(kind, size = 15) {
+        const paths = ICON_PATHS[kind] || ICON_PATHS.pencil;
+        return svgNode('svg', { class: 'rc-svg-ico', viewBox: '0 0 24 24', width: size, height: size, fill: 'none', stroke: 'currentColor', 'stroke-width': '1.8', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' },
+            ...paths.map(([t, a]) => svgNode(t, a)));
+    }
+    function pencilBtn(onClick, label, extraClass = '', titleText = label) {
+        return el('button', { type: 'button', class: 'rc-btn rc-icon rc-pencil-btn' + (extraClass ? ' ' + extraClass : ''), 'aria-label': label, title: titleText, onclick: onClick }, iconSvg('pencil', 15));
+    }
+    function trashBtn(onClick, label = '删除', extraClass = '') {
+        return el('button', { type: 'button', class: 'rc-btn rc-icon rc-trash-btn' + (extraClass ? ' ' + extraClass : ''), 'aria-label': label, title: label, onclick: onClick }, iconSvg('trash', 15));
+    }
+    function setBtnDisabled(b, disabled) {
+        if (!b) return b;
+        b.disabled = !!disabled;
+        if (disabled) b.setAttribute('disabled', '');
+        else if (typeof b.removeAttribute === 'function') b.removeAttribute('disabled');
+        return b;
     }
     function fold(title, ...body) { return foldAs(title, title, ...body); }
     // key 区分同名折叠（如各处的“原文”），刷新重建面板时保留各自展开状态
@@ -1855,7 +1906,7 @@ export function mountUI(api) {
         const same = v => String(v ?? '').trim() === saved.trim();
         const value = dk in ui.drafts ? ui.drafts[dk] : saved;
         // 输入时只改草稿和“撤销”的显隐，不重建，输入框不丢焦点
-        const revert = btn('撤销', () => { delete ui.drafts[dk]; refresh(); }, 'rc-link', '撤销未保存的修改');
+        const revert = btn('撤销', () => { delete ui.drafts[dk]; refresh(); }, 'rc-ghost', '撤销未保存的修改');
         revert.hidden = same(value);
         const area = longTextArea({ class: 'rc-input rc-tpl', rows: kind === 'weather' ? '5' : '4', maxlength: '500', placeholder: mode === 'custom' ? '写下要告诉角色的话' : '留空即用默认', value,
             oninput: e => {
@@ -1870,21 +1921,46 @@ export function mountUI(api) {
         };
         return el('div', { class: 'rc-prompt', 'data-prompt': dk },
             area,
-            el('small', { class: 'rc-hint rc-tpl-note', text: kind === 'date' ? '{内容} 处换成当前剧情事实；留空保存即恢复默认。' : '这段话每轮都会发给角色，想怎么写都行；点“恢复默认模板”就回到默认。{内容} 处换成当前剧情事实。' }),
-            el('div', { class: 'rc-row rc-end' },
+            el('small', { class: 'rc-hint rc-tpl-note', text: '{内容} 处换成当前事实；留空保存恢复默认。' }),
+            el('div', { class: 'rc-row rc-end rc-tpl-actions' },
                 revert,
                 btn('恢复默认模板', () => (kind === 'cycle' ? actC : act)(async () => { await (onReset ? onReset() : onSave('')); delete ui.drafts[dk]; }, '已恢复默认'), 'rc-ghost'),
                 btn('保存模板', save, 'rc-primary')));
     }
     // 怎么告诉角色：只有一段默认的话，可以随意改。旧存档选过的“主动关心 / 参与剧情 / 自定义”照旧发送原来的话，
     // 点“恢复默认”回到统一的默认说法。“不告诉”由各页的开关决定
-    function modeBlock(kind, mode, onSave) {
+    // 提示词默认只露 1–2 行发送效果预览 + 小铅笔；编辑器按 kind:mode 记在 ui.promptEditOpen（关闭主面板重置），默认 hidden 收起不占高度
+    function modeBlock(kind, mode, onSave, label) {
         if (mode === 'off' || mode === 'player') return null;
         // 非默认说法恢复默认：清掉这一种的模板并回到默认说法（仅告知），一次写入
         const reset = mode === 'notice' ? null : () => onSave('', 'notice');
+        const dk = `${kind}:${mode}`;
+        ui.promptEditOpen ??= new Map();
+        const open = ui.promptEditOpen.get(dk) === true;
+        const view = promptView(kind, mode);
+        const rawPreview = str(view?.example) || str(view?.actual) || str(view?.template) || '';
+        const previewText = '发送预览：' + (rawPreview.replace(/\s+/g, ' ').trim() || '按默认模板发送当前事实');
+        const wrap = el('div', { class: 'rc-tpl-wrap' }, templateEditor(kind, mode, onSave, label, reset));
+        setNodeHidden(wrap, !open);
+        const pencil = pencilBtn(() => {
+            const next = !(ui.promptEditOpen.get(dk) === true);
+            ui.promptEditOpen.set(dk, next);
+            setNodeHidden(wrap, !next);
+            pencil.setAttribute('aria-expanded', String(next));
+            setCls(pencil, 'rc-on', next);
+            if (ui.calSheet) {
+                layoutCalSheet();
+                scheduleCalSheetLayout();
+            }
+        }, '自定义提示词', 'rc-tpl-pencil' + (open ? ' rc-on' : ''));
+        pencil.setAttribute('aria-expanded', String(open));
+        pencil.setAttribute('data-prompt-edit', dk);
         return el('div', { class: 'rc-mode', role: 'group', 'aria-label': '怎么告诉角色', 'data-mode': mode },
             customEmpty(kind, mode) ? el('small', { class: 'rc-hint rc-warn', role: 'alert', text: CUSTOM_EMPTY }) : null,
-            templateEditor(kind, mode, onSave, undefined, reset));
+            el('div', { class: 'rc-tpl-preview-row' },
+                el('small', { class: 'rc-tpl-preview', title: rawPreview || null, text: previewText }),
+                pencil),
+            wrap);
     }
 
     // Reminder cards hold only a scoped reference. Closing never acknowledges it.
@@ -2149,7 +2225,9 @@ export function mountUI(api) {
         ui.confirmDel = null;
         if (!isDay) {
             ui.drawerSession = null; ui.drawerNotice = '';
+            ui.calSheet = 'ann'; ui.calSheetView = 'list'; ui.personaBday = null; ui.cardBday = null;
             ui.editing = draft; ui.focusEvent = true;
+            cancelPanelReveal();
             refresh(); return;
         }
         draft.originDay ??= ui.selected || draft.date || '';
@@ -2311,9 +2389,12 @@ export function mountUI(api) {
             return el('div', { class: 'rc-card rc-edit rc-ev-edit rc-ev-day', role: 'group', 'aria-label': draft.id ? '编辑纪念日' : '添加纪念日' },
                 fields, errNode, el('div', { class: 'rc-row rc-end rc-ev-btns rc-drawer-foot' }, deleteBtn, cancelBtn, saveBtn));
         }
-        return el('div', { class: 'rc-card rc-edit rc-ev-edit', role: 'group', 'aria-label': draft.id ? '编辑纪念日' : '添加纪念日' },
-            nameField, dateField, kindRow, bdayNotice, noteField,
-            el('div', { class: 'rc-row rc-end rc-ev-btns' }, cancelBtn, saveBtn));
+        errNode = el('small', { class: 'rc-hint rc-warn rc-drawer-error', role: 'alert', text: draft.error || '' });
+        setNodeHidden(errNode, !draft.error);
+        return el('div', { class: 'rc-card rc-edit rc-ev-edit rc-ev-pane', role: 'group', 'aria-label': draft.id ? '编辑纪念日' : '添加纪念日' },
+            el('div', { class: 'rc-drawer-fields' }, nameField, dateField, kindRow, bdayNotice, noteField),
+            errNode,
+            el('div', { class: 'rc-row rc-end rc-ev-btns rc-drawer-foot' }, cancelBtn, saveBtn));
     }
     // 剧情日期自动/手动：宿主 state.dateMode 优先；旧宿主没有时按来源推断
     function storyMode() {
@@ -2399,8 +2480,7 @@ export function mountUI(api) {
                     const m = v ? 'notice' : 'off';
                     if (m !== date) switchMode('date', m, v ? '告诉角色日期' : '不告诉角色日期');
                 }),
-                date === 'notice' ? el('div', { class: 'rc-mode rc-date-tpl' }, el('div', { class: 'rc-sub', text: '日期模板' }),
-                    templateEditor('date', 'notice', t => api.updateSettings({ dateTemplate: t }), '日期模板')) : null));
+                date === 'notice' ? modeBlock('date', 'notice', t => api.updateSettings({ dateTemplate: t }), '日期模板') : null));
     }
     // ---------- 天候（日历页里的折叠入口，不另开页） ----------
     // 月历一次取整月（宿主按聊天与月份缓存）；没有该接口时退回逐日读取
@@ -2478,6 +2558,31 @@ export function mountUI(api) {
         const b = el('button', { type: 'button', class: 'rc-lock rc-lock-btn', 'aria-label': `${name}已手动固定，点按恢复自动`, title: `${name}已手动固定，点按恢复自动`, 'data-lock': field, onclick: onUnlock });
         return b;
     }
+    const WX_KIND_CHOICES = ['晴', '多云', '阴', '雨', '雷雨', '雪', '雾'];
+    function weatherChipsGrid(getVal, setVal, ariaLabel) {
+        const grid = el('div', { class: 'rc-wx-kinds', role: 'group', 'aria-label': ariaLabel });
+        const sync = () => {
+            const cur = String(getVal() ?? '').trim();
+            for (const b of grid.children) {
+                const on = b.getAttribute('data-wx-label') === cur;
+                setCls(b, 'rc-on', on);
+                b.setAttribute('aria-pressed', String(on));
+            }
+        };
+        for (const labelText of WX_KIND_CHOICES) {
+            grid.appendChild(el('button', { type: 'button', class: 'rc-btn rc-wx-kind-btn' + (String(getVal() ?? '').trim() === labelText ? ' rc-on' : ''),
+                'data-wx-label': labelText, 'aria-pressed': String(String(getVal() ?? '').trim() === labelText), text: labelText,
+                onclick: () => { setVal(labelText); sync(); } }));
+        }
+        return { node: grid, sync };
+    }
+    function weatherTempCell(key, labelText, attrs, lockNode, vals, onInput, lockFirst = false) {
+        const inputEl = el('input', { class: 'rc-input rc-temp-num', ...attrs, 'aria-label': labelText, value: vals[key] ?? '', oninput: e => { vals[key] = e.target.value; onInput?.(); } });
+        return el('div', { class: 'rc-temp-item' },
+            el('span', { class: 'rc-temp-k' }, labelText === '室内°C' ? '室内' : '室外', lockNode || null),
+            inputEl,
+            el('span', { class: 'rc-temp-unit', 'aria-hidden': 'true', text: '°' }));
+    }
     // region：按地区校正时的地区名（不用人名）；p.id 原样传给宿主，校正后宿主可能换新 id，下次按新快照的 id
     function weatherEditor(p, region = null) {
         const s = S(), d = ui.wEdit;
@@ -2486,11 +2591,9 @@ export function mountUI(api) {
         const wxOk = s.weatherCondition !== false, tOk = outdoorTempOn(s), inOk = indoorOn();
         const unlock = field => (p.locks?.[field] && (field !== 'indoorTemperature' || inOk)
             ? lockIcon(field, typeof api.unlockWeatherPerson === 'function' ? () => act(async () => { await api.unlockWeatherPerson(p.id, field); ui.wEdit = null; }, `${LOCK_NAMES[field]}已恢复自动`) : null) : null);
-        const input = (k, label, attrs = {}, lock = null) => {
-            const box = el('input', { class: 'rc-input', type: 'text', maxlength: '40', autocomplete: 'off', 'aria-label': label, value: d.vals[k] ?? '',
-                oninput: e => { d.vals[k] = e.target.value; }, ...attrs });
-            return lock ? el('div', { class: 'rc-field' }, el('span', { class: 'rc-field-label rc-lock-row' }, label, lock), box) : field(label, box);
-        };
+        let chipsSync = null;
+        const lineRow = (labelText, boxNode, lockNode, cls = '') => el('div', { class: 'rc-wx-line-row ' + cls },
+            el('span', { class: 'rc-field-label rc-wx-line-k rc-lock-row' }, labelText, lockNode || null), boxNode);
         const numAttrs = { type: 'number', inputmode: 'decimal', step: '0.1', min: '-90', max: '60', maxlength: null };
         const changed = k => String(d.vals[k] ?? '').trim() !== String(d.orig[k] ?? '').trim();
         const save = () => {
@@ -2517,18 +2620,22 @@ export function mountUI(api) {
             act(async () => { await api.setWeatherPerson(p.id, patch); ui.wEdit = null; }, '已校正');
         };
         const locLock = unlock('location');
-        // 第一行地区与天气；第二行室内和室外两个读数，各有标注、各自的锁，互不覆盖
+        const regionInput = el('input', { class: 'rc-input rc-wx-field-input', type: 'text', maxlength: '40', autocomplete: 'off', 'aria-label': '地区', value: d.vals.region ?? '',
+            oninput: e => { d.vals.region = e.target.value; } });
+        const weatherInput = wxOk ? el('input', { class: 'rc-input rc-wx-field-input', type: 'text', maxlength: '20', autocomplete: 'off', placeholder: '如 小雨', 'aria-label': '天气', value: d.vals.weather ?? '',
+            oninput: e => { d.vals.weather = e.target.value; chipsSync?.(); } }) : null;
+        const chips = wxOk ? weatherChipsGrid(() => d.vals.weather, v => { d.vals.weather = v; if (weatherInput) weatherInput.value = v; }, '天气种类选择') : null;
+        if (chips) chipsSync = chips.sync;
         return el('div', { class: 'rc-card rc-edit rc-wx-edit', 'data-person': region == null ? p.id : null, 'data-region': region == null ? null : p.id, role: 'group', 'aria-label': `校正${region ?? personName(p)}的天候` },
-            el('div', { class: 'rc-row' },
-                input('region', '地区', {}, locLock),
-                wxOk ? input('weather', '天气', { maxlength: '20', placeholder: '如 小雨' }, unlock('weather')) : null),
-            tOk || inOk ? el('div', { class: 'rc-row rc-wx-temps' },
-                inOk ? input('indoorTemperature', '室内°C', { ...numAttrs, placeholder: '仅当前场景' }, unlock('indoorTemperature')) : null,
-                inOk && tOk ? el('span', { class: 'rc-wx-arrow', 'aria-hidden': 'true', text: '→' }) : null,
-                tOk ? input('temperature', '室外°C', numAttrs, unlock('temperature')) : null) : null,
+            lineRow('地区', regionInput, locLock, 'rc-wx-region-line'),
+            wxOk ? lineRow('天气', weatherInput, unlock('weather'), 'rc-wx-kind-line') : null,
+            chips ? chips.node : null,
+            tOk || inOk ? el('div', { class: 'rc-row rc-wx-temps rc-temp-grid' },
+                inOk ? weatherTempCell('indoorTemperature', '室内°C', { ...numAttrs, placeholder: '当前' }, unlock('indoorTemperature'), d.vals) : null,
+                tOk ? weatherTempCell('temperature', '室外°C', numAttrs, unlock('temperature'), d.vals) : null) : null,
             infoText('天候校正', '点小锁恢复自动，室温换日或换地点后失效。', 'weather-edit'),
             climateBlock(d),
-            el('div', { class: 'rc-row rc-end' },
+            el('div', { class: 'rc-row rc-end rc-wx-edit-foot' },
                 btn('取消', () => { ui.wEdit = null; refresh(); }, 'rc-ghost'),
                 btn('保存', save, 'rc-primary')));
     }
@@ -2550,7 +2657,7 @@ export function mountUI(api) {
     function personRow(p, info, editable) {
         const name = personName(p);
         const editing = editable && ui.wEdit?.id === p.id;
-        const fix = editable ? btn('校正当前', () => openWeatherEdit(p), 'rc-ghost rc-wx-fix' + (editing ? ' rc-on' : ''), `校正${name}`) : null;
+        const fix = editable ? pencilBtn(() => openWeatherEdit(p), `校正${name}`, 'rc-ghost rc-wx-fix' + (editing ? ' rc-on' : ''), `校正当前天候：${name}`) : null;
         if (fix) fix.setAttribute('aria-expanded', String(!!editing));
         return el('div', { class: 'rc-wx-person' + (editing ? ' rc-cur' : ''), 'data-person': p.id },
             el('div', { class: 'rc-wx-prow' },
@@ -2562,7 +2669,7 @@ export function mountUI(api) {
     // 按地区一行：“地区名　晴 · 室内 22°　室外 15° · 今日10~18°　校正”；温度只有一项时只写那一项，缺的不补造
     function regionRow(r, label, editable) {
         const s = S(), editing = editable && ui.wEdit?.id === r.id;
-        const fix = editable ? btn('校正当前', () => openWeatherEdit(r), 'rc-ghost rc-wx-fix' + (editing ? ' rc-on' : ''), `校正${label}`) : null;
+        const fix = editable ? pencilBtn(() => openWeatherEdit(r), `校正${label}`, 'rc-ghost rc-wx-fix' + (editing ? ' rc-on' : ''), `校正当前天候：${label}`) : null;
         if (fix) fix.setAttribute('aria-expanded', String(!!editing));
         const rs = regionSky(r, s), temps = skyTempText(rs), range = rangeText(rs);
         const skyTitle = [str(rs.weather), tempPair(rs.indoorTemperature, rs.temperature)].filter(Boolean).join(' · ');
@@ -2744,27 +2851,43 @@ export function mountUI(api) {
                 refresh();
             }, '改谁的天气')
             : el('b', { class: 'rc-wx-day-who', text: nameOf(p) });
+        let dayChipsSync = null;
+        const dayWeatherInput = wxOk ? el('input', { class: 'rc-input rc-wx-field-input', type: 'text', maxlength: '20', autocomplete: 'off', placeholder: '如 小雨', 'aria-label': '天气', value: w.vals.weather ?? '',
+            oninput: e => { w.vals.weather = e.target.value; clearErr(); dayChipsSync?.(); } }) : null;
+        const dayChips = wxOk ? weatherChipsGrid(() => w.vals.weather, v => { w.vals.weather = v; if (dayWeatherInput) dayWeatherInput.value = v; clearErr(); }, '单日天气种类选择') : null;
+        if (dayChips) dayChipsSync = dayChips.sync;
+        const dayTempAttrs = { type: 'number', inputmode: 'decimal', step: '0.1', min: '-90', max: '60' };
+        const dayTempItem = (k, labelText, extraAttrs) => el('div', { class: 'rc-temp-item' },
+            el('span', { class: 'rc-temp-k', text: labelText === '室内°C' ? '室内' : '室外' }),
+            el('input', { class: 'rc-input rc-temp-num', ...dayTempAttrs, ...extraAttrs, 'aria-label': labelText, value: w.vals[k] ?? '',
+                oninput: e => { w.vals[k] = e.target.value; clearErr(); } }),
+            el('span', { class: 'rc-temp-unit', 'aria-hidden': 'true', text: '°' }));
         const fields = el('div', { class: 'rc-drawer-fields' },
             whoRow,
-            wxOk || tOk ? el('div', { class: 'rc-row' },
-                wxOk ? input('weather', '天气', { maxlength: '20', placeholder: '如 小雨' }) : null,
-                tOk ? input('temperature', '室外°C', { type: 'number', inputmode: 'decimal', step: '0.1', min: '-90', max: '60' }) : null) : null,
-            showIndoor ? el('div', { class: 'rc-row rc-wx-day-indoor' },
-                input('indoorTemperature', '室内°C', { type: 'number', inputmode: 'decimal', step: '0.1', min: '-90', max: '60', placeholder: '留空恢复自动', disabled: !indoorEditable })) : null,
+            wxOk ? el('div', { class: 'rc-wx-line-row' }, el('span', { class: 'rc-field-label rc-wx-line-k', text: '天气' }), dayWeatherInput) : null,
+            dayChips ? dayChips.node : null,
+            (tOk || showIndoor) ? el('div', { class: 'rc-row rc-wx-temps rc-temp-grid' },
+                showIndoor ? dayTempItem('indoorTemperature', '室内°C', { placeholder: '自动', disabled: !indoorEditable }) : null,
+                tOk ? dayTempItem('temperature', '室外°C', {}) : null) : null,
             showIndoor && !indoorEditable ? el('small', { class: 'rc-hint rc-warn', text: '当前场景或日期已变化，室温需取消后重新打开才能改。' }) : null,
-            !isToday && inOk ? el('small', { class: 'rc-hint', text: '室温只改剧情今天的当前场景，这一天只改天气和室外。' }) : null,
             !targetOk ? el('small', { class: 'rc-hint rc-warn', text: '这一天原来的场景已不在记录里，请取消后重新选择。' }) : null,
-            infoText('单日天气', '只改所选这天，不改今天日期，恢复时保留室温。', 'weather-day'));
+            infoText('单日天气', ['只改所选这天，不改今天日期，恢复时保留室温。', !isToday && inOk ? '室温只改剧情今天的当前场景，这一天只改天气和室外。' : ''].filter(Boolean), 'weather-day'));
         errNode = el('small', { class: 'rc-hint rc-warn rc-drawer-error', role: 'alert', text: w.error || '' });
         setNodeHidden(errNode, !w.error);
         const foot = el('div', { class: 'rc-row rc-end rc-ev-btns rc-drawer-foot' },
-            p.dayOverride && targetOk ? btn('恢复', restore, 'rc-link', '恢复这一天', ui.busy) : null,
+            p.dayOverride && targetOk ? btn('恢复', restore, 'rc-ghost rc-restore-left', '恢复这一天', ui.busy) : null,
             btn('取消', () => { if (ui.wDay !== w) return; cancelDayWeather(w); }, 'rc-ghost'),
             btn('保存', save, 'rc-primary', undefined, ui.busy || !targetOk));
         return el('div', { class: 'rc-card rc-edit rc-wx-day', role: 'group', 'aria-label': '单日天气编辑' }, fields, errNode, foot);
     }
     function changedKey(w, k) { return String(w.vals[k] ?? '').trim() !== String(w.orig?.[k] ?? '').trim(); }
     // 按地区的天候卡只列当前场景；地名仍由日历的地区开关控制。
+    function weatherHeadLine(head, date, story, sharedNow = null) {
+        return el('div', { class: 'rc-wx-head' },
+            el('b', { class: 'rc-wx-title', text: '天候' }),
+            el('span', { class: 'rc-wx-when' }, el('span', { class: 'rc-sub', text: head }), sharedNow || null),
+            date ? btn('回到今天', () => { ui.selected = null; if (story) { ui.view = story.slice(0, 7); ui.viewManual = false; } refresh(); }, 'rc-link') : null);
+    }
     function regionFold(d, { date, data, note, editable, story }) {
         const s = S();
         const facts = regionRows(data);
@@ -2779,10 +2902,8 @@ export function mountUI(api) {
         const skyOn = s.weatherCondition !== false || outdoorTempOn(s) || indoorTempOn(s);
         const unseen = `还没识别到${skyOn ? '天候和地点' : '地点'}。`;
         const emptyText = hidden ? '' : date ? '这天没有可靠记录。' : unseen;
+        d.appendChild(weatherHeadLine(head, date, story));
         d.appendChild(el('div', { class: 'rc-wx-body' },
-            el('div', { class: 'rc-row rc-center rc-between rc-wx-head' },
-                el('span', { class: 'rc-wx-when' }, el('span', { class: 'rc-sub', text: head })),
-                date ? btn('回到今天', () => { ui.selected = null; if (story) { ui.view = story.slice(0, 7); ui.viewManual = false; } refresh(); }, 'rc-link') : null),
             note ? el('small', { class: 'rc-hint' + (note.startsWith('读取失败') ? ' rc-warn' : ''), text: note }) : null,
             empty && emptyText ? el('small', { class: 'rc-hint rc-wx-empty', text: emptyText }) : null,
             el('div', { class: 'rc-wx-list rc-wx-regions' + (rows.length === 1 ? ' rc-wx-one' : '') },
@@ -2825,7 +2946,7 @@ export function mountUI(api) {
         const date = ui.selected && ui.selected !== story ? ui.selected : null;
         const cur = state?.weather && typeof state.weather === 'object' ? state.weather : null;
         // 常显：不折叠、无箭头；细栏和状态栏点天候仍滚到这里（.rc-weather）
-        const d = el('div', { class: 'rc-card rc-weather', role: 'group', 'aria-label': '天候' }, el('b', { class: 'rc-wx-title', text: '天候' }));
+        const d = el('div', { class: 'rc-card rc-weather', role: 'group', 'aria-label': '天候' });
         let data = cur, note = '';
         if (date) {
             const h = weatherFor(date, month);
@@ -2856,11 +2977,8 @@ export function mountUI(api) {
         const one = sharedGroup(groups, data?.people);
         const shared = !!one;
         const rest = editable ? people.filter(p => !has(p)) : [];
+        d.appendChild(weatherHeadLine(head, date, story, shared ? nowSky(one) : null));
         d.appendChild(el('div', { class: 'rc-wx-body' },
-            el('div', { class: 'rc-row rc-center rc-between rc-wx-head' },
-                // 共同场景的天气与现在室外温度紧接日期时刻，较窄时整体换行
-                el('span', { class: 'rc-wx-when' }, el('span', { class: 'rc-sub', text: head }), shared ? nowSky(one) : null),
-                date ? btn('回到今天', () => { ui.selected = null; if (story) { ui.view = story.slice(0, 7); ui.viewManual = false; } refresh(); }, 'rc-link') : null),
             note ? el('small', { class: 'rc-hint' + (note.startsWith('读取失败') ? ' rc-warn' : ''), text: note }) : null,
             empty && emptyText ? el('small', { class: 'rc-hint rc-wx-empty', text: emptyText }) : null,
             el('div', { class: 'rc-wx-list' + (shared ? ' rc-wx-one' : '') },
@@ -3052,6 +3170,7 @@ export function mountUI(api) {
         if (root.findAll) return root.findAll(pred);
         try { return [...(root.querySelectorAll?.(sel) || [])].filter(pred); } catch { return []; }
     }
+    const hasRcCls = (n, c) => (' ' + String(n?.className || '') + ' ').includes(' ' + c + ' ');
     function setCls(n, cls, on) {
         if (!n) return;
         const parts = String(n.className || '').split(/\s+/).filter(Boolean).filter(c => c !== cls);
@@ -3112,16 +3231,16 @@ export function mountUI(api) {
         if (!(bottom > top && right > left)) return null;
         return { top, bottom, left, right, width: right - left, height: bottom - top };
     }
-    function scrollBodyTo(body, top) {
+    function scrollBodyTo(body, top, remember = true) {
         if (!body) return;
         const max = Number.isFinite(body.scrollHeight) && Number.isFinite(body.clientHeight) ? Math.max(0, body.scrollHeight - body.clientHeight) : null;
         const target = Math.max(0, max == null ? Math.round(top) : Math.min(max, Math.round(top)));
         body.scrollTop = target;
-        if (ui.tab === 'calendar') (ui.scroll ??= {}).calendar = target;
+        if (remember && ui.tab === 'calendar') (ui.scroll ??= {}).calendar = target;
     }
     // 把视口坐标区间 [topEdge, bottomEdge] 最小幅度移进 [clearTop, clearBottom]；已在里面就一步不动
     // 高于可视区的区间默认露出尾部；preferStart 时改为优先对齐开头（超高编辑器先露出表单开头，下面可继续滚到保存取消）
-    function revealSpanInBody(body, topEdge, bottomEdge, clearTop, clearBottom, preferStart = false) {
+    function revealSpanInBody(body, topEdge, bottomEdge, clearTop, clearBottom, preferStart = false, remember = true) {
         if (!body || !(clearBottom > clearTop)) return false;
         const m = 6, lo = clearTop + m, hi = Math.max(lo, clearBottom - m);
         if (topEdge >= lo && bottomEdge <= hi) return false;
@@ -3130,7 +3249,7 @@ export function mountUI(api) {
         if (span <= band) delta = topEdge < lo ? topEdge - lo : bottomEdge - hi;
         else delta = preferStart ? topEdge - lo : bottomEdge - hi;
         const before = body.scrollTop || 0;
-        scrollBodyTo(body, before + delta);
+        scrollBodyTo(body, before + delta, remember);
         return (body.scrollTop || 0) !== before;
     }
     // 面板内定位统一只动 currentBody() 的 .rc-body；原生弹窗/抽屉/内嵌宿主外层绝不参与滚动。
@@ -3144,12 +3263,19 @@ export function mountUI(api) {
         panelRevealRaf = null;
     }
     function revealPanelNode(node, { preferStart = false, state = null } = {}) {
-        const body = currentBody(), vis = bodyVisibleRect(body);
-        if (!body || !vis || !node || !connected(node)) return false;
+        const body = currentBody(), bodyVis = bodyVisibleRect(body);
+        if (!body || !bodyVis || !node || !connected(node)) return false;
         if (state) {
             if (ui.destroyed || !ui.open || (state.tab != null && ui.tab !== state.tab)) return false;
             if (state.editing !== undefined && ui.editing !== state.editing) return false;
+            if (state.calSheet !== undefined && ui.calSheet !== state.calSheet) return false;
             if (state.manualTick != null && (ui.manualScrollTick || 0) !== state.manualTick) return false;
+        }
+        // 浮层内的列表编辑只滚动浮层自己的列表容器，不滚背景 .rc-body，更不碰外层弹窗
+        let innerScroller = null;
+        for (let n = node.parentNode; n && n !== body && n !== doc.body; n = n.parentNode) {
+            const cls = String(n.className || '').split(/\s+/);
+            if (cls.includes('rc-ann') || cls.includes('rc-cal-scroll')) { innerScroller = n; break; }
         }
         const r = rectOf(node);
         if (!r) return false;
@@ -3162,12 +3288,18 @@ export function mountUI(api) {
                 for (const n of chain) if (String(n.className || '').split(/\s+/).includes('rc-native-contained') && (n.scrollTop || 0) !== 0) n.scrollTop = 0;
             } catch { /* 忽略复位失败 */ }
         }
-        return revealSpanInBody(body, r.top, r.bottom, vis.top, vis.bottom, preferStart);
+        if (innerScroller) {
+            const ir = rectOf(innerScroller);
+            if (!ir) return false;
+            const top = Math.max(ir.top, bodyVis.top), bottom = Math.min(ir.bottom, bodyVis.bottom);
+            return revealSpanInBody(innerScroller, r.top, r.bottom, top, bottom, preferStart, false);
+        }
+        return revealSpanInBody(body, r.top, r.bottom, bodyVis.top, bodyVis.bottom, preferStart);
     }
     function armPanelReveal(items) {
         if (!items.length) return;
         const seq = panelRevealSeq;
-        const state = { tab: ui.tab, editing: ui.editing, manualTick: ui.manualScrollTick || 0 };
+        const state = { tab: ui.tab, editing: ui.editing, calSheet: ui.calSheet, manualTick: ui.manualScrollTick || 0 };
         // 场景切换（日历→周期等）与换编辑器后的帧定位必须重取目标，不按旧节点重复定位
         let tokens = items.map(it => ({ node: it.node, preferStart: it.preferStart }));
         const run = () => {
@@ -3206,7 +3338,7 @@ export function mountUI(api) {
         const tick = ui.manualScrollTick || 0, date = ui.selected;
         let began = null;
         const frame = now => {
-            if (ui.destroyed || dayDrawerOpen() || ui.selected !== date || (ui.manualScrollTick || 0) !== tick || !connected(body)) { selectScrollRaf = null; return; }
+            if (ui.destroyed || ui.calSheet || dayDrawerOpen() || ui.selected !== date || (ui.manualScrollTick || 0) !== tick || !connected(body)) { selectScrollRaf = null; return; }
             began ??= now;
             const t = Math.min(1, Math.max(0, (now - began) / 150));
             scrollBodyTo(body, start + (dest - start) * (1 - (1 - t) ** 2));
@@ -3230,6 +3362,135 @@ export function mountUI(api) {
         revealDrawerFocus(box);
         return { sheet, body, box, vis, drawerRect: dr };
     }
+    // A 版底部浮层：挂在外层相对定位 .rc-sheet 内（该容器有确定高度），顶边对齐 .rc-body 可见顶、底边对齐可见底；
+    // 高度明确写成 px，取可见正文与面板高度的 60% 上限，绝不依赖 0 高度父容器的百分比 max-height。
+    let calSheetTimers = [], calSheetSeq = 0, firstStartHlTimer = null, firstStartHlSeq = 0;
+    function clearCalSheetTimers() {
+        calSheetSeq++;
+        for (const t of calSheetTimers) clearTimeout(t);
+        calSheetTimers = [];
+    }
+    function layoutCalSheet() {
+        const rootPanel = currentPanelRoot();
+        const layer = q(rootPanel, 'rc-cal-layer');
+        if (!layer || !ui.open || ui.tab !== 'calendar' || !ui.calSheet) return null;
+        const sheet = layer.parentNode || q(rootPanel, 'rc-sheet');
+        const body = q(sheet, 'rc-body'), box = q(layer, 'rc-cal-sheet');
+        if (!sheet || !body || !box) return null;
+        const sr = rectOf(sheet), vis = bodyVisibleRect(body);
+        if (!sr || !vis || !(sr.height > 0) || !(vis.height > 0)) return null;
+        const topPx = Math.max(0, Math.round(Math.max(vis.top, sr.top) - sr.top));
+        const bottomOff = Math.max(0, Math.round(sr.bottom - Math.min(sr.bottom, vis.bottom)));
+        applyStyle(layer, { top: `${topPx}px`, bottom: `${bottomOff}px`, left: '0px', right: '0px' });
+        const layerH = Math.max(0, sr.height - topPx - bottomOff);
+        // 面板可见内容区内的安全可用高度（底部不越出 .rc-body 可视底边）
+        const layerCapH = Math.max(0, Math.floor(Math.min(layerH, vis.height)));
+        const baseCap = Math.max(0, Math.floor(Math.min(vis.height * 0.62, sr.height * 0.61, layerCapH)));
+        const setBoxH = px => {
+            const v = Math.max(0, Math.round(px));
+            applyStyle(box, { height: `${v}px`, maxHeight: `${v}px`, minHeight: '0px' });
+            return v;
+        };
+        const hNatural = (elNode, dflt) => {
+            if (!elNode) return 0;
+            const r = rectOf(elNode);
+            const rh = r && r.height > 0 ? r.height : (Number.isFinite(elNode.scrollHeight) ? elNode.scrollHeight : dflt);
+            return Math.ceil(rh || dflt);
+        };
+        const headEl = q(box, 'rc-cal-sheet-head');
+        const headH = hNatural(headEl, 34);
+        if (ui.calSheet === 'wx') {
+            const scrollEl = q(box, 'rc-cal-scroll');
+            const openWraps = findNodes(box, n => hasRcCls(n, 'rc-tpl-wrap') && !n.hidden);
+            if (openWraps.length && scrollEl) {
+                // 展开模板编辑器：浮层在安全高度内增高容纳内容，按钮行 sticky 固定底边 + 限高 textarea 内部滚动
+                const need = headH + (Number.isFinite(scrollEl.scrollHeight) ? scrollEl.scrollHeight : 320) + 10;
+                const cap = setBoxH(Math.min(layerCapH, Math.max(baseCap, need)));
+                const actRow = findNodes(scrollEl, n => hasRcCls(n, 'rc-tpl-actions'))[0];
+                const ar = rectOf(actRow), sr2 = rectOf(scrollEl);
+                if (ar && sr2 && sr2.height > 0) {
+                    if (ar.bottom > sr2.bottom - 2 || ar.top < sr2.top) {
+                        scrollEl.scrollTop = Math.max(0, (scrollEl.scrollTop || 0) + (ar.bottom - sr2.bottom) + 10);
+                    }
+                }
+                return { layer, box, height: cap };
+            }
+            const cap = setBoxH(Math.min(layerCapH, Math.max(150, baseCap)));
+            return { layer, box, height: cap };
+        }
+        const bdayEl = q(box, 'rc-bday-fixed');
+        const footEl = q(box, 'rc-cal-sheet-foot');
+        const listEl = q(box, 'rc-ann');
+        const paneEl = q(box, 'rc-ann-edit-pane');
+        const bdayH = hNatural(bdayEl, 68);
+        const footH = hNatural(footEl, 68);
+        // box 自身 border-top 1px + 舍入余量共 2px；所有固定子项 flex:0 0 auto 不被压缩
+        const chrome2 = 2;
+        const fixedOuter = headH + bdayH + footH + chrome2;
+        if (paneEl && !listEl) {
+            const paneAvail = Math.max(0, Math.min(Math.floor(layerCapH) - fixedOuter, layerCapH - fixedOuter));
+            const fieldsEl = q(paneEl, 'rc-drawer-fields'), pFootEl = q(paneEl, 'rc-drawer-foot');
+            const pFootH = hNatural(pFootEl, 44);
+            const fieldsNat = Number.isFinite(fieldsEl?.scrollHeight) && fieldsEl.scrollHeight > 0 ? fieldsEl.scrollHeight : 180;
+            const wantPane = Math.max(96, Math.min(paneAvail, fieldsNat + pFootH + 12));
+            const paneH = Math.max(0, Math.min(paneAvail, wantPane));
+            const sheetH = setBoxH(fixedOuter + paneH);
+            applyStyle(paneEl, { flex: '0 0 auto', height: `${paneH}px`, maxHeight: `${paneH}px`, minHeight: '0px' });
+            return { layer, box, height: sheetH };
+        }
+        const rowH = 50; // 与 CSS --rc-ann-row-h: 50px 一致
+        const bdayEditorOpen = !!(bdayEl && findNodes(bdayEl, n => hasRcCls(n, 'rc-bday-edit')).length);
+        const capLimit = Math.floor(bdayEditorOpen ? layerCapH : Math.min(baseCap, layerCapH));
+        const maxAvail = Math.max(0, capLimit - fixedOuter);
+        let nRows = Math.min(4, Math.floor(maxAvail / rowH));
+        if (nRows === 0 && fixedOuter + rowH <= layerCapH) nRows = 1; // 无编辑器时尽量保住 1 整行
+        const listH = nRows * rowH;
+        const sheetH = setBoxH(Math.min(Math.floor(layerCapH), fixedOuter + listH));
+        if (listEl) {
+            applyVar(listEl, '--rc-ann-rows', String(nRows));
+            applyStyle(listEl, { flex: '0 0 auto', height: `${listH}px`, maxHeight: `${listH}px`, minHeight: `${listH}px` });
+        }
+        return { layer, box, height: sheetH, rows: nRows, listH };
+    }
+    function scheduleCalSheetLayout() {
+        clearCalSheetTimers();
+        if (!ui.calSheet || !ui.open || ui.tab !== 'calendar') return;
+        const seq = calSheetSeq, kind = ui.calSheet;
+        layoutCalSheet();
+        for (const ms of [40, 160]) {
+            const t = setTimeout(() => {
+                if (ui.destroyed || seq !== calSheetSeq || !ui.open || ui.calSheet !== kind || ui.tab !== 'calendar') return;
+                layoutCalSheet();
+            }, ms);
+            t?.unref?.();
+            calSheetTimers.push(t);
+        }
+    }
+    function clearFirstStartHl() {
+        firstStartHlSeq++;
+        if (firstStartHlTimer != null) { clearTimeout(firstStartHlTimer); firstStartHlTimer = null; }
+        const root = currentPanelRoot();
+        if (root?.findAll) for (const n of root.findAll(elm => hasRcCls(elm, 'rc-first-start-hl'))) {
+            setCls(n, 'rc-first-start-hl', false);
+            n.removeAttribute?.('data-hl-token');
+        }
+    }
+    function armFirstStartHl() {
+        clearFirstStartHl();
+        const root = currentPanelRoot();
+        const target = q(root, 'rc-plan') || q(root, 'rc-plan-start');
+        if (!target) return;
+        const token = firstStartHlSeq;
+        setCls(target, 'rc-first-start-hl', true);
+        target.setAttribute?.('data-hl-token', String(token));
+        firstStartHlTimer = setTimeout(() => {
+            firstStartHlTimer = null;
+            if (token !== firstStartHlSeq) return;
+            setCls(target, 'rc-first-start-hl', false);
+            target.removeAttribute?.('data-hl-token');
+        }, 1200);
+        firstStartHlTimer?.unref?.();
+    }
     function revealDrawerFocus(box) {
         const target = doc.activeElement, fields = q(box, 'rc-drawer-fields');
         if (!fields || !target || !fields.contains?.(target)) return;
@@ -3252,35 +3513,238 @@ export function mountUI(api) {
             try { node.focus({ preventScroll: true }); } catch { /* 旧 WebView 忽略 */ }
         }
     }
-    // 亲密记录：日历上只留一个开关。开着时已有记录就画心形和图例，关着时都藏起来（不删数据）。
-    function intimacyFold(ity) {
-        if (!ity) return null;
-        const on = ity.enabled === true;
-        return rowFold('ity', '亲密记录', on ? '开' : '关', on,
-            explained(toggle('记录亲密', on, v => setS({ intimacyRecord: v })), '亲密记录', '记录日期和措施，智能识别下关闭后不再记录亲密或自动判孕。', 'intimacy'),
-            on && str(ity.smartNote) ? el('small', { class: 'rc-hint rc-ity-smart', role: 'status', text: str(ity.smartNote) }) : null,
-            specialScenes());
+    function mdObjOf(v) {
+        if (!v || typeof v !== 'object') return null;
+        return Number.isInteger(v.month) && Number.isInteger(v.day) && v.month >= 1 && v.month <= 12 && v.day >= 1 && v.day <= 31 ? { month: v.month, day: v.day } : null;
+    }
+    const cardBdayScopeNow = () => {
+        const o = state?.cardBirthdayOverride;
+        return o && typeof o.scope === 'string' && o.scope ? o.scope : '';
+    };
+    const personaBdayScopeNow = () => {
+        const o = state?.personaBirthdayOverride;
+        return o && typeof o.scope === 'string' && o.scope ? o.scope : '';
+    };
+    const evMonthDay = ev => (ev && toDays(ev.date) != null ? { month: +ev.date.slice(5, 7), day: +ev.date.slice(8, 10) } : null);
+    function bdayDraftOf(kind) { return kind === 'card' ? ui.cardBday : ui.personaBday || null; }
+    function setBdayDraft(kind, value) { if (kind === 'card') ui.cardBday = value; else ui.personaBday = value; }
+    function bdayDraftScopeNow(kind) { return kind === 'card' ? cardBdayScopeNow() : personaBdayScopeNow(); }
+
+    function openBdayEditor(kind, info) {
+        const scope = bdayDraftScopeNow(kind);
+        if (kind === 'persona' && !scope) return;
+        if (ui.editing && ui.editing.at !== 'day') {
+            if (eventTouched(ui.editing)) { ui.msg = '先保存或取消正在写的纪念日'; refresh(); return; }
+            ui.editing = null;
+        }
+        setBdayDraft('card', null); setBdayDraft('persona', null);
+        const auto = info.autoDate || info.overrideDate;
+        const month = info.overrideDate?.month || auto?.month || 3, day = info.overrideDate?.day || auto?.day || 1;
+        setBdayDraft(kind, { kind, scope, month, day, initialMonth: month, initialDay: day, msg: '', msgWarn: false, pending: false });
+        ui.focusBday = kind; ui.focusEvent = false; ui.focusPreg = null;
+        cancelPanelReveal();
+        refresh();
+    }
+
+    function saveBdayDraft(kind, clear = false) {
+        const draft = bdayDraftOf(kind);
+        const scopeNow = bdayDraftScopeNow(kind) || '';
+        const fn = kind === 'card' ? api.setCardBirthdayOverride : api.setPersonaBirthdayOverride;
+        if (!draft || typeof fn !== 'function' || !draft.scope) {
+            if (draft) { draft.msg = !draft.scope ? '暂时没有稳定的作用范围，无法保存' : '当前版本不支持手填该生日'; refresh(); }
+            return;
+        }
+        if (draft !== bdayDraftOf(kind) || draft.scope !== scopeNow) return;
+        const payload = clear ? null : { month: draft.month, day: draft.day };
+        act(async () => {
+            const curScope = bdayDraftScopeNow(kind) || '';
+            if (bdayDraftOf(kind) !== draft || draft.scope !== curScope) return;
+            await Promise.resolve(fn.call(api, payload, draft.scope));
+            if (bdayDraftOf(kind) === draft && (bdayDraftScopeNow(kind) || '') === draft.scope) setBdayDraft(kind, null);
+        }, clear ? '已恢复自动' : '已保存');
+    }
+
+    function rereadBdayDraft(kind) {
+        const draft = bdayDraftOf(kind);
+        if (!draft || draft.pending || typeof api.rereadSmartBirthday !== 'function') return;
+        if (draft !== bdayDraftOf(kind)) return;
+        const which = kind === 'card' ? 'card' : 'user';
+        const scopeAtStart = draft.scope;
+        draft.pending = true; draft.msg = ''; draft.msgWarn = false;
+        refresh();
+        Promise.resolve().then(() => api.rereadSmartBirthday(which)).then(res => {
+            draft.pending = false;
+            if (ui.destroyed) return;
+            const curScope = bdayDraftScopeNow(kind) || '';
+            if (bdayDraftOf(kind) !== draft || draft.scope !== curScope || scopeAtStart !== curScope) { refresh(); return; }
+            if (res && res.status === 'found') {
+                setBdayDraft(kind, null);
+                refresh();
+            } else {
+                draft.msg = '未读到，请手填或重试'; draft.msgWarn = false;
+                refresh();
+            }
+        }, err => {
+            draft.pending = false;
+            if (ui.destroyed) return;
+            draft.msg = '读取失败，可重试或手填'; draft.msgWarn = true;
+            if (bdayDraftOf(kind) === draft) refresh();
+            else globalThis.console?.warn?.('[潮汐月信] 生日重读失败', err);
+        });
+    }
+
+    function bdayDraftEditor(kind, info) {
+        const draft = bdayDraftOf(kind);
+        if (!draft) return null;
+        const scopeNow = bdayDraftScopeNow(kind) || '';
+        if (draft.scope !== scopeNow) { setBdayDraft(kind, null); return null; }
+        const maxDay = new Date(Date.UTC(2000, draft.month, 0)).getUTCDate();
+        if (draft.day > maxDay) draft.day = maxDay;
+        const apiFn = kind === 'card' ? api.setCardBirthdayOverride : api.setPersonaBirthdayOverride;
+        const canSave = typeof apiFn === 'function' && !!draft.scope && !draft.pending;
+        const mSel = field('月', select(String(draft.month), Array.from({ length: 12 }, (_, i) => [String(i + 1), `${i + 1}月`]), v => {
+            const d = bdayDraftOf(kind); if (!d || d !== draft || d.scope !== scopeNow) return;
+            d.month = +v; d.day = Math.min(d.day, new Date(Date.UTC(2000, d.month, 0)).getUTCDate()); refresh();
+        }, 'rc-bday-select'));
+        const dSel = field('日', select(String(draft.day), Array.from({ length: new Date(Date.UTC(2000, draft.month, 0)).getUTCDate() }, (_, i) => [String(i + 1), `${i + 1}日`]), v => {
+            const d = bdayDraftOf(kind); if (d && d === draft && d.scope === scopeNow) d.day = +v;
+        }, 'rc-bday-select'));
+        const btns = el('div', { class: 'rc-bday-edit-btns' },
+            info.hasOverride ? btn('清除', () => saveBdayDraft(kind, true), 'rc-ghost rc-bday-clear', '清除，恢复自动') : null,
+            el('span', { class: 'rc-grow' }),
+            btn('取消', () => { if (bdayDraftOf(kind) !== draft) return; setBdayDraft(kind, null); refresh(); }, 'rc-ghost', '取消'),
+            btn('保存', () => saveBdayDraft(kind, false), 'rc-primary rc-bday-save', '保存', !canSave));
+        let rereadBar = null, statusLine = null;
+        if (S().smartEnabled === true) {
+            const rereadTip = '发送该角色卡资料/人设描述给所选识别模型重读生日一次，可能计费';
+            const rb = btn('智能重读', () => rereadBdayDraft(kind), 'rc-ghost rc-bday-reread-btn', rereadTip, !!draft.pending || typeof api.rereadSmartBirthday !== 'function');
+            rb.setAttribute('data-reread-which', kind === 'card' ? 'card' : 'user');
+            rereadBar = el('div', { class: 'rc-bday-reread-bar' }, rb, infoText('智能重读', UI_INFO_COPY.smartReread, 'bday-reread'),
+                draft.pending ? el('small', { class: 'rc-hint rc-bday-reread-wait', text: '读取中…' }) : null);
+        }
+        const msgText = draft.pending ? '智能重读中，请稍候…' : (draft.msg || (!canSave ? (typeof apiFn !== 'function' ? '当前版本不支持手填该生日' : '暂无稳定作用范围，不能保存') : ''));
+        if (msgText) statusLine = el('small', { class: 'rc-hint rc-bday-edit-msg' + (draft.msgWarn ? ' rc-warn' : ''), role: 'status', text: msgText });
+        return el('div', { class: 'rc-persona-bday-edit rc-bday-edit' + (kind === 'card' ? ' rc-card-bday-edit' : ''), 'data-bday-kind': kind, role: 'group', 'aria-label': kind === 'card' ? '修改角色卡生日' : '修改人设生日' },
+            el('div', { class: 'rc-bday-edit-fields' }, mSel, dSel),
+            btns,
+            rereadBar,
+            statusLine);
+    }
+
+    function birthdaySourceBlock(s, events) {
+        const reads = state?.birthdayReads && typeof state.birthdayReads === 'object' ? state.birthdayReads : {};
+        const pOv = state?.personaBirthdayOverride && typeof state.personaBirthdayOverride === 'object' ? state.personaBirthdayOverride : {};
+        const pScope = typeof pOv.scope === 'string' && pOv.scope ? pOv.scope : '';
+        if (ui.personaBday && ui.personaBday.scope !== pScope) ui.personaBday = null;
+        const cScope = cardBdayScopeNow();
+        if (ui.cardBday && ui.cardBday.scope !== cScope) ui.cardBday = null;
+
+        const autoPersonaEv = events.find(e => e?.source === 'persona' && e?.type === 'birthday' && toDays(e.date) != null);
+        const autoCardEv = events.find(e => e && e.type === 'birthday' && e.source === 'card' && toDays(e.date) != null);
+        const pOverrideDate = mdObjOf(pOv) || (reads.personaManual && typeof reads.personaManual === 'object' ? mdObjOf(reads.personaManual) : null);
+        const pAutoDate = mdObjOf(reads.personaAutoMonthDay) || evMonthDay(autoPersonaEv);
+        const pHasManual = !!pOverrideDate || reads.personaManual === true;
+
+        const cOverrideDate = mdObjOf(state?.cardBirthdayOverride) || (reads.cardManual && typeof reads.cardManual === 'object' ? mdObjOf(reads.cardManual) : null);
+        const cAutoDate = mdObjOf(reads.cardAutoMonthDay) || evMonthDay(autoCardEv);
+        const cHasManual = !!cOverrideDate || reads.cardManual === true;
+
+        const statusFor = (on, read, ovDate, autoDate) => {
+            if (!on) return { text: '已关闭', title: '该生日来源已关闭' };
+            if (read === 'loading') return { text: '读取中', title: '正在识别生日' };
+            if (read === 'failed') return { text: '读取失败', title: '生日识别失败，可手填或用智能重读' };
+            if (ovDate) return { text: `手选${ovDate.month}/${ovDate.day}`, title: `手填生日 ${ovDate.month}月${ovDate.day}日` };
+            if (read === 'kept') return { text: '已有记录', title: BDAY_READ.kept };
+            if (read === 'deleted') return { text: '已删除', title: '已删除，可点小铅笔重新填写' };
+            if (autoDate && (read === 'found' || !read)) return { text: `${autoDate.month}月${autoDate.day}日`, title: `已读到 ${autoDate.month}月${autoDate.day}日` };
+            if (read === 'na') return { text: '不适用', title: BDAY_READ.na };
+            return { text: '未读到', title: BDAY_READ.none + '，可点小铅笔手填' };
+        };
+        const pOn = s.personaBirthday !== false, cOn = s.cardBirthday !== false;
+        const pSt = statusFor(pOn, typeof reads.persona === 'string' ? reads.persona : '', pOverrideDate, pAutoDate);
+        const cSt = statusFor(cOn, typeof reads.card === 'string' ? reads.card : '', cOverrideDate, cAutoDate);
+
+        const cardPencil = pencilBtn(() => openBdayEditor('card', { autoDate: cAutoDate, overrideDate: cOverrideDate }), '修改角色卡生日', 'rc-bday-pencil rc-card-bday-pencil rc-bday-pencil-cell', '修改角色卡生日（手填月日）');
+        cardPencil.setAttribute('data-brow', '1'); cardPencil.setAttribute('data-bday-pencil', 'card');
+        if (ui.cardBday && ui.cardBday.scope === (cScope || '')) setCls(cardPencil, 'rc-on', true);
+        setBtnDisabled(cardPencil, !cOn);
+        const personaPencil = pencilBtn(() => openBdayEditor('persona', { autoDate: pAutoDate, overrideDate: pOverrideDate }), '修改人设生日', 'rc-bday-pencil rc-persona-bday-pencil rc-bday-pencil-cell', '修改人设生日（手填月日）');
+        personaPencil.setAttribute('data-brow', '2'); personaPencil.setAttribute('data-bday-pencil', 'persona');
+        if (ui.personaBday && ui.personaBday.scope === pScope) setCls(personaPencil, 'rc-on', true);
+        setBtnDisabled(personaPencil, !pScope || !pOn);
+
+        const cardSw = toggle('读取角色卡生日', cOn, v => { if (!v) ui.cardBday = null; setS({ cardBirthday: v }); });
+        cardSw.className += ' rc-bday-sw-cell'; cardSw.setAttribute('data-brow', '1');
+        const personaSw = toggle('读取我的人设生日', pOn, v => { ui.personaBday = null; setS({ personaBirthday: v }); });
+        personaSw.className += ' rc-bday-sw-cell'; personaSw.setAttribute('data-brow', '2');
+        const cardStatusEl = el('span', { class: 'rc-bday-status rc-bday-status-cell', 'data-brow': '1', title: cSt.title, text: cSt.text });
+        const personaStatusEl = el('span', { class: 'rc-bday-status rc-bday-status-cell', 'data-brow': '2', title: pSt.title, text: pSt.text });
+
+        const pair = el('div', { class: 'rc-bday-pair' },
+            cardSw, cardStatusEl, cardPencil,
+            personaSw, personaStatusEl, personaPencil,
+            infoText('生日来源', UI_INFO_COPY.bdaySource, 'birthdays'));
+        const block = el('div', { class: 'rc-card-bday', role: 'group', 'aria-label': '生日来源' }, pair);
+        return { block, scope: pScope, overrideDate: pOverrideDate };
+    }
+    function refreshBirthdaySource() {
+        const root = currentPanelRoot();
+        const old = q(root, 'rc-card-bday');
+        if (!old?.parentNode) return;
+        const events = (state?.events || []).slice().sort((a, b) => String(a.date).localeCompare(String(b.date)));
+        const { block } = birthdaySourceBlock(S(), events);
+        old.parentNode.insertBefore(block, old); old.remove();
+    }
+    // A 版日历底部浮层：开关浮层只改本地界面状态，不读写业务设置
+    function closeCalSheetState() {
+        ui.calSheet = null; ui.calSheetView = 'list';
+        ui.personaBday = null; ui.cardBday = null; ui.focusBday = null;
+        clearCalSheetTimers();
+        cancelPanelReveal();
+    }
+    function closeCalSheet() {
+        const hadListEdit = ui.editing && ui.editing.at !== 'day';
+        closeCalSheetState();
+        if (hadListEdit) ui.editing = null;
+        if (ui.open && ui.tab === 'calendar') refresh();
+    }
+    function toggleCalSheet(kind) {
+        if (ui.calSheet === kind) { closeCalSheet(); return; }
+        closeCalSheetState();
+        ui.calSheet = kind; ui.calSheetView = 'list';
+        if (ui.editing && ui.editing.at !== 'day') ui.editing = null;
+        if (ui.open && ui.tab === 'calendar') refresh();
+    }
+    function eventDelBtn(id) {
+        if (ui.confirmDel === id) {
+            const cb = btn('确认删', () => act(async () => { await api.deleteEvent(id); ui.confirmDel = null; }, '已删除'), 'rc-danger rc-confirm-del-btn');
+            cb.setAttribute('data-act', 'confirm-del-event');
+            return cb;
+        }
+        const b = trashBtn(() => { ui.confirmDel = id; refresh(); }, '删除', 'rc-ev-del-btn');
+        b.setAttribute('data-act', 'del-event');
+        return b;
     }
     function eventListRow(ev, story) {
-        const d = describeEvent(ev, story), tag = eventTag(ev);
-        return el('div', { class: 'rc-item', 'data-event-id': ev.id },
-                    el('div', { class: 'rc-grow' },
-                        el('div', { class: 'rc-item-title' }, el('span', { text: ev.title || TYPE_LABELS[ev.type] || '未命名' }),
-                            tag ? el('span', { class: 'rc-tag', text: tag }) : null),
-                        el('small', { class: 'rc-hint', text: [birthdayOriginOf(ev) ? shortDate(ev.date) : fullDate(ev.date), EVENT_KIND_LABELS[eventKind(ev.type)], d.text].filter(Boolean).join(' · ') }),
-                        eventNoteView(ev, `list:${ev.id}`)),
-                    btn('改', () => openEvent({ ...ev, origType: ev.type, at: 'list' }), 'rc-ghost', '编辑'),
-                    // 正在编辑这条记录时不提供删除入口（普通记录的二次确认删除不变）
-                    ui.editing?.id === ev.id ? null : ui.confirmDel === ev.id
-                        ? btn('确认删', () => act(async () => { await api.deleteEvent(ev.id); ui.confirmDel = null; }, '已删除'), 'rc-danger')
-                        : btn('删', () => { ui.confirmDel = ev.id; refresh(); }, 'rc-ghost', '删除'));
+        const d = describeEvent(ev, story), tag = eventTag(ev), title = ev.title || TYPE_LABELS[ev.type] || '未命名';
+        const editB = pencilBtn(() => openEvent({ ...ev, origType: ev.type, at: 'list' }), '编辑纪念日', 'rc-ev-edit-btn', `编辑纪念日：${title}`);
+        editB.setAttribute('data-act', 'edit-event'); editB.setAttribute('data-id', ev.id);
+        const noteText = typeof ev.note === 'string' ? ev.note.trim() : '';
+        const subText = [tag, birthdayOriginOf(ev) ? shortDate(ev.date) : fullDate(ev.date), EVENT_KIND_LABELS[eventKind(ev.type)], d.text, noteText].filter(Boolean).join(' · ');
+        return el('div', { class: 'rc-item', 'data-event-id': ev.id, title: [title, subText].filter(Boolean).join(' — ') },
+            el('div', { class: 'rc-ev-main' },
+                el('div', { class: 'rc-ev-line1' }, el('span', { class: 'rc-ev-title', text: title })),
+                el('small', { class: 'rc-hint rc-ev-sub', text: subText })),
+            el('div', { class: 'rc-ev-acts' },
+                editB,
+                ui.editing?.id === ev.id ? null : eventDelBtn(ev.id)));
     }
     function updateEventListRow(id) {
         const list = q(currentPanelRoot(), 'rc-ann');
         if (!list) return;
         const existing = findNodes(list, n => n.getAttribute?.('data-event-id') === id, '.rc-item')[0];
         const event = (state?.events || []).find(e => e.id === id);
-        if (!event) { existing?.remove(); return; }
+        if (!event || (ui.editing?.id === id && ui.editing.at !== 'day')) { if (existing && ui.editing?.id !== id) existing.remove(); return; }
         q(list, 'rc-ann-empty')?.remove();
         const row = eventListRow(event, state?.storyDate || null);
         existing?.remove();
@@ -3291,45 +3755,132 @@ export function mountUI(api) {
         });
         list.insertBefore(row, later || q(list, 'rc-tell-block'));
     }
-    function birthdaySourceBlock(s, events) {
-            const reads = state?.birthdayReads && typeof state.birthdayReads === 'object' ? state.birthdayReads : {};
-            const override = state?.personaBirthdayOverride && typeof state.personaBirthdayOverride === 'object' ? state.personaBirthdayOverride : {};
-            const scope = typeof override.scope === 'string' && override.scope ? override.scope : null;
-            if (ui.personaBday && ui.personaBday.scope !== scope) ui.personaBday = null;
-            const autoPersona = events.find(e => e?.source === 'persona' && e?.type === 'birthday' && toDays(e.date) != null);
-            const overrideDate = Number.isInteger(override.month) && Number.isInteger(override.day) ? { month: override.month, day: override.day } : null;
-            const autoDate = autoPersona ? { month: +autoPersona.date.slice(5, 7), day: +autoPersona.date.slice(8, 10) } : null;
-            const birthdayText = d => `${d.month}月${d.day}日`;
-            const editPersonaBirthday = () => {
-                if (!scope || typeof api.setPersonaBirthdayOverride !== 'function') return;
-                const month = overrideDate?.month || autoDate?.month || 1, day = overrideDate?.day || autoDate?.day || 1;
-                ui.personaBday = { scope, month, day, initialMonth: month, initialDay: day };
-                refresh();
-            };
-            const readState = typeof reads.persona === 'string' ? reads.persona : '';
-            const personaStatus = s.personaBirthday === false ? '已关闭'
-                : readState === 'kept' ? '已有记录 · 改'
-                    : readState === 'deleted' ? '已删除 · 重新填'
-                        : overrideDate && readState === 'found' ? `手选${birthdayText(overrideDate)} · 改`
-                            : autoDate && readState === 'found' ? `已读到${birthdayText(autoDate)} · 改`
-                                : scope ? '未读到 · 手选' : '未读到';
-            const personaSource = el('div', { class: 'rc-bday-source' },
-                toggle('读取我的人设生日', s.personaBirthday !== false, v => { ui.personaBday = null; setS({ personaBirthday: v }); }),
-                el('button', { type: 'button', class: 'rc-bday-status', disabled: !scope || s.personaBirthday === false, text: personaStatus,
-                    'aria-label': personaStatus, onclick: editPersonaBirthday }));
-            const block = el('div', { class: 'rc-card-bday', role: 'group', 'aria-label': '生日来源' },
-                el('div', { class: 'rc-bday-pair' },
-                    toggle('读取角色卡生日', s.cardBirthday !== false, v => setS({ cardBirthday: v }), BDAY_READ[s.cardBirthday === false ? 'off' : reads.card] || null),
-                    personaSource),
-                infoText('生日来源', '生日每年显示在月历上，是否告诉角色由开关决定。', 'birthdays'));
-            return { block, scope, overrideDate };
+    function bdayManualFlags() {
+        const reads = state?.birthdayReads && typeof state.birthdayReads === 'object' ? state.birthdayReads : {};
+        const cOv = mdObjOf(state?.cardBirthdayOverride) || (reads.cardManual && typeof reads.cardManual === 'object' ? mdObjOf(reads.cardManual) : null);
+        const pOv = mdObjOf(state?.personaBirthdayOverride) || (reads.personaManual && typeof reads.personaManual === 'object' ? mdObjOf(reads.personaManual) : null);
+        return { card: !!cOv || reads.cardManual === true, persona: !!pOv || reads.personaManual === true };
     }
-    function refreshBirthdaySource() {
-        const old = q(currentPanelRoot(), 'rc-card-bday');
-        if (!old?.parentNode) return;
-        const { block } = birthdaySourceBlock(S(), state?.events || []);
-        old.parentNode.insertBefore(block, old); old.remove();
+    function buildAnnSheetList(s, events, story) {
+        const list = el('div', { class: 'rc-ann rc-ann-scroll', role: 'region', 'aria-label': '纪念日列表' });
+        if (s.calendarEnabled === false) {
+            list.appendChild(el('div', { class: 'rc-cal-off-note' }, toggle('记录纪念日', false, v => setS({ calendarEnabled: v }))));
+            return list;
+        }
+        const isInlineEdit = false;
+        const listed = new Set();
+        for (const ev of events) {
+            if (listed.has(ev.id)) continue;
+            listed.add(ev.id);
+            list.appendChild(eventListRow(ev, story));
+        }
+        if (!events.length) list.appendChild(el('small', { class: 'rc-hint rc-ann-empty', text: '还没有记录，剧情里的纪念日和生日会自动加入。' }));
+
+        const ann = s.anniversaries || {};
+        const annMode = ann.mode || 'notice';
+        const annOn = ann.enabled !== false && annMode !== 'player';
+        const withBdays = ann.includeBirthdays === true;
+        const paused = s.injectEnabled === false;
+        const scopeText = paused ? '现在暂停发给角色，可在设置里恢复。'
+            : !annOn ? '关着：照常记录，不发给角色。'
+                : withBdays ? '剧情今天是纪念日或生日时告诉角色，从角色卡和人设读到的生日也算。'
+                    : '剧情今天是纪念日或你记下的生日时告诉角色；从角色卡和人设读到的生日只给你看。';
+        const bdayAct = !annOn || paused ? null
+            : withBdays ? btn('改回只给我看', () => setS({ anniversaries: { ...ann, includeBirthdays: false } }), 'rc-plain-btn rc-ann-bdays-off', '从角色卡和人设读到的生日改回只给我看')
+                : btn('也告诉角色', () => setS({ anniversaries: { ...ann, includeBirthdays: true } }), 'rc-plain-btn rc-ann-bdays', '从角色卡和人设读到的生日也告诉角色');
+        list.appendChild(el('div', { class: 'rc-tell-block rc-ann-tell' },
+            tellFold('tell:anniversaries', annOn ? '会告诉' : '不告诉',
+                toggle('告诉角色', annOn, v => setS({ anniversaries: { ...ann, enabled: v, ...(v && annMode === 'player' ? { mode: 'notice' } : {}) } }), null, '告诉角色纪念日'),
+                el('div', { class: 'rc-row rc-center rc-ann-scope' },
+                    el('small', { class: 'rc-hint rc-grow', text: scopeText }),
+                    bdayAct),
+                annOn ? modeBlock('anniversaries', annMode,
+                    (t, m) => api.updateSettings({ anniversaries: { ...ann, templates: withTemplate(ann.templates, annMode, t), ...(m ? { mode: m } : {}) } })) : null)));
+        return list;
     }
+    function buildAnnSheet(s, story, events) {
+        const view = ui.calSheetView === 'ity' ? 'ity' : 'list';
+        const ity = state?.intimacy && typeof state.intimacy === 'object' ? state.intimacy : null;
+        const closeX = btn('×', () => closeCalSheet(), 'rc-icon rc-cal-sheet-close', '关闭浮层');
+        if (view === 'ity') {
+            const ityDays = ity?.days && typeof ity.days === 'object' ? ity.days : {};
+            const monthKey = ui.view || String(story || '').slice(0, 7) || String(story || '').slice(0, 7);
+            const days = Object.keys(ityDays).filter(d => ityDays[d] && d.slice(0, 7) === monthKey && toDays(d) != null).sort();
+            const body = el('div', { class: 'rc-cal-scroll rc-ity-month-view', 'data-tell': 'ity', 'aria-label': '本月亲密记录' },
+                el('div', { class: 'rc-ity-month-count', text: `本月 ${days.length} 天` }),
+                days.length ? days.map(d => el('button', { type: 'button', class: 'rc-btn rc-ity-mrow', 'data-date': d,
+                    onclick: () => { ui.calSheet = null; ui.calSheetView = 'list'; clearCalSheetTimers(); goCalendar(d); } },
+                    el('span', { class: 'rc-ity-mrow-l', text: `${shortDate(d)} ${weekday(d)}` }),
+                    el('span', { class: 'rc-ity-mrow-r' }, '查看', iconSvg('chevR', 14)))) : el('small', { class: 'rc-hint', text: '本月还没有亲密记录。' }),
+                ity && str(ity.smartNote) ? el('small', { class: 'rc-hint rc-ity-smart', role: 'status', text: str(ity.smartNote) }) : null,
+                specialScenes());
+            return el('div', { class: 'rc-cal-sheet rc-ann-sheet', role: 'dialog', 'aria-label': '纪念日与亲密', 'data-sheet': 'ann', 'data-view': 'ity' },
+                el('div', { class: 'rc-cal-sheet-head' },
+                    btn('返回', () => { ui.calSheetView = 'list'; refresh(); }, 'rc-plain-btn rc-sheet-back', '返回'),
+                    el('b', { class: 'rc-cal-sheet-title', text: '亲密记录' }),
+                    el('span', { class: 'rc-grow' }),
+                    closeX),
+                body);
+        }
+        const { block: birthdayBlock } = birthdaySourceBlock(s, events);
+        const manualFlags = bdayManualFlags();
+        const bdayFixed = el('div', { class: 'rc-bday-fixed' },
+            birthdayBlock,
+            bdayDraftEditor('card', { hasOverride: manualFlags.card }),
+            bdayDraftEditor('persona', { hasOverride: manualFlags.persona }));
+        const evEditing = !!(ui.editing && ui.editing.at !== 'day');
+        const list = evEditing ? el('div', { class: 'rc-ann-edit-pane' }, eventEditor(ui.editing)) : buildAnnSheetList(s, events, story);
+        const ityOn = ity?.enabled === true;
+        const ityDays = ity?.days && typeof ity.days === 'object' ? ity.days : {};
+        const monthKey = ui.view || String(story || '').slice(0, 7);
+        const mCount = Object.keys(ityDays).filter(d => d.slice(0, 7) === monthKey && ityDays[d]).length;
+        const targetDay = ui.selected || (toDays(story) != null ? story : null);
+        const addIt = () => {
+            const d = targetDay;
+            if (!ityOn || !d || typeof api.addIntimacy !== 'function') return;
+            const curStory = toDays(state?.storyDate) != null ? state.storyDate : null;
+            if (curStory && toDays(d) > toDays(curStory)) { ui.msg = '未来日期不能补记亲密'; refresh(); return; }
+            if (ityDays[d]) { ui.msg = '这天已有亲密记录'; refresh(); return; }
+            act(async () => { await api.addIntimacy(d); }, '已补记');
+        };
+        const ityToggle = ity ? toggle('记录亲密', ityOn, v => setS({ intimacyRecord: v })) : null;
+        const ityInfo = ity ? infoText('亲密记录', '记录日期和措施，智能识别下关闭后不再记录亲密或自动判孕。', 'intimacy') : null;
+        const footRow1 = ity ? el('div', { class: 'rc-cal-foot-top rc-ity-bar', 'data-tell': 'ity' },
+            ityToggle,
+            ityInfo,
+            el('div', { class: 'rc-ity-month-entry' },
+                el('span', { class: 'rc-ity-entry-k', text: '亲密记录' }),
+                el('button', { type: 'button', class: 'rc-btn rc-plain-btn rc-ity-month-btn', 'aria-label': '亲密记录', title: '查看本月亲密记录',
+                    onclick: () => { ui.calSheetView = 'ity'; refresh(); } },
+                    el('span', { class: 'rc-ity-month-num', text: `本月 ${mCount} 天` }), iconSvg('chevR', 14)))) : null;
+        const addEvBtn = btn('＋ 添加纪念日', () => { ui.calSheetView = 'list'; openEvent(newEventDraft(ui.selected || story || '', 'list')); }, 'rc-ghost rc-sheet-add-ev', '添加纪念日');
+        const addItBtn = btn('补记亲密', addIt, 'rc-ghost rc-sheet-add-ity', '补记亲密', !ityOn || !targetDay || typeof api.addIntimacy !== 'function' || (targetDay && toDays(targetDay) > toDays(story)));
+        const foot = el('div', { class: 'rc-cal-sheet-foot' }, footRow1, el('div', { class: 'rc-cal-foot-acts' }, addEvBtn, addItBtn));
+        return el('div', { class: 'rc-cal-sheet rc-ann-sheet', role: 'dialog', 'aria-label': '纪念日与亲密', 'data-sheet': 'ann', 'data-view': 'list' },
+            el('div', { class: 'rc-cal-sheet-head' }, el('b', { class: 'rc-cal-sheet-title', text: '纪念日与亲密' }), el('span', { class: 'rc-grow' }), closeX),
+            bdayFixed,
+            list,
+            foot);
+    }
+    function buildCalLayer() {
+        if (!ui.open || ui.tab !== 'calendar' || !ui.calSheet) return null;
+        const s = S(), story = state?.storyDate || null;
+        const events = (state?.events || []).slice().sort((a, b) => String(a.date).localeCompare(String(b.date)));
+        let sheetBox;
+        if (ui.calSheet === 'ann') sheetBox = buildAnnSheet(s, story, events);
+        else {
+            const wxOn = weatherOn();
+            const closeX = btn('×', () => closeCalSheet(), 'rc-icon rc-cal-sheet-close', '关闭浮层');
+            sheetBox = el('div', { class: 'rc-cal-sheet rc-wx-sheet', role: 'dialog', 'aria-label': '天候与设置', 'data-sheet': 'wx' },
+                el('div', { class: 'rc-cal-sheet-head' }, el('b', { class: 'rc-cal-sheet-title', text: '天候与设置' }), el('span', { class: 'rc-grow' }), closeX),
+                el('div', { class: 'rc-cal-scroll rc-wx-sheet-body' },
+                    wxOn ? weatherControls() : el('div', { class: 'rc-card' }, toggle('开启天候', false, v => setS({ weatherEnabled: v })))));
+        }
+        return el('div', { class: 'rc-cal-layer', 'data-layer': ui.calSheet },
+            el('div', { class: 'rc-cal-backdrop', 'aria-hidden': 'true', onclick: e => { e?.stopPropagation?.(); closeCalSheet(); } }),
+            sheetBox);
+    }
+
     function renderCalendar(monthOnly = false) {
         const s = S();
         const story = state?.storyDate || null;
@@ -3481,7 +4032,7 @@ export function mountUI(api) {
                     };
                     const openBtn = el('button', { type: 'button', class: 'rc-btn rc-day-ev-open', 'aria-label': `编辑 ${title}`, title: '点按修改这天记录', onclick: startEdit },
                         el('span', { class: 'rc-day-ev-title', text: title }), tag ? el('span', { class: 'rc-tag', text: tag }) : null,
-                        el('span', { class: 'rc-day-ev-edit-word', 'aria-hidden': 'true', text: '编辑' }));
+                        el('span', { class: 'rc-day-ev-edit-word rc-pencil-ico', 'aria-hidden': 'true' }, iconSvg('pencil', 14)));
                     openBtn.setAttribute('data-day-ev-id', ev.id);
                     openBtn.setAttribute('aria-haspopup', 'dialog');
                     const editingThis = ui.editing?.id === ev.id && ui.editing.at === 'day';
@@ -3495,7 +4046,8 @@ export function mountUI(api) {
             const actionBtns = [];
             if (ui.selected && !picking) {
                 if (canDayFor(ui.selected)) {
-                    const wb = btn('改这天天气', openDay, 'rc-ghost', '只改这一天的天气', ui.busy);
+                    const wb = pencilBtn(openDay, '改这天天气', 'rc-ghost rc-day-wx-pencil', '只改这一天的天气');
+                    setBtnDisabled(wb, ui.busy);
                     wb.setAttribute('data-day-action', 'weather'); wb.setAttribute('aria-expanded', String(!!ui.wDay && ui.wDay.date === ui.selected));
                     actionBtns.push(wb);
                 }
@@ -3532,6 +4084,7 @@ export function mountUI(api) {
                         b.setAttribute('data-owner', shown.owner);
                         return b;
                     })() : shown.name ? el('span', { class: 'rc-lg-owner', 'data-owner': shown.owner, text: shown.name }) : null,
+                    infoText('月历图例', '细框为剧情今天，外框为选中；心形为亲密记录，圆点为纪念日，右上小图标为天气。', 'cal-legend'),
                     !sInfo ? null
                     : cp
                         ? (due ? el('span', { class: 'rc-lg rc-due', text: `预产期 ${shortDate(due)}` }) : null)
@@ -3547,74 +4100,22 @@ export function mountUI(api) {
                 // 默认起算日只在周期页“方案”里设；这里只带路，不改剧情日、不换档案。位置固定不随编辑开关消失，避免日历上移。
                 el('div', { class: 'rc-row rc-first-start-go rc-day-top' },
                     s.cycleEnabled !== false && !picking && shown.owner === 'user' && !isChar() && firstStartShown()
-                        ? btn('默认起算日 ›', goCyclePlan, 'rc-link rc-first-start-link', '去周期页方案里设默认起算日') : null, setTodayBtn),
+                        ? el('button', { type: 'button', class: 'rc-btn rc-plain-btn rc-first-start-link', 'aria-label': '去周期页方案里设默认起算日', title: '去周期页方案里设默认起算日', onclick: goCyclePlan },
+                            el('span', { text: '默认起算日' }), iconSvg('chevR', 14)) : null, setTodayBtn),
                 // 选中日行去掉大字日期：非今天“设为今天”靠右一行，下面 0–3 个动作自然宽成组居中；按钮在编辑中也不消失，动作不左右跳
                 dayRowNode,
                 dayNoteNode,
                 // 选中日记录仍在原处查看；点“编辑”在底部抽屉里改，列表本身不插入/抽走编辑器而上下跳
                 dayListNode,
-                monthHearts ? el('div', { class: 'rc-legend rc-ity-legend' }, el('span', { class: 'rc-lg rc-ity', text: `♥ 亲密 · 本月 ${Object.keys(ityDays).filter(d => d.slice(0, 7) === ui.view).length} 天` })) : null,
-                intimacyFold(ity)));
+                monthHearts ? el('div', { class: 'rc-legend rc-ity-legend' }, el('span', { class: 'rc-lg rc-ity', text: `♥ 亲密 · 本月 ${Object.keys(ityDays).filter(d => d.slice(0, 7) === ui.view).length} 天` })) : null));
         }
         if (monthOnly) return out;
-        if (wxOn) { const wf = weatherFold(story, month); wf.appendChild(weatherControls()); out.push(wf); }
-        if (s.calendarEnabled !== false) {
-            // 纪念日卡：上面是两个生日来源开关（成组），分隔线下面是记录列表，最后是“告诉角色纪念日”
-            const { block: birthdayBlock, scope, overrideDate } = birthdaySourceBlock(s, events);
-            const list = el('div', { class: 'rc-card rc-ann' },
-                el('div', { class: 'rc-row rc-center rc-between' }, el('b', { text: '纪念日' }),
-                    btn('＋', () => openEvent(newEventDraft(ui.selected || story || '', 'list')), 'rc-icon', '添加纪念日')),
-                // 读取生日：角色卡和我的人设各一个开关，默认开；默认只给玩家看，发不发看下方“告诉角色纪念日”
-                birthdayBlock);
-            if (ui.personaBday && ui.personaBday.scope === scope) {
-                const maxDay = new Date(Date.UTC(2000, ui.personaBday.month, 0)).getUTCDate();
-                ui.personaBday.day = Math.min(ui.personaBday.day, maxDay);
-                list.appendChild(el('div', { class: 'rc-persona-bday-edit' },
-                    field('月', select(String(ui.personaBday.month), Array.from({ length: 12 }, (_, i) => [String(i + 1), `${i + 1}月`]), v => { const d = ui.personaBday; if (!d || d.scope !== scope) return; d.month = +v; d.day = Math.min(d.day, new Date(Date.UTC(2000, +v, 0)).getUTCDate()); refresh(); })),
-                    field('日', select(String(ui.personaBday.day), Array.from({ length: maxDay }, (_, i) => [String(i + 1), `${i + 1}日`]), v => { const d = ui.personaBday; if (d?.scope === scope) d.day = +v; })),
-                    btn('保存', () => { const draft = ui.personaBday; act(async () => { if (!draft || draft !== ui.personaBday || draft.scope !== scope || !scope) return; await api.setPersonaBirthdayOverride({ month: draft.month, day: draft.day }, scope); if (ui.personaBday === draft && draft.scope === scope) ui.personaBday = null; }); }, 'rc-primary'),
-                    btn('取消', () => { ui.personaBday = null; refresh(); }, 'rc-ghost'),
-                    overrideDate ? btn('清除，恢复自动', () => { const draft = ui.personaBday; act(async () => { if (!draft || draft !== ui.personaBday || draft.scope !== scope || !scope) return; await api.setPersonaBirthdayOverride(null, scope); if (ui.personaBday === draft && draft.scope === scope) ui.personaBday = null; }); }, 'rc-link') : null));
-            }
-            // 底部只作全部列表：at='day' 的选中日编辑只在抽屉里挂，底部绝不重复；at='list' 的草稿沿用原列表内联位置
-            if (ui.editing && ui.editing.at !== 'day' && !editorRendered) {
-                editorRendered = true; list.appendChild(eventEditor(ui.editing));
-            }
-            if (!events.length && !(ui.editing && ui.editing.at !== 'day')) list.appendChild(el('small', { class: 'rc-hint rc-ann-empty', text: '还没有记录，剧情里的纪念日和生日会自动加入。' }));
-            const listed = new Set();
-            for (const ev of events) {
-                if (listed.has(ev.id)) continue;
-                listed.add(ev.id);
-                if (ui.editing?.id === ev.id && ui.editing.at !== 'day' && !editorRendered) {
-                    editorRendered = true; list.appendChild(eventEditor(ui.editing)); continue;
-                }
-                list.appendChild(eventListRow(ev, story));
-            }
-            const ann = s.anniversaries || {};
-            // 纪念日卡的“告诉角色”：开关只管发不发，关着也照常记录；旧的“不告诉”（mode:'player'）显示为关，打开时一并改为“仅告知”。
-            // 卡和人设读到的生日只在玩家点“生日也告诉”后才发送（includeBirthdays）；开关关了再开不改变这个选择
-            const annMode = ann.mode || 'notice';
-            const annOn = ann.enabled !== false && annMode !== 'player';
-            const withBdays = ann.includeBirthdays === true;
-            const paused = s.injectEnabled === false;
-            const scopeText = paused ? '现在暂停发给角色，可在设置里恢复。'
-                : !annOn ? '关着：照常记录，不发给角色。'
-                    : withBdays ? '剧情今天是纪念日或生日时告诉角色，从角色卡和人设读到的生日也算。'
-                        : '剧情今天是纪念日或你记下的生日时告诉角色；从角色卡和人设读到的生日只给你看。';
-            // 摘要只写开没开；读到的生日算不算在展开处说清，并可就地纳入或撤回（不碰“告诉角色”开关）
-            const bdayAct = !annOn || paused ? null
-                : withBdays ? btn('改回只给我看', () => setS({ anniversaries: { ...ann, includeBirthdays: false } }), 'rc-link rc-ann-bdays-off', '从角色卡和人设读到的生日改回只给我看')
-                    : btn('也告诉角色', () => setS({ anniversaries: { ...ann, includeBirthdays: true } }), 'rc-link rc-ann-bdays', '从角色卡和人设读到的生日也告诉角色');
-            list.appendChild(el('div', { class: 'rc-tell-block rc-ann-tell' },
-                tellFold('tell:anniversaries', annOn ? '会告诉' : '不告诉',
-                    toggle('告诉角色', annOn, v => setS({ anniversaries: { ...ann, enabled: v, ...(v && annMode === 'player' ? { mode: 'notice' } : {}) } }), null, '告诉角色纪念日'),
-                    el('div', { class: 'rc-row rc-center rc-ann-scope' },
-                        el('small', { class: 'rc-hint rc-grow', text: scopeText }),
-                        bdayAct),
-                    annOn ? modeBlock('anniversaries', annMode,
-                        (t, m) => api.updateSettings({ anniversaries: { ...ann, templates: withTemplate(ann.templates, annMode, t), ...(m ? { mode: m } : {}) } })) : null)));
-            out.push(list);
-        }
+        if (wxOn) out.push(weatherFold(story, month));
+        out.push(el('div', { class: 'rc-foot-bar', role: 'group', 'aria-label': '日历底部入口' },
+            el('button', { type: 'button', class: 'rc-btn rc-cal-entry-btn', 'data-cal-sheet': 'ann', 'aria-expanded': String(ui.calSheet === 'ann'), onclick: () => toggleCalSheet('ann') },
+                iconSvg('book', 15), el('span', { text: '纪念日与亲密' })),
+            el('button', { type: 'button', class: 'rc-btn rc-cal-entry-btn', 'data-cal-sheet': 'wx', 'aria-expanded': String(ui.calSheet === 'wx'), onclick: () => toggleCalSheet('wx') },
+                iconSvg('sliders', 15), el('span', { text: '天候与设置' }))));
         return out;
     }
 
@@ -3670,13 +4171,10 @@ export function mountUI(api) {
         if (!firstStartShown(c)) return null;
         const label = '默认起算日（选填）';
         const day = Number.isInteger(c.firstStartDay) && c.firstStartDay >= 1 && c.firstStartDay <= 31 ? c.firstStartDay : null;
-        const input = el('input', { class: 'rc-input rc-num', type: 'number', min: '1', max: '31', step: '1', inputmode: 'numeric', placeholder: '自动', 'aria-label': label, value: day ?? '',
+        const input = el('input', { class: 'rc-input rc-num rc-num-tight', type: 'number', min: '1', max: '31', step: '1', inputmode: 'numeric', placeholder: '自动', 'aria-label': label, value: day ?? '',
             onchange: e => { const raw = String(e.target.value ?? '').trim(); const v = raw === '' ? null : clampNum(raw, 1, 31, null); e.target.value = v ?? ''; if (v !== day) setC({ firstStartDay: v }); } });
         return el('div', { class: 'rc-plan-start' },
-            explained(field(label, input, 'rc-preg-prob'), '默认起算日', FIRST_START_INFO, 'cycle-plan', 'rc-first-start'),
-            el('small', { class: 'rc-hint rc-first-start-hint', text: day
-                ? `从剧情今天往前最近的 ${day} 号起算，${day >= 29 ? '当月没有这一天，就用当月最后一天起算，' : ''}之后按周期天数推算。`
-                : '留空自动安排。' }));
+            explained(field(label, input, 'rc-preg-prob'), '默认起算日', FIRST_START_INFO, 'cycle-plan', 'rc-first-start'));
     }
     // 方案折叠行里的起算状态：只在有这个入口时显示
     // 现代宿主（有方案接口）的玩家常规页不再显示旧的“上次经期开始”月日选择器，有没有打开聊天都一样；
@@ -3746,10 +4244,11 @@ export function mountUI(api) {
                 + (min === 14 || max === 90 ? '限14～90天。' : '') + limit;
         }
         const row = el('div', { class: 'rc-variation' }, el('span', { text: '波动 ±' }), minus, input, plus, el('span', { text: '天' }));
-        const node = optRow('规律', c.regularity === 'irregular' ? 'irregular' : 'regular', REGULARITY_LABELS, v => {
+        const regSeg = segPick(c.regularity === 'irregular' ? 'irregular' : 'regular', REGULARITY_LABELS, v => {
             patch({ regularity: v });
             showDays();
-        });
+        }, '规律');
+        const node = el('div', { class: 'rc-reg-wrap' }, regSeg);
         function showDays() {
             if (local.regularity === 'irregular') { node.appendChild(row); node.appendChild(hint); refreshRange(); }
             else if (row.parentNode) { row.remove(); hint.remove(); }
@@ -3844,10 +4343,10 @@ export function mountUI(api) {
         };
         const note = cur === 'abo' ? 'ABO：玩家和当前角色各自选身份，分别记录。'
             : cur === 'advanced' ? '进阶：可为当前角色卡单独记录周期，并自定义阶段。' : '只记录玩家的常规周期。';
-        // 三种模式的区别直接写在下面，不用点 ⓘ
+        // 三种模式的区别收进对应 ⓘ（默认收起零占位）
         return el('div', { class: (inline ? 'rc-plan-mode ' : 'rc-card ') + 'rc-cycle-mode', 'data-mode': cur },
             optRow('周期模式', cur, labels, pickMode, 'rc-mode-opt'),
-            el('small', { class: 'rc-hint rc-mode-note', text: note }));
+            infoText('周期模式', note, 'cycle-mode'));
     }
     // 共享周期与我的方案：双人档案时共享只管玩家，方案跟随正在编辑的档案
     function shareCard() {
@@ -3891,12 +4390,12 @@ export function mountUI(api) {
                 el('span', { class: 'rc-plan-v', text: value }),
                 el('span', { class: 'rc-plan-go', 'aria-hidden': 'true', text: on ? '‹' : '›' }));
         };
-        const out = [head,
+        const headBar = el('div', { class: 'rc-plan-headbar' }, head, infoText('方案适用范围', [UI_INFO_COPY.planScope, planReach(b)], 'cycle-plan'));
+        const out = [headBar,
             row('default', '我的默认', b.defaultName ? str(b.defaultName) : '未设置'),
             ui.bindPick === 'default' ? bindPicker('default', b) : null];
         if (chat && b.cardAvailable) out.push(row('card', '当前角色卡', b.cardName ? str(b.cardName) : '跟随默认'), ui.bindPick === 'card' ? bindPicker('card', b) : null);
         else if (chat) out.push(el('small', { class: 'rc-hint rc-plan-group', text: '群聊和没有角色卡的聊天跟随默认。' }));
-        out.push(el('small', { class: 'rc-hint rc-plan-reach', text: planReach(b) }));
         out.push(firstStartField(C()));
         out.push(el('div', { class: 'rc-plan-more' },
             explained(toggle('同一玩家人设共享周期', !!S().personaSharing, v => setS({ personaSharing: v })), '共享周期', '跟随默认的聊天共用周期，专属卡仍独立。', 'cycle-plan'),
@@ -4081,11 +4580,12 @@ export function mountUI(api) {
             const keys = [...new Set([...phaseKeys, ...cur])];
             const flip = k => setPhases(i, cur.includes(k) ? cur.filter(x => x !== k) : [...cur, k]);
             return el('div', { class: 'rc-react' },
-                el('div', { class: 'rc-phase' },
-                    el('input', { class: 'rc-input rc-grow', type: 'text', maxlength: '20', 'aria-label': '反应', placeholder: '反应名称', value: r?.name === '新反应' ? '' : (r?.name || ''), onchange: e => saveReactions(reactions.map((x, j) => j === i ? { ...x, name: e.target.value.trim() } : x)) }),
-                    el('input', { class: 'rc-input rc-num', type: 'number', min: '0', max: '100', inputmode: 'numeric', 'aria-label': '概率', value: toPct(r?.probability), onchange: e => saveReactions(reactions.map((x, j) => j === i ? { ...x, probability: fromPct(e.target.value) } : x)) }),
-                    el('span', { class: 'rc-unit', 'aria-hidden': 'true', text: '%' }),
-                    btn('×', () => saveReactions(reactions.filter((_, j) => j !== i)), 'rc-icon', '删除反应')),
+                el('div', { class: 'rc-react-top' },
+                    el('input', { class: 'rc-input rc-react-name', type: 'text', maxlength: '20', 'aria-label': '反应', placeholder: '反应名称', value: r?.name === '新反应' ? '' : (r?.name || ''), onchange: e => saveReactions(reactions.map((x, j) => j === i ? { ...x, name: e.target.value.trim() } : x)) }),
+                    el('span', { class: 'rc-react-prob' },
+                        el('input', { class: 'rc-input rc-num', type: 'number', min: '0', max: '100', inputmode: 'numeric', 'aria-label': '概率', value: toPct(r?.probability), onchange: e => saveReactions(reactions.map((x, j) => j === i ? { ...x, probability: fromPct(e.target.value) } : x)) }),
+                        el('span', { class: 'rc-unit', 'aria-hidden': 'true', text: '%' })),
+                    trashBtn(() => saveReactions(reactions.filter((_, j) => j !== i)), '删除反应', 'rc-react-del')),
                 el('div', { class: 'rc-seg rc-react-phases', role: 'group', 'aria-label': '所属阶段' },
                     pressBtn('全部', all, () => setPhases(i, null), '全部阶段'),
                     keys.map(k => pressBtn(phaseLabel(k), cur.includes(k), () => flip(k), phaseLabel(k)))));
@@ -4188,7 +4688,7 @@ export function mountUI(api) {
                 ui.folds.delete('preg-intimacy');
                 startPregRegDraft();
                 refresh();
-            }, 'rc-link rc-preg-reg-link')) : null;
+            }, 'rc-plain-btn rc-preg-reg-link')) : null;
         return el('div', { class: 'rc-card rc-preg' },
             toggle('允许怀孕情节', !!preg.enabled, v => setPreg({ enabled: v })),
             preg.enabled ? [
@@ -4231,8 +4731,8 @@ export function mountUI(api) {
             if (!d.judged) parts.push('未判定');
             else if (d.legacy) parts.push('阶段未知', '措施未知', '概率未知', '已判定');
             else parts.push(phaseLabel(d.phase), PROT_LABELS[d.protection] || '措施未知', `${pct1(d.probability)}%`, '已判定');
-            const dateBtn = btn(shortDate(d.date), () => goCalendar(d.date), 'rc-link rc-preg-judge-date', `在月历查看${shortDate(d.date)}`);
-            return el('div', { class: 'rc-preg-judge-row' + (ui.pregFocus === d.date ? ' rc-cur' : ''), 'data-preg-date': d.date },
+            const dateBtn = btn(shortDate(d.date), () => goCalendar(d.date), 'rc-plain-btn rc-preg-judge-date', `在月历查看${shortDate(d.date)}`);
+            return el('div', { class: 'rc-preg-judge-row' + (ui.pregFocus === d.date ? ' rc-cur' : ''), 'data-preg-date': d.date, title: `${shortDate(d.date)} · ${parts.join(' · ')}` },
                 dateBtn, el('span', { class: 'rc-preg-judge-rest', text: ' · ' + parts.join(' · ') }));
         };
         return el('div', { class: 'rc-preg-judge', role: 'note' },
@@ -4243,6 +4743,7 @@ export function mountUI(api) {
     }
     // 判定里的日期跳到对应月历：只选中查看，不改剧情日期
     function goCalendar(date) {
+        closeCalSheetState();
         ui.tab = 'calendar'; ui.back = null; ui.msg = '';
         ui.view = String(date).slice(0, 7); ui.viewManual = true; ui.selected = date;
         ui.editing = null; ui.wDay = null; ui.drawerSession = null; ui.ityDel = null; ui.storyPick = null; ui.storyAsk = false;
@@ -4267,6 +4768,7 @@ export function mountUI(api) {
             return;
         }
         ui.editing = null; ui.wDay = null; ui.drawerSession = null; ui.ityDel = null;
+        closeCalSheetState(); clearFirstStartHl();
         ui.tab = 'cycle'; ui.back = null; ui.msg = '';
         ui.bindPick = null;
         ui.planOpen = true; ui.focusFirstStart = true;
@@ -5028,7 +5530,7 @@ export function mountUI(api) {
     };
     function discoveryPick(c) {
         const v = discoveryOf(c), open = ui.discOpen === true, labels = discLabels();
-        const cur = btn(labels[v], () => { ui.discOpen = !open; refresh(); }, 'rc-link rc-discovery-cur', open ? '收起谁先发现' : '修改谁先发现');
+        const cur = btn(labels[v], () => { ui.discOpen = !open; refresh(); }, 'rc-plain-btn rc-discovery-cur', open ? '收起谁先发现' : '修改谁先发现');
         cur.setAttribute('aria-expanded', String(open));
         return el('div', { class: 'rc-discovery-pick' },
             el('div', { class: 'rc-row rc-center rc-discovery-line' }, el('span', { class: 'rc-field-label', text: '谁先发现' }), cur),
@@ -5036,16 +5538,21 @@ export function mountUI(api) {
             discoveryTiming(c));
     }
     function discoveryTiming(c) {
-        if(discoveryOf(c)==='known')return null;
-        const value=Number.isSafeInteger(c.discoveryDelayDays)&&c.discoveryDelayDays>=0 ? c.discoveryDelayDays : 10;
-        const waiting=c.discoveryWait===true;
-        const commit=n=>{if(Number.isSafeInteger(n)&&n>=0&&n!==value)setC({discoveryDelayDays:n});};
-        const input=el('input',{class:'rc-input rc-num',type:'number',min:'0',step:'1',inputmode:'numeric','aria-label':'最早察觉天数',value:String(value),disabled:waiting,
-            onchange:e=>{const raw=String(e.target.value||'').trim(),n=/^\d+$/.test(raw)?Number(raw):NaN;if(!Number.isSafeInteger(n)||n<0){e.target.value=String(value);ui.msg='察觉天数请填非负整数。';refresh();return;}commit(n);}});
-        const hint='从这天起才可能察觉孕情，不一定当天发现。';
-        return el('div',{class:'rc-discovery-timing'},
-            el('div',{class:'rc-variation'},el('span',{text:'最早察觉 受孕后满'}),btn('−',()=>commit(value-1),'','减少察觉天数',waiting||value===0),input,btn('+',()=>commit(value+1),'','增加察觉天数',waiting||value===Number.MAX_SAFE_INTEGER),el('span',{text:'天'}),infoDot('最早察觉',()=>el('small',{class:'rc-hint',text:hint}),'discovery')),
-            toggle('等剧情揭晓',waiting,v=>setC({discoveryWait:v})));
+        if (discoveryOf(c) === 'known') return null;
+        const value = Number.isSafeInteger(c.discoveryDelayDays) && c.discoveryDelayDays >= 0 ? c.discoveryDelayDays : 10;
+        const commit = n => { if (Number.isSafeInteger(n) && n >= 0 && n !== value) setC({ discoveryDelayDays: n }); };
+        const input = el('input', { class: 'rc-input rc-num rc-num-tight', type: 'number', min: '0', step: '1', inputmode: 'numeric', 'aria-label': '最早察觉天数', value: String(value),
+            onchange: e => { const raw = String(e.target.value || '').trim(), n = /^\d+$/.test(raw) ? Number(raw) : NaN; if (!Number.isSafeInteger(n) || n < 0) { e.target.value = String(value); ui.msg = '察觉天数请填非负整数。'; refresh(); return; } commit(n); } });
+        const hint = '从这天起才可能察觉孕情，不一定当天发现。';
+        return el('div', { class: 'rc-discovery-timing' },
+            el('div', { class: 'rc-disc-delay-grid' },
+                el('div', { class: 'rc-variation' },
+                    el('span', { text: '最早察觉 受孕后满' }),
+                    btn('−', () => commit(value - 1), '', '减少察觉天数', value === 0),
+                    input,
+                    btn('+', () => commit(value + 1), '', '增加察觉天数', value === Number.MAX_SAFE_INTEGER),
+                    el('span', { text: '天' })),
+                infoDot('最早察觉', () => el('small', { class: 'rc-hint', text: hint }), 'discovery')));
     }
     function discoveryBlock(c, bare = false) {
         const v = discoveryOf(c), labels = discLabels();
@@ -5302,10 +5809,10 @@ export function mountUI(api) {
                         smart.sel === c.id ? el('span', { class: 'rc-tag', text: '使用中' }) : null),
                     el('small', { class: 'rc-hint', text: [c.model, hostOf(c.url), keyText].filter(Boolean).join(' · ') })),
                 smart.sel !== c.id ? btn('选用', () => chooseSmartConnection(c.id), 'rc-ghost') : null,
-                btn('改', () => { if (smart.sel === c.id) invalidateSmartTest(); ui.conn = { id: c.id, name: c.name || '', url: c.url || '', model: c.model || '', key: '', rememberKey: c.rememberKey !== false, show: false }; ui.confirmConn = null; refresh(); }, 'rc-ghost', '编辑'),
+                pencilBtn(() => { if (smart.sel === c.id) invalidateSmartTest(); ui.conn = { id: c.id, name: c.name || '', url: c.url || '', model: c.model || '', key: '', rememberKey: c.rememberKey !== false, show: false }; ui.confirmConn = null; refresh(); }, '编辑连接', 'rc-conn-edit-btn'),
                 ui.confirmConn === c.id
-                    ? btn('确认删', () => { if (smart.sel === c.id) invalidateSmartTest(); act(async () => { await api.deleteCustomConnection(c.id); ui.confirmConn = null; }, '已删除'); }, 'rc-danger')
-                    : btn('删', () => { if (smart.sel === c.id) invalidateSmartTest(); ui.confirmConn = c.id; refresh(); }, 'rc-ghost', '删除'));
+                    ? btn('确认删', () => { if (smart.sel === c.id) invalidateSmartTest(); act(async () => { await api.deleteCustomConnection(c.id); ui.confirmConn = null; }, '已删除'); }, 'rc-danger rc-confirm-del-conn', '确认删除连接')
+                    : trashBtn(() => { if (smart.sel === c.id) invalidateSmartTest(); ui.confirmConn = c.id; refresh(); }, '删除', 'rc-conn-del-btn'));
         });
         return el('div', { class: 'rc-custom-manager' },
             items,
@@ -5378,16 +5885,15 @@ export function mountUI(api) {
         sw.className += ' rc-guide-switch';
         if (!on) return el('div', { class: 'rc-guide', 'data-on': 'false' }, sw);
         const sentNow = str(state?.backgroundGuidance);
-        const note = el('small', { class: 'rc-hint rc-guide-note', text: sentNow ? '附在发送内容末尾一次。' : hasItems ? '本次未附带。' : '有内容发给角色时才附带。' });
+        const guideNoteText = sentNow ? '附在发送内容末尾一次。' : hasItems ? '本次未附带。' : '有内容发给角色时才附带。';
         // 默认只有开关和一行说明，点“修改”才在原位展开编辑框；收起不丢未保存的草稿
         const open = ui.guideOpen === true;
-        const toggleEdit = btn(open ? '收起' : '修改', () => { ui.guideOpen = !open; refresh(); }, 'rc-link rc-guide-edit', open ? '收起共同叙事提示' : '修改共同叙事提示');
+        const toggleEdit = pencilBtn(() => { ui.guideOpen = !open; refresh(); }, open ? '收起共同叙事提示' : '修改共同叙事提示', 'rc-guide-edit' + (open ? ' rc-on' : ''));
         toggleEdit.setAttribute('aria-expanded', String(open));
-        const guideInfo = infoText('共同叙事提示', '提示接在发给角色的背景后，“上方”指实际发送的背景。', 'guidance');
+        const guideInfo = infoText('共同叙事提示', ['提示接在发给角色的背景后，“上方”指实际发送的背景。', guideNoteText], 'guidance');
         if (!open) {
             return el('div', { class: 'rc-guide', 'data-on': 'true' },
-                el('div', { class: 'rc-row rc-center rc-between rc-guide-head' }, sw, guideInfo, toggleEdit),
-                note);
+                el('div', { class: 'rc-row rc-center rc-between rc-guide-head' }, sw, guideInfo, toggleEdit));
         }
         const value = typeof ui.bgDraft === 'string' ? ui.bgDraft : saved;
         const same = v => String(v ?? '').trim() === saved;
@@ -5406,8 +5912,7 @@ export function mountUI(api) {
             el('div', { class: 'rc-row rc-center rc-between rc-guide-head' }, sw, guideInfo, toggleEdit),
             area,
             // 说明与按钮同一行：只有本次真的附带时才说“附在末尾”；没有要发的内容时直说暂不附带
-            el('div', { class: 'rc-row rc-center rc-between rc-guide-foot' },
-                note,
+            el('div', { class: 'rc-row rc-center rc-end rc-guide-foot' },
                 el('div', { class: 'rc-row rc-center rc-end rc-guide-btns' },
                     revert,
                     custom ? btn('恢复默认', () => act(async () => { await api.updateSettings({ backgroundGuidance: null }); ui.bgDraft = undefined; }, '已恢复默认'), 'rc-ghost') : null,
@@ -5900,9 +6405,13 @@ export function mountUI(api) {
         const sc = ui.scheme;
         const open = !!sc;
         const head = btn(open ? '收起' : (list.length ? `${list.length} 个` : '新建'), () => { ui.scheme = open ? null : { name: '', confirm: null }; refresh(); },
-            'rc-link rc-scheme-toggle', open ? '收起我的方案' : '展开我的方案');
+            'rc-plain-btn rc-scheme-toggle', open ? '收起我的方案' : '展开我的方案');
         head.setAttribute('aria-expanded', String(open));
-        const line = el('div', { class: 'rc-row rc-center rc-between rc-scheme-head' }, el('span', { class: 'rc-switch-text', text: planReady() ? '管理方案' : '我的方案' }), head);
+        const line = el('div', { class: 'rc-scheme-head' },
+            el('span', { class: 'rc-scheme-title-k', text: planReady() ? '管理方案' : '我的方案' }),
+            infoDot(planReady() ? '管理方案' : '我的方案', () => el('div', { class: 'rc-info-body-inner' },
+                el('small', { class: 'rc-hint', text: UI_INFO_COPY.manageScheme })), 'manage-scheme'),
+            head);
         if (!open) return el('div', { class: 'rc-scheme' }, line);
         const name = el('input', { class: 'rc-input rc-grow', type: 'text', maxlength: '40', 'aria-label': '方案名称', placeholder: '方案名称（1–40 字）', value: sc.name || '',
             oninput: e => { sc.name = e.target.value; } });
@@ -5955,8 +6464,7 @@ export function mountUI(api) {
             line,
             el('div', { class: 'rc-row rc-center rc-scheme-new' }, name, btn('保存当前', saveNew, 'rc-primary')),
             sc.note ? el('small', { class: 'rc-hint rc-scheme-note', role: 'status', text: sc.note }) : null,
-            rows.length ? el('div', { class: 'rc-scheme-list' }, rows) : null,
-            el('small', { class: 'rc-hint', text: '只存周期、阶段、反应、怀孕概率、发现方式、模板和泌乳开始月，ABO 另存身份、信息素和月经开关；不含日期、标记、抑制剂、孕期记录和发送开关。套用的是副本。' }));
+            rows.length ? el('div', { class: 'rc-scheme-list' }, rows) : null);
     }
 
     function renderSettings() {
@@ -6117,22 +6625,28 @@ export function mountUI(api) {
         old.parentNode.insertBefore(next, old); old.remove();
         // The selected-day weather detail is the only other area bound to the
         // selection. Keep the controls and an unrelated active editor intact.
-        const weather = q(root, 'rc-weather'), oldWeatherBody = q(weather, 'rc-wx-body');
-        if (weather && oldWeatherBody && !ui.wEdit) {
+        const weather = q(root, 'rc-weather');
+        if (weather && q(weather, 'rc-wx-body') && !ui.wEdit) {
+            // 标题行（含「天候」+ head 日期灰字 + 回到今天）与正文一起按选中日期更新，保留 .rc-weather 卡片节点
             const freshWeather = weatherFold(state?.storyDate || null, monthWeather(ui.view));
-            const freshBody = q(freshWeather, 'rc-wx-body');
-            if (freshBody) { oldWeatherBody.parentNode.insertBefore(freshBody, oldWeatherBody); oldWeatherBody.remove(); }
+            const oldKids = [...(weather.childNodes || [])];
+            const newKids = [...(freshWeather.childNodes || [])];
+            for (const k of newKids) weather.appendChild(k);
+            for (const k of oldKids) k.remove();
         }
         const list = q(root, 'rc-ann');
-        for (const row of findNodes(list, n => n.getAttribute?.('data-event-id'), '.rc-item')) {
-            const id = row.getAttribute('data-event-id'), del = findNodes(row, n => n.tagName === 'BUTTON' && (n.textContent === '删' || n.textContent === '确认删'), 'button')[0];
-            if (ui.editing?.id === id) del?.remove();
-            else if (!del && (state?.events || []).some(ev => ev.id === id)) {
-                row.appendChild(ui.confirmDel === id
-                    ? btn('确认删', () => act(async () => { await api.deleteEvent(id); ui.confirmDel = null; }, '已删除'), 'rc-danger')
-                    : btn('删', () => { ui.confirmDel = id; refresh(); }, 'rc-ghost', '删除'));
+        for (const row of findNodes(list || currentPanelRoot(), n => n.getAttribute?.('data-event-id') && hasRcCls(n, 'rc-item'), '.rc-item')) {
+            const id = row.getAttribute('data-event-id');
+            const del = findNodes(row, n => n.tagName === 'BUTTON' && (n.getAttribute?.('data-act') === 'del-event' || n.getAttribute?.('data-act') === 'confirm-del-event' || n.textContent === '确认删'), 'button')[0];
+            const hiddenByEdit = ui.editing?.id === id && ui.editing.at !== 'day';
+            if (del && (hiddenByEdit || (ui.confirmDel === id) !== hasRcCls(del, 'rc-confirm-del-btn'))) del.remove();
+            else if (!del && !hiddenByEdit && (state?.events || []).some(ev => ev.id === id)) {
+                const acts = findNodes(row, n => hasRcCls(n, 'rc-ev-acts'))[0];
+                (acts || row).appendChild(eventDelBtn(id));
             }
         }
+        const monthNum = q(root, 'rc-ity-month-num'), ityNow = state?.intimacy?.days;
+        if (monthNum && ityNow && ui.view) monthNum.textContent = `本月 ${Object.keys(ityNow).filter(d => d.slice(0, 7) === ui.view && ityNow[d]).length} 天`;
         const sheet = q(root, 'rc-sheet'), current = q(sheet, 'rc-day-drawer');
         if (dayDrawerOpen() && (!current || current.getAttribute('data-drawer-key') !== dayDrawerKey())) {
             const nextDrawer = buildDayDrawer();
@@ -6154,12 +6668,13 @@ export function mountUI(api) {
             el('div', { class: 'rc-head' },
                 el('b', { class: 'rc-title', text: '潮汐月信' }),
                 el('div', { class: 'rc-tabs', role: 'tablist' },
-                    Object.entries(tabs).map(([k, t]) => el('button', { type: 'button', role: 'tab', 'aria-selected': String(ui.tab === k), class: 'rc-tab' + (ui.tab === k ? ' rc-on' : ''), text: t, onclick: () => { ui.tab = k; ui.back = null; ui.msg = ''; ui.editing = null; ui.wDay = null; ui.drawerSession = null; ui.drawerNotice = ''; ui.ityDel = null; ui.dayStatus = null; ui.dayReveal = null; ui.pendingReturn = null; cancelDrawerRaf(); ui.anchor = null; ui.storyPick = null; ui.storyAsk = false; ui.pregResult = null; ui.pregReg = null; ui.pregEnd = false; ui.specialAsk = null; ui.resetAsk = null; refresh(); } }))),
+                    Object.entries(tabs).map(([k, t]) => el('button', { type: 'button', role: 'tab', 'aria-selected': String(ui.tab === k), class: 'rc-tab' + (ui.tab === k ? ' rc-on' : ''), text: t, onclick: () => { closeCalSheetState(); clearFirstStartHl(); ui.tab = k; ui.back = null; ui.msg = ''; ui.editing = null; ui.wDay = null; ui.drawerSession = null; ui.drawerNotice = ''; ui.ityDel = null; ui.dayStatus = null; ui.dayReveal = null; ui.pendingReturn = null; cancelDrawerRaf(); ui.anchor = null; ui.storyPick = null; ui.storyAsk = false; ui.pregResult = null; ui.pregReg = null; ui.pregEnd = false; ui.specialAsk = null; ui.resetAsk = null; refresh(); } }))),
                 btn('×', closePanel, 'rc-icon rc-close', '关闭')),
             notes.length ? el('div', { class: 'rc-msg rc-error', role: 'alert', text: notes.join('；') + '（详情见控制台 [潮汐月信]）' }) : null,
             ui.msg ? el('div', { class: 'rc-msg', role: 'status', text: ui.msg }) : null,
             body,
-            drawerNode);
+            drawerNode,
+            buildCalLayer());
     }
     function closeFloating() {
         if (popup) { const r = popup; popup = null; closeNative(r); }
@@ -6184,7 +6699,8 @@ export function mountUI(api) {
     }
     function runDayFlowPostRender() {
         const inCal = ui.open && ui.tab === 'calendar';
-        if (!inCal) { cancelDrawerRaf(); ui.drawerFresh = false; ui.dayReveal = null; return; }
+        if (!inCal) { cancelDrawerRaf(); ui.drawerFresh = false; ui.dayReveal = null; clearCalSheetTimers(); return; }
+        if (ui.calSheet) layoutCalSheet();
         const root = currentPanelRoot(), body = q(root, 'rc-body');
         ui.drawerFresh = false;
         if (ui.pendingReturn) {
@@ -6239,11 +6755,10 @@ export function mountUI(api) {
             const target = q(root, 'rc-weather');
             wantReveal(target && ui.wEdit ? q(target, 'rc-cur') || target : target);
         }
-        // 列表内联纪念日编辑：超高编辑器优先露出开头、可继续滚到保存取消，短的就近可见；底部抽屉编辑器固定在可视区不走这里
-        if (ui.focusEvent && ui.open && ui.tab === 'calendar' && ui.editing?.at !== 'day') {
-            ui.focusEvent = false;
-            revealItems.push({ node: q(root, 'rc-ev-edit'), selector: 'rc-ev-edit', preferStart: true });
-        } else if (ui.focusEvent) ui.focusEvent = false;
+        // 纪念日列表编辑与生日手填编辑均在浮层固定区内（列表编辑替换列表区、生日编辑在固定生日区），
+        // 由 layoutCalSheet 直接排进面板可视范围，保存/取消始终可见，无需也不允许滚动外层正文或列表。
+        if (ui.focusEvent) ui.focusEvent = false;
+        if (ui.focusBday) ui.focusBday = null;
         // 选中日就地保存/取消后：回到这天并把当天记录区就近滚入正文视野；抽屉流程由 runDayFlowPostRender 只滚 .rc-body 处理
         if (ui.focusDayEvents && dayDrawerOpen()) ui.focusDayEvents = false;
         if (ui.focusDayEvents && ui.open && ui.tab === 'calendar') {
@@ -6258,10 +6773,12 @@ export function mountUI(api) {
             if (!row && root?.findAll) row = root.findAll(n => n.attributes?.['data-preg-date'] === date)[0] || null;
             wantReveal(row || q(root, 'rc-preg-judge'));
         }
-        // 从月历“默认起算日 ›”进来：定位到方案里的这一项（不自动聚焦，手机上不弹键盘）
+        // 从月历“默认起算日”入口进来：定位到方案里的这一项并给外层容器 1.2 秒细框高亮（不自动聚焦，手机上不弹键盘）
+        let wantFirstHl = false;
         if (ui.focusFirstStart && ui.open) {
             ui.focusFirstStart = false;
             wantReveal(q(root, 'rc-plan-start') || q(root, 'rc-plan'));
+            wantFirstHl = ui.tab === 'cycle';
         }
         // 从更新提示“去配置智能识别”进来：定位智能识别开关，只滚动正文，不改任何设置
         if (ui.focusSmart && ui.open && ui.tab === 'settings') {
@@ -6269,6 +6786,8 @@ export function mountUI(api) {
             wantReveal(q(root, 'rc-smart-toggle'), true);
         } else if (ui.focusSmart && !ui.open) ui.focusSmart = false;
         armPanelReveal(revealItems);
+        if (wantFirstHl) armFirstStartHl();
+        if (ui.calSheet) scheduleCalSheetLayout(); else clearCalSheetTimers();
     }
     function renderPanelInner() {
         cancelPanelReveal();
@@ -6890,6 +7409,7 @@ export function mountUI(api) {
             || smartLimitDraftDirty()
             || !!ui.anchor?.touched || !!ui.storyPick?.touched || !!ui.pregReg?.touched // 已输入但未保存的年月日与孕周
             || (!!ui.personaBday && (ui.personaBday.month !== ui.personaBday.initialMonth || ui.personaBday.day !== ui.personaBday.initialDay))
+            || (!!ui.cardBday && (ui.cardBday.month !== ui.cardBday.initialMonth || ui.cardBday.day !== ui.cardBday.initialDay))
             || !!String(ui.scheme?.name ?? '').trim() // 未保存的方案名称
             || (!!ui.bindPick && !!ui.bindTouched && !!String(ui.bindName ?? '').trim()) // 新方案名称草稿
             || (ui.aboSupDays !== undefined && String(ui.aboSupDays).trim() !== '') // 未用的抑制剂天数
@@ -6962,11 +7482,14 @@ export function mountUI(api) {
         const personaScope = typeof state?.personaBirthdayOverride?.scope === 'string' ? state.personaBirthdayOverride.scope : null;
         if (ui.personaScope !== undefined && personaScope !== ui.personaScope) ui.personaBday = null;
         ui.personaScope = personaScope;
+        const cBdayScope = cardBdayScopeNow();
+        if (ui.cardBdayScope !== undefined && cBdayScope !== ui.cardBdayScope) ui.cardBday = null;
+        ui.cardBdayScope = cBdayScope;
         const scope = v && typeof v === 'object' ? wxScope(v) : ui.wxScope;
         if (ui.wxScope !== undefined && scope !== ui.wxScope) { ui.wEdit = null; ui.wDay = null; ui.wHist = null; ui.pregResult = null; ui.pregReg = null; ui.pregEnd = false; ui.hideArm = false;
             // 换聊天（含同名不同聊天、面板关闭时）：旧卡的月份、选中日、日期与纪念日草稿都不带过来
             ui.view = null; ui.viewStory = undefined; ui.viewManual = false; ui.selected = null;
-            ui.storyPick = null; ui.storyAsk = false; if (ui.msg === YMD_MSG) ui.msg = '';
+            ui.storyPick = null; ui.storyAsk = false; if (ui.msg === YMD_MSG) ui.msg = ''; ui.personaBday = null; ui.cardBday = null; closeCalSheetState();
             ui.editing = null; ui.confirmDel = null; ui.anchor = null; ui.discOpen = false; ui.scheme = null;
             resetDayFlowState(); }
         ui.wxScope = scope;
@@ -7118,6 +7641,14 @@ export function mountUI(api) {
         const n = actTarget(e);
         // div 形式的魔法棒项需要自己响应 Enter/空格；button 由浏览器转成 click
         if (n && n.tagName !== 'BUTTON' && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault?.(); runAct(n, e); return; }
+        // Esc 在 document 捕获监听：优先关闭最上层打开的日历浮层/其内部草稿，不触发原生 Popup 或整面板关闭
+        if (e.key === 'Escape' && ui.open && ui.tab === 'calendar' && ui.calSheet) {
+            e.preventDefault?.(); e.stopPropagation?.(); e.stopImmediatePropagation?.();
+            if (ui.personaBday || ui.cardBday) { ui.personaBday = null; ui.cardBday = null; refresh(); return; }
+            if (ui.editing && ui.editing.at !== 'day') { ui.editing = null; refresh(); return; }
+            if (ui.calSheetView !== 'list') { ui.calSheetView = 'list'; refresh(); return; }
+            closeCalSheet(); return;
+        }
         // 抽屉开着时 Esc 只收起当前编辑并回到发起处，不触发原生 Popup / 面板整体关闭
         if (e.key === 'Escape' && dayDrawerOpen()) { e.preventDefault?.(); e.stopPropagation?.(); e.stopImmediatePropagation?.(); cancelActiveDayDrawer(); return; }
         if (e.key === 'Escape' && ui.pregNoticeId) {e.preventDefault?.();closePregnancyNotice();return;}
@@ -7148,14 +7679,14 @@ export function mountUI(api) {
         if (ui.destroyed) return;
         let t = e?.target;
         if (t && t.nodeType === 3) t = t.parentNode;
-        if (t?.closest?.('.rc-body')) ui.manualScrollTick = (ui.manualScrollTick || 0) + 1;
+        if (t?.closest?.('.rc-body') || t?.closest?.('.rc-ann') || t?.closest?.('.rc-cal-scroll')) ui.manualScrollTick = (ui.manualScrollTick || 0) + 1;
     }
     doc.addEventListener?.('wheel', onUserScroll, true);
     doc.addEventListener?.('touchmove', onUserScroll, true);
     const onViewportResize = () => {
         if (ui.destroyed || !ui.open || ui.tab !== 'calendar') return;
         if (dayDrawerOpen()) layoutDayDrawer();
-
+        if (ui.calSheet) layoutCalSheet();
     };
     const onDrawerFocusIn = e => { if (!ui.destroyed && e?.target?.closest?.('.rc-day-drawer')) layoutDayDrawer(); };
     doc.addEventListener?.('focusin', onDrawerFocusIn, true);
@@ -7187,6 +7718,7 @@ export function mountUI(api) {
             globalThis.visualViewport?.removeEventListener?.('resize', onViewportResize);
             globalThis.removeEventListener?.('resize', onViewportResize);
             cancelDrawerRaf();
+            clearCalSheetTimers(); clearFirstStartHl(); closeCalSheetState();
             if (selectScrollRaf != null) globalThis.cancelAnimationFrame?.(selectScrollRaf);
             clearTimeout(holdTimer);
             clearPushWait();

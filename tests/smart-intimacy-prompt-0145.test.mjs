@@ -13,8 +13,9 @@ const options = { enabled: true, smartEnabled: true, calendarEnabled: false, wea
 const exclusive = { ...options, smartAutoEnabled: true, calendarEnabled: true, anniversaries: { enabled: true }, weatherEnabled: true, weatherAuto: true };
 async function sentPrompt(messages, settings = options, scope = null) {
     let prompt = '';
-    const context = { generateRaw: async request => { prompt = request.prompt; return '{"events":[]}'; } };
-    const result = await recognize(context, settings, messages, null, null, null, scope);
+    const context = { mainApi:'openai',chatCompletionSettings:{chat_completion_source:'openai'},generateRaw:()=>{throw new Error('no generateRaw');},ChatCompletionService:{sendRequest:async body=>{prompt=body.messages.map(item=>item.content).join('\n');return '{"events":[]}';}} };
+    const openai={createGenerationParameters:(settings,model,type,built)=>({chat_completion_source:'openai',model:model||'mock-model',messages:built,stream:true,max_tokens:16})};
+    const result = await recognize(context, settings, messages, null, openai, null, scope);
     return { prompt, head: prompt.split('剧情：\n')[0], result };
 }
 

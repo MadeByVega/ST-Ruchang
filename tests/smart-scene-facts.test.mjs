@@ -6,7 +6,9 @@ import {deriveTimeline,smartDateEvidence} from '../timeline.js';
 const identity={user:'小满',character:'林乔'};
 const settings={enabled:true,smartEnabled:true};
 const local=mes=>deriveTimeline([{mes}],null,'manual',null,false,null,identity);
-const run=(mes,reply)=>recognize({generateRaw:async()=>JSON.stringify(reply)},settings,[{mes}],null,null,null,{identity});
+const mockCtx=handler=>({mainApi:'openai',chatCompletionSettings:{chat_completion_source:'openai'},generateRaw:()=>{throw new Error('no generateRaw');},ChatCompletionService:{sendRequest:async()=>handler()}});
+const mockOpenAI={createGenerationParameters:(settings,model,type,messages)=>({chat_completion_source:'openai',model:model||'mock-model',messages,stream:true,max_tokens:16})};
+const run=(mes,reply)=>recognize(mockCtx(()=>JSON.stringify(reply)),settings,[{mes}],null,mockOpenAI,null,{identity});
 
 test('日期：被否定的日子不是剧情日，同句更正与明确英文日月年可用；保留锁定和防猜年份',async()=>{
     const date='2032-04-05';
@@ -49,13 +51,14 @@ test('生日：同楼的往事不抹掉当前生日，允许已知身份过生�
 test('同一个完整返回格式按实际开关包含所有需要的字段；提示中不发送额外身份',async()=>{
     for(const on of [true,false]){
         let calls=0;
-        await recognize({generateRaw:async({prompt})=>{
+        await recognize({mainApi:'openai',chatCompletionSettings:{chat_completion_source:'openai'},generateRaw:()=>{throw new Error('no generateRaw');},ChatCompletionService:{sendRequest:async body=>{
+            const prompt=body.messages.map(item=>item.content).join('\n');
             calls++;
             const shape=JSON.parse(prompt.split('剧情：\n')[0].trim().split('\n').at(-1).split('：').at(-1));
             assert.deepEqual(Object.keys(shape),['storyDate','dateEvidence','events',...(on?['weatherRegions','intimacy','playerIntimacy']:[])]);
             if(on)assert.ok(Object.hasOwn(shape.weatherRegions[0],'weatherEvidence'));
             assert.doesNotMatch(prompt,/小满|林乔/);return JSON.stringify(shape);
-        }},{...settings,weatherEnabled:on,intimacyRecord:on},[{is_user:true,mes:'继续。'},{mes:'两人出门。'}],null,null,null,{identity,playerTurn:true});
+        }}},{...settings,weatherEnabled:on,intimacyRecord:on},[{is_user:true,mes:'继续。'},{mes:'两人出门。'}],null,mockOpenAI,null,{identity,playerTurn:true});
         assert.equal(calls,1);
     }
 });

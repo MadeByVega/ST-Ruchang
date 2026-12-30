@@ -4,6 +4,7 @@ import {globalData,chatData,cycleData,settings} from '../storage.js';
 import {recognize,customEndpoint,requestCustom} from '../smart.js';
 import {createCustomConnections} from '../custom-connections.js';
 import {listModels,getSavedProfile} from '../models.js';
+import { withDirectMock } from './helpers/direct-mock.mjs';
 function makeContext() {return {extensionSettings:{},chatMetadata:{},saveSettingsDebounced(){},saveMetadataDebounced(){}};}
 test('聊天周期独立，选择共享后按 Persona 保存',()=>{
  const a=makeContext(), b=makeContext(); b.extensionSettings=a.extensionSettings;
@@ -22,14 +23,14 @@ test('记忆插件默认关闭，周期旧档补默认字段但不迁移旧规�
 test('默认不请求模型，主动启用并发只允许一次',async()=>{
  let calls=0, finish; const c={generateRaw:()=>{calls++;return new Promise(r=>finish=r);}};
  const messages=[{mes:'2026-01-01'}];
- await assert.rejects(recognize(c,{enabled:true,smartEnabled:false},messages)); assert.equal(calls,0);
- const first=recognize(c,{enabled:true,smartEnabled:true},messages);
- await assert.rejects(recognize(c,{enabled:true,smartEnabled:true},messages)); assert.equal(calls,1);
+ await assert.rejects(recognize(withDirectMock(c),{enabled:true,smartEnabled:false},messages)); assert.equal(calls,0);
+ const first=recognize(withDirectMock(c),{enabled:true,smartEnabled:true},messages);
+ await assert.rejects(recognize(withDirectMock(c),{enabled:true,smartEnabled:true},messages)); assert.equal(calls,1);
  finish('{"storyDate":"2026-01-01","events":[]}'); assert.equal((await first).storyDate,'2026-01-01');
 });
 test('连接配置直接调用，缺参默认发送后 20000 字正文并保留截尾提示',async()=>{
  let args; const c={ConnectionManagerRequestService:{sendRequest:async (...a)=>{args=a;return {content:'{"storyDate":null,"events":[]}'};}}};
- await recognize(c,{enabled:true,smartEnabled:true,smartProfileId:'profile'},Array.from({length:8},(_,i)=>({mes:String(i).repeat(3000)})),null,null,{profile:{}});
+ await recognize(withDirectMock(c),{enabled:true,smartEnabled:true,smartProfileId:'profile'},Array.from({length:8},(_,i)=>({mes:String(i).repeat(3000)})),null,null,{profile:{}});
  const note='（当前一轮太长，只保留了后面部分）\n',excerpt=args[1].split('剧情：\n')[1];
  assert.equal(args[0],'profile');assert.equal(args[2],4096);assert.ok(excerpt.startsWith(note));
  assert.equal(excerpt.slice(note.length).split('\n---\n').reduce((sum,text)=>sum+text.length,0),20_000);
@@ -41,11 +42,11 @@ test('显式额度只计清理后外发的本轮正文，不扣指令、分隔�
  const messages=[{is_user:false,get mes(){throw new Error('不得读取旧楼');}},
   {is_user:true,mes:'甲乙'},{is_user:false,mes:`<think>${'草稿'.repeat(4000)}</think>丙丁戊`}];
  const scope={openingTime:{kind:'year',year:2032,season:'春'}};
- let result=await recognize(ctx,opts,messages,null,null,null,scope);
+ let result=await recognize(withDirectMock(ctx),opts,messages,null,null,null,scope);
  assert.match(prompts[0],/开场时间约束/);
  assert.equal(prompts[0].split('剧情：\n')[1],'甲乙\n---\n丙丁戊');
  assert.equal(result.inputChars,5);assert.equal(result.truncated,false);assert.equal(Object.hasOwn(result,'legacyWindow'),false);
- result=await recognize(ctx,{...opts,smartInputChars:4,intimacyRecord:false},messages);
+ result=await recognize(withDirectMock(ctx),{...opts,smartInputChars:4,intimacyRecord:false},messages);
  assert.equal(prompts[1].split('剧情：\n')[1],'（当前一轮太长，只保留了后面部分）\n乙\n---\n丙丁戊');
  assert.equal(result.inputChars,4);assert.equal(result.truncated,true);
  for(const key of ['inputChars','truncated'])assert.equal(Object.getOwnPropertyDescriptor(result,key).enumerable,false);
@@ -57,8 +58,8 @@ test('日常识别分别描述梦内事实与主剧情时间，不把矛盾回�
   {is_user:true,mes:'旧轮提问不外发'},{is_user:false,mes:'旧轮回应不外发'},
   {is_user:true,mes:'翻看旧信和日记。'},{is_user:false,mes:'<plan>私有草稿不外发</plan>旧信写着“2031-04-06，次日出发”。日记记着“2031-04-07，下月启程”。梦里我和你明确发生了性关系，并做了措施。醒来知道现实并没有发生。'},
  ];
- assert.deepEqual((await recognize(ctx,opts,messages)).intimacy,{happened:true,dream:true,protection:true});
- assert.deepEqual((await recognize(ctx,opts,messages)).intimacy,{happened:false,dream:true,protection:true});
+ assert.deepEqual((await recognize(withDirectMock(ctx),opts,messages)).intimacy,{happened:true,dream:true,protection:true});
+ assert.deepEqual((await recognize(withDirectMock(ctx),opts,messages)).intimacy,{happened:false,dream:true,protection:true});
  const rules=prompts[0].split('剧情：\n')[0];
  assert.match(rules,/dream 仅在本段计入的性行为明确发生于梦境、幻境、虚拟或精神场景时为 true/);
  assert.match(rules,/梦醒后叙述梦中已发生之事仍记 happened=true、dream=true，普通虚构题材不算梦/);
@@ -87,7 +88,7 @@ test('已存连接只向其自身路由取列表，模型覆盖按配置发送',
  assert.deepEqual(await listModels(ctx,'p',null,{proxies:[]},mock),{models:['old','new'],partial:false});
  assert.equal(request.url,'/api/backends/chat-completions/status'); assert.equal(request.body.custom_url,'https://saved.test/v1');
  assert.equal(request.body.secret_id,'saved-key');assert.equal(JSON.stringify(request.body).includes('CURRENT-SECRET'),false);
- await recognize(ctx,{enabled:true,smartEnabled:true,smartProfileId:'p',smartModels:{p:'new'}},[{mes:'剧情'}],null,null,getSavedProfile(ctx,'p',{proxies:[]}));
+ await recognize(withDirectMock(ctx),{enabled:true,smartEnabled:true,smartProfileId:'p',smartModels:{p:'new'}},[{mes:'剧情'}],null,null,getSavedProfile(ctx,'p',{proxies:[]}));
  assert.deepEqual(sent[4],{model:'new'});assert.equal(sent[0],'p');
  delete profile['secret-id'];assert.throws(()=>getSavedProfile(ctx,'p',{proxies:[]}),/指定密钥/);
 });
@@ -95,13 +96,13 @@ test('当前连接仅单次覆盖模型，独立连接从自身地址取列表',
  let generated,request; const original={chat_completion_source:'openai',custom_include_body:''};
  const ctx={mainApi:'openai',chatCompletionSettings:original,getChatCompletionModel:()=> 'main',ChatCompletionService:{sendRequest:async x=>{generated=x;return {content:'{"storyDate":null,"events":[]}'};}},getRequestHeaders:()=>({})};
  const oa={createGenerationParameters:async(s,model,type,messages)=>{s.changed=true;return {model,chat_completion_source:s.chat_completion_source,messages,type};}};
- await recognize(ctx,{enabled:true,smartEnabled:true,smartModels:{'':'alt'}},[{mes:'剧情'}],null,oa);
+ await recognize(withDirectMock(ctx),{enabled:true,smartEnabled:true,smartModels:{'':'alt'}},[{mes:'剧情'}],null,oa);
  assert.equal(generated.model,'alt');assert.equal(generated.max_tokens,4096);assert.equal(original.changed,undefined);
  const conn={model:'old',url:'https://independent.test/v1',key:'key'};
  const fetcher=async(url,opts)=>{request={url,opts};return {ok:true,json:async()=>({data:[{id:'alt'}],has_more:false})};};
  assert.deepEqual(await listModels(ctx,'ruchang-custom:x',{resolve:()=>conn},oa,fetcher),{models:['old','alt'],partial:false});
  assert.equal(request.url,'https://independent.test/v1/models');assert.equal(request.opts.redirect,'error');assert.equal(request.opts.headers.Authorization,'Bearer key');
- let used=false;await assert.rejects(recognize({mainApi:'novel',generateRaw:()=>{used=true;}},{enabled:true,smartEnabled:true,smartModels:{'':'alt'}},[{mes:'剧情'}]),/不支持/);assert.equal(used,false);
+ let used=false;await assert.rejects(recognize(withDirectMock({mainApi:'novel',generateRaw:()=>{used=true;}}),{enabled:true,smartEnabled:true,smartModels:{'':'alt'}},[{mes:'剧情'}]),/不支持/);assert.equal(used,false);
 });
 test('代理沿用酒馆原生确认，列表不会绕过确认或偷用当前代理',async()=>{
  let validate=0, sent, calls=0;
@@ -110,7 +111,7 @@ test('代理沿用酒馆原生确认，列表不会绕过确认或偷用当前�
  const oa={proxies:[{name:'saved',url:'https://saved-proxy.test/v1',password:'saved'}],createGenerationParameters:async(s,model,_type,messages)=>{assert.equal(s.reverse_proxy,'https://proxy.test/v1');validate++;return {model,messages,reverse_proxy:s.reverse_proxy,proxy_password:s.proxy_password};}};
  const fetcher=async()=>{calls++;throw new Error('must not query');};
  assert.deepEqual(await listModels(ctx,'',null,oa,fetcher),{models:['m'],partial:true});assert.equal(calls,0);
- await recognize(ctx,{enabled:true,smartEnabled:true,smartModels:{'':'chosen'}},[{mes:'剧情'}],null,oa);
+ await recognize(withDirectMock(ctx),{enabled:true,smartEnabled:true,smartModels:{'':'chosen'}},[{mes:'剧情'}],null,oa);
  assert.equal(validate,1);assert.equal(sent.reverse_proxy,config.reverse_proxy);assert.equal(sent.model,'chosen');
  const profile={id:'p',api:'openai',model:'old',proxy:'saved'};
  ctx.ConnectionManagerRequestService={getProfile:()=>profile,validateProfile:()=>({selected:'openai',source:'openai'})};
@@ -124,8 +125,8 @@ test('文本补全连接只访问选定服务器且不复用别处默认密钥',
  assert.deepEqual(await listModels(c,'p',null,{proxies:[]},fetcher),{models:['base','next'],partial:true});
  assert.deepEqual(sent,['/api/backends/text-completions/status',{api_type:'vllm',api_server:'https://saved.test/v1',secret_id:'own'}]);
  delete profile['secret-id'];assert.throws(()=>getSavedProfile(c,'p',{proxies:[]}),/指定密钥/);
- let data;c.getTextGenServer=()=> 'https://current.test/v1';c.TextCompletionService={processRequest:async x=>{data=x;return {content:'{}'};}};
- await recognize(c,{enabled:true,smartEnabled:true,smartModels:{'':'next'}},[{mes:'剧情'}]);assert.equal(data.model,'next');assert.equal(data.api_server,'https://current.test/v1');assert.equal(data.max_tokens,4096);
+ let called=false;c.getTextGenServer=()=> 'https://current.test/v1';c.TextCompletionService={processRequest:async()=>{called=true;return {content:'{}'};}};
+ await assert.rejects(recognize(c,{enabled:true,smartEnabled:true,smartModels:{'':'next'}},[{mes:'剧情'}]));assert.equal(called,false,'主文本补全不走不安全 processRequest 兜底，明确拒绝');
 });
 test('独立接口只发送到明确地址，禁止重定向与附带浏览器凭据',async()=>{
  let sent; const mock=async (url,opts)=>{sent={url,opts};return {ok:true,json:async()=>({choices:[{message:{content:'{}'}}]})};};
@@ -162,7 +163,7 @@ test('独立连接密钥按账号留在浏览器、允许关闭记住并防止�
 });
 test('独立连接缺失时不得悄悄调用主模型',async()=>{
  let called=false; const c={generateRaw:async()=>{called=true;return '{}';}};
- await assert.rejects(recognize(c,{enabled:true,smartEnabled:true,smartProfileId:'ruchang-custom:missing'},[{mes:'2025年'}]),/不存在/);
+ await assert.rejects(recognize(withDirectMock(c),{enabled:true,smartEnabled:true,smartProfileId:'ruchang-custom:missing'},[{mes:'2025年'}]),/不存在/);
  assert.equal(called,false);
 });
 
@@ -199,7 +200,7 @@ test('场所和地区显示旧开关运行时退役，不生效也不覆盖原�
 test('智能天气按地区请求，旧人物结果仍按原范围兼容过滤',async()=>{
  let prompt='';const c={generateRaw:async request=>{prompt=request.prompt;return JSON.stringify({storyDate:'2026-01-10',events:[],weatherPeople:[{name:'林乔',region:'东京'},{name:'霖',region:'北京'},{name:'王晴',region:'伦敦'},{name:'角色',region:'伦敦'}]});}};
  const scope={names:['小满','林乔','霖'],allowCharacterAlias:false};
- const result=await recognize(c,{enabled:true,smartEnabled:true},[{mes:'剧情'}],null,null,null,scope);
+ const result=await recognize(withDirectMock(c),{enabled:true,smartEnabled:true},[{mes:'剧情'}],null,null,null,scope);
  assert.equal(prompt.includes('林乔'),false);assert.equal(prompt.includes('霖'),false);assert.equal(prompt.includes('weatherRegions'),true);
  assert.equal(result.weatherPeople.some(x=>x.name==='林乔'),true);assert.equal(result.weatherPeople.some(x=>x.name==='霖'),true);assert.equal(result.weatherPeople.some(x=>x.name==='王晴'),false);assert.equal(result.weatherPeople.some(x=>x.name==='角色'),false);
 });
@@ -218,8 +219,8 @@ test('智能识别新生日需要同轮明确归属和日期，其他事件也�
   {title:'小满的生日',date:'2026-01-11',type:'birthday'},
   {title:'初次见面',date:'2026-01-10',type:'first_meet'},
  ]})};
- const result=await recognize(c,{enabled:true,smartEnabled:true},[{mes:'2026-01-10。今天是小满的生日，也是双方初次见面。',is_user:false}],null,null,null,{identity:{user:'小满',character:'阿舟'}});
+ const result=await recognize(withDirectMock(c),{enabled:true,smartEnabled:true},[{mes:'2026-01-10。今天是小满的生日，也是双方初次见面。',is_user:false}],null,null,null,{identity:{user:'小满',character:'阿舟'}});
  assert.deepEqual(result.events.map(e=>e.title),['小满的生日','初次见面']);
- const anonymous=await recognize(c,{enabled:true,smartEnabled:true},[{mes:'2026-01-10。有人说今天过生日，双方初次见面。',is_user:false}],null,null,null,{identity:{user:'小满',character:'阿舟'}});
+ const anonymous=await recognize(withDirectMock(c),{enabled:true,smartEnabled:true},[{mes:'2026-01-10。有人说今天过生日，双方初次见面。',is_user:false}],null,null,null,{identity:{user:'小满',character:'阿舟'}});
  assert.deepEqual(anonymous.events.map(e=>e.title),['初次见面']);
 });
