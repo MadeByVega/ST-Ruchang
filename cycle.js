@@ -1,10 +1,10 @@
-import { discoveryInstruction } from './discovery.js?v=0.1.49';
-import { SPECIAL_PRESETS, CHARACTER_TEMPLATES } from './profile-copy.js?v=0.1.49';
-import { getAboSettings, getAboProfile, getAboContext, getAboPhase } from './abo-cycle.js?v=0.1.49';
-export { getAboSettings, getAboProfile } from './abo-cycle.js?v=0.1.49';
-export { SPECIAL_PRESETS, ABO_PRESETS, CHARACTER_TEMPLATES, CHARACTER_DISCOVERY_TEXTS } from './profile-copy.js?v=0.1.49';
-export { DEFAULT_DISCOVERY_TEXTS } from './discovery.js?v=0.1.49';
-export { cardBirthday } from './card-birthday.js?v=0.1.49';
+import { discoveryInstruction } from './discovery.js?v=0.1.50-beta.1';
+import { SPECIAL_PRESETS, CHARACTER_TEMPLATES } from './profile-copy.js?v=0.1.50-beta.1';
+import { getAboSettings, getAboProfile, getAboContext, getAboPhase } from './abo-cycle.js?v=0.1.50-beta.1';
+export { getAboSettings, getAboProfile } from './abo-cycle.js?v=0.1.50-beta.1';
+export { SPECIAL_PRESETS, ABO_PRESETS, CHARACTER_TEMPLATES, CHARACTER_DISCOVERY_TEXTS } from './profile-copy.js?v=0.1.50-beta.1';
+export { DEFAULT_DISCOVERY_TEXTS } from './discovery.js?v=0.1.50-beta.1';
+export { cardBirthday } from './card-birthday.js?v=0.1.50-beta.1';
 
 // Fictional story simulation. All dates are story dates in UTC day units.
 const DAY = 86400000;

@@ -1,11 +1,11 @@
 // 潮汐月信 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.49';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.50-beta.1';
 // 命名空间读取可选导出（如 DEFAULT_LACTATION_DESCRIPTION）：周期模块未提供时不影响加载
-import * as cycleModule from './cycle.js?v=0.1.49';
+import * as cycleModule from './cycle.js?v=0.1.50-beta.1';
 // 命名空间导入：主线的 sceneWeatherPeople 只用于显示分组；缺失时按各人原地区分组。
 // hasSeparateOutdoorScenes(people) 判断这一批人是否确认异地；缺失时只按真实地区保守判断
-import * as weatherContext from './weather-context.js?v=0.1.49';
-import { CUSTOM_PREFIX, smartLimits, smartOutputTokens, smartRetryCount, smartFailureText, smartThinkingLevel, customThinkingControllable } from './smart.js?v=0.1.49';
+import * as weatherContext from './weather-context.js?v=0.1.50-beta.1';
+import { CUSTOM_PREFIX, smartLimits, smartOutputTokens, smartRetryCount, smartFailureText, smartThinkingLevel, customThinkingControllable } from './smart.js?v=0.1.50-beta.1';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -204,9 +204,16 @@ const MODULES = [
     ['cycleEnabled', '周期'],
 ];
 // 默认起算日（方案偏好 firstStartDay）的详细说明：周期页与新手引导共用
-const FIRST_START_INFO = '只填几号，月份由月信按剧情日期自己选。第一次从剧情今天往前最近的这一天起算，当月没有这一天，就用当月最后一天起算。之后按设定的周期天数推算。留空自动安排。';
+const FIRST_START_INFO = '只填几号，按剧情今天往前找最近一次，缺这天就用月底，留空自动。';
 // 更新日志：随插件内置，离线可看；新版本在最前，每版几句用户能懂的话
 export const CHANGELOG = [
+    ['0.1.50-beta.1', [
+        '兼容的 Flash 连接可以自己选跟随、高、低或关闭。',
+        '官方直连默认高，第三方连接默认跟随，没选就不加思考设置。',
+        '修复了手机上面板出现两条滚动条的问题，标题和页签保持固定。',
+        '更能认出“出生”“出生年月”、换行、表格和带引号的生日，减少把家人的生日记错的情况。',
+        '识别参数的说明收进小 ⓘ。',
+    ]],
     ['0.1.49', [
         '智能识别会先找出时间依据，再判断剧情过了多久。修正了跨年时从十二月三十一日走到一月一日可能退回旧年的问题。',
         '支持的连接默认使用高档思考。可在识别参数的超时旁选低档或关闭，关闭后可能降低识别准确率。',
@@ -999,18 +1006,40 @@ export function mountUI(api) {
         return null;
     }
     // 把 HTMLElement 内容交给原生 Popup；关闭（含 Esc 与我们主动关闭）后调用 onClosed(rec)
-    function openNative(content, onClosed) {
+    // contained：仅主面板使用。关闭宿主的 allowVerticalScrolling（否则 .popup-content 会再出一条外层滚动条），
+    // 并从对话框到面板整条链加同一专用类，交给 CSS 做全链限高禁滚、只有 .rc-body 滚。引导/说明/其他弹窗不受影响。
+    function openNative(content, onClosed, options = {}) {
         const ctx = nativeApi();
         if (!ctx) return null;
+        const contained = options?.contained === true;
         const host = el('div', { class: 'rc-root rc-popup' }, content);
         const type = ctx.POPUP_TYPE.TEXT ?? ctx.POPUP_TYPE.DISPLAY;
-        const p = new ctx.Popup(host, type, '', { okButton: false, cancelButton: false, wide: true, leftAlign: true, allowVerticalScrolling: true, animation: 'fast' });
+        const p = new ctx.Popup(host, type, '', { okButton: false, cancelButton: false, wide: true, leftAlign: true, allowVerticalScrolling: !contained, animation: 'fast' });
+        const addClass = node => {
+            if (!node) return;
+            const names = new Set(String(node.className || '').split(/\s+/).filter(Boolean));
+            names.add('rc-native-contained');
+            node.className = [...names].join(' ');
+        };
+        const tagContained = () => {
+            if (!contained) return;
+            const chain = new Set([host, p.dlg]);
+            // 只标宿主到对话框这一条链，遇到 p.dlg 就停，绝不标到酒馆根或其它弹窗。
+            for (let n = host.parentNode; n && n !== doc.body && n !== doc.documentElement; n = n.parentNode) {
+                chain.add(n);
+                if (n === p.dlg) break;
+            }
+            for (const node of chain) { try { addClass(node); } catch { /* 样式打标失败不影响打开 */ } }
+        };
+        tagContained();
         const rec = { p, host, closing: false, byUs: false };
         let shown;
         try { shown = p.show(); } catch (err) {
             try { p.dlg?.remove?.(); } catch { /* 清理失败不影响退路 */ }
             throw err;
         }
+        tagContained(); // 真实宿主可能在 show() 时才把内容接进对话框，这里再补一次
+
         const done = () => { rec.closing = true; onClosed(rec); };
         Promise.resolve(shown).then(done, err => { rec.error = err; report('原生弹窗', err); done(); });
         return rec;
@@ -1396,8 +1425,11 @@ export function mountUI(api) {
     const BDAY_READ = { off: '已关闭', none: '未读到', found: '已读到', kept: '已有同一人的生日，以它为准', deleted: '已删除，不再加', na: '群聊或没有角色卡时不读' };
     // 一行收起的设置：左边名字，右边现在的值，点开才是内容；告诉角色、谁先发现、概率等共用
     function rowFold(key, label, value, lit, ...body) {
+        const valueEl = el('span', { class: 'rc-tell-v' + (lit ? ' rc-on' : '') });
+        if (value && typeof value === 'object' && typeof value.nodeType === 'number') valueEl.appendChild(value);
+        else valueEl.textContent = value;
         const d = el('details', { class: 'rc-fold rc-tell-fold', open: ui.folds.has(key), 'data-tell': key },
-            el('summary', { class: 'rc-tell-sum' }, el('span', { class: 'rc-tell-k', text: label }), el('span', { class: 'rc-tell-v' + (lit ? ' rc-on' : ''), text: value })),
+            el('summary', { class: 'rc-tell-sum' }, el('span', { class: 'rc-tell-k', text: label }), valueEl),
             el('div', { class: 'rc-fold-body' }, body));
         d.addEventListener('toggle', () => { if (d.open) ui.folds.add(key); else ui.folds.delete(key); });
         return d;
@@ -1424,7 +1456,9 @@ export function mountUI(api) {
         return el('div', { class: 'rc-info', 'data-info-group': group }, btnEl, body);
     }
     function infoText(name, text, group, cls = '') {
-        return infoDot(name, () => el('small', { class: 'rc-hint' + (cls ? ' ' + cls : ''), text }), group);
+        return infoDot(name, () => Array.isArray(text)
+            ? el('div', {}, text.map(t => el('small', { class: 'rc-hint' + (cls ? ' ' + cls : ''), text: t })))
+            : el('small', { class: 'rc-hint' + (cls ? ' ' + cls : ''), text }), group);
     }
     function explained(control, name, text, group, cls = '') {
         return el('div', { class: 'rc-explained' + (cls ? ' ' + cls : '') }, control, infoText(name, text, group));
@@ -2308,7 +2342,7 @@ export function mountUI(api) {
                         c.weatherTypes = c.weatherTypes.includes(k) ? c.weatherTypes.filter(x => x !== k) : [...c.weatherTypes, k];
                         refresh();
                     }, t))),
-                infoText('天气类型', '不选天气类型即不限。', 'weather-edit'),
+                infoText('天气类型', '不选天气类型表示不限。', 'weather-edit'),
             ] : null);
     }
     // 小锁：只放在真的手动固定的字段旁；没锁不显示。可点时解锁该项
@@ -2367,7 +2401,7 @@ export function mountUI(api) {
                 inOk ? input('indoorTemperature', '室内°C', { ...numAttrs, placeholder: '仅当前场景' }, unlock('indoorTemperature')) : null,
                 inOk && tOk ? el('span', { class: 'rc-wx-arrow', 'aria-hidden': 'true', text: '→' }) : null,
                 tOk ? input('temperature', '室外°C', numAttrs, unlock('temperature')) : null) : null,
-            infoText('天候校正', '保存后固定，旁边会出现小锁，点锁恢复自动。室温换地点或换日失效。', 'weather-edit'),
+            infoText('天候校正', '点小锁恢复自动，室温换日或换地点后失效。', 'weather-edit'),
             climateBlock(d),
             el('div', { class: 'rc-row rc-end' },
                 btn('取消', () => { ui.wEdit = null; refresh(); }, 'rc-ghost'),
@@ -2595,7 +2629,7 @@ export function mountUI(api) {
             showIndoor && !indoorEditable ? el('small', { class: 'rc-hint rc-warn', text: '当前场景或日期已变化，室温需取消后重新打开才能改。' }) : null,
             !isToday && inOk ? el('small', { class: 'rc-hint', text: '室温只改剧情今天的当前场景，这一天只改天气和室外。' }) : null,
             !targetOk ? el('small', { class: 'rc-hint rc-warn', text: '这一天原来的场景已不在记录里，请取消后重新选择。' }) : null,
-            infoText('单日天气', `只改 ${shortDate(w.date)} 这一天，不改今天的日期。“恢复”只恢复这天的天气和室外温度；室温只作用于当前场景，清空后保存可恢复自动。`, 'weather-day'));
+            infoText('单日天气', '只改所选这天，不改今天日期，恢复时保留室温。', 'weather-day'));
         errNode = el('small', { class: 'rc-hint rc-warn rc-drawer-error', role: 'alert', text: w.error || '' });
         setNodeHidden(errNode, !w.error);
         const foot = el('div', { class: 'rc-row rc-end rc-ev-btns rc-drawer-foot' },
@@ -3040,7 +3074,7 @@ export function mountUI(api) {
         if (!ity) return null;
         const on = ity.enabled === true;
         return rowFold('ity', '亲密记录', on ? '开' : '关', on,
-            explained(toggle('记录亲密', on, v => setS({ intimacyRecord: v })), '亲密记录', '只记日期和措施，点月历上的日子可补记或删除。开启智能识别时关掉这项，就不再识别亲密，也不会按新剧情自动判孕。已有孕期和手动登记不变。没开智能识别时，允许怀孕的仍可按本地规则判孕。', 'intimacy'),
+            explained(toggle('记录亲密', on, v => setS({ intimacyRecord: v })), '亲密记录', '记录日期和措施，智能识别下关闭后不再记录亲密或自动判孕。', 'intimacy'),
             on && str(ity.smartNote) ? el('small', { class: 'rc-hint rc-ity-smart', role: 'status', text: str(ity.smartNote) }) : null,
             specialScenes());
     }
@@ -3123,7 +3157,7 @@ export function mountUI(api) {
                 el('div', { class: 'rc-bday-pair' },
                     toggle('读取角色卡生日', s.cardBirthday !== false, v => setS({ cardBirthday: v }), BDAY_READ[s.cardBirthday === false ? 'off' : reads.card] || null),
                     personaSource),
-                infoText('生日来源', '只读写明的本人生日，每年标在月历上；读不到或写得含糊就不加。发不发看下方「告诉角色」。', 'birthdays'));
+                infoText('生日来源', '生日每年显示在月历上，是否告诉角色由开关决定。', 'birthdays'));
             return { block, scope, overrideDate };
     }
     function refreshBirthdaySource() {
@@ -3657,7 +3691,7 @@ export function mountUI(api) {
     function shareCard() {
         const s = S();
         return el('div', { class: 'rc-card rc-share' },
-            explained(toggle('同一玩家人设共享周期', !!s.personaSharing, v => setS({ personaSharing: v })), '共享周期', '换角色或聊天时沿用同一玩家人设的周期。', 'cycle-share'),
+            explained(toggle('同一玩家人设共享周期', !!s.personaSharing, v => setS({ personaSharing: v })), '共享周期', '同一玩家人设换角色或聊天时沿用周期。', 'cycle-share'),
             dual() ? el('small', { class: 'rc-hint rc-share-owner', text: `共享只管玩家的周期；方案作用于正在编辑的${profileName(ownerOf(state))}。` }) : null,
             schemeBlock());
     }
@@ -3703,7 +3737,7 @@ export function mountUI(api) {
         out.push(el('small', { class: 'rc-hint rc-plan-reach', text: planReach(b) }));
         out.push(firstStartField(C()));
         out.push(el('div', { class: 'rc-plan-more' },
-            explained(toggle('同一玩家人设共享周期', !!S().personaSharing, v => setS({ personaSharing: v })), '共享周期', '跟随默认的聊天共用一份日期和进度；专属卡仍各记各的。', 'cycle-plan'),
+            explained(toggle('同一玩家人设共享周期', !!S().personaSharing, v => setS({ personaSharing: v })), '共享周期', '跟随默认的聊天共用周期，专属卡仍独立。', 'cycle-plan'),
             schemeBlock()));
         return el('div', { class: 'rc-card rc-plan rc-open', 'data-source': b.source }, out);
     }
@@ -4859,7 +4893,7 @@ export function mountUI(api) {
         const commit=n=>{if(Number.isSafeInteger(n)&&n>=0&&n!==value)setC({discoveryDelayDays:n});};
         const input=el('input',{class:'rc-input rc-num',type:'number',min:'0',step:'1',inputmode:'numeric','aria-label':'最早察觉天数',value:String(value),disabled:waiting,
             onchange:e=>{const raw=String(e.target.value||'').trim(),n=/^\d+$/.test(raw)?Number(raw):NaN;if(!Number.isSafeInteger(n)||n<0){e.target.value=String(value);ui.msg='察觉天数请填非负整数。';refresh();return;}commit(n);}});
-        const hint='满这些剧情日后，剧情里才可能出现线索，并不表示到那天就会发现，人设敏感或迟钝照样生效。开局已有、开场已知和手动登记的孕期不受影响。';
+        const hint='从这天起才可能察觉孕情，不一定当天发现。';
         return el('div',{class:'rc-discovery-timing'},
             el('div',{class:'rc-variation'},el('span',{text:'最早察觉 受孕后满'}),btn('−',()=>commit(value-1),'','减少察觉天数',waiting||value===0),input,btn('+',()=>commit(value+1),'','增加察觉天数',waiting||value===Number.MAX_SAFE_INTEGER),el('span',{text:'天'}),infoDot('最早察觉',()=>el('small',{class:'rc-hint',text:hint}),'discovery')),
             toggle('等剧情揭晓',waiting,v=>setC({discoveryWait:v})));
@@ -4964,7 +4998,7 @@ export function mountUI(api) {
         return el('div', { class: 'rc-smart-testrow' },
             el('div', { class: 'rc-row rc-center rc-smart-testline' },
                 b,
-                infoText('测试连接', '会额外向当前选中的连接发送一次固定的很短合成请求，可能产生费用；不带聊天、角色卡或人设，不写记录，也不会改酒馆主模型。', 'smart'),
+                infoText('测试连接', '仅发一条示例消息，不会发送真实聊天内容，可能产生一次费用。', 'smart'),
                 el('small', { class: 'rc-smart-test-cost', text: '可能计费' }),
                 inline ? el('span', { class: 'rc-hint rc-smart-testres', role: note ? null : 'status', text: inline }) : null),
             note ? el('small', { class: 'rc-hint rc-warn rc-smart-testnote', role: 'status', text: note }) : null);
@@ -5200,7 +5234,7 @@ export function mountUI(api) {
         const open = ui.guideOpen === true;
         const toggleEdit = btn(open ? '收起' : '修改', () => { ui.guideOpen = !open; refresh(); }, 'rc-link rc-guide-edit', open ? '收起共同叙事提示' : '修改共同叙事提示');
         toggleEdit.setAttribute('aria-expanded', String(open));
-        const guideInfo = infoText('共同叙事提示', '这段提示会接在本轮发给角色的背景之后。『上方』指前面实际发送的日期、天候、周期或纪念日等内容。改写时也可以用『这些背景』来指代。', 'guidance');
+        const guideInfo = infoText('共同叙事提示', '提示接在发给角色的背景后，“上方”指实际发送的背景。', 'guidance');
         if (!open) {
             return el('div', { class: 'rc-guide', 'data-on': 'true' },
                 el('div', { class: 'rc-row rc-center rc-between rc-guide-head' }, sw, guideInfo, toggleEdit),
@@ -5325,35 +5359,51 @@ export function mountUI(api) {
         ['timeoutSeconds', 'smartTimeoutSeconds', '超时（秒）'],
         ['retries', 'smartRetryCount', '失败后自动重试（次）'],
     ];
-    const SMART_THINKING_OPTIONS = [['high', '高（推荐）'], ['low', '低'], ['off', '关闭']];
+    const SMART_THINKING_OPTIONS = [['follow', '跟随连接'], ['high', '高（推荐）'], ['low', '低'], ['off', '关闭']];
     const SMART_THINKING_LABELS = Object.fromEntries(SMART_THINKING_OPTIONS);
     const retryLimits=s=>({...smartLimits(s),retries:smartRetryCount(s)});
     const defaultLimits = retryLimits();
     const SMART_LIMIT_DEFAULTS = Object.fromEntries(SMART_LIMIT_FIELDS.map(([key, setting]) => [setting, defaultLimits[key]]));
     SMART_LIMIT_DEFAULTS.smartMaxTokens = null; // 恢复默认输出为自动跟随，而不是固定手填值
-    SMART_LIMIT_DEFAULTS.smartThinkingLevel = 'high';
+    SMART_LIMIT_DEFAULTS.smartThinkingLevel = null; // 恢复默认＝交给连接：官方默认高、非官方默认跟随连接
     const SMART_TIMEOUT_MAX = 2147483;
+    // 思考能力直接取 index.js getSmartThinkingSupport 的结果；只有真实可传参的 DeepSeek Flash 才亮选择。
+    // reason 说明为什么不能控制（不是 Flash / 只能整段生成 / 代理 / 已有请求体冲突），用于给真实简短状态。
     function smartThinkingSupport(smart, s) {
         const level = smartThinkingLevel(s);
         try {
             const support = typeof api.getSmartThinkingSupport === 'function' ? api.getSmartThinkingSupport() : null;
-            if (support && typeof support === 'object') return { controllable: support.controllable === true, level: SMART_THINKING_LABELS[support.level] ? support.level : level };
+            if (support && typeof support === 'object') return {
+                controllable: support.controllable === true,
+                level: SMART_THINKING_LABELS[support.level] ? support.level : level,
+                reason: typeof support.reason === 'string' ? support.reason : null,
+                official: support.official === true,
+            };
         } catch { /* 能力查询失败时按可控范围保守显示 */ }
-        if (smart.source === 'custom' && smart.cur && customThinkingControllable(smart.cur, smart.chosen || smart.cur.model)) return { controllable: true, level };
-        return { controllable: false, level };
+        if (smart.source === 'custom' && smart.cur && customThinkingControllable(smart.cur, smart.chosen || smart.cur.model)) return { controllable: true, level, reason: null, official: false };
+        return { controllable: false, level, reason: null, official: false };
+    }
+    function smartThinkingActive(level) { return level === 'high' || level === 'low'; }
+    function smartThinkingStatusText(reason) {
+        return reason === 'proxy' ? '连接走代理，思考跟随连接。'
+            : reason === 'conflict' ? '已有请求体设置，无法安全合并思考参数，思考跟随连接。'
+                : reason === 'host' ? '当前连接只能整段生成，思考跟随连接。'
+                    : reason === 'connection' ? '连接不可用，思考跟随连接。'
+                        : reason === 'model' ? '当前模型不是 DeepSeek Flash，思考跟随连接。'
+                            : '当前模型的思考设置跟随连接。';
     }
     function smartEffectiveLimits(s, smart, draftThinking) {
         const support = smartThinkingSupport(smart, s);
         const selected = SMART_THINKING_LABELS[draftThinking] ? draftThinking : support.level;
         const limits = retryLimits(s);
-        limits.maxTokens = smartOutputTokens(s, support.controllable && selected !== 'off', 'full');
+        limits.maxTokens = smartOutputTokens(s, support.controllable && smartThinkingActive(selected), 'full');
         return { limits, support, selected: support.controllable ? selected : null };
     }
     function smartLimitDraftDirty() {
         const draft = ui.smartLimitDraft;
         if (!draft) return false;
-        const s = S(), { limits } = smartEffectiveLimits(s, smartParts(s), draft.thinkingLevel);
-        if (Object.hasOwn(draft, 'thinkingLevel') && SMART_THINKING_LABELS[draft.thinkingLevel] && draft.thinkingLevel !== smartThinkingLevel(s)) return true;
+        const s = S(), smart = smartParts(s), { limits, support } = smartEffectiveLimits(s, smart, draft.thinkingLevel);
+        if (Object.hasOwn(draft, 'thinkingLevel') && SMART_THINKING_LABELS[draft.thinkingLevel] && draft.thinkingLevel !== support.level) return true;
         return SMART_LIMIT_FIELDS.some(([key]) => {
             if (!Object.hasOwn(draft, key)) return false;
             if (key === 'maxTokens') {
@@ -5368,7 +5418,7 @@ export function mountUI(api) {
     }
     function smartLimitBlock(s, smart = smartParts(s)) {
         const { support: thinkingSupport, selected: thinkingValue, limits: draftLimits } = smartEffectiveLimits(s, smart, ui.smartLimitDraft?.thinkingLevel);
-        const savedLimits = { ...retryLimits(s), maxTokens: smartOutputTokens(s, thinkingSupport.controllable && thinkingSupport.level !== 'off', 'full') };
+        const savedLimits = { ...retryLimits(s), maxTokens: smartOutputTokens(s, thinkingSupport.controllable && smartThinkingActive(thinkingSupport.level), 'full') };
         const value = key => ui.smartLimitDraft?.[key] ?? String(draftLimits[key]);
         const error = el('small', { class: 'rc-hint rc-warn', role: 'alert' });
         error.hidden = true;
@@ -5417,17 +5467,31 @@ export function mountUI(api) {
             ? (() => {
                 const picker = select(thinkingValue, SMART_THINKING_OPTIONS, v => {
                     ui.smartLimitDraft = { ...ui.smartLimitDraft, thinkingLevel: v };
-                    if (maxTokensInput && !Object.hasOwn(ui.smartLimitDraft, 'maxTokens')) maxTokensInput.value = String(smartOutputTokens(s, v !== 'off', 'full'));
+                    if (maxTokensInput && !Object.hasOwn(ui.smartLimitDraft, 'maxTokens')) maxTokensInput.value = String(smartOutputTokens(s, smartThinkingActive(v), 'full'));
                     error.hidden = true;
                 }, 'rc-smart-thinking');
                 picker.setAttribute('aria-label', '思考');
                 return picker;
             })()
-            : el('div', { class: 'rc-input rc-smart-thinking-follow', role: 'status', 'aria-label': '思考', text: '跟随连接' });
+            : el('span', { class: 'rc-hint rc-smart-thinking-follow', role: 'status', 'aria-label': '思考', text: '跟随连接' });
         const summaryThinking = thinkingSupport.controllable ? (SMART_THINKING_LABELS[thinkingSupport.level] || '高（推荐）') : '跟随连接';
-        return rowFold('smart-limits', '识别参数', `正文 ${savedLimits.inputChars} 字 · 输出 ${savedLimits.maxTokens} Token · ${savedLimits.timeoutSeconds} 秒 · 思考 ${summaryThinking}`, false,
-            el('div', { class: 'rc-smart-limit-info' }, infoText('识别参数',
-                '正文上限决定每次最多把多少清理后的本轮剧情发给所选连接，超长时只保留后段，调大可能增加输入费用。输出上限只限制识别结果的长度，不影响角色回复，也不会改变酒馆主回复。输出留空时自动跟随：仅对可控的官方 DeepSeek Flash，思考开启且可控时前置、完整识别、手动识别和测试连接统一用 16384 Token；关闭思考或连接不可控时保持原预算（完整 4096、前置和测试 1024）。手填输出值优先，清空保存或恢复默认会回到自动跟随。思考默认高（推荐），仅对可控的官方 DeepSeek Flash 生效。超时后放弃本次等待，重试用尽仍失败也不会改用本地识别。默认值：正文 20000 字符、输出自动（思考开启 16384 / 否则 4096）Token、超时 180 秒。', 'smart')),
+        // 不能控制时只留“跟随连接”这一真实标记；具体原因放进同一个 ⓘ，不占页面、不放假输入框。
+        const thinkingReasonNote = thinkingSupport.controllable ? '' : ` 当前连接：${smartThinkingStatusText(thinkingSupport.reason)}`;
+        const summaryValue = el('span', { class: 'rc-smart-limit-sum' },
+            `正文 ${savedLimits.inputChars} 字 · 输出 ${savedLimits.maxTokens} Token · ${savedLimits.timeoutSeconds} 秒 · `,
+            el('span', { class: 'rc-smart-think-token', text: `思考 ${summaryThinking}` }));
+        const limitHelpLines = [
+            '正文上限：超长保留后段，调大可增加输入费用。',
+            '输出上限：只限制识别结果，不影响角色回复。',
+            '输出自动：开启思考 16384，否则 4096。留空自动、手填优先。',
+            '思考：关闭可能降低识别准确率，开启可能多等或计费。',
+            '超时：到点放弃等待，不自动改用本地识别。',
+            '默认：正文 20000 字符、超时 180 秒。',
+        ];
+        if (thinkingReasonNote) limitHelpLines.push(thinkingReasonNote.trim());
+        return rowFold('smart-limits', '识别参数', summaryValue, false,
+            el('div', { class: 'rc-smart-limit-info' }, infoDot('识别参数', () => el('div', { class: 'rc-smart-limit-lines' },
+                ...limitHelpLines.map(line => el('small', { class: 'rc-hint', text: line }))), 'smart')),
             el('div', { class: 'rc-row rc-smart-limit-fields' }, [
                 ...SMART_LIMIT_FIELDS.slice(0,3).map(([key, , label]) => {
                     const input = el('input', { class: 'rc-input', type: 'text', inputmode: 'numeric', 'aria-label': label, autocomplete: 'off', value: value(key),
@@ -5435,17 +5499,14 @@ export function mountUI(api) {
                     if (key === 'maxTokens') maxTokensInput = input;
                     return field(label, input);
                 }),
-                field('思考', thinkingControl),
+                field('思考', thinkingControl, 'rc-thinking-field'),
             ]),
-            el('small', { class: 'rc-hint rc-smart-thinking-hint', text: '建议保留思考，关闭后可能降低识别准确率。' }),
-            el('small', { class: 'rc-hint rc-smart-thinking-cost', text: '开启思考可能多等，用量和费用也会增加。' }),
-            thinkingSupport.controllable ? null : el('small', { class: 'rc-hint rc-smart-thinking-range', text: '当前模型的思考设置跟随连接。' }),
             el('div',{class:'rc-row rc-center rc-smart-retry'},
                 field('失败后自动重试（次）',el('input',{class:'rc-input',type:'text',inputmode:'numeric','aria-label':'失败后自动重试（次）',autocomplete:'off',value:value('retries'),
                     oninput:e=>{ui.smartLimitDraft={...ui.smartLimitDraft,retries:e.target.value};error.hidden=true;}})),
-                infoText('失败后自动重试','首次识别失败后再自动试几次。0 为不重试，1 表示再试一次。只在断网、超时或服务临时出错时重试。密钥、余额、设置、限流、返回格式不对、空答或截断，以及已取消、换卡、改楼时都会停下。每次重试都是一次单独请求，可能另外计费，超时的那次也可能已计费。当轮识别只重试这一轮，测试连接不自动重试。','smart-retry')),
+                infoText('失败后自动重试','填 0 不重试，每次重试都可能单独计费。','smart-retry')),
             error,
-            el('div', { class: 'rc-row rc-end' },
+            el('div', { class: 'rc-row rc-center rc-smart-actions' },
                 btn('恢复默认', () => write({ ...SMART_LIMIT_DEFAULTS }, '已恢复默认识别参数'), 'rc-ghost'),
                 btn('保存', save, 'rc-primary')));
     }
@@ -5786,7 +5847,7 @@ export function mountUI(api) {
         // 以下是不常改的项：一行淡色小标题与上面的日常设置分开
         out.push(el('div', { class: 'rc-sub rc-more-head', role: 'heading', 'aria-level': '3', text: '更多设置' }));
         out.push(el('div', { class: 'rc-card rc-memory' },
-            explained(toggle('读取记忆插件', memOn, v => setS({ readMemoryPlugins: v })), '读取记忆插件', '装了记录场景的记忆插件时打开。没开智能识别时用来补充日期、地点和天气。开启智能识别后，首次缺少剧情日期时参考其中的日期和时刻；开启天候时，也会从当前聊天和所选候选对应的有效开场信息里只读还原开场地点，作为天气起点，开场本身已写明日期时仍不读取记忆位置。它不会把最新楼当成开场，切聊天或换候选不会串用，迟到的记忆不覆盖已经明确的移动和天气，也不额外发请求或产生费用。开启天候的首次识别可能把这些开场地点连同相关开场、角色卡和已启用内嵌世界书的少量相关片段附在本次请求里，只用于判断地点。不用来判断事件、亲密或之后的剧情。关闭时不读取。只读本地数据。', 'memory'),
+            explained(toggle('读取记忆插件', memOn, v => setS({ readMemoryPlugins: v })), '读取记忆插件', '读取日期和地点，智能识别时可能发送开场地点，不另发请求。', 'memory'),
             memOn ? el('small', { class: 'rc-hint rc-memory-src', role: 'status', text: memSrc ? `已读取：${memSrc}` : '暂未读到，照常识别' }) : null));
         const smartOn = s.smartEnabled === true && s.smartAutoEnabled === true;
         ui.smartSource ??= smart.source;
@@ -5816,7 +5877,7 @@ export function mountUI(api) {
         out.push(el('div', { class: 'rc-card rc-smart' },
             el('div', { class: 'rc-explained rc-smart-toggle' },
                 toggle('开启智能识别（强烈推荐）', smartOn, v => setS({ smartEnabled: v, smartAutoEnabled: v })),
-                infoText('智能识别', '强烈推荐开启，副 API 推荐 DeepSeek Flash。开启后，当前一轮剧情（含状态栏）的日期、场景、天气和温度交给所选模型判断，纪念日和亲密按各自开关判断。模型也可能认错，可随时手动校正。没开时用基础本地识别。正常新玩家消息生成角色前会先等一次精简识别：只发这条玩家新消息和必要的当前基准日期（有可靠日期时才发送日期），不带历史或私密档案、周期或纪念日原文，只判断玩家本轮明确写出的日期、时刻、地点和天候变化，不判亲密也不写事件；结果只用于本次生成前临时注入时间、天气、周期和纪念日，不落盘，失败或超时不会卡住主聊天，也不会改用本地关键词或旧状态。角色回复后还会把清理后的本轮玩家输入和角色回复完整识别一次，同轮玩家推进只计一次。生成新回复、切到尚未识别的候选页，或保存当前角色回复的正文改动时，会把清理后的本轮玩家输入和角色回复发给所选连接。前置等待和补识别会额外发起请求，可能计费；角色回复后的完整识别每轮一次。已有有效结果直接复用，不批量扫描历史。失败默认不重试，可在识别参数里设置自动重试。失败或没给出结果时不改用关键词识别。手动校正、周期和天气推算照常工作。首次识别可能参考开场时间校准剧情日期；开启天候时，可能附带当前选中的开场白、角色卡、已启用的内嵌世界书里与开场地点相关的少量片段，以及获准读取的记忆开场地点，只用于判断地点，不发送未选候选、禁用条目或无关整本内容，开场自带明确日期时不读取记忆位置，关闭读取记忆时不附带。首次缺少剧情日期时，允许读取记忆插件的也会参考其中的日期和时刻。', 'smart'),
+                infoText('智能识别', '每轮内容通常分两次发给所选模型，可能计费。', 'smart'),
                 el('small', { class: 'rc-smart-cost', text: '可能计费' })),
             smart.listErr ? el('small', { class: 'rc-hint rc-warn', role: 'alert', text: smart.listErr }) : null,
             smartOn ? [
@@ -5850,7 +5911,7 @@ export function mountUI(api) {
         if (!ity || typeof api.setCardDream !== 'function') return null;
         return el('div', { class: 'rc-special', 'data-tell': 'special' },
             ity.cardAvailable
-                ? explained(toggle('特殊场景也算亲密', ity.dream === true, v => act(() => api.setCardDream(v))), '特殊场景', '仅限此卡的梦境、幻境、全息等。允许怀孕且明确有受孕机会时也会判定。', 'intimacy')
+                ? explained(toggle('特殊场景也算亲密', ity.dream === true, v => act(() => api.setCardDream(v))), '特殊场景', '仅限此卡的梦境、幻境、全息等，允许怀孕且明确有受孕机会时也会判定。', 'intimacy')
                 : el('small', { class: 'rc-hint rc-special-nocard', text: '特殊场景按角色卡设置，群聊或没有角色卡时不能设。' }));
     }
     // 恢复默认设置：只重置插件的通用开关，点一下先确认，再点才执行
@@ -6084,7 +6145,7 @@ export function mountUI(api) {
         if (overlay && overlay.parentNode) { placeSheet(overlay, sheet); return; }
         let fallbackSheet = sheet;
         try {
-            const rec = openNative(sheet, onPanelPopupClosed);
+            const rec = openNative(sheet, onPanelPopupClosed, { contained: true });
             if (rec) { popup = rec; return; }
         } catch (err) {
             ui.notice = report('打开酒馆弹窗', err) + '，已改用备用弹层';

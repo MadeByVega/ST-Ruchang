@@ -298,6 +298,9 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 .rc-smart-test-cost { margin-left: 4px; }
 .rc-smart-testres { margin-left: auto; }
 .rc-smart [data-tell="smart-limits"] .rc-tell-v { white-space: normal; overflow-wrap: anywhere; }
+/* 汇总里“思考 + 档位”作为一组不拆行，也不塞长串技术词 */
+.rc-smart-think-token { white-space: nowrap; }
+.rc-smart-limit-fields .rc-thinking-field .rc-field-label { white-space: nowrap; overflow-wrap: normal; }
 .rc-smart-limit-fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; align-items: end; }
 .rc-smart-limit-fields > .rc-field { flex-basis: auto; min-width: 0; }
 .rc-smart-limit-fields .rc-field-label { text-align: left; white-space: normal; overflow-wrap: anywhere; }
@@ -909,8 +912,29 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 .rc-popup > .rc-sheet.rc-onboard { height: auto; max-height: none; }
 
 
-/* 三页同高之外，滚动条出现或消失时内容宽度不变，切页与展开折叠不左右跳动 */
-.rc-body { scrollbar-gutter: stable; }
+/* 原生主弹窗（仅本插件面板）：从对话框到面板整链 flex 限高、所有外层禁止滚动，
+   标题与页签固定，只有 .rc-body 独立滚动。用专用类限定，绝不全局影响其它弹窗。 */
+.rc-native-contained { min-height: 0; }
+/* 只对“已打开”的主面板 dialog 上固定高度与竖向 flex；关闭的 dialog 不强行 display，避免影响宿主关闭态。 */
+dialog.popup[open].rc-native-contained { height: min(76vh, 76dvh); max-height: min(76vh, 76dvh); display: flex; flex-direction: column; overflow: hidden !important; }
+.rc-native-contained .popup-body,
+.rc-native-contained .popup-content { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow: hidden !important; }
+.rc-native-contained .rc-popup,
+.rc-root.rc-popup.rc-native-contained { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+/* 三页保持同高（对话框定高），面板填满整链；短内容不收缩、长内容只在 .rc-body 内滚，页签不动。 */
+.rc-native-contained .rc-sheet { flex: 1 1 auto; min-height: 0; height: auto; max-height: none; display: flex; flex-direction: column; }
+/* 恢复默认/保存按钮整组横向居中 */
+.rc-root .rc-row.rc-smart-actions { justify-content: center; }
+
+/* 主滚动区：桌面保留细主题色滚动条，粗指针或窄屏视觉隐藏但保留可滚动；不再用单侧 gutter 占位，左右保持等宽。 */
+.rc-body { scrollbar-width: thin; scrollbar-color: var(--rc-accent) transparent; }
+.rc-body::-webkit-scrollbar { width: 8px; height: 8px; }
+.rc-body::-webkit-scrollbar-track { background: transparent; }
+.rc-body::-webkit-scrollbar-thumb { background: var(--rc-accent); border-radius: 999px; }
+@media (pointer: coarse), (max-width: 430px) {
+    .rc-body { scrollbar-width: none; }
+    .rc-body::-webkit-scrollbar { width: 0; height: 0; display: none; }
+}
 
 /* ---------- 天候 ---------- */
 /* 细栏天候：一个地名 + 天气温度，过长时截断，不把其他小标签挤出细栏 */

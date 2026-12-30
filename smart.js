@@ -1,14 +1,16 @@
-import { validDate, fingerprint, smartDateEvidence, verifiedDateQuote, verifiedNextYearMonthDay, verifiedRelativeDate, verifiedRelativeAdvance, relativeAdvanceFrom, evidenceDateFrom, relativeDateFrom, parseSceneClock, hasBirthdayEvidence, contradictedEvent, historicalEventTime } from './timeline.js?v=0.1.49';
-import { smartWeatherFact, normalizeWeatherFact, withoutIncidentalSky } from './weather.js?v=0.1.49';
-import { fixedSceneFields, supportsTemperatureReadings, indoorTemperatureFitsRoom, splitAutoLocation, cityPattern } from './weather-context.js?v=0.1.49';
-export { buildSmartStatusRows } from './smart-status.js?v=0.1.49';
+import { validDate, fingerprint, smartDateEvidence, verifiedDateQuote, verifiedNextYearMonthDay, verifiedRelativeDate, verifiedRelativeAdvance, relativeAdvanceFrom, evidenceDateFrom, relativeDateFrom, parseSceneClock, hasBirthdayEvidence, contradictedEvent, historicalEventTime } from './timeline.js?v=0.1.50-beta.1';
+import { smartWeatherFact, normalizeWeatherFact, withoutIncidentalSky } from './weather.js?v=0.1.50-beta.1';
+import { fixedSceneFields, supportsTemperatureReadings, indoorTemperatureFitsRoom, splitAutoLocation, cityPattern } from './weather-context.js?v=0.1.50-beta.1';
+export { buildSmartStatusRows } from './smart-status.js?v=0.1.50-beta.1';
 export const CUSTOM_PREFIX = 'ruchang-custom:';
-const OFFICIAL_FLASH_MODELS=new Set(['deepseek-flash']);
+// 可信的完整 Flash 别名：大小写无关、允许首尾空格、允许 deepseek/ 前缀与 vX.Y / 日期后缀；
+// 用整串匹配而不是子串，避免把 my-deepseek-flash、deepseek-flash-xyz、deepseek-reasoner 误判成 Flash。
+const FLASH_MODEL_PATTERN=/^(?:deepseek\/)?deepseek(?:-v?\d+(?:\.\d+)*)?-flash(?:-\d+)?$/i;
 const OVERRIDE_CHAT_SOURCES=new Set(['openai','openrouter','custom','mistralai','groq','deepseek','xai','chutes','electronhub','nanogpt','aimlapi','moonshot','claude','makersuite']);
 const OVERRIDE_TEXT_TYPES=new Set(['generic','vllm','ollama','openrouter','featherless','togetherai','infermaticai','aphrodite','huggingface','dreamgen','mancer']);
 const SMART_DEFAULTS={inputChars:20_000,maxTokens:4096,timeoutSeconds:180};
 const SMART_TEST_MAX_TOKENS=1024, SMART_THINKING_AUTO_TOKENS=16384, MAX_TIMEOUT_SECONDS=2_147_483;
-const SMART_THINKING_LEVELS=new Set(['high','low','off']);
+const SMART_THINKING_LEVELS=new Set(['follow','high','low','off']);
 const positiveInteger=value=>Number.isSafeInteger(value)&&value>0;
 export function smartLimits(settings = {}) {
     const {smartInputChars,smartMaxTokens,smartTimeoutSeconds}=settings;
@@ -27,10 +29,14 @@ export function smartOutputTokens(settings={},thinkingActive=false,scope='full')
     if(scope==='prepass')return Math.min(base,SMART_TEST_MAX_TOKENS);
     return SMART_TEST_MAX_TOKENS;
 }
-/** Missing/legacy accounts default to the recommended high level; explicit off is preserved. */
-export function smartThinkingLevel(settings = {}) {
+/** The user's explicit thinking choice (follow/high/low/off), or null when never chosen. */
+export function smartThinkingChoice(settings = {}) {
     const value=settings?.smartThinkingLevel;
-    return SMART_THINKING_LEVELS.has(value)?value:'high';
+    return SMART_THINKING_LEVELS.has(value)?value:null;
+}
+/** Legacy accessor: missing choice reads as the recommended high level; explicit off/follow preserved. */
+export function smartThinkingLevel(settings = {}) {
+    return smartThinkingChoice(settings) ?? 'high';
 }
 export const smartRetryCount=settings=>Number.isSafeInteger(settings?.smartRetryCount)&&settings.smartRetryCount>=0?settings.smartRetryCount:0;
 const FAILURE_KINDS=new Set(['auth','notfound','rate','server','http','busy','empty','emptyReply','reasoningOnly','filtered','truncated','network','timeout','format','setup','cancelled','other']);
@@ -190,52 +196,107 @@ async function withSmartDeadline({maxTokens,timeoutMs},send) {
     }
 }
 
-function officialFlashModel(value) {return OFFICIAL_FLASH_MODELS.has(String(value||'').trim().toLowerCase());}
+const trimModel=value=>typeof value==='string'?value.trim():'';
+/** A trusted, complete DeepSeek Flash model id (case/space tolerant, no substring false positives). */
+export function isFlashModel(value) {const s=trimModel(value);return !!s&&FLASH_MODEL_PATTERN.test(s);}
 function officialDeepSeekOrigin(value) {
     try {const url=new URL(String(value||'').trim());return url.protocol==='https:'&&url.hostname==='api.deepseek.com'&&!url.port&&!url.username&&!url.password&&!url.search&&!url.hash;}
     catch{return false;}
 }
-function savedOfficialFlash(saved,model) {
-    const profile=failureRecord(saved?.profile),route=failureRecord(saved?.route);if(!profile||!route||route.selected!=='openai'||route.source!=='deepseek'||profile.proxy)return false;
-    const url=String(profile['api-url']||'').trim();return (!url||officialDeepSeekOrigin(url))&&officialFlashModel(model);
-}
-function savedCustomOfficialFlash(context,saved,model) {
-    const {profile,route}=saved;
-    if(route?.selected!=='openai'||route.source!=='custom'||profile?.proxy||!OFFICIAL_FLASH_MODELS.has(model))return false;
-    if(!/^https:\/\/api\.deepseek\.com(?:\/v1)?\/?$/.test(String(profile?.['api-url']||'').trim()))return false;
-    const current=context?.chatCompletionSettings;
-    // SillyTavern parses the request's custom body string itself; never replace existing JSON/YAML.
-    return ![profile['custom-include-body'],profile['custom-exclude-body'],profile.custom_include_body,profile.custom_exclude_body,
-        current?.custom_include_body,current?.custom_exclude_body].some(value=>value!=null&&(typeof value!=='string'||value.trim()!==''));
-}
-function currentOfficialFlash(context,model) {
-    const settings=failureRecord(context?.chatCompletionSettings);
-    return context?.mainApi==='openai'&&settings?.chat_completion_source==='deepseek'&&!settings.reverse_proxy&&officialFlashModel(model);
-}
+const OFFICIAL_DEEPSEEK_URL=/^https:\/\/api\.deepseek\.com(?:\/v1)?\/?$/;
+// 酒馆当前 custom 源：只认精确直连官方（根地址、/v1、完整 /v1/chat/completions，可带一个末尾斜杠）。
+const CURRENT_OFFICIAL_CUSTOM_URL=/^https:\/\/api\.deepseek\.com(?:\/v1(?:\/chat\/completions)?)?\/?$/;
+const hasBodyOverride=values=>values.some(value=>value!=null&&(typeof value!=='string'||value.trim()!==''));
 function currentModel(context,openai) {try{return context?.getChatCompletionModel?.()||openai?.getChatCompletionModel?.()||'';}catch{return '';}}
-/** Only official DeepSeek Flash on a directly controlled independent endpoint is touched. */
+const EMPTY_INFO={controllable:false,official:false,flash:false,kind:null,conflict:false,reason:null,model:''};
+/**
+ * Independent (custom) connection: any trusted Flash model can carry per-request thinking params.
+ * official=true only on a bare official DeepSeek origin (default high); relays default to follow.
+ */
+export function customThinkingInfo(connection,selectedModel='') {
+    if(!connection)return {...EMPTY_INFO,reason:'connection'};
+    const model=trimModel(selectedModel||connection?.model),flash=isFlashModel(model);
+    const official=officialDeepSeekOrigin(connection?.url);
+    return {controllable:flash,official:official&&flash,flash,kind:'custom',conflict:false,reason:flash?null:'model',model};
+}
 export function customThinkingControllable(connection,selectedModel='') {
-    return !!connection&&officialDeepSeekOrigin(connection.url)&&officialFlashModel(selectedModel||connection.model);
+    return customThinkingInfo(connection,selectedModel).controllable;
 }
-/** Saved tavern native/custom official Flash routes that can safely carry per-request overrides. */
+/**
+ * Saved tavern route: native deepseek or custom source. A trusted Flash model is controllable;
+ * an existing request-body override or a named proxy cannot be merged safely and is reported as a conflict.
+ */
+export function savedThinkingInfo(context,saved,selectedModel='') {
+    if(!saved||!saved.profile||!saved.route)return {...EMPTY_INFO,reason:'connection'};
+    const route=saved.route,profile=saved.profile,model=trimModel(selectedModel||profile.model),flash=isFlashModel(model);
+    const base={...EMPTY_INFO,flash,model};
+    if(!flash)return {...base,reason:'model'};
+    if(route.selected!=='openai')return {...base,reason:'host'};
+    if(profile.proxy)return {...base,reason:'proxy'};
+    if(route.source==='deepseek') {
+        const url=trimModel(profile['api-url']),official=!url||officialDeepSeekOrigin(url);
+        return {...base,controllable:true,official,kind:'native',reason:null};
+    }
+    if(route.source==='custom') {
+        const official=OFFICIAL_DEEPSEEK_URL.test(trimModel(profile['api-url']));
+        const conflict=hasBodyOverride([profile['custom-include-body'],profile['custom-exclude-body'],profile.custom_include_body,profile.custom_exclude_body,
+            context?.chatCompletionSettings?.custom_include_body,context?.chatCompletionSettings?.custom_exclude_body]);
+        if(conflict)return {...base,official,kind:'custom',conflict:true,reason:'conflict'};
+        return {...base,controllable:true,official,kind:'custom',reason:null};
+    }
+    return {...base,reason:'host'};
+}
 export function savedThinkingControllable(context,saved,selectedModel='') {
-    if(!saved||!saved.profile)return false;
-    const model=selectedModel||saved.profile?.model;
-    return savedOfficialFlash(saved,model)||savedCustomOfficialFlash(context,saved,model);
+    return savedThinkingInfo(context,saved,selectedModel).controllable;
 }
-/** Current tavern official Flash route only when this host can reliably build/send the request body. */
+/**
+ * Current tavern route. Only when this host can build/send the request body (generateRaw alone is
+ * not enough). Native deepseek on the built-in source has a high default; the custom source stays
+ * follow by default so the official-looking relay is not force-injected.
+ */
+export function currentThinkingInfo(context,openai,model) {
+    const settings=failureRecord(context?.chatCompletionSettings),source=settings?.chat_completion_source,name=trimModel(model),flash=isFlashModel(name);
+    const base={...EMPTY_INFO,flash,model:name,reason:flash?'host':'model'};
+    if(!flash)return base;
+    const canBuild=context?.mainApi==='openai'&&typeof openai?.createGenerationParameters==='function'&&typeof context.ChatCompletionService?.sendRequest==='function';
+    if(!canBuild)return base;
+    if(source==='deepseek') {
+        const official=!settings?.reverse_proxy;
+        return {...base,controllable:true,official,kind:'native',reason:null};
+    }
+    if(source==='custom') {
+        const official=CURRENT_OFFICIAL_CUSTOM_URL.test(trimModel(settings?.custom_url));
+        const conflict=hasBodyOverride([settings?.custom_include_body,settings?.custom_exclude_body]);
+        if(conflict)return {...base,official,kind:'custom',conflict:true,reason:'conflict'};
+        return {...base,controllable:true,official,kind:'custom',reason:null};
+    }
+    return base;
+}
 export function currentThinkingControllable(context,openai,model) {
-    return context?.mainApi==='openai'&&currentOfficialFlash(context,model)
-        &&typeof openai?.createGenerationParameters==='function'&&typeof context.ChatCompletionService?.sendRequest==='function';
+    return currentThinkingInfo(context,openai,model).controllable;
+}
+// 'low'/'off'/'follow' 在旧版只可能是用户主动选的（旧默认是高）；而 'high' 也可能只是旧"恢复默认"写入的，
+// 必须用 smartThinkingLevelPicked 区分"用户真的选过高"与"旧默认残留"。未确认时交给路由默认（官方高、第三方跟随）。
+const THINKING_ALWAYS_EXPLICIT=new Set(['follow','low','off']);
+function thinkingExplicit(choice,picked) {
+    if(choice===null)return false;
+    if(picked===true)return true;
+    return THINKING_ALWAYS_EXPLICIT.has(choice);
+}
+/** Effective level: a real user choice wins; otherwise official→high, third-party/relay→follow. */
+function effectiveThinkingLevel(choice,info,picked=false) {
+    return thinkingExplicit(choice,picked)?choice:(info?.official?'high':'follow');
 }
 export function smartThinkingRoute(context,settings,customConnection=null,openai=null,saved=null) {
-    const level=smartThinkingLevel(settings),id=settings?.smartProfileId||'';
+    const choice=smartThinkingChoice(settings),picked=settings?.smartThinkingLevelPicked===true,id=settings?.smartProfileId||'';
     const selected=typeof settings?.smartModels?.[id]==='string'?settings.smartModels[id].trim():'';
-    let controllable=false;
-    if(id.startsWith(CUSTOM_PREFIX))controllable=customThinkingControllable(customConnection,selected);
-    else if(id)controllable=savedThinkingControllable(context,saved,selected);
-    else controllable=currentThinkingControllable(context,openai,selected||currentModel(context,openai));
-    return {level,controllable,active:controllable&&level!=='off'};
+    let info;
+    if(id.startsWith(CUSTOM_PREFIX))info=customThinkingInfo(customConnection,selected);
+    else if(id)info=savedThinkingInfo(context,saved,selected);
+    else info=currentThinkingInfo(context,openai,selected||currentModel(context,openai));
+    const level=effectiveThinkingLevel(choice,info,picked),controllable=info.controllable;
+    return {level,controllable,active:controllable&&(level==='high'||level==='low'),official:!!info.official,
+        kind:info.kind||null,reason:controllable?null:(info.reason||null),model:info.model||''};
 }
 
 // Accept a base URL or a complete chat/completions URL, never another origin.
@@ -250,16 +311,19 @@ export function customEndpoint(input) {
     return url.href;
 }
 
-export async function requestCustom(connection, prompt, fetcher = globalThis.fetch, selectedModel = '', thinkingLevel = 'high') {
+export async function requestCustom(connection, prompt, fetcher = globalThis.fetch, selectedModel = '', thinkingLevel = null) {
     return withSmartDeadline({maxTokens:SMART_DEFAULTS.maxTokens,timeoutMs:SMART_DEFAULTS.timeoutSeconds*1000},request=>sendCustomPrompt(connection,prompt,fetcher,selectedModel,request,false,thinkingLevel));
 }
-async function sendCustomPrompt(connection,prompt,fetcher,selectedModel,{maxTokens,signal,check},preserveEnvelope=false,thinkingLevel='high') {
+// thinkingLevel: an effective level ('follow'/'high'/'low'/'off') or null/undefined to use the route default
+// (official DeepSeek → high, non-official relay → follow, so relays are never force-injected).
+async function sendCustomPrompt(connection,prompt,fetcher,selectedModel,{maxTokens,signal,check},preserveEnvelope=false,thinkingLevel=null) {
     const endpoint=customEndpoint(connection?.url);
     const model=String(selectedModel || connection?.model || '').trim(), key=String(connection?.key || '').trim();
     if (!model || !key) throw new Error('请填写模型和 API 密钥');
     const body={model,messages:[{role:'user',content:prompt}],max_tokens:maxTokens,stream:false};
-    if(customThinkingControllable(connection,model)){
-        const level=SMART_THINKING_LEVELS.has(thinkingLevel)?thinkingLevel:'high';
+    const info=customThinkingInfo(connection,model);
+    const level=SMART_THINKING_LEVELS.has(thinkingLevel)?thinkingLevel:effectiveThinkingLevel(null,info);
+    if(info.controllable&&(level==='high'||level==='low'||level==='off')){
         if(level==='off')body.thinking={type:'disabled'};
         else {body.thinking={type:'enabled'};body.reasoning_effort=level;}
     }
@@ -937,34 +1001,59 @@ function chatRouteSignature(settings) {
 function sendSmartPrompt(context,settings,prompt,customConnection,openai,saved,{maxTokens,timeoutSeconds}) {
     return withSmartDeadline({maxTokens,timeoutMs:timeoutSeconds*1000},request=>sendSmartRoute(context,settings,prompt,customConnection,openai,saved,request));
 }
+// Apply a resolved thinking level to a saved/custom connection override object (native or custom field shape).
+function applySavedThinking(override,info,level) {
+    if(!info.controllable)return;
+    const on=level==='high'||level==='low';
+    if(info.kind==='native') {
+        if(level==='off')override.include_reasoning=false;
+        else if(on){override.include_reasoning=true;override.reasoning_effort=level;}
+    } else if(info.kind==='custom') {
+        if(level==='off')override.custom_include_body=JSON.stringify({thinking:{type:'disabled'}});
+        else if(on)override.custom_include_body=JSON.stringify({thinking:{type:'enabled'},reasoning_effort:level});
+    }
+}
+// Apply a resolved thinking level directly to a request body built for the current tavern connection.
+function applyCurrentThinking(body,info,level) {
+    if(!info.controllable)return;
+    const on=level==='high'||level==='low';
+    if(info.kind==='native') {
+        if(level==='off'){body.include_reasoning=false;delete body.reasoning_effort;}
+        else if(on){body.include_reasoning=true;body.reasoning_effort=level;}
+    } else if(info.kind==='custom') {
+        // SillyTavern 的 custom 源请求最终只带限定参数 + custom_include_body（openai.js 写、chat-completions.js 合并），
+        // 顶层 thinking/reasoning_effort 会被丢掉，必须序列化进 custom_include_body（与已存 custom 覆盖一致）。
+        // 构造后若宿主已带非空 custom_include_body，绝不覆盖，避免吞掉用户已有请求体。
+        if(String(body.custom_include_body||'').trim())return;
+        delete body.reasoning_effort;
+        if(level==='off'){delete body.thinking;body.custom_include_body=JSON.stringify({thinking:{type:'disabled'}});}
+        else if(on){delete body.thinking;body.custom_include_body=JSON.stringify({thinking:{type:'enabled'},reasoning_effort:level});}
+    }
+}
 async function sendSmartRoute(context,settings,prompt,customConnection,openai,saved,request) {
     const {maxTokens,signal,check}=request;
     const dispatch=send=>{check();return safeSmartRequest(send);};
     const id=settings.smartProfileId || '', selected=typeof settings.smartModels?.[id]==='string' ? settings.smartModels[id].trim() : '';
-    const thinkingLevel=smartThinkingLevel(settings);
+    const choice=smartThinkingChoice(settings),picked=settings?.smartThinkingLevelPicked===true;
     if(id.startsWith(CUSTOM_PREFIX)) {
         if(!customConnection)throw new Error('独立接口不存在，请重新选择连接');
-        return sendCustomPrompt(customConnection,prompt,globalThis.fetch,selected,request,true,thinkingLevel);
+        const info=customThinkingInfo(customConnection,selected),level=effectiveThinkingLevel(choice,info,picked);
+        return sendCustomPrompt(customConnection,prompt,globalThis.fetch,selected,request,true,level);
     }
     if(id) {
         if(!saved)throw new Error('无法确认已存连接，请重新选择');
         if(selected && saved.route?.selected==='textgenerationwebui' && !OVERRIDE_TEXT_TYPES.has(saved.route.type)) throw new Error('该连接类型不能可靠指定模型，请选择支持的连接');
         if(selected && saved.route?.selected==='openai' && !OVERRIDE_CHAT_SOURCES.has(saved.route.source))throw new Error('该连接类型不能可靠指定模型，请选择支持的连接');
         const override=selected?{model:selected}:{},requestOptions={stream:false,extractData:saved.route?.selected!=='openai',includePreset:false,includeInstruct:false,signal};
-        const model=selected||saved.profile?.model;
-        if(savedOfficialFlash(saved,model)){
-            if(thinkingLevel==='off')override.include_reasoning=false;
-            else {override.include_reasoning=true;override.reasoning_effort=thinkingLevel;}
-        }else if(savedCustomOfficialFlash(context,saved,model)){
-            const payload=thinkingLevel==='off'?{thinking:{type:'disabled'}}:{thinking:{type:'enabled'},reasoning_effort:thinkingLevel};
-            override.custom_include_body=JSON.stringify(payload);
-        }
+        const info=savedThinkingInfo(context,saved,selected),level=effectiveThinkingLevel(choice,info,picked);
+        applySavedThinking(override,info,level);
         return dispatch(()=>context.ConnectionManagerRequestService.sendRequest(id,prompt,maxTokens,requestOptions,override));
     }
     let requestModel=selected;
     if(!requestModel) {
-        const model=currentModel(context,openai),canUsePayload=currentThinkingControllable(context,openai,model);
-        if(!canUsePayload)return dispatch(()=>context.generateRaw({prompt,responseLength:maxTokens}));
+        const model=currentModel(context,openai),info=currentThinkingInfo(context,openai,model),level=effectiveThinkingLevel(choice,info,picked);
+        // Follow means leave the native path untouched (generateRaw); only inject when a real level is chosen.
+        if(!(info.controllable&&level!=='follow'))return dispatch(()=>context.generateRaw({prompt,responseLength:maxTokens}));
         requestModel=model;
     }
     if(context.mainApi==='textgenerationwebui') {
@@ -981,7 +1070,7 @@ async function sendSmartRoute(context,settings,prompt,customConnection,openai,sa
     if(current.chat_completion_source==='custom' && (String(current.custom_include_body || '').trim() || String(current.custom_exclude_body || '').trim())) throw new Error('当前自定义连接使用了请求体覆盖，无法保证所选模型；请使用已存连接或独立接口');
     const source=current.chat_completion_source,customUrl=typeof current.custom_url==='string'?current.custom_url:'';
     const routeBefore=chatRouteSignature(current),mainApiBefore=context.mainApi,needsModelCheck=!selected;
-    const thinkingControllable=currentOfficialFlash(context,requestModel);
+    const info=currentThinkingInfo(context,openai,requestModel),level=effectiveThinkingLevel(choice,info,picked);
     const data=await safeSmartRequest(()=>{
         const snapshot=structuredClone(current);
         check();
@@ -993,10 +1082,7 @@ async function sendSmartRoute(context,settings,prompt,customConnection,openai,sa
         throw new Error('主连接已切换，无法构造当前连接请求');
     const body=smartChatRequestBody(data,source,customUrl);
     body.model=requestModel;body.max_tokens=maxTokens;body.stream=false;body.enable_web_search=false;body.request_images=false;
-    if(thinkingControllable){
-        if(thinkingLevel==='off'){body.include_reasoning=false;delete body.reasoning_effort;}
-        else {body.include_reasoning=true;body.reasoning_effort=thinkingLevel;}
-    }
+    applyCurrentThinking(body,info,level);
     delete body.tools; delete body.tool_choice;
     return dispatch(()=>context.ChatCompletionService.sendRequest(body,false,signal));
 }

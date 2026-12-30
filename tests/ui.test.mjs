@@ -852,7 +852,7 @@ test('settings: module toggles, preview, smart recognition one switch writes bot
     const smartInfoBody = smartInfo.parentNode.findAll(n => hasCls(n, 'rc-info-body'))[0];
     assert.ok(smartInfo.closest('rc-explained'), 'the info button shares the switch row');
     assert.equal(smartInfoBody.hidden, true, 'long explanation is folded');
-    assert.match(smartInfoBody.textContent, /强烈推荐开启.*副 API 推荐 DeepSeek Flash.*日期.*天气.*温度.*纪念日和亲密按各自开关.*模型也可能认错.*没开时用基础本地识别.*生成新回复.*尚未识别的候选页.*保存当前角色回复的正文改动.*本轮玩家输入和角色回复.*发给所选连接.*补识别.*额外发起请求.*可能计费.*有效结果直接复用.*不批量扫描历史.*失败默认不重试.*设置自动重试.*失败或没给出结果时不改用关键词识别.*手动校正.*周期和天气推算照常工作.*首次识别.*校准剧情日期.*开启天候时.*开场白.*角色卡.*内嵌世界书.*少量片段.*记忆开场地点.*不发送未选候选.*开场自带明确日期时不读取记忆位置.*关闭读取记忆时不附带.*允许读取记忆插件.*其中的日期/);
+    assert.match(smartInfoBody.textContent, /每轮内容通常分两次发给所选模型，可能计费/);
     assert.equal(ov.findAll(n => hasCls(n, 'rc-smart-cost'))[0].textContent, '可能计费', 'only the short cost warning stays visible beside the switch');
     const callsBeforeInfo = api.calls.length;
     smartInfo.dispatch('click');
@@ -1082,6 +1082,9 @@ test('native onboarding popup gives way to the panel and returns; Esc only hides
     env.ui.refresh();
     assert.equal(pops.length, 1);
     assert.ok(byText(pops[0].dlg, '保存并开始'), 'onboarding shown through native Popup');
+    // 引导沿用原有滚动行为，不被主面板的 containment 影响
+    assert.equal(pops[0].opts.allowVerticalScrolling, true, 'onboarding keeps native vertical scrolling');
+    assert.equal(hasCls(pops[0].dlg, 'rc-native-contained'), false, 'onboarding dialog not contained');
     assert.equal(doc.topLayer.length, 0, 'no self-built modal');
     doc.getElementById('rc_wand').dispatch('click');
     await tick();
@@ -1322,6 +1325,10 @@ test('wand and bar use native SillyTavern Popup with HTMLElement content; reentr
     assert.equal(p.opts.okButton, false, 'only our own controls');
     assert.ok(hasCls(p.content, 'rc-popup') && hasCls(p.content, 'rc-root'), 'HTMLElement content');
     assert.ok(isPanel(p.dlg));
+    // 主面板：关掉宿主的纵向滚动参数，整条弹窗链加专用类，只有 .rc-body 滚（避免右侧两根粗长条）
+    assert.equal(p.opts.allowVerticalScrolling, false, '主面板不让 .popup-content 再出一条外层滚动');
+    assert.ok(hasCls(p.content, 'rc-native-contained'), 'host tagged for the contained chain');
+    assert.ok(hasCls(p.dlg, 'rc-native-contained'), 'dialog layer tagged');
     assert.equal(overlays(doc).length, 0, 'no self-built dialog');
     assert.equal(doc.topLayer.length, 0);
     // 已打开时再点：复用同一个弹窗，只切换内容
@@ -1360,6 +1367,38 @@ test('wand and bar use native SillyTavern Popup with HTMLElement content; reentr
     ui.destroy();
     await tick();
     assert.equal(pops.length, 0, 'destroy closes native popup');
+});
+
+test('原生主弹窗：真实 popup-body>popup-content>host 中间层都被标记，父容器与酒馆根不被污染', async () => {
+    const env = setupReal(s => { s.settings.onboardingDone = true; });
+    const { doc } = env;
+    const created = [];
+    class WrappedPopup {
+        constructor(content, type, input, opts) {
+            this.content = content; this.opts = opts;
+            this.dlg = doc.createElement('dialog'); this.dlg.className = 'popup'; this.dlg.setAttribute('open', '');
+            const body = doc.createElement('div'); body.className = 'popup-body';
+            const pc = doc.createElement('div'); pc.className = 'popup-content';
+            body.appendChild(pc); pc.appendChild(content); this.dlg.appendChild(body);
+            created.push(this);
+        }
+        show() { doc.body.appendChild(this.dlg); return new Promise(r => { this.resolve = r; }); }
+        complete() { return Promise.resolve(); }
+        completeCancelled() { return Promise.resolve(); }
+    }
+    globalThis.SillyTavern = { getContext: () => ({ Popup: WrappedPopup, POPUP_TYPE: { TEXT: 1, DISPLAY: 4 } }) };
+    doc.getElementById('rc_wand').dispatch('click');
+    await tick();
+    assert.equal(created.length, 1);
+    const p = created[0];
+    assert.equal(p.opts.allowVerticalScrolling, false, '主面板关外层滚动');
+    assert.ok(hasCls(p.content, 'rc-native-contained'), 'host tagged');
+    assert.ok(hasCls(p.dlg, 'rc-native-contained'), 'dialog tagged');
+    const pc = p.content.parentNode, pb = pc.parentNode;
+    assert.ok(pc && hasCls(pc, 'rc-native-contained'), 'popup-content tagged');
+    assert.ok(pb && hasCls(pb, 'rc-native-contained'), 'popup-body tagged');
+    assert.equal(hasCls(doc.body, 'rc-native-contained'), false, 'does not tag tavern root');
+    env.ui.destroy();
 });
 
 test('native Popup failure falls back visibly; action errors are shown in extension settings', async () => {
@@ -1663,7 +1702,7 @@ test('smart source groups browse without switching; only an explicitly selected 
     const testLine = testButton.parentNode;
     assert.equal(testLine.children.indexOf(testInfo.parentNode), testLine.children.indexOf(testButton) + 1, 'ⓘ sits immediately right of the test button');
     assert.equal(testHelp.hidden, true);
-    assert.match(testHelp.textContent, /额外.*很短合成请求.*费用.*不带聊天、角色卡或人设.*不写记录.*不.*改酒馆主模型/);
+    assert.match(testHelp.textContent, /仅发一条示例消息.*不会发送真实聊天内容.*可能产生一次费用/);
     assert.equal(ov().findAll(n => hasCls(n, 'rc-smart-test-cost'))[0].textContent, '可能计费');
     testInfo.dispatch('click');
     assert.equal(testHelp.hidden, false);
@@ -1676,12 +1715,14 @@ test('smart source groups browse without switching; only an explicitly selected 
     const testRow = byText(ov(), '测试连接').parentNode;
     assert.ok(hasCls(testRow, 'rc-center'));
     assert.equal(testRow.children.find(n => hasCls(n, 'rc-smart-testres'))?.textContent, '已连接');
+    // 结果只核对结果节点，避免与相邻“思考/跟随连接”“失败后自动重试”文案拼接误伤
+    const testResultText = () => (ov().findAll(n => hasCls(n, 'rc-smart-testres'))[0]?.textContent) || '';
     let model = byAria(ov(), '识别模型');
     model.focus();
     model.value = 'm-hand'; model.dispatch('input');
     assert.equal(doc.activeElement, model, 'model input keeps focus while invalidating the test');
     assert.equal(byText(ov(), '测试连接').disabled, true, 'test stays disabled while the model draft is unsaved');
-    assert.doesNotMatch(ov().textContent, /已连接/, 'typing a model clears the old success immediately');
+    assert.doesNotMatch(testResultText(), /已连接/, 'typing a model clears the old success immediately');
     byAria(ov(), '识别模型').dispatch('change');
     await tick(); await tick();
     byText(ov(), '测试连接').dispatch('click'); await tick(); pending.resolve({ status: 'ok' }); await tick(); await tick();
@@ -1690,13 +1731,13 @@ test('smart source groups browse without switching; only an explicitly selected 
     assert.ok(hasCls(fetch.parentNode, 'rc-smart-model-row') && fetch.parentNode.contains(byAria(ov(), '识别模型')));
     fetch.dispatch('click'); await tick(); await tick();
     byText(ov(), 'm-list').dispatch('click'); await tick(); await tick();
-    assert.doesNotMatch(ov().textContent, /已连接/, 'choosing a listed model clears the old success');
+    assert.doesNotMatch(testResultText(), /已连接/, 'choosing a listed model clears the old success');
     assert.deepEqual(api.calls.at(-1), ['updateSettings', { smartModels: { 'ruchang-custom:one': 'm-list' } }]);
 
     byText(ov(), '测试连接').dispatch('click');
     await tick();
     byText(ov(), '改').dispatch('click');
-    assert.doesNotMatch(ov().textContent, /已连接|连接失败/, 'editing the current connection clears its result');
+    assert.doesNotMatch(testResultText(), /已连接|连接失败/, 'editing the current connection clears its result');
     pending.resolve({ status: 'failed', reason: 'auth' });
     await tick(); await tick();
     assert.doesNotMatch(ov().textContent, /鉴权失败/, 'an in-flight result is invalid after editing current connection');
@@ -1704,7 +1745,7 @@ test('smart source groups browse without switching; only an explicitly selected 
     byText(ov(), '测试连接').dispatch('click');
     await tick();
     browseSmartSource(ov(), '酒馆 API');
-    assert.doesNotMatch(ov().textContent, /已连接|连接失败/, 'switching groups clears the old result');
+    assert.doesNotMatch(testResultText(), /已连接|连接失败/, 'switching groups clears the old result');
     pending.resolve({ status: 'failed', reason: 'auth' });
     await tick(); await tick();
     assert.doesNotMatch(ov().textContent, /鉴权失败/, 'a late result is not attributed to the other group');
@@ -2209,12 +2250,12 @@ test('current profile: weather merges people at the same place with the same wea
     t2.ui.destroy();
 });
 
-test('ui.js imports cycle.js, smart.js and weather-context.js with the 0.1.49 cache key', async () => {
+test('ui.js imports cycle.js, smart.js and weather-context.js with the 0.1.50-beta.1 cache key', async () => {
     const { readFile } = await import('node:fs/promises');
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
-    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.49'/);
-    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.49'/);
-    assert.match(src, /from '\.\/smart\.js\?v=0\.1\.49'/);
+    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.50-beta\.1'/);
+    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.50-beta\.1'/);
+    assert.match(src, /from '\.\/smart\.js\?v=0\.1\.50-beta\.1'/);
     assert.doesNotMatch(src, /\?v=0\.1\.48'/);
     assert.doesNotMatch(src, /\?v=0\.1\.45'/);
 });
@@ -2412,7 +2453,7 @@ test('smart recognition keeps one short billing warning visible and folds auto-s
     const body = info.parentNode.findAll(n => hasCls(n, 'rc-info-body'))[0];
     assert.ok(info.closest('rc-explained'));
     assert.equal(body.hidden, true);
-    assert.match(body.textContent, /强烈推荐开启.*副 API 推荐 DeepSeek Flash.*日期.*天气.*温度.*纪念日和亲密按各自开关.*模型也可能认错.*没开时用基础本地识别.*生成新回复.*尚未识别的候选页.*保存当前角色回复的正文改动.*本轮玩家输入和角色回复.*发给所选连接.*补识别.*额外发起请求.*可能计费.*有效结果直接复用.*不批量扫描历史.*失败默认不重试.*设置自动重试.*失败或没给出结果时不改用关键词识别.*手动校正.*周期和天气推算照常工作.*首次识别.*校准剧情日期.*开启天候时.*开场白.*角色卡.*内嵌世界书.*少量片段.*记忆开场地点.*不发送未选候选.*开场自带明确日期时不读取记忆位置.*关闭读取记忆时不附带.*允许读取记忆插件.*其中的日期/);
+    assert.match(body.textContent, /每轮内容通常分两次发给所选模型，可能计费/);
     const cost = ov.findAll(n => hasCls(n, 'rc-smart-cost'))[0];
     assert.equal(cost.textContent, '可能计费');
     assert.equal(cost.parentNode, info.closest('rc-explained'), 'the short warning stays in the switch/info row');
@@ -3422,6 +3463,16 @@ test('0.1.8 style: segmented choice follows theme colors; prompt fold and mini c
     assert.match(/\.rc-inline \.rc-sheet\s*\{([^}]*)\}/.exec(css)?.[1] || '', /(^|\s|;)height:\s*min\(70vh, 70dvh\)/);
     assert.doesNotMatch(css, /\.rc-(popup|inline) \.rc-body\s*\{[^}]*overflow:\s*visible/, 'body keeps its own scroll in every host');
     assert.match(css, /\.rc-popup > \.rc-sheet\.rc-onboard\s*\{[^}]*height:\s*auto/, 'onboarding popup sizes to content');
+    // 原生主弹窗：专用类限定整链限高禁滚，只有 .rc-body 滚；不再用单侧 gutter，桌面细条、粗指针/窄屏隐藏滚动条但保留可滚。
+    assert.match(css, /dialog\.popup\[open\]\.rc-native-contained\s*\{[^}]*overflow:\s*hidden/, 'open main dialog forbids outer scrolling');
+    assert.match(css, /dialog\.popup\[open\]\.rc-native-contained\s*\{[^}]*height:\s*min\(76vh, 76dvh\)/, 'open main dialog keeps the three-page equal height');
+    assert.doesNotMatch(css, /\.rc-native-contained\.popup\s*\{[^}]*display:\s*flex/, 'closed dialog is not forced to flex');
+    assert.match(css, /\.rc-native-contained \.rc-sheet\s*\{[^}]*flex:\s*1 1 auto/, 'contained sheet fills the limited chain');
+    assert.match(css, /\.rc-root \.rc-row\.rc-smart-actions\s*\{[^}]*justify-content:\s*center/, 'restore/save group is horizontally centred');
+    assert.doesNotMatch(css, /\.rc-body\s*\{[^}]*scrollbar-gutter/, 'no one-sided scrollbar gutter reservation');
+    assert.match(css, /\.rc-body\s*\{[^}]*scrollbar-width:\s*thin/, 'desktop keeps a thin themed scrollbar');
+    assert.match(css, /@media \(pointer: coarse\)[^{]*\{[\s\S]*?\.rc-body\s*\{[^}]*scrollbar-width:\s*none/, 'coarse pointer hides the bar but keeps scrolling');
+    assert.match(css, /\.rc-smart-think-token\s*\{[^}]*white-space:\s*nowrap/, 'collapsed summary keeps 思考 together');
 });
 
 // ---------- 0.1.8 收尾：谁先发现、切页滚动与折叠、焦点、默认阶段描述、编辑不重复 ----------
@@ -4876,7 +4927,7 @@ test('0.1.13 read memory plugins: own switch, off by default, independent of sma
     assert.ok(!api.calls.some(c => c[0] === 'recognizeOnce'), 'no model call');
     const src = () => overlays(doc)[0].findAll(n => hasCls(n, 'rc-memory-src'))[0].textContent;
     assert.equal(src(), '暂未读到，照常识别', 'no source: does not pretend');
-    assert.match(byAria(overlays(doc)[0], '说明：读取记忆插件').parentNode.findAll(n => hasCls(n, 'rc-info-body'))[0].textContent, /没开智能识别时用来补充日期、地点和天气.*开启智能识别后.*首次缺少剧情日期时参考其中的日期和时刻.*开启天候时.*有效开场信息.*还原开场地点.*作为天气起点.*开场本身已写明日期时仍不读取记忆位置.*最新楼.*不额外发请求.*不用来判断事件、亲密或之后的剧情.*关闭时不读取.*只读本地数据/);
+    assert.match(byAria(overlays(doc)[0], '说明：读取记忆插件').parentNode.findAll(n => hasCls(n, 'rc-info-body'))[0].textContent, /读取日期和地点，智能识别时可能发送开场地点，不另发请求。/);
     api.raw.memorySource = '通用记忆';
     ui.refresh();
     assert.equal(src(), '已读取：通用记忆');
@@ -6325,12 +6376,12 @@ test('0.1.15 guidance: one editable line at the end of the send preview; default
     const head = guide().findAll(n => hasCls(n, 'rc-guide-head'))[0];
     assert.equal(head.children.indexOf(guideInfo().parentNode), head.children.indexOf(edit()) - 1, 'ⓘ is beside the name and before 修改');
     assert.equal(infoBody().hidden, true);
-    assert.match(infoBody().textContent, /接在本轮发给角色的背景之后.*『上方』指前面实际发送的日期、天候、周期或纪念日.*『这些背景』/);
+    assert.match(infoBody().textContent, /提示接在发给角色的背景后，“上方”指实际发送的背景。/);
     const beforeInfo = api.calls.length;
     guideInfo().dispatch('click');
     assert.equal(labelInput(guide(), '共同叙事提示').checked, true, 'info does not toggle the switch');
     assert.equal(api.calls.length, beforeInfo, 'info does not save or send');
-    assert.doesNotMatch(api.getState().preview, /『上方』指|『这些背景』/, 'UI help is not injected');
+    assert.doesNotMatch(api.getState().preview, /“上方”指实际发送的背景|『上方』指|『这些背景』/, 'UI help is not injected');
     guideInfo().dispatch('click');
     assert.equal(edit().attributes['aria-expanded'], 'false');
     edit().dispatch('click');
@@ -7823,7 +7874,7 @@ test('0.1.27 an opening without a written day reads like the story: no 推算 or
 
 test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newest first, plain words only', async () => {
     const { CHANGELOG } = await import('../ui.js');
-    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.49', '0.1.48', '0.1.47', '0.1.46', '0.1.45', '0.1.44', '0.1.43', '0.1.42', '0.1.41', '0.1.40', '0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
+    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.50-beta.1', '0.1.49', '0.1.48', '0.1.47', '0.1.46', '0.1.45', '0.1.44', '0.1.43', '0.1.42', '0.1.41', '0.1.40', '0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
     const all = CHANGELOG.flatMap(x => x[1]).join('');
     // 不含私人信息或技术细节：路径、邮箱、网址、账号句柄、模型名
     assert.doesNotMatch(all, /[A-Za-z]:[\\/]|\/(?:home|Users)\/|@[\w-]+\.\w|https?:\/\/|\bwww\.|@\w{2,}|Claude|GPT|聊天记录/);
@@ -7844,7 +7895,11 @@ test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newe
     assert.equal(ov.findAll(n => hasCls(n, 'rc-title'))[0].textContent, '潮汐月信', 'plugin title has no version');
     fold.open = true; fold.dispatch('toggle');
     ov = overlays(t.doc)[0];
-    const [newestLog, betaLog, newLog, stableLog, currentLog, previous, latest, release, ...logs] = ov.findAll(n => hasCls(n, 'rc-log'));
+    const [newestBeta, newestLog, betaLog, newLog, stableLog, currentLog, previous, latest, release, ...logs] = ov.findAll(n => hasCls(n, 'rc-log'));
+    assert.equal(newestBeta.attributes['data-version'], '0.1.50-beta.1');
+    for (const change of ['Flash', '跟随', '高', '低', '关闭', '官方直连默认高', '第三方连接默认跟随', '两条滚动条', '出生', '出生年月', '表格', '引号', '家人', '识别参数', 'ⓘ']) assert.ok(newestBeta.textContent.includes(change), change);
+    for (const internal of ['reasoning_effort', 'custom_include_body', 'generateRaw', 'JSON', '16384', 'popup-content', 'slot']) assert.equal(newestBeta.textContent.includes(internal), false, internal);
+    assert.doesNotMatch(newestBeta.textContent, /更清爽|不会再误读|一定|保证|只保留一条/, 'no marketing tail, no absolute promises');
     assert.equal(newestLog.attributes['data-version'], '0.1.49');
     assert.deepEqual(newestLog.findAll(n => n.tagName === 'LI').map(n => n.textContent), [
         '智能识别会先找出时间依据，再判断剧情过了多久。修正了跨年时从十二月三十一日走到一月一日可能退回旧年的问题。',
@@ -7875,7 +7930,7 @@ test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newe
     for (const change of ['长聊天', '补识别当前一轮', '额外计费', '不会自动重试', '每楼只显示当前回复', '空状态栏占位符', '重复请求', '采取避孕措施']) {
         assert.ok(release.textContent.includes(change), change);
     }
-    assert.deepEqual(logs.map(n => n.attributes['data-version']), CHANGELOG.slice(8).map(([version]) => version));
+    assert.deepEqual(logs.map(n => n.attributes['data-version']), CHANGELOG.slice(9).map(([version]) => version));
     assert.equal(logs[0].attributes['data-version'], '0.1.41');
     for (const change of ['生日', '不规律', '明天下雨，后天放晴', '亲密记录', '受孕日', '可能计费', '最近 10 轮', '诊断摘要', '共同叙事提示']) {
         assert.ok(logs[0].textContent.includes(change), change);
@@ -8051,8 +8106,8 @@ test('plan: regular players have one start-day entry inside 方案; collapsed ro
     assert.equal(box.value, '22');
     assert.equal(page.findAll(n => hasCls(n, 'rc-plan-start')).length, 1, 'only one default-start field, inside the plan');
     assert.equal(page.findAll(n => n.attributes['aria-label'] === '上次经期开始').length, 0, 'still no old month/day picker when expanded');
-    assert.match(page.textContent, /月份由月信按剧情日期自己选/);
-    assert.match(page.textContent, /当月没有这一天，就用当月最后一天起算/);
+    assert.match(page.textContent, /只填几号.*按剧情今天往前找最近一次/);
+    assert.match(page.textContent, /缺这天就用月底.*留空自动/);
     assert.match(page.textContent, /从剧情今天往前最近的 22 号起算，之后按周期天数推算/);
     assert.doesNotMatch(page.textContent, /填 22|平年|闰年|首次起点/);
     assert.equal(page.findAll(n => n.tagName === 'INPUT' && ['月', '年'].includes(n.attributes['aria-label'])).length, 0, '月份自动选择，不出现手填月份或年份');
@@ -8076,8 +8131,8 @@ test('default-start days 29 to 31 show the short month-end hint and never ask fo
         const page = overlays(doc)[0];
         assert.match(page.textContent, new RegExp(`从剧情今天往前最近的 ${day} 号起算，当月没有这一天，就用当月最后一天起算，之后按周期天数推算。`));
         const info = byAria(page, '说明：默认起算日').parentNode.findAll(n => hasCls(n, 'rc-info-body'))[0].textContent;
-        assert.match(info, /月份由月信按剧情日期自己选/);
-        assert.match(info, /当月没有这一天，就用当月最后一天起算/);
+        assert.match(info, /只填几号.*按剧情今天往前找最近一次/);
+        assert.match(info, /缺这天就用月底.*留空自动/);
         assert.doesNotMatch(info, /填 22|平年|闰年|手填月份/);
         assert.equal(page.findAll(n => n.tagName === 'INPUT' && ['月', '年'].includes(n.attributes['aria-label'])).length, 0, 'no manual month/year input');
         assert.equal(page.findAll(n => n.attributes['aria-label'] === '默认起算日（选填）').length, 1, 'only the day-of-month entry');
@@ -8242,8 +8297,8 @@ test('onboarding uses the same single 默认起算日（选填） entry and no o
     assert.equal(obCard(ob).findAll(n => n.tagName === 'INPUT' && n.attributes['aria-label'] === '上次经期开始').length, 0, 'onboarding has no separate month/day entry');
     assert.doesNotMatch(obCard(ob).textContent, /首次起点/);
     const info = byAria(obCard(ob), '说明：默认起算日').parentNode.findAll(n => hasCls(n, 'rc-info-body'))[0].textContent;
-    assert.match(info, /月份由月信按剧情日期自己选/);
-    assert.match(info, /当月没有这一天，就用当月最后一天起算/);
+    assert.match(info, /只填几号.*按剧情今天往前找最近一次/);
+    assert.match(info, /缺这天就用月底.*留空自动/);
     assert.doesNotMatch(info, /填 22|平年|闰年|手填月份/);
     assert.equal(obCard(ob).findAll(n => n.tagName === 'INPUT' && ['月', '年'].includes(n.attributes['aria-label'])).length, 0, 'onboarding never asks for a manual month or year');
     const css = await (await import('node:fs/promises')).readFile(new URL('../style.css', import.meta.url), 'utf8');
@@ -8358,7 +8413,7 @@ test('0.1.41 calendar: intimacy hearts; tap a day to 补记 (up to story today) 
     assert.equal(fold().findAll(n => n.tagName === 'DETAILS').length, 0, 'no nested fold inside the group');
     const ityInfo = byAria(fold(), '说明：亲密记录');
     assert.ok(ityInfo);
-    assert.match(ityInfo.parentNode.findAll(n => hasCls(n, 'rc-info-body'))[0].textContent, /开启智能识别时关掉这项，就不再识别亲密，也不会按新剧情自动判孕。已有孕期和手动登记不变。没开智能识别时，允许怀孕的仍可按本地规则判孕。/);
+    assert.match(ityInfo.parentNode.findAll(n => hasCls(n, 'rc-info-body'))[0].textContent, /记录日期和措施，智能识别下关闭后不再记录亲密或自动判孕。/);
     const rec = labelInput(ov(), '记录亲密'); rec.checked = false; rec.dispatch('change');
     await tick();
     assert.deepEqual(api.calls.filter(c => c[0] === 'updateSettings').at(-1), ['updateSettings', { intimacyRecord: false }]);
@@ -8556,8 +8611,8 @@ test('0.1.41 onboarding: one screen of feature switches with current values; cyc
     };
     assert.match(infoBody('亲密记录').textContent, /随聊天存档保存/);
     assert.match(infoBody('读取记忆插件').textContent, /只读本地/);
-    assert.match(infoBody('默认起算日').textContent, /月份由月信按剧情日期自己选/);
-    assert.match(infoBody('默认起算日').textContent, /当月没有这一天，就用当月最后一天起算/);
+    assert.match(infoBody('默认起算日').textContent, /只填几号.*按剧情今天往前找最近一次/);
+    assert.match(infoBody('默认起算日').textContent, /缺这天就用月底.*留空自动/);
     assert.doesNotMatch(infoBody('默认起算日').textContent, /填 22|平年|闰年/);
     assert.doesNotMatch(ob.textContent, /只在本机|都在本机/, 'never claims the records stay on this device');
     const OB_SMART_OFF = /推荐开启智能识别更分得清人物和地点、计划和已经发生的事，识别后可手动校正。开启后正常每轮会发两次：玩家发送后先等一次只含玩家新消息与必要剧情日期基准的精简识别，角色回复后再完整识别一次，可能计费；前置失败、超时或排队超时照常生成。/;
@@ -8734,7 +8789,7 @@ test('0.1.41-beta.4 dream switch lives in 日历 → 亲密记录 → 特殊场�
     ui.open('calendar');
     const fold = () => specialFold(doc);
     assert.equal(fold().findAll(n => hasCls(n, 'rc-special-head')).length, 0, 'no redundant inner heading');
-    assert.match(fold().textContent, /仅限此卡的梦境、幻境、全息等。允许怀孕且明确有受孕机会时也会判定/);
+    assert.match(fold().textContent, /仅限此卡的梦境、幻境、全息等，允许怀孕且明确有受孕机会时也会判定。/);
     const dream = labelInput(overlays(doc)[0], '特殊场景也算亲密'); dream.checked = true; dream.dispatch('change');
     await tick();
     assert.deepEqual(api.calls.at(-1), ['setCardDream', true]);
@@ -9166,11 +9221,14 @@ test('识别参数统一用新默认，三项长说明共用一个 ⓘ，草稿�
     assert.equal(panel().children[0].textContent, '识别参数正文 20000 字 · 输出 4096 Token · 180 秒 · 思考 跟随连接');
     assert.equal(api.calls.length, 0, '查看不写设置');
     panel().open = true; panel().dispatch('toggle');
-    assert.match(panel().textContent, /建议保留思考，关闭后可能降低识别准确率。/);
-    assert.match(panel().textContent, /开启思考可能多等，用量和费用也会增加。/);
-    assert.equal(byAria(panel(), '思考').tagName, 'DIV', '不可控连接不亮假选择');
-    assert.equal(byAria(panel(), '思考').textContent, '跟随连接');
-    assert.match(panel().textContent, /当前模型的思考设置跟随连接。/);
+    // 三行思考说明已收起：可见区不再常驻灰字，展开后的简明要点收进“识别参数”ⓘ。
+    assert.equal(panel().findAll(n => hasCls(n, 'rc-smart-thinking-hint') || hasCls(n, 'rc-smart-thinking-cost') || hasCls(n, 'rc-smart-thinking-range')).length, 0, 'no permanent thinking explanation rows');
+    assert.doesNotMatch(panel().textContent, /建议保留思考，关闭后可能降低识别准确率。/);
+    assert.doesNotMatch(panel().textContent, /开启思考可能多等，用量和费用也会增加。/);
+    const followStatus = byAria(panel(), '思考');
+    assert.equal(followStatus.tagName, 'SPAN', '不可控连接不亮假输入框');
+    assert.equal(followStatus.textContent, '跟随连接', '只留真实简短标记');
+    assert.match(byAria(panel(), '说明：识别参数').parentNode.findAll(n => hasCls(n, 'rc-info-body'))[0].textContent, /当前连接：.*跟随连接/, '具体原因放进同一个 ⓘ');
     assert.doesNotMatch(panel().textContent, /generateRaw|代理、中转|请求体覆盖/, '正常页面不显示代码词或长技术清单');
     // 三项长说明统一藏进一个小 ⓘ；实际值仍在摘要和输入框，说明保留外发、费用与默认值
     assert.equal(panel().findAll(n => hasCls(n, 'rc-smart-limit-help')).length, 0);
@@ -9178,10 +9236,14 @@ test('识别参数统一用新默认，三项长说明共用一个 ⓘ，草稿�
     assert.ok(info, 'one shared info button');
     const help = info.parentNode.findAll(n => hasCls(n, 'rc-info-body'))[0];
     assert.equal(help.hidden, true);
-    assert.match(help.textContent, /发给所选连接.*超长时只保留后段.*输入费用/);
-    assert.match(help.textContent, /输出上限只限制识别结果.*不影响角色回复/);
-    assert.match(help.textContent, /超时后放弃本次等待.*重试用尽仍失败也不会改用本地识别/);
-    assert.match(help.textContent, /默认值：正文 20000 字符、输出自动（思考开启 16384 \/ 否则 4096）Token、超时 180 秒/);
+    assert.match(help.textContent, /正文上限.*超长保留后段.*输入费用/);
+    assert.match(help.textContent, /输出上限.*不影响角色回复/);
+    assert.match(help.textContent, /输出自动.*留空自动、手填优先/);
+    assert.match(help.textContent, /思考.*关闭可能降低识别准确率.*开启可能多等或计费/);
+    assert.match(help.textContent, /超时.*不自动改用本地识别/);
+    assert.match(help.textContent, /默认.*正文 20000 字符.*超时 180 秒/);
+    // 精简：不再把三行原文打包成一大段
+    assert.ok(help.textContent.length < 200, '识别参数说明精简');
     assert.doesNotMatch(panel().textContent, /旧版|沿用|改用新默认|每轮正文、输出与超时/);
     assert.deepEqual(panel().findAll(n => n.tagName === 'BUTTON').map(n => n.textContent), ['ⓘ', 'ⓘ', '恢复默认', '保存']);
     assert.deepEqual(values(), ['20000', '4096', '180']);
@@ -9207,7 +9269,7 @@ test('识别参数统一用新默认，三项长说明共用一个 ⓘ，草稿�
     assert.equal(ui.hasUnsavedWork(), false);
     assert.match(panel().children[0].textContent, /正文 1234567890123456 字/);
     byText(panel(), '恢复默认').dispatch('click'); await tick();
-    const defaults = ['updateSettings', { smartInputChars: 20000, smartMaxTokens: null, smartTimeoutSeconds: 180, smartRetryCount: 0, smartThinkingLevel: 'high' }];
+    const defaults = ['updateSettings', { smartInputChars: 20000, smartMaxTokens: null, smartTimeoutSeconds: 180, smartRetryCount: 0, smartThinkingLevel: null }];
     assert.deepEqual(api.calls.at(-1), defaults);
     assert.deepEqual(values(), ['20000', '4096', '180']);
     // 旧版存档（没写过正文上限、选过旧轮数）也直接显示新默认，不再提示旧版
@@ -9232,11 +9294,12 @@ test('思考档位：可控连接用小型原生下拉三档、与数值同草�
     const picker = () => byAria(p, '思考');
     const picked = () => picker().findAll(n => n.tagName === 'OPTION').find(n => n.selected)?.value;
     assert.equal(picker().tagName, 'SELECT', '原生小型下拉');
-    assert.deepEqual(picker().findAll(n => n.tagName === 'OPTION').map(n => n.textContent), ['高（推荐）', '低', '关闭']);
+    assert.deepEqual(picker().findAll(n => n.tagName === 'OPTION').map(n => n.textContent), ['跟随连接', '高（推荐）', '低', '关闭']);
     assert.equal(picked(), 'high');
     assert.equal(byAria(p, '输出上限（Token）').value, '16384', '未手填输出显示自动跟随值');
     assert.ok(picker().parentNode === p.findAll(n => hasCls(n, 'rc-smart-limit-fields'))[0].children[3], '思考紧邻超时成对在同一行');
-    assert.match(p.textContent, /建议保留思考，关闭后可能降低识别准确率。/);
+    assert.equal(p.findAll(n => hasCls(n, 'rc-smart-thinking-hint')).length, 0, '三行思考说明不再常驻');
+    assert.match(byAria(p, '说明：识别参数').parentNode.findAll(n => hasCls(n, 'rc-info-body'))[0].textContent, /关闭可能降低识别准确率/);
     assert.equal(api.calls.length, 0, '查看不写设置');
     const timeout = byAria(p, '超时（秒）');
     timeout.value = '75'; timeout.dispatch('input');
@@ -9269,10 +9332,10 @@ test('思考档位：可控连接用小型原生下拉三档、与数值同草�
     byText(overlays(doc)[0], '×').dispatch('click'); ui.open('settings');
     p = open(); assert.equal(picked(), 'off', '关闭面板丢弃草稿');
     assert.equal(api.raw.settings.smartThinkingLevel, 'off');
-    // 恢复默认把思考恢复成高（推荐），输出恢复自动跟随而不是写入固定手填值。
+    // 恢复默认把思考交回连接（官方默认高），输出恢复自动跟随而不是写入固定手填值。
     byText(p, '恢复默认').dispatch('click'); await tick();
-    assert.deepEqual(api.calls.at(-1), ['updateSettings', { smartInputChars: 20000, smartMaxTokens: null, smartTimeoutSeconds: 180, smartRetryCount: 0, smartThinkingLevel: 'high' }]);
-    assert.equal(api.raw.settings.smartThinkingLevel, 'high');
+    assert.deepEqual(api.calls.at(-1), ['updateSettings', { smartInputChars: 20000, smartMaxTokens: null, smartTimeoutSeconds: 180, smartRetryCount: 0, smartThinkingLevel: null }]);
+    assert.equal(api.raw.settings.smartThinkingLevel, null);
     assert.equal(byAria(panel(), '输出上限（Token）').value, '16384');
     ui.destroy();
 });
@@ -9315,8 +9378,8 @@ test('思考自动输出预算：手填优先、切换连接不亮假档且保�
     byAria(p, '思考').value = 'low'; byAria(p, '思考').dispatch('change');
     controllable = false; api.raw.settings.smartProfileId = 'other'; ui.refresh();
     p = open();
-    assert.equal(byAria(p, '思考').tagName, 'DIV', '不支持通道不亮假选择');
-    assert.equal(byAria(p, '思考').textContent, '跟随连接');
+    assert.equal(byAria(p, '思考').tagName, 'SPAN', '不支持通道不亮假输入框');
+    assert.match(byAria(p, '思考').textContent, /跟随连接/);
     assert.equal(byAria(p, '输出上限（Token）').value, '4096', '不可控通道显示既有预算 4096');
     assert.equal(byAria(p, '超时（秒）').value, '99', '切换通道保留已有数值草稿');
     // 切回可控通道：保留思考草稿与数值草稿，未保存不写设置。
@@ -9532,10 +9595,10 @@ test('最近识别 is separate from connection testing and 故障排查 keeps se
     assert.equal(ov().findAll(n => n.attributes['aria-label'] === '读取范围').length, 0, 'no range selector');
     assert.equal(labelInput(ov(), '轮数'), undefined, 'no custom round draft');
     assert.doesNotMatch(ov().textContent, /最近 4 条|自定义轮数/);
-    assert.match(byAria(ov(), '说明：智能识别').parentNode.textContent, /强烈推荐开启.*副 API 推荐 DeepSeek Flash.*日期.*天气.*温度.*纪念日和亲密按各自开关.*模型也可能认错.*没开时用基础本地识别.*生成新回复.*尚未识别的候选页.*保存当前角色回复的正文改动.*本轮玩家输入和角色回复.*发给所选连接.*补识别.*额外发起请求.*可能计费.*有效结果直接复用.*不批量扫描历史.*失败默认不重试.*设置自动重试.*失败或没给出结果时不改用关键词识别.*手动校正.*周期和天气推算照常工作.*首次识别.*校准剧情日期.*开启天候时.*开场白.*角色卡.*内嵌世界书.*少量片段.*记忆开场地点.*不发送未选候选.*开场自带明确日期时不读取记忆位置.*关闭读取记忆时不附带.*允许读取记忆插件.*其中的日期/);
+    assert.match(byAria(ov(), '说明：智能识别').parentNode.textContent, /每轮内容通常分两次发给所选模型，可能计费/);
     assert.ok(!api.calls.some(c => c[0] === 'updateSettings'), 'opening never rewrites');
     assert.equal(ov().findAll(n => hasCls(n, 'rc-smart-cost'))[0].textContent, '可能计费');
-    assert.match(byAria(ov(), '说明：测试连接').parentNode.textContent, /额外.*很短合成请求.*可能产生费用/);
+    assert.match(byAria(ov(), '说明：测试连接').parentNode.textContent, /仅发一条示例消息.*不会发送真实聊天内容.*可能产生一次费用/);
     const recent = () => ov().findAll(n => hasCls(n, 'rc-smart-recent'))[0];
     assert.equal(recent().children[0].textContent, '最近识别 · 旧摘要 · 识别失败');
     recent().open = true; recent().dispatch('toggle');
@@ -10119,16 +10182,16 @@ test('静态原理、示例和范围说明统一收进 ⓘ；周期、天气、�
     assert.match(bodyOf(ov, '默认避孕措施')[1].textContent, /原来的 10%.*戴套、体外射精都算.*剧情.*为准/);
 
     ui.open('calendar'); ov = overlays(doc)[0];
-    assert.match(bodyOf(ov, '生日来源')[1].textContent, /每年标在月历上/);
+    assert.match(bodyOf(ov, '生日来源')[1].textContent, /生日每年显示在月历上，是否告诉角色由开关决定。/);
     ov.findAll(n => n.attributes['aria-label'] === '2025-03-09')[0].dispatch('click');
     byText(overlays(doc)[0], '改这天天气').dispatch('click');
-    assert.match(bodyOf(overlays(doc)[0], '单日天气')[1].textContent, /不改今天的日期/);
+    assert.match(bodyOf(overlays(doc)[0], '单日天气')[1].textContent, /只改所选这天，不改今天日期，恢复时保留室温。/);
     const special = specialFold(doc);
     assert.ok(special, 'special-scene setting available');
     assert.match(bodyOf(overlays(doc)[0], '特殊场景')[1].textContent, /梦境、幻境、全息/);
 
     ui.open('settings'); ov = overlays(doc)[0];
-    assert.match(bodyOf(ov, '读取记忆插件')[1].textContent, /没开智能识别时用来补充日期、地点和天气.*开启智能识别后.*首次缺少剧情日期时参考其中的日期和时刻.*开启天候时.*有效开场信息.*还原开场地点.*作为天气起点.*开场本身已写明日期时仍不读取记忆位置.*最新楼.*不额外发请求.*不用来判断事件、亲密或之后的剧情.*关闭时不读取.*只读本地数据/);
+    assert.match(bodyOf(ov, '读取记忆插件')[1].textContent, /读取日期和地点，智能识别时可能发送开场地点，不另发请求。/);
     const [first, firstBody] = bodyOf(ov, '智能识别');
     first.dispatch('click');
     assert.equal(firstBody.hidden, false);
@@ -10137,7 +10200,7 @@ test('静态原理、示例和范围说明统一收进 ⓘ；周期、天气、�
     // 识别参数三项长说明共用一个 ⓘ
     const [limitInfo, limitBody] = bodyOf(ov, '识别参数');
     assert.ok(limitInfo && limitBody.hidden === true);
-    assert.match(limitBody.textContent, /发给所选连接.*输入费用.*默认值：正文 20000 字符、输出自动（思考开启 16384 \/ 否则 4096）Token、超时 180 秒/);
+    assert.match(limitBody.textContent, /正文上限.*输入费用.*默认.*正文 20000 字符.*超时 180 秒/);
     assert.equal(api.calls.length, 0, 'reading explanations never writes settings');
     ui.destroy();
 });
@@ -10286,7 +10349,7 @@ test('失败后重试设置默认零、独立说明、非负整数保存与恢�
  const panel=()=>overlays(t.doc)[0].findAll(n=>n.attributes['data-tell']==='smart-limits')[0];panel().open=true;panel().dispatch('toggle');
  const input=()=>byAria(panel(),'失败后自动重试（次）');assert.equal(input().value,'0');
  const info=byAria(panel(),'说明：失败后自动重试');assert.ok(info);const help=info.parentNode.findAll(n=>hasCls(n,'rc-info-body'))[0];
- assert.match(help.textContent,/0 为不重试.*1 表示再试一次.*单独请求.*另外计费.*测试连接不自动重试/);
+ assert.match(help.textContent,/填 0 不重试，每次重试都可能单独计费。/);
  for(const raw of ['-1','1.5','9007199254740992','x']){input().value=raw;input().dispatch('input');byText(panel(),'保存').dispatch('click');assert.equal(t.api.calls.length,0);assert.match(panel().textContent,/请填 0 或正整数/);}
  input().value='2';input().dispatch('input');assert.equal(t.ui.hasUnsavedWork(),true);byText(panel(),'保存').dispatch('click');await tick();
  assert.deepEqual(t.api.calls.at(-1),['updateSettings',{smartRetryCount:2}]);assert.equal(t.ui.hasUnsavedWork(),false);

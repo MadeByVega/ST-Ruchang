@@ -47,6 +47,8 @@ async function host(t,{userRendered=true}={}){
  return {api,mk,go,handlers,listeners,flush,send,sent,render,finish,userRendered,setHandler:f=>handler=f,get calls(){return calls;},get prompts(){return prompts;},clearPrompts(){prompts=[];},get injected(){return injected.get('ruchang')||'';},get saveMeta(){return saveMeta;},resetSaveMeta(){saveMeta=0;}};
 }
 const meta=c=>c.chatMetadata.ruchang;
+// 周期预告、纪念日等其他条目也可能带日期，只核对注入中唯一的当前剧情日期行。
+const assertInjectedDay=(h,day)=>assert.deepEqual([...h.injected.matchAll(/^当前剧情日期：(\d{4}-\d{2}-\d{2})(?=[ 。]|$)/gm)].map(m=>m[1]),[day]);
 const EXCLUSIVE={enabled:true,smartEnabled:true,smartAutoEnabled:true,calendarEnabled:true,intimacyRecord:false,weatherEnabled:false};
 
 test('智能日期新协议：模型给推进量/单位与原文，宿主只校验结构基准原文范围并做日历运算，旧回包兼容',async t=>{
@@ -140,7 +142,7 @@ test('智能双轮：前置只用玩家新消息做临时投影并注入时间�
  assert.equal(projected.weather.regions[0].region,'上海');
  assert.equal(projected.weather.regions[0].weather,'细雨');
  assert.ok(projected.cycleInfo,'前置按新日期得出周期');
- assert.match(h.injected,/2030-01-07/);
+ assertInjectedDay(h,'2030-01-07');
  assert.match(h.injected,/细雨/);assert.match(h.injected,/11℃|室外11/);
  assert.match(h.injected,/周期|经期|安全期|易孕|排卵|月经|第\s*\d+\s*天/,'临时视图注入周期信息');
  assert.doesNotMatch(h.injected,/相识纪念日/,'1/7当天还未到1/9纪念日');
@@ -160,7 +162,7 @@ test('智能双轮：前置只用玩家新消息做临时投影并注入时间�
  assert.equal(final.weather.regions[0].weather,'细雨');
  assert.equal(final.weather.regions[0].temperature,11);
  assert.ok(final.cycleInfo);
- assert.match(h.injected,/2030-01-09/);
+ assertInjectedDay(h,'2030-01-09');
  assert.match(h.injected,/相识纪念日/);
  assert.match(h.injected,/细雨/);assert.match(h.injected,/11℃|室外11/);
  assert.match(h.injected,/周期|经期|安全期|易孕|排卵|月经|第\s*\d+\s*天/);
@@ -225,7 +227,7 @@ test('宿主时序：GENERATION_STARTED 早于 MESSAGE_SENT 仍共用一次前�
  await rendered;
  assert.equal(h.calls,1,'渲染事件只等待同一份前置，不重复请求');
  assert.equal(h.api.getState().storyDate,'2030-01-07');
- assert.match(h.injected,/2030-01-07/);
+ assertInjectedDay(h,'2030-01-07');
  await h.finish('又过了一夜。');
  assert.equal(h.calls,2,'后置完整识别仍只发一次');
  assert.equal(h.api.getState().storyDate,'2030-01-08');
@@ -248,7 +250,7 @@ test('旧宿主无 USER_MESSAGE_RENDERED 时 MESSAGE_SENT 返回可 await Promis
  release();
  await sentResult.result;
  assert.equal(h.api.getState().storyDate,'2030-01-07');
- assert.match(h.injected,/2030-01-07/);
+ assertInjectedDay(h,'2030-01-07');
 });
 
 test('前置月日按基准年份换算、prepassNeeds 组合准确且不白发',async t=>{
@@ -290,7 +292,7 @@ test('前置月日按基准年份换算、prepassNeeds 组合准确且不白发'
  md.chat.push({mes:'4月5日，清明节。',is_user:true,send_date:'u'});
  await h.send(1);
  assert.equal(h.api.getState().storyDate,'2030-04-05','前置 month_day 按基准年 2030 换算');
- assert.match(h.injected,/2030-04-05/);
+ assertInjectedDay(h,'2030-04-05');
  await h.finish('第二天，我们启程。');
  assert.equal(h.api.getState().storyDate,'2030-04-06');
  assert.equal(meta(md).smart.at(-1).storyDate,'2030-04-06');
@@ -313,7 +315,7 @@ test('重生成/切页不额外发前置但复用正确玩家投影，不沿用�
  h.handlers.generating('regenerate',{},false);
  assert.equal(h.calls,2,'重生成不额外发前置');
  assert.equal(h.api.getState().storyDate,'2030-01-07','复用玩家已核实的1/7投影，不继承旧回复的1/8');
- assert.match(h.injected,/2030-01-07/);assert.doesNotMatch(h.injected,/2030-01-08/);
+ assertInjectedDay(h,'2030-01-07');
  h.handlers.stopped();
  h.handlers.generating('swipe',{},false);
  assert.equal(h.calls,2,'切页不额外发前置');
@@ -368,7 +370,7 @@ test('上一轮后置未完时新玩家有序等待，完成后按新日期推�
  assert.equal(preCalls,2,'第二轮前置最终按顺序发出');
  assert.match(prePrompts.at(-1),/当前可靠基准日期[^。]*：2030-01-05/,'第二轮前置以第一轮已保存的2030-01-05为基准，不从旧日期推');
  assert.equal(h.api.getState().storyDate,'2030-01-06','第二轮投影在2030-01-05上推进到2030-01-06');
- assert.match(h.injected,/2030-01-06/);
+ assertInjectedDay(h,'2030-01-06');
  await h.finish('同一天下午。');
  assert.equal(meta(c).smart.some(x=>x.index===5&&x.storyDate==='2030-01-06'),true);
 });

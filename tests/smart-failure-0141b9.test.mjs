@@ -226,7 +226,7 @@ test('酒馆已存 custom 不碰已有 body、代理、非精确官方地址或�
   {profile:{'api-url':'https://api.deepseek.com/v1/proxy/'}},
   {profile:{'api-url':'https://api.deepseek.com/v1/chat/completions'}},
   {profile:{'api-url':'https://api.deepseek.com/v1?relay=1'}},
-  {model:'deepseek-reasoner'},{model:'custom-deepseek-flash'},{model:'DeepSeek-Flash'},
+  {model:'deepseek-reasoner'},{model:'custom-deepseek-flash'},
   {profile:{model:'deepseek-reasoner'}},{route:{selected:'openai',source:'openrouter'}},
   {profile:{'custom-include-body':'thinking: {type: enabled}'}},
   {profile:{custom_include_body:'{"temperature":0.25}'}},
@@ -240,6 +240,12 @@ test('酒馆已存 custom 不碰已有 body、代理、非精确官方地址或�
   const settings={...opts,smartProfileId:'saved',smartModels:{saved:variant.model}};
   await recognize(context,settings,[{mes:'合成当前剧情'}],null,null,{profile,route:variant.route||route});
   assert.equal(calls,1);assert.deepEqual(override,variant.model?{model:variant.model}:{},JSON.stringify(variant));
+ }
+ // 本次扩展：大小写/首尾空格与可信完整别名都算作 Flash，可以显式选档（默认档仍是高）。
+ for(const [model,expected] of [['DeepSeek-Flash','DeepSeek-Flash'],['  deepseek-flash  ','deepseek-flash'],['deepseek-v4.1-flash-1214','deepseek-v4.1-flash-1214'],['deepseek/deepseek-v4.1-flash-1214','deepseek/deepseek-v4.1-flash-1214']]){
+  let override;const context={chatCompletionSettings:{},ConnectionManagerRequestService:{sendRequest:async(_id,_prompt,_max,_options,payload)=>{override=payload;return {content:'{"storyDate":null,"events":[]}'};}}};
+  await recognize(context,{...opts,smartProfileId:'saved',smartModels:{saved:model}},[{mes:'合成当前剧情'}],null,null,{profile:{...base},route});
+  assert.deepEqual(override,{model:expected,custom_include_body:JSON.stringify({thinking:{type:'enabled'},reasoning_effort:'high'})},'now recognized: '+model);
  }
 });
 
