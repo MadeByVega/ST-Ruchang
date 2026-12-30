@@ -1,11 +1,11 @@
 // 潮汐月信 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.50-beta.1';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.50-beta.2';
 // 命名空间读取可选导出（如 DEFAULT_LACTATION_DESCRIPTION）：周期模块未提供时不影响加载
-import * as cycleModule from './cycle.js?v=0.1.50-beta.1';
+import * as cycleModule from './cycle.js?v=0.1.50-beta.2';
 // 命名空间导入：主线的 sceneWeatherPeople 只用于显示分组；缺失时按各人原地区分组。
 // hasSeparateOutdoorScenes(people) 判断这一批人是否确认异地；缺失时只按真实地区保守判断
-import * as weatherContext from './weather-context.js?v=0.1.50-beta.1';
-import { CUSTOM_PREFIX, smartLimits, smartOutputTokens, smartRetryCount, smartFailureText, smartThinkingLevel, customThinkingControllable } from './smart.js?v=0.1.50-beta.1';
+import * as weatherContext from './weather-context.js?v=0.1.50-beta.2';
+import { CUSTOM_PREFIX, smartLimits, smartOutputTokens, smartRetryCount, smartFailureText, smartThinkingLevel, customThinkingControllable } from './smart.js?v=0.1.50-beta.2';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -207,6 +207,9 @@ const MODULES = [
 const FIRST_START_INFO = '只填几号，按剧情今天往前找最近一次，缺这天就用月底，留空自动。';
 // 更新日志：随插件内置，离线可看；新版本在最前，每版几句用户能懂的话
 export const CHANGELOG = [
+    ['0.1.50-beta.2', [
+        '发现新版本且酒馆空闲时会弹出简短提醒，可直接前往管理扩展，不会自动安装。',
+    ]],
     ['0.1.50-beta.1', [
         '兼容的 Flash 连接可以自己选跟随、高、低或关闭。',
         '官方直连默认高，第三方连接默认跟随，没选就不加思考设置。',
@@ -881,13 +884,52 @@ function toast(kind, text, timeOut) {
 }
 // 同一时间只开一个确认弹窗；期间再次请求的回调挂到同一结果上，各自只执行一次
 let updateAsk = null;
+const UPDATE_TITLE = '潮汐月信有新版本';
+const UPDATE_BODY = '可在酒馆「管理扩展」里更新潮汐月信。';
+const UPDATE_MANUAL = '请打开酒馆的「管理扩展」更新潮汐月信。';
+function updateContext() {
+    try { return globalThis.SillyTavern?.getContext?.() || null; } catch { return null; }
+}
+function popupResult(result) {
+    if (result && typeof result === 'object' && !Array.isArray(result)) {
+        if (Object.hasOwn(result, 'result')) result = result.result;
+        else if (Object.hasOwn(result, 'value')) result = result.value;
+    }
+    return result;
+}
+function updateConfirmed(result, ctx = updateContext()) {
+    result = popupResult(result);
+    if (result === true) return true;
+    const pr = ctx?.POPUP_RESULT;
+    if (result == null || result === false || result === 0) return false;
+    const bad = [pr?.NEGATIVE, pr?.CANCELLED, pr?.CANCEL, pr?.CLOSED].filter(v => v != null);
+    if (bad.some(v => result === v)) return false;
+    const yes = [pr?.AFFIRMATIVE, pr?.OK, 1].filter(v => v != null);
+    if (yes.some(v => result === v)) return true;
+    return typeof result === 'string' && /^(?:affirmative|ok|yes|true)$/i.test(result.trim());
+}
+/** 只在玩家明确确认后点击宿主已核实的 #extensions_details 入口；不猜宿主函数，不点 .btn_update，不自动安装。 */
+export function openExtensionsManager() {
+    try {
+        const doc = globalThis.document;
+        const entry = doc?.getElementById?.('extensions_details') || doc?.querySelector?.('#extensions_details') || null;
+        if (!entry || entry.disabled === true || entry.getAttribute?.('aria-disabled') === 'true' || typeof entry.click !== 'function') return false;
+        if (entry.getAttribute?.('aria-expanded') === 'true' || (entry.tagName === 'DETAILS' && entry.open === true)) return true;
+        entry.click();
+        return true;
+    } catch { return false; }
+}
+function managerFallback() {
+    toast('info', UPDATE_MANUAL, 6000);
+}
 /**
- * status：available=发现新版（只提醒，不安装）；waiting=已更新，等生成结束后刷新；
- * confirm=有草稿或编辑，用酒馆原生弹窗确认。只有点“立即刷新”才调用 onReload，关闭/取消/异常都调用 onLater。
- * 返回 Promise<'reload'|'later'|undefined>。
+ * status：available=发现新版（原生确认窗，只提醒，不安装；仅确认后关闭窗再打开管理扩展）；
+ * waiting=已更新，等生成结束后刷新；confirm=有草稿或编辑，用酒馆原生弹窗确认。
+ * 只有点“立即刷新”才调用 onReload，关闭/取消/异常都调用 onLater。
+ * 返回 Promise：available 在真正显示或退回短提示时为 true，失效/跳过为 false。
  */
-export function notifyUpdate(status, onReload, onLater) {
-    if (status === 'available') { toast('info', UPDATE_HINTS.available + '不会自动安装。', 6000); return Promise.resolve(); }
+export function notifyUpdate(status, onReload, onLater, meta) {
+    if (status === 'available') return askAvailable(meta || {});
     if (status === 'waiting') { toast('info', UPDATE_HINTS.waiting, 4000); return Promise.resolve(); }
     if (status !== 'confirm') return Promise.resolve();
     let done = false;
@@ -900,6 +942,87 @@ export function notifyUpdate(status, onReload, onLater) {
     };
     if (!updateAsk) updateAsk = askReload().finally(() => { updateAsk = null; });
     return updateAsk.then(once, () => once('later'));
+}
+function availableBox(doc, isCurrent) {
+    const box = doc.createElement('div');
+    box.className = 'rc-root rc-update-available';
+    const title = doc.createElement('b');
+    title.textContent = UPDATE_TITLE;
+    const p = doc.createElement('p');
+    p.textContent = UPDATE_BODY;
+    box.appendChild(title);
+    box.appendChild(p);
+    return box;
+}
+function askAvailable(meta) {
+    let stale = false;
+    const isCurrent = () => {
+        if (stale) return false;
+        if (typeof meta.isCurrent === 'function') {
+            try { if (meta.isCurrent() === false) return false; } catch { return false; }
+        }
+        return true;
+    };
+    const shown = () => { try { return meta.onShown ? meta.onShown() !== false : true; } catch { return false; } };
+    const skip = () => { try { meta.onSkipped?.(); } catch { /* 忽略 */ } return false; };
+    const manual = () => { managerFallback(); return true; };
+    const shortFallback = () => { toast('info', UPDATE_HINTS.available + '不会自动安装。', 6000); return true; };
+    const ctx = updateContext();
+    const doc = globalThis.document;
+    if (!isCurrent()) return Promise.resolve(skip());
+    const fallback = () => { shortFallback(); return shown(); };
+    if (!ctx || typeof ctx.Popup !== 'function' || !ctx.POPUP_TYPE || !doc?.createElement) {
+        if (!isCurrent()) return Promise.resolve(skip());
+        return Promise.resolve(fallback());
+    }
+    let popup;
+    try {
+        const box = availableBox(doc, isCurrent);
+        const type = ctx.POPUP_TYPE.CONFIRM ?? ctx.POPUP_TYPE.TEXT;
+        popup = new ctx.Popup(box, type, '', { okButton: '前往管理扩展', cancelButton: '知道了' });
+        box.addEventListener?.('click', () => {
+            try { if (!isCurrent()) stale = true; } catch { stale = true; }
+        }, true);
+    } catch (err) {
+        globalThis.console?.warn?.('[潮汐月信] 更新可用弹窗不可用，改用短提示', err);
+        if (!isCurrent()) return Promise.resolve(skip());
+        return Promise.resolve(fallback());
+    }
+    let shownResult;
+    try { shownResult = popup.show(); }
+    catch (err) {
+        globalThis.console?.warn?.('[潮汐月信] 更新可用弹窗不可用，改用短提示', err);
+        if (!isCurrent()) return Promise.resolve(skip());
+        return Promise.resolve(fallback());
+    }
+    if (!isCurrent()) {
+        try { popup.completeCancelled?.(); } catch { /* 忽略 */ }
+        return Promise.resolve(skip());
+    }
+    try { meta.onPopup?.(popup); } catch { /* 忽略 */ }
+    const marked = shown();
+    let settled = false;
+    const failed = err => {
+        if (settled) return;
+        settled = true;
+        globalThis.console?.warn?.('[潮汐月信] 更新可用弹窗不可用，改用短提示', err);
+        if (isCurrent()) shortFallback();
+    };
+    const finish = result => {
+        if (settled) return;
+        settled = true;
+        if (!isCurrent()) return;
+        if (updateConfirmed(result, ctx)) {
+            if (!isCurrent()) return;
+            let opened = false;
+            try { opened = typeof meta.openManager === 'function' ? meta.openManager() === true : openExtensionsManager(); }
+            catch { opened = false; }
+            if (!opened) managerFallback();
+        }
+    };
+    const closed = () => { try { meta.onClosed?.(); } catch { /* 忽略 */ } };
+    Promise.resolve(shownResult).then(result => { finish(result); closed(); }, err => { failed(err); closed(); });
+    return Promise.resolve(marked);
 }
 async function askReload() {
     let ctx = null;
@@ -6311,6 +6434,106 @@ export function mountUI(api) {
     // 本次挂载内只呈现一次：真正显示后确认已读，没显示出来不消费。只读状态，不改开关、连接，不发请求
     let recRec = null, recLayer = null, recTimer = null, recTries = 0, recCheck = null;
     const REC_RETRY = 5000, REC_MAX_TRIES = 24;
+    // 可用更新提醒：只有酒馆空闲、无其他弹窗/草稿/生成时才显示；忙时只记待办，不写已读
+    let updateAvailable = null, updateRetryTimer = null;
+    const UPDATE_RETRY = 3000;
+    function clearUpdateRetry() {
+        if (updateRetryTimer == null) return;
+        clearTimeout(updateRetryTimer);
+        updateRetryTimer = null;
+    }
+    function scheduleUpdateRetry() {
+        if (updateRetryTimer != null || ui.destroyed) return;
+        const p = updateAvailable;
+        if (!p || p.state !== 'pending') return;
+        updateRetryTimer = setTimeout(() => {
+            updateRetryTimer = null;
+            if (ui.destroyed) return;
+            try { maybeShowUpdateAvailable(); } catch { /* 下次重试 */ }
+        }, UPDATE_RETRY);
+        updateRetryTimer?.unref?.();
+    }
+    function updatePromptBlocked(meta) {
+        if (ui.destroyed) return true;
+        if (doc.hidden === true || (doc.visibilityState && doc.visibilityState !== 'visible')) return true;
+        if (!state || S().enabled === false) return true;
+        if (onboardWanted() || !S().onboardingDone || ui.obReview) return true;
+        if (ui.open || popup || overlay || obPopup || pregnancyNoticeLayer || ui.pregNoticeId) return true;
+        if (recRec || recLayer || recTimer || recCheck) return true;
+        if (updateAsk || reloading || pending > 0 || ui.busy === true) return true;
+        if (statusPushed && pushedStatus && pushedStatus !== 'available') return true;
+        if (state.updateStatus && state.updateStatus !== 'available') return true;
+        if (hasUnsavedWork() || recPageBusy()) return true;
+        if (typeof meta?.isBusy === 'function') {
+            try { if (meta.isBusy() === true) return true; } catch { return true; }
+        }
+        try {
+            if (doc.querySelector?.('dialog[open], .popup[open]')) return true;
+            if (Array.isArray(doc.topLayer) && doc.topLayer.length) return true;
+        } catch { return true; }
+        return false;
+    }
+    function cancelUpdateAvailable() {
+        clearUpdateRetry();
+        const p = updateAvailable;
+        if (!p) return;
+        updateAvailable = null;
+        if (p.state === 'open') {
+            try { p.popup?.completeCancelled?.(); } catch { /* 关闭失败不阻塞 */ }
+            return;
+        }
+        try { p.meta.onSkipped?.(); } catch { /* 忽略 */ }
+        try { p.resolve?.(false); } catch { /* 忽略 */ }
+    }
+    function maybeShowUpdateAvailable() {
+        const p = updateAvailable;
+        if (!p || p.state !== 'pending') { clearUpdateRetry(); return; }
+        if (typeof p.meta.isCurrent === 'function') {
+            let ok = false;
+            try { ok = p.meta.isCurrent() === true; } catch { ok = false; }
+            if (!ok) { cancelUpdateAvailable(); return; }
+        }
+        if (updatePromptBlocked(p.meta)) { scheduleUpdateRetry(); return; }
+        clearUpdateRetry();
+        p.state = 'opening';
+        let result;
+        try {
+            result = notifyUpdate('available', null, null, {
+                ...p.meta,
+                onPopup: popup => { if (updateAvailable === p) { p.state = 'open'; p.popup = popup; clearUpdateRetry(); } },
+                onClosed: () => { clearUpdateRetry(); if (updateAvailable === p) updateAvailable = null; },
+            });
+        } catch {
+            updateAvailable = null;
+            try { p.meta.onSkipped?.(); } catch { /* 忽略 */ }
+            p.resolve?.(false);
+            return;
+        }
+        Promise.resolve(result).then(shown => {
+            if (updateAvailable === p && p.state === 'opening' && !p.popup) {
+                updateAvailable = null;
+                p.resolve?.(shown === true);
+                return;
+            }
+            p.resolve?.(shown === true);
+        }, () => {
+            if (updateAvailable === p && p.state !== 'open') updateAvailable = null;
+            p.resolve?.(false);
+        });
+    }
+    function notifyUpdateAvailable(meta) {
+        if (ui.destroyed || !meta || typeof meta !== 'object') return Promise.resolve(false);
+        if (updateAvailable) {
+            if (updateAvailable.meta?.key && meta.key && updateAvailable.meta.key === meta.key) return updateAvailable.promise;
+            if (updateAvailable.state === 'open') return Promise.resolve(false);
+            cancelUpdateAvailable();
+        }
+        let resolve;
+        const promise = new Promise(r => { resolve = r; });
+        updateAvailable = { meta, state: 'pending', promise, resolve, popup: null };
+        maybeShowUpdateAvailable();
+        return promise;
+    }
     // 只在确认已显示后调用。宿主返回 false 或出错时不算保存成功，关闭时还会再试一次
     function recAck() {
         if (ui.recAcked || ui.destroyed) return;
@@ -6373,6 +6596,7 @@ export function mountUI(api) {
         if (recBlocked(n)) { recRetryLater(); return; }
         clearTimeout(recTimer); recTimer = null;
         showRecognitionNotice();
+        try { maybeShowUpdateAvailable(); } catch { /* 更新提醒稍后再试 */ }
     }
     function closeRecognitionNotice(next) {
         if (!recRec && !recLayer) return;
@@ -6387,6 +6611,7 @@ export function mountUI(api) {
         if (ui.destroyed) return;
         if (ui.recDisplayed) recAck(); // 显示时没保存成功的，关闭时再试
         ui.recNext = null;
+        try { maybeShowUpdateAvailable(); } catch { /* 更新提醒稍后再试 */ }
     }
     // 所有老用户同一份，不按智能识别或“告诉角色”开关分稿；新装只看引导。
     // 只有点“生日也告诉角色”才写 includeBirthdays，关闭、遮罩、Esc 和“保持原样”都不改设置
@@ -6455,7 +6680,7 @@ export function mountUI(api) {
             report('打开更新提示', err);
         }
     }
-    const onRecVisible = () => { if (!ui.destroyed && doc.visibilityState === 'visible') { try { renderRecognitionNotice(); } catch (err) { report('显示更新提示', err); } } };
+    const onRecVisible = () => { if (!ui.destroyed && doc.visibilityState === 'visible') { try { renderRecognitionNotice(); } catch (err) { report('显示更新提示', err); } try { maybeShowUpdateAvailable(); } catch { /* 更新提醒稍后再试 */ } } };
     doc.addEventListener?.('visibilitychange', onRecVisible);
 
     // ---------- 魔法棒与扩展设置 ----------
@@ -6500,6 +6725,7 @@ export function mountUI(api) {
                     el('div', { class: 'rc-msg rc-error rc-drawer-msg', role: 'status', hidden: true }),
                     el('div', { class: 'rc-msg rc-update rc-drawer-update', role: 'status', hidden: true },
                         el('span', { class: 'rc-update-text' }),
+                        el('button', { type: 'button', class: 'rc-btn rc-ghost rc-update-manage', text: '管理扩展', title: '前往管理扩展', 'aria-label': '前往管理扩展', 'data-rc-act': 'manage-update', hidden: true }),
                         el('button', { type: 'button', class: 'rc-btn rc-ghost rc-update-btn', text: '刷新', title: '刷新页面使更新生效', 'aria-label': '刷新页面使更新生效', 'data-rc-act': 'reload-update', hidden: true })),
                     el('div', { class: 'rc-ob-slot' }),
                     el('div', { class: 'rc-inline' }))));
@@ -6534,7 +6760,7 @@ export function mountUI(api) {
     function updateHint() {
         const st = statusPushed ? pushedStatus : state?.updateStatus;
         if (!Object.hasOwn(UPDATE_HINTS, st)) return null;
-        return { text: UPDATE_HINTS[st], reload: st === 'pending' && typeof api.reloadUpdated === 'function' };
+        return { text: UPDATE_HINTS[st], reload: st === 'pending' && typeof api.reloadUpdated === 'function', manage: st === 'available' };
     }
     // 交给主线重新确认刷新（主线决定是否弹出确认）；不经 act 排队，避免被其他操作挡住
     let reloading = false;
@@ -6555,25 +6781,30 @@ export function mountUI(api) {
             const root = q(drawer, 'rc-drawer');
             if (!root) return;
             box = el('div', { class: 'rc-msg rc-update rc-drawer-update', role: 'status' }, el('span', { class: 'rc-update-text' }),
+                el('button', { type: 'button', class: 'rc-btn rc-ghost rc-update-manage', text: '管理扩展', title: '前往管理扩展', 'aria-label': '前往管理扩展', 'data-rc-act': 'manage-update' }),
                 el('button', { type: 'button', class: 'rc-btn rc-ghost rc-update-btn', text: '刷新', title: '刷新页面使更新生效', 'aria-label': '刷新页面使更新生效', 'data-rc-act': 'reload-update' }));
             root.insertBefore(box, q(root, 'rc-ob-slot'));
         }
-        const text = q(box, 'rc-update-text'), b = q(box, 'rc-update-btn');
+        const text = q(box, 'rc-update-text'), b = q(box, 'rc-update-btn'), m = q(box, 'rc-update-manage');
         const t = up ? up.text : '';
         if (text && text.textContent !== t) text.textContent = t;
         setHidden(box, !up);
         if (b) setHidden(b, !up?.reload);
+        if (m) setHidden(m, !up?.manage);
     }
     function setHidden(n, h) { if (n.hidden !== h) n.hidden = h; }
     function settingsUpdateCard() {
         return el('div', { class: 'rc-card rc-update rc-settings-update', role: 'status' },
             el('span', { class: 'rc-update-text' }),
-            actBtn('刷新', 'reload-update', null, 'rc-ghost rc-update-btn', '刷新页面使更新生效'));
+            el('span', { class: 'rc-row rc-update-actions' },
+                actBtn('管理扩展', 'manage-update', null, 'rc-ghost rc-update-manage', '前往管理扩展'),
+                actBtn('刷新', 'reload-update', null, 'rc-ghost rc-update-btn', '刷新页面使更新生效')));
     }
     function fillUpdate(card, up) {
-        const text = q(card, 'rc-update-text'), b = q(card, 'rc-update-btn');
+        const text = q(card, 'rc-update-text'), b = q(card, 'rc-update-btn'), m = q(card, 'rc-update-manage');
         if (text && text.textContent !== up.text) text.textContent = up.text;
         if (b) setHidden(b, !up.reload);
+        if (m) setHidden(m, !up.manage);
         return card;
     }
     // 打开中的设置页：只增删改顶部提示卡，不重建面板
@@ -6592,7 +6823,9 @@ export function mountUI(api) {
         if (ui.destroyed) return;
         statusPushed = true;
         pushedStatus = Object.hasOwn(UPDATE_HINTS, status) ? status : null;
+        if (pushedStatus !== 'available') cancelUpdateAvailable();
         try { renderUpdateBox(); patchSettingsUpdate(); } catch (err) { report('显示更新提示', err); }
+        try { maybeShowUpdateAvailable(); } catch { /* 更新提醒稍后再试 */ }
     }
 
     // ---------- 未保存内容检测（供主线决定能否自动刷新） ----------
@@ -6667,7 +6900,7 @@ export function mountUI(api) {
         // 共享 ⓘ 的同卡互斥状态每次重绘重新开始，旧节点不再引用
         ui.infoOpen = new Map();
         // 各部件独立渲染：一处异常不会连带入口、面板一起失效；抽屉先建好，内嵌面板与引导才有位置
-        const parts = { 扩展设置: renderDrawer, 细栏: renderBar, 剧情状态栏: renderStoryCard, 面板: renderPanel, 新孕情: renderPregnancyNotice, 引导: renderOnboarding, 更新提示: renderRecognitionNotice, 魔法棒入口: renderWand };
+        const parts = { 扩展设置: renderDrawer, 细栏: renderBar, 剧情状态栏: renderStoryCard, 面板: renderPanel, 新孕情: renderPregnancyNotice, 引导: renderOnboarding, 更新提示: renderRecognitionNotice, 可用更新提醒: maybeShowUpdateAvailable, 魔法棒入口: renderWand };
         for (const [name, fn] of Object.entries(parts)) {
             try {
                 fn();
@@ -6841,6 +7074,12 @@ export function mountUI(api) {
             e?.preventDefault?.();
             e?.stopPropagation?.();
             reloadUpdated();
+        } else if (name === 'manage-update') {
+            e?.preventDefault?.();
+            e?.stopPropagation?.();
+            let opened = false;
+            try { opened = typeof api.openExtensionsManager === 'function' ? api.openExtensionsManager() === true : openExtensionsManager(); } catch { opened = false; }
+            if (!opened) managerFallback();
         }
     }
     function guarded(fn) {
@@ -6873,11 +7112,13 @@ export function mountUI(api) {
     doc.addEventListener?.('change', onChange, true);
     doc.addEventListener?.('keydown', onKey, true);
     // 记录面板内已输入但尚未 change 的字段（仅 change 时保存的那类）；change 后移除
+    const wakeUpdateAvailable = () => { if (updateAvailable?.state === 'pending') { try { maybeShowUpdateAvailable(); } catch { /* 稍后重试 */ } } };
     const onFieldInput = e => {
         const t = e?.target;
         if (!ui.destroyed && commitOnChange.has(t) && isField(t)) dirtyFields.add(t);
+        wakeUpdateAvailable();
     };
-    const onFieldChange = e => { dirtyFields.delete(e?.target); };
+    const onFieldChange = e => { dirtyFields.delete(e?.target); wakeUpdateAvailable(); };
     doc.addEventListener?.('input', onFieldInput, true);
     doc.addEventListener?.('change', onFieldChange, true);
     const onDown = e => { if (!ui.destroyed) { hold(e); onUserScroll(e); } };
@@ -6911,9 +7152,11 @@ export function mountUI(api) {
         open: openPanel,
         hasUnsavedWork,
         updateStatus: pushUpdateStatus,
+        notifyUpdateAvailable,
         refreshStoryCard,
         destroy() {
                 ui.destroyed = true;
+            cancelUpdateAvailable();
             doc.removeEventListener?.('input', onFieldInput, true);
             doc.removeEventListener?.('change', onFieldChange, true);
             dirtyFields.clear();

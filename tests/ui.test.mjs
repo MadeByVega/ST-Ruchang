@@ -2250,12 +2250,12 @@ test('current profile: weather merges people at the same place with the same wea
     t2.ui.destroy();
 });
 
-test('ui.js imports cycle.js, smart.js and weather-context.js with the 0.1.50-beta.1 cache key', async () => {
+test('ui.js imports cycle.js, smart.js and weather-context.js with the 0.1.50-beta.2 cache key', async () => {
     const { readFile } = await import('node:fs/promises');
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
-    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.50-beta\.1'/);
-    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.50-beta\.1'/);
-    assert.match(src, /from '\.\/smart\.js\?v=0\.1\.50-beta\.1'/);
+    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.50-beta\.2'/);
+    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.50-beta\.2'/);
+    assert.match(src, /from '\.\/smart\.js\?v=0\.1\.50-beta\.2'/);
     assert.doesNotMatch(src, /\?v=0\.1\.48'/);
     assert.doesNotMatch(src, /\?v=0\.1\.45'/);
 });
@@ -2619,8 +2619,7 @@ test('diagnostic reasons: player only, no story date, module off, inject off', (
 // ---------- 0.1.6 更新提示 ----------
 // 模拟酒馆 Popup 的 CONFIRM：show() 在用户点按钮或关闭时兑现 POPUP_RESULT
 const POPUP_RESULT = { AFFIRMATIVE: 1, NEGATIVE: 0, CANCELLED: null };
-function installConfirmPopup({ failShow = false, failCtor = false } = {}) {
-    const created = [];
+function installConfirmPopup({ failShow = false, failCtor = false, created = [] } = {}) {
     class ConfirmPopup {
         constructor(content, type, input, opts) {
             if (failCtor) throw new Error('Popup 构造失败');
@@ -2645,21 +2644,41 @@ function counters() {
     return { c, onReload: () => { c.reload++; }, onLater: () => { c.later++; } };
 }
 
-test('notifyUpdate available/waiting only toast, never open a dialog or run callbacks', async () => {
-    makeDocument();
+test('notifyUpdate available uses native CONFIRM popup; waiting only toasts, never opens a dialog or runs callbacks', async () => {
+    const { doc } = makeDocument();
+    globalThis.document = doc;
     const created = installConfirmPopup();
     const toasts = spyToastr();
+    let opened = 0;
+    const entry = doc.createElement('button');
+    entry.setAttribute('id', 'extensions_details');
+    entry.click = () => { opened++; };
+    doc.body.appendChild(entry);
     try {
         const k = counters();
-        await notifyUpdate('available', k.onReload, k.onLater);
-        await notifyUpdate('waiting', k.onReload, k.onLater);
-        assert.equal(created.length, 0, 'no popup');
+        const r = await notifyUpdate('available', k.onReload, k.onLater);
+        assert.equal(r, true, 'shown');
+        assert.equal(created.length, 1, 'one native confirm popup');
+        const p = created[0];
+        assert.equal(p.type, 2, 'CONFIRM type');
+        assert.equal(p.opts.okButton, '前往管理扩展');
+        assert.equal(p.opts.cancelButton, '知道了');
+        assert.equal(p.content.findAll(n => n.tagName === 'B')[0].textContent, '潮汐月信有新版本');
+        assert.match(p.content.textContent, /管理扩展.*潮汐月信/);
+        assert.doesNotMatch(p.content.textContent, /刷新|必须|版本号/);
+        assert.equal(opened, 0, 'not opened while popup is open');
+        p.answer(POPUP_RESULT.NEGATIVE);
+        await tick();
+        assert.equal(opened, 0, 'dismiss does not open manager');
         assert.deepEqual(k.c, { reload: 0, later: 0 });
-        assert.equal(toasts.length, 2);
-        assert.match(toasts[0][1], /新版本.*管理扩展.*不会自动安装/);
-        assert.match(toasts[1][1], /已更新，生成结束后自动刷新/);
+        assert.equal(toasts.length, 0, 'no simultaneous toast');
+        await notifyUpdate('waiting', k.onReload, k.onLater);
+        assert.equal(created.length, 1, 'waiting never opens a popup');
+        assert.deepEqual(k.c, { reload: 0, later: 0 });
+        assert.equal(toasts.length, 1);
+        assert.match(toasts[0][1], /已更新，生成结束后自动刷新/);
         await notifyUpdate('bogus', k.onReload, k.onLater);
-        assert.equal(toasts.length, 2, 'unknown status ignored');
+        assert.equal(toasts.length, 1, 'unknown status ignored');
     } finally { delete globalThis.toastr; delete globalThis.SillyTavern; }
 });
 
@@ -2683,7 +2702,7 @@ test('notifyUpdate confirm uses native confirm popup; only "立即刷新" reload
         await tick();
         assert.deepEqual(k.c, { reload: 1, later: 0 }, 'reload exactly once');
 
-        for (const result of [POPUP_RESULT.NEGATIVE, POPUP_RESULT.CANCELLED, undefined, 'x']) {
+        for (const result of [POPUP_RESULT.NEGATIVE, POPUP_RESULT.CANCELLED, undefined, 'x', 'yes', 'true', { value: 1 }, { result: 1 }, true]) {
             const k2 = counters();
             const r2 = notifyUpdate('confirm', k2.onReload, k2.onLater);
             created.at(-1).answer(result);
@@ -2788,6 +2807,274 @@ test('pending without host reloadUpdated shows hint but no button', () => {
     assert.equal(box.hidden, false);
     assert.equal(box.querySelector('rc-update-btn').hidden, true);
     ui.destroy();
+});
+
+test('available update drawer/settings hint offers manage-extensions entry, never reload; only click opens host entry', async () => {
+    const toasts = spyToastr();
+    const { doc, api, ui } = setupReal(s => { s.settings.onboardingDone = true; s.updateStatus = null; });
+    const calls = [];
+    api.openExtensionsManager = () => { calls.push('open'); return true; };
+    const drawer = drawerOf(doc);
+    const box = drawer.querySelector('rc-drawer-update');
+    ui.updateStatus('available');
+    assert.equal(box.hidden, false);
+    assert.equal(box.querySelector('rc-update-btn').hidden, true, 'no reload button for available');
+    const manage = () => box.querySelector('rc-update-manage');
+    assert.equal(manage().hidden, false);
+    assert.equal(manage().textContent, '管理扩展');
+    assert.equal(calls.length, 0, 'showing hint never opens manager');
+    manage().dispatch('click');
+    assert.deepEqual(calls, ['open']);
+    byText(drawer, '设置').dispatch('click');
+    const card = slotOf(doc).querySelector('rc-settings-update');
+    assert.equal(card.querySelector('rc-update-btn').hidden, true);
+    const sm = card.querySelector('rc-update-manage');
+    assert.equal(sm.hidden, false);
+    sm.dispatch('click');
+    assert.deepEqual(calls, ['open', 'open']);
+    // 入口缺失时给简短手动指路，不触发刷新
+    api.openExtensionsManager = () => false;
+    sm.dispatch('click');
+    assert.ok(toasts.some(([kind, text]) => kind === 'info' && /打开酒馆.*管理扩展.*更新潮汐月信/.test(text)));
+    assert.deepEqual(api.calls, [], 'no settings writes, no reload');
+    ui.destroy();
+    delete globalThis.toastr;
+});
+
+test('available update popup waits for idle, onboarding/other popups/drafts/generation, marks read only when shown', async () => {
+    for (const scenario of ['busy-generating', 'draft', 'open-panel', 'onboarding', 'recognition-notice']) {
+        const t = setupReal(s => { s.settings.onboardingDone = scenario !== 'onboarding'; });
+        const send = t.doc.createElement('textarea'); send.setAttribute('id', 'send_textarea'); t.doc.getElementById('send_form').appendChild(send);
+        if (scenario === 'draft') { send.value = '未发送'; t.doc.querySelector = sel => sel === '#send_textarea' ? send : null; }
+        if (scenario === 'open-panel') t.ui.open('calendar');
+        const created = scenario === 'recognition-notice' ? [] : installConfirmPopup();
+        const toasts = spyToastr();
+        const panelOpen = scenario === 'open-panel';
+        if (panelOpen) assert.ok(t.doc.body.findAll(n => hasCls(n, 'rc-sheet')).length > 0, 'panel is open');
+        if (scenario === 'recognition-notice') {
+            // 老用户的旧更新提示同一时刻待显示：先显示旧提示，更新可用提醒必须让开
+            delete globalThis.SillyTavern;
+            t.api.getRecognitionUpdateNotice = () => ({ smartEnabled: false, busy: false });
+            t.api.acknowledgeRecognitionUpdate = () => { t.api.getRecognitionUpdateNotice = () => null; return true; };
+            t.ui.refresh();
+            assert.ok(recNotice(t.doc) || t.doc.body.findAll(n => hasCls(n, 'rc-recnotice')).length === 1, 'old notice takes precedence');
+            installConfirmPopup({ created });
+        }
+        let shown = 0, skipped = 0, current = true, busy = scenario === 'busy-generating';
+        const meta = { key: scenario, isCurrent: () => current, isBusy: () => busy, onShown: () => { shown++; return true; }, onSkipped: () => { skipped++; }, openManager: () => true };
+        const p = t.ui.notifyUpdateAvailable(meta);
+        await tick(); await tick();
+        const updateToastsBeforeIdle = toasts.filter(([, text]) => /新版本/.test(text)).length;
+        if (scenario === 'busy-generating') {
+            assert.equal(shown, 0, scenario + ': never marks read while not shown');
+            assert.equal(created.length, 0, scenario + ': not shown yet');
+            assert.equal(toasts.length, 0, scenario + ': no simultaneous toast');
+            // 在真正空闲前先切走账号/版本：过期后不弹，也不能提前记已读
+            current = false;
+            t.ui.refresh();
+            assert.equal(await p, false);
+            assert.equal(created.length, 0);
+            assert.equal(skipped, 1);
+            assert.equal(shown, 0);
+            t.ui.destroy(); delete globalThis.toastr; delete globalThis.SillyTavern;
+            continue;
+        }
+        assert.equal(shown, 0, scenario + ': never marks read while not shown');
+        assert.equal(created.length, 0, scenario + ': not shown yet');
+        assert.equal(toasts.length, 0, scenario + ': no simultaneous toast');
+        if (scenario === 'draft') {
+            send.value = ''; t.ui.refresh();
+        } else if (panelOpen) {
+            const sheet = t.doc.body.findAll(n => hasCls(n, 'rc-sheet')).find(n => byText(n, '×'));
+            assert.ok(sheet);
+            byText(sheet, '×').dispatch('click');
+            await tick(); await tick();
+        } else if (scenario === 'onboarding') {
+            byText(obCard(t.doc), '跳过').dispatch('click');
+            await tick(); await tick();
+        } else if (scenario === 'recognition-notice') {
+            const old = recNotice(t.doc) || t.doc.body.findAll(n => hasCls(n, 'rc-recnotice'))[0];
+            assert.ok(old);
+            byText(old, '保持原样').dispatch('click');
+            await tick(); await tick();
+            assert.equal(recNotice(t.doc), null, 'old notice must close before marking ready');
+            t.ui.updateStatus('available');
+        }
+        await Promise.resolve(); await tick();
+        assert.equal(shown, 1, scenario + ': marks read once when actually shown');
+        assert.equal(created.length, 1, scenario + ': one popup after idle');
+        assert.equal(await p, true);
+        const popup = created[0];
+        assert.equal(popup.opts.okButton, '前往管理扩展');
+        assert.equal(popup.opts.cancelButton, '知道了');
+        assert.equal(toasts.filter(([, text]) => /新版本/.test(text)).length, updateToastsBeforeIdle, 'never update toast + popup for the same event');
+        // 重复同一事件不再叠第二层
+        const dup = t.ui.notifyUpdateAvailable(meta);
+        await tick();
+        assert.equal(created.length, 1, 'same event while open does not duplicate');
+        assert.equal(await dup, true);
+        popup.answer(POPUP_RESULT.NEGATIVE);
+        await tick(); await tick();
+        assert.equal(t.ui.hasUnsavedWork(), false);
+        t.ui.destroy();
+        delete globalThis.toastr; delete globalThis.SillyTavern;
+    }
+});
+
+test('available update popup opens manager only after confirm close; 知道了/Esc/close dismiss without writes or refresh', async () => {
+    const t = setupReal(s => { s.settings.onboardingDone = true; });
+    const created = installConfirmPopup();
+    const toasts = spyToastr();
+    let opened = 0, closedBeforeOpen = false, lastPopup = null;
+    const meta = key => ({
+        key, isCurrent: () => true, onShown: () => true, onSkipped: () => {},
+        openManager: () => { closedBeforeOpen = lastPopup?.__closed === true; opened++; return true; },
+    });
+    // 模拟酒馆 Popup：用户点按钮/Esc 后先关闭对话框，再兑现 show()，所以打开管理页发生在关闭之后
+    class WrappedPopup {
+        constructor(content, type, input, opts) {
+            this.content = content; this.type = type; this.input = input; this.opts = opts;
+            this.dlg = t.doc.createElement('dialog'); this.dlg.open = true;
+            lastPopup = this;
+        }
+        show() {
+            return new Promise(r => {
+                this.answer = v => { this.dlg.open = false; this.__closed = true; r(v); };
+            });
+        }
+    }
+    globalThis.SillyTavern = { getContext: () => ({ Popup: WrappedPopup, POPUP_TYPE: { TEXT: 1, CONFIRM: 2, DISPLAY: 4 }, POPUP_RESULT }) };
+    const before = structuredClone(t.api.calls);
+    // 知道了：收起，不打开管理扩展，不改设置，不刷新
+    const p = t.ui.notifyUpdateAvailable(meta('dismiss'));
+    await tick();
+    assert.equal(await p, true);
+    assert.equal(lastPopup.opts.okButton, '前往管理扩展');
+    assert.equal(lastPopup.opts.cancelButton, '知道了');
+    lastPopup.answer(POPUP_RESULT.NEGATIVE);
+    await tick(); await tick();
+    assert.equal(opened, 0);
+    assert.deepEqual(t.api.calls, before);
+    // Esc / 取消同样
+    const p2 = t.ui.notifyUpdateAvailable(meta('cancel'));
+    await tick();
+    lastPopup.answer(POPUP_RESULT.CANCELLED);
+    await tick(); await tick();
+    assert.equal(opened, 0);
+    assert.deepEqual(t.api.calls, before);
+    // 明确确认：先关闭提醒窗，再打开宿主管理页
+    const p3 = t.ui.notifyUpdateAvailable(meta('go'));
+    await tick();
+    lastPopup.answer(POPUP_RESULT.AFFIRMATIVE);
+    await tick(); await tick(); await tick();
+    assert.equal(opened, 1, 'confirm opens manager once');
+    assert.equal(closedBeforeOpen, true, 'only after reminder popup closes');
+    assert.equal(toasts.length, 0);
+    assert.deepEqual(t.api.calls, before, 'no settings writes, no reload');
+    t.ui.destroy();
+    delete globalThis.toastr; delete globalThis.SillyTavern;
+});
+
+test('available update popup falls back to short toast when native Popup missing/fails and never blocks usage', async () => {
+    for (const mode of ['missing', 'failCtor', 'failShow']) {
+        const t = setupReal(s => { s.settings.onboardingDone = true; });
+        const toasts = spyToastr();
+        if (mode === 'missing') delete globalThis.SillyTavern;
+        else if (mode === 'failCtor') {
+            globalThis.SillyTavern = { getContext: () => ({ Popup: class { constructor() { throw new Error('x'); } }, POPUP_TYPE: { CONFIRM: 2 } }) };
+        } else if (mode === 'failShow') {
+            globalThis.SillyTavern = { getContext: () => ({ Popup: class { show() { return Promise.reject(new Error('x')); } }, POPUP_TYPE: { CONFIRM: 2 } }) };
+        }
+        let shown = 0, skipped = 0;
+        const meta = { key: mode, isCurrent: () => true, onShown: () => { shown++; return true; }, onSkipped: () => { skipped++; }, openManager: () => { throw new Error('must not open'); } };
+        const r = await t.ui.notifyUpdateAvailable(meta);
+        await tick(); await tick();
+        assert.equal(r, true, mode + ': fallback counts as shown');
+        assert.equal(shown, 1, mode + ': fallback marks read and does not re-notify');
+        assert.equal(skipped, 0);
+        assert.ok(toasts.some(([kind, text]) => kind === 'info' && /新版本.*管理扩展.*不会自动安装/.test(text)), mode + ': original short hint');
+        // 面板仍可正常打开，不被卡住
+        byText(drawerOf(t.doc), '打开潮汐月信').dispatch('click');
+        assert.ok(isPanel(slotOf(t.doc)));
+        t.ui.destroy();
+        delete globalThis.toastr; delete globalThis.SillyTavern;
+    }
+});
+
+test('available update popup does not layer over existing host Popup; stale/up-to-date/update-started cancels pending prompt', async () => {
+    const t = setupReal(s => { s.settings.onboardingDone = true; });
+    const created = installConfirmPopup();
+    const host = t.doc.createElement('dialog');
+    host.className = 'popup'; host.setAttribute('open', '');
+    t.doc.body.appendChild(host);
+    t.doc.querySelector = sel => host.parentNode && /dialog\[open\]|\.popup/.test(sel) ? host : null;
+    t.ui.updateStatus('available');
+    t.ui.refresh();
+    let shown = 0, skipped = 0, current = true;
+    const meta = { key: 'host-popup', isCurrent: () => current, onShown: () => { shown++; return true; }, onSkipped: () => { skipped++; } };
+    const p = t.ui.notifyUpdateAvailable(meta);
+    await tick();
+    assert.equal(created.length, 0, 'existing host popup blocks');
+    assert.equal(shown, 0);
+    host.remove();
+    t.ui.refresh();
+    assert.equal(await p, true);
+    assert.equal(created.length, 1);
+    assert.equal(shown, 1);
+    created[0].answer(POPUP_RESULT.CANCELLED);
+    await tick(); await tick();
+    // 更新已无新版：updateStatus(null) 令过期待办取消且不写已读
+    let shownS = 0, skippedS = 0;
+    const pCancel = t.ui.notifyUpdateAvailable({ key: 'cancel', isCurrent: () => true, isBusy: () => true, onShown: () => { shownS++; return true; }, onSkipped: () => { skippedS++; } });
+    t.ui.updateStatus(null);
+    t.ui.refresh();
+    assert.equal(await pCancel, false);
+    assert.equal(created.length, 1);
+    assert.equal(shownS, 0); assert.equal(skippedS, 1);
+    // 更新已开始 pending/waiting：不弹新提醒，也不提前写已读
+    t.ui.updateStatus('pending');
+    t.ui.refresh();
+    let shown2 = 0, skipped2 = 0, statusNow2 = 'pending';
+    const p2 = t.ui.notifyUpdateAvailable({ key: 'pending', isCurrent: () => statusNow2 === 'available', isBusy: () => true, onShown: () => { shown2++; return true; }, onSkipped: () => { skipped2++; } });
+    t.ui.refresh();
+    assert.equal(created.length, 1);
+    statusNow2 = 'available';
+    t.ui.updateStatus('pending');
+    assert.equal(await p2, false);
+    assert.equal(shown2, 0); assert.equal(skipped2, 1);
+    // 临时忙时：保持待办，不提前写已读；恢复空闲再弹
+    let shownB = 0, skippedB = 0, busyNow = true;
+    t.ui.updateStatus('available');
+    t.ui.refresh();
+    const pBusy = t.ui.notifyUpdateAvailable({ key: 'busy-start', isCurrent: () => true, isBusy: () => busyNow, onShown: () => { shownB++; return true; }, onSkipped: () => { skippedB++; } });
+    await tick();
+    assert.equal(created.length, 1, 'busy keeps pending without popup');
+    assert.equal(shownB, 0); assert.equal(skippedB, 0);
+    busyNow = false;
+    t.ui.updateStatus('available');
+    t.ui.refresh();
+    assert.equal(await pBusy, true, 'after idle the reminder shows');
+    created[1].answer(POPUP_RESULT.CANCELLED); await tick(); await tick();
+    assert.equal(shownB, 1); assert.equal(skippedB, 0);
+    assert.equal(created.length, 2);
+    // 首次打开新手引导：不重叠，也不提前写已读；完成或跳过后才可提醒
+    t.ui.destroy();
+    const n = setupReal(s => { s.settings.onboardingDone = false; });
+    const createdN = installConfirmPopup();
+    let shownN = 0, skippedN = 0;
+    const pn = n.ui.notifyUpdateAvailable({ key: 'new', isCurrent: () => true, onShown: () => { shownN++; return true; }, onSkipped: () => { skippedN++; } });
+    await tick();
+    assert.equal(createdN.length, 0, 'no overlap with first-run onboarding');
+    assert.equal(shownN, 0);
+    byText(obCard(n.doc), '跳过').dispatch('click');
+    await tick(); await tick();
+    assert.equal(await pn, true);
+    assert.equal(createdN.length, 1);
+    assert.equal(shownN, 1);
+    createdN[0].answer(POPUP_RESULT.NEGATIVE);
+    await tick();
+    n.ui.destroy();
+    delete globalThis.toastr; delete globalThis.SillyTavern;
 });
 
 // ---------- 0.1.6 供主线调用：hasUnsavedWork / updateStatus ----------
@@ -7874,7 +8161,7 @@ test('0.1.27 an opening without a written day reads like the story: no 推算 or
 
 test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newest first, plain words only', async () => {
     const { CHANGELOG } = await import('../ui.js');
-    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.50-beta.1', '0.1.49', '0.1.48', '0.1.47', '0.1.46', '0.1.45', '0.1.44', '0.1.43', '0.1.42', '0.1.41', '0.1.40', '0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
+    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.50-beta.2', '0.1.50-beta.1', '0.1.49', '0.1.48', '0.1.47', '0.1.46', '0.1.45', '0.1.44', '0.1.43', '0.1.42', '0.1.41', '0.1.40', '0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
     const all = CHANGELOG.flatMap(x => x[1]).join('');
     // 不含私人信息或技术细节：路径、邮箱、网址、账号句柄、模型名
     assert.doesNotMatch(all, /[A-Za-z]:[\\/]|\/(?:home|Users)\/|@[\w-]+\.\w|https?:\/\/|\bwww\.|@\w{2,}|Claude|GPT|聊天记录/);
@@ -7895,7 +8182,9 @@ test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newe
     assert.equal(ov.findAll(n => hasCls(n, 'rc-title'))[0].textContent, '潮汐月信', 'plugin title has no version');
     fold.open = true; fold.dispatch('toggle');
     ov = overlays(t.doc)[0];
-    const [newestBeta, newestLog, betaLog, newLog, stableLog, currentLog, previous, latest, release, ...logs] = ov.findAll(n => hasCls(n, 'rc-log'));
+    const [newestTwo, newestBeta, newestLog, betaLog, newLog, stableLog, currentLog, previous, latest, release, ...logs] = ov.findAll(n => hasCls(n, 'rc-log'));
+    assert.equal(newestTwo.attributes['data-version'], '0.1.50-beta.2');
+    assert.match(newestTwo.textContent, /发现新版本.*管理扩展.*不会自动安装/);
     assert.equal(newestBeta.attributes['data-version'], '0.1.50-beta.1');
     for (const change of ['Flash', '跟随', '高', '低', '关闭', '官方直连默认高', '第三方连接默认跟随', '两条滚动条', '出生', '出生年月', '表格', '引号', '家人', '识别参数', 'ⓘ']) assert.ok(newestBeta.textContent.includes(change), change);
     for (const internal of ['reasoning_effort', 'custom_include_body', 'generateRaw', 'JSON', '16384', 'popup-content', 'slot']) assert.equal(newestBeta.textContent.includes(internal), false, internal);
@@ -7930,7 +8219,7 @@ test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newe
     for (const change of ['长聊天', '补识别当前一轮', '额外计费', '不会自动重试', '每楼只显示当前回复', '空状态栏占位符', '重复请求', '采取避孕措施']) {
         assert.ok(release.textContent.includes(change), change);
     }
-    assert.deepEqual(logs.map(n => n.attributes['data-version']), CHANGELOG.slice(9).map(([version]) => version));
+    assert.deepEqual(logs.map(n => n.attributes['data-version']), CHANGELOG.slice(10).map(([version]) => version));
     assert.equal(logs[0].attributes['data-version'], '0.1.41');
     for (const change of ['生日', '不规律', '明天下雨，后天放晴', '亲密记录', '受孕日', '可能计费', '最近 10 轮', '诊断摘要', '共同叙事提示']) {
         assert.ok(logs[0].textContent.includes(change), change);

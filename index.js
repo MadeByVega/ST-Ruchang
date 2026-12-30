@@ -4,26 +4,26 @@ import * as stScript from '/script.js';
 import * as stGroup from '/scripts/group-chats.js';
 import * as stExtensions from '/scripts/extensions.js';
 import * as stOpenAI from '/scripts/openai.js';
-import * as uiModule from './ui.js?v=0.1.50-beta.1';
-import { getCycleInfo, projectAutomaticCycleDate, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind, intimacyEvent, pregnancyOpportunityEvent, intimacyOf, intimacyBelongs, smartIntimacyBelongs, cardBirthday } from './cycle.js?v=0.1.50-beta.1';
-import { addDays, deriveTimeline, deriveTimelineWithMessageDates, openingTimeConstraint, openingFirstDate, memoryFirstDate, recentFirstDate, fingerprint, messagesHashPrefixes, legacyFoldMatches, validDate, stripHiddenSceneBlocks } from './timeline.js?v=0.1.50-beta.1';
-import { defaults, settings as storedSettings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.50-beta.1';
-import * as smartModule from './smart.js?v=0.1.50-beta.1';
-import { createCustomConnections } from './custom-connections.js?v=0.1.50-beta.1';
-import { currentPregnancySnapshot, currentPregnancyIdentity, changePregnancyNotice, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, judgeIntimacy, tryManualPregnancy, pregnancyDetails, pregnancyOpportunityOwner, pregnancyLossPlan, lossDismissed, dismissLoss, lossAnnounced, announceLoss, messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './pregnancy.js?v=0.1.50-beta.1';
-import { getDatePromptView } from './date-prompt.js?v=0.1.50-beta.1';
-import { createUpdateReloadGuard } from './update-reload.js?v=0.1.50-beta.1';
-import { expectedLines, checkAssembled } from './request-check.js?v=0.1.50-beta.1';
-import { createUpdateChecker } from './update-check.js?v=0.1.50-beta.1';
-import { listModels, getSavedProfile } from './models.js?v=0.1.50-beta.1';
-import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId, cardResidenceRegion, fixedSceneFields, openingLocationOf, openingLocationFromScene } from './weather-context.js?v=0.1.50-beta.1';
-import * as memorySource from './memory-source.js?v=0.1.50-beta.1';
-import { cycleSchemeSnapshot, applyCycleSchemeSnapshot, schemeModeOf, firstStartDayOf, firstStartDate } from './cycle-schemes.js?v=0.1.50-beta.1';
+import * as uiModule from './ui.js?v=0.1.50-beta.2';
+import { getCycleInfo, projectAutomaticCycleDate, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind, intimacyEvent, pregnancyOpportunityEvent, intimacyOf, intimacyBelongs, smartIntimacyBelongs, cardBirthday } from './cycle.js?v=0.1.50-beta.2';
+import { addDays, deriveTimeline, deriveTimelineWithMessageDates, openingTimeConstraint, openingFirstDate, memoryFirstDate, recentFirstDate, fingerprint, messagesHashPrefixes, legacyFoldMatches, validDate, stripHiddenSceneBlocks } from './timeline.js?v=0.1.50-beta.2';
+import { defaults, settings as storedSettings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.50-beta.2';
+import * as smartModule from './smart.js?v=0.1.50-beta.2';
+import { createCustomConnections } from './custom-connections.js?v=0.1.50-beta.2';
+import { currentPregnancySnapshot, currentPregnancyIdentity, changePregnancyNotice, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, judgeIntimacy, tryManualPregnancy, pregnancyDetails, pregnancyOpportunityOwner, pregnancyLossPlan, lossDismissed, dismissLoss, lossAnnounced, announceLoss, messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './pregnancy.js?v=0.1.50-beta.2';
+import { getDatePromptView } from './date-prompt.js?v=0.1.50-beta.2';
+import { createUpdateReloadGuard } from './update-reload.js?v=0.1.50-beta.2';
+import { expectedLines, checkAssembled } from './request-check.js?v=0.1.50-beta.2';
+import { createUpdateChecker } from './update-check.js?v=0.1.50-beta.2';
+import { listModels, getSavedProfile } from './models.js?v=0.1.50-beta.2';
+import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId, cardResidenceRegion, fixedSceneFields, openingLocationOf, openingLocationFromScene } from './weather-context.js?v=0.1.50-beta.2';
+import * as memorySource from './memory-source.js?v=0.1.50-beta.2';
+import { cycleSchemeSnapshot, applyCycleSchemeSnapshot, schemeModeOf, firstStartDayOf, firstStartDate } from './cycle-schemes.js?v=0.1.50-beta.2';
 const readMemoryScene=memorySource.readMemoryScene;
 
 const {recognize,testSmartConnection,buildSmartStatusRows,smartFailureKind,smartFailureText,CUSTOM_PREFIX}=smartModule;
 // The version belongs to the running code, not to the currently selected reply.
-const PLUGIN_VERSION='0.1.50-beta.1';
+const PLUGIN_VERSION='0.1.50-beta.2';
 // One stable account-scoped id for the "smart recognition is now either/or" notice.
 // It intentionally contains no version, chat, card or persona identity.
 const RECOGNITION_UPDATE_SEEN='anniversary-birthdays-v2';
@@ -2630,6 +2630,7 @@ function unlockRegionWeather(id,field) {
     if(field==='location') {const prior=activeRegionBinding(data.weatherRegionCurrent,day,id);if(prior?.id===id){data.weatherRegionCurrent??=[];data.weatherRegionCurrent.push({startDate:day,value:{sourceId:prior.sourceId,id:prior.sourceId,startDate:day}});}}
     c.saveMetadataDebounced();refresh();
 }
+function refreshUpdatePrompt(){try{view?.refresh?.();}catch{/* 更新提醒状态不影响聊天 */}}
 function hostBusyFlag(source,key) {
     try {
         const value=source?.[key];
@@ -2796,6 +2797,7 @@ const api={
         c.saveSettingsDebounced();refresh();return id;
     },
     reloadUpdated() { reloadGuard?.reloadUpdated(); },
+    openExtensionsManager: uiModule.openExtensionsManager,
     getPromptView(kind,mode,owner) {
         const s=stateForRender();
         if(kind==='date')return getDatePromptView(s,mode);
@@ -3176,6 +3178,7 @@ function onMessageDeleted(index){
 function expectedFor(s) { return expectedLines(s,(kind,mode,profile)=>kind==='date' ? getDatePromptView(s,mode) : kind==='weather'?getWeatherPromptView(s,mode):getPromptView(withCycleDates(profile ? {...s,...profile,cycleOwner:profile.id,cyclePromptDates:s.cyclePromptDates} : {...s,cyclePromptDates:s.cyclePromptDates}),kind,mode)); }
 function showRequestCheck() { try { view?.refresh(); } catch { /* 核对结果不能影响生成 */ } }
 function onGenerationStarted(type,options,dryRun) {
+    refreshUpdatePrompt();
     if(smartSyncDepth>0)return;
     const c=context();
     const prepassEligible=!dryRun&&!autoReplyQuiet(type,options)&&type==='normal'&&!prepassInFlightPromise&&!prepassDeferred&&autoSettingsEnabled(c);
@@ -3304,18 +3307,37 @@ function init() {
     globalThis.window?.addEventListener?.('st-baibai-book:ready',onMemoryChanged);
     globalThis.window?.addEventListener?.('st-baibai-book:changed',onMemoryChanged);
     let extensionName=''; try { extensionName=decodeURIComponent(new URL(import.meta.url).pathname.split('/').at(-2) || ''); } catch { /* 不确定扩展目录时不会自动刷新 */ }
-    const notifyUpdate=(status,onReload,onLater)=>{
+    const currentAccount=()=>stUser.getCurrentUserHandle?.() || stUser.currentUser?.handle || 'default-user';
+    const notifyUpdate=(status,onReload,onLater,meta)=>{
+        if(status==='available'){
+            if(typeof view?.notifyUpdateAvailable==='function' && meta && typeof meta==='object'){
+                try { return view.notifyUpdateAvailable({...meta,openManager:uiModule.openExtensionsManager,isBusy:()=>recognitionUpdateBusy(context())}); } catch { /* 旧版界面退回酒馆提示 */ }
+            }
+            if(typeof uiModule.notifyUpdate==='function'){
+                try { const pending=uiModule.notifyUpdate(status,onReload,onLater,meta);pending?.catch?.(()=>{});return pending; } catch { /* 旧版界面退回酒馆提示 */ }
+            }
+            if(globalThis.toastr?.info) globalThis.toastr.info('潮汐月信有可用更新，可在酒馆扩展管理中更新。','潮汐月信',{timeOut:5000});
+            return;
+        }
         if(typeof uiModule.notifyUpdate==='function') {try{const pending=uiModule.notifyUpdate(status,onReload,onLater);pending?.catch?.(()=>{if(status==='confirm')onLater?.();});return;}catch{/* 旧版界面退回酒馆提示 */}}
         if(status==='confirm'){if(globalThis.confirm?.('潮汐月信已更新，现在刷新可能丢失未保存内容。立即刷新吗？'))onReload?.();else onLater?.();}
-        else if(globalThis.toastr?.info) globalThis.toastr.info(status==='available'?'潮汐月信有可用更新，可在酒馆扩展管理中更新。':'潮汐月信已更新，正在等待当前工作完成。','潮汐月信',{timeOut:5000});
+        else if(globalThis.toastr?.info) globalThis.toastr.info('潮汐月信已更新，正在等待当前工作完成。','潮汐月信',{timeOut:5000});
     };
     reloadGuard=createUpdateReloadGuard({doc:document,location:globalThis.location,getContext:context,extensionName,
         isGenerating:()=>typeof stScript.isGenerating==='function' ? stScript.isGenerating() : (typeof stScript.is_send_press==='boolean' && typeof stGroup.is_group_generating==='boolean' ? stScript.is_send_press || stGroup.is_group_generating : true),
         isBusy:()=>recognizing>0 ? true : (typeof stScript.isChatSaving==='boolean' ? stScript.isChatSaving : null),
         hasUnsavedWork:()=>typeof view?.hasUnsavedWork==='function' ? view.hasUnsavedWork() : null,
         notify:notifyUpdate,onStatus:status=>{try{view?.updateStatus?.(status);}catch{/* 状态提醒不打断工作 */}}});
+    let seenAccount=currentAccount();
+    const syncAccount=()=>{
+        const account=currentAccount();
+        if(account===seenAccount)return false;
+        seenAccount=account;updateChecker?.invalidate();refreshUpdatePrompt();return true;
+    };
+    globalThis.window?.addEventListener?.('focus',syncAccount);
+    globalThis.document?.addEventListener?.('visibilitychange',syncAccount);
     updateChecker=createUpdateChecker({extensionName,getContext:context,isGlobal:()=>{const type=stExtensions.extensionTypes?.[`third-party/${extensionName}`];return type==='global'?true:type==='local'?false:null;},
-        getUser:()=>stUser.getCurrentUserHandle?.() || stUser.currentUser?.handle || 'default-user',guard:reloadGuard,notify:notifyUpdate});
+        getUser:currentAccount,guard:reloadGuard,notify:(status,meta)=>notifyUpdate(status,null,null,meta)});
     const firstCheck=setTimeout(()=>updateChecker.check(),15000); firstCheck?.unref?.();
     const periodicCheck=setInterval(()=>updateChecker.check(),6*60*60*1000); periodicCheck?.unref?.();
     if (c.eventTypes.CHAT_CHANGED) c.eventSource.on(c.eventTypes.CHAT_CHANGED,onChatChanged);
@@ -3331,8 +3353,8 @@ function init() {
     if (c.eventTypes.PERSONA_CHANGED) c.eventSource.on(c.eventTypes.PERSONA_CHANGED,()=>{messageRevision++;resetAutoSmart();syncKnownUserTail(context());requestCheck=null;requestCheckChat=null;activeRequest=null;refresh();});
     if (c.eventTypes.GENERATION_STARTED) c.eventSource.on(c.eventTypes.GENERATION_STARTED,onGenerationStarted);
     if (c.eventTypes.WORLD_INFO_ACTIVATED) c.eventSource.on(c.eventTypes.WORLD_INFO_ACTIVATED,onWorldInfoActivated);
-    if(c.eventTypes.GENERATION_ENDED) c.eventSource.on(c.eventTypes.GENERATION_ENDED,()=>{activeRequest=null;if(climateGeneration)climateGeneration.collecting=false;refreshLateMessage();onAutoGenerationEnded(context());});
-    if(c.eventTypes.GENERATION_STOPPED) c.eventSource.on(c.eventTypes.GENERATION_STOPPED,()=>{cancelPrepassFlow();activeRequest=null;if(climateGeneration)climateGeneration.collecting=false;refreshLateMessage();onAutoGenerationStopped(context());refresh();});
+    if(c.eventTypes.GENERATION_ENDED) c.eventSource.on(c.eventTypes.GENERATION_ENDED,()=>{activeRequest=null;if(climateGeneration)climateGeneration.collecting=false;refreshLateMessage();onAutoGenerationEnded(context());refreshUpdatePrompt();});
+    if(c.eventTypes.GENERATION_STOPPED) c.eventSource.on(c.eventTypes.GENERATION_STOPPED,()=>{cancelPrepassFlow();activeRequest=null;if(climateGeneration)climateGeneration.collecting=false;refreshLateMessage();onAutoGenerationStopped(context());refresh();refreshUpdatePrompt();});
     if(c.eventTypes.CHARACTER_MESSAGE_RENDERED) c.eventSource.on(c.eventTypes.CHARACTER_MESSAGE_RENDERED,(index,type)=>{refreshLateMessage();maybeAutoTrigger(context(),index,'rendered',type);});
     if(c.eventTypes.USER_MESSAGE_RENDERED) c.eventSource.on(c.eventTypes.USER_MESSAGE_RENDERED,(index)=>onUserMessageRendered(index));
     if(c.eventTypes.MORE_MESSAGES_LOADED)c.eventSource.on(c.eventTypes.MORE_MESSAGES_LOADED,refreshStoryCard);
@@ -3341,5 +3363,6 @@ function init() {
     }
     if(c.eventTypes.MESSAGE_SWIPED)c.eventSource.on(c.eventTypes.MESSAGE_SWIPED,index=>onSelectedReplyChange(index,'select'));
     refresh();
+    refreshUpdatePrompt();
 }
 if (document.readyState==='loading') document.addEventListener('DOMContentLoaded',init,{once:true}); else init();

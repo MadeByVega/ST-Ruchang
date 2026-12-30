@@ -63,17 +63,130 @@ test('只查本插件，重复版本不再提醒，失败静默且旧请求不�
  const broken=createUpdateChecker({...opts,fetcher:async()=>{throw new Error('offline');}});await broken.check();assert.equal(notices.length,2);
 });
 
+test('可用更新检查：账号或版本变化才作废，提醒真正显示后才记已读，忙时等待不丢提醒',async()=>{
+ const stored=new Map(), calls=[], notices=[];let user='user-a', answer={isUpToDate:false,currentBranchName:'main',currentCommitHash:'a'.repeat(40)}, status=null;
+ const storage={getItem:k=>stored.get(k)||null,setItem:(k,v)=>stored.set(k,v)};
+ const guard={setAvailable(){if(status==='pending'||status==='waiting')return false;status='available';return true;},clearAvailable(){if(status==='available')status=null;},getStatus:()=>status};
+ const opts={extensionName:'ST-Ruchang',getContext:()=>({getRequestHeaders:()=>({'X-CSRF-Token':'test'})}),isGlobal:()=>false,getUser:()=>user,storage,guard,fetcher:async(url,req)=>{calls.push([url,JSON.parse(req.body)]);return {ok:true,json:async()=>answer};}};
+ // notify 返回 deferred Promise：忙时保持等待，不写已读；期间再次检查不重复挂起
+ let shownResolve, meta; const pending=createUpdateChecker({...opts,notify:(kind,info)=>{notices.push(kind);meta=info;return new Promise(r=>{shownResolve=r;});}});
+ void pending.check(); await new Promise(r=>setTimeout(r,0));
+ assert.deepEqual(notices,['available']); assert.equal(status,'available'); assert.equal(stored.size,0,'显示前不写已读');
+ assert.equal(meta.isCurrent(),true); assert.equal(meta.onShown(),true); assert.equal(stored.size,1,'真正显示时记已读');
+ shownResolve(true); await new Promise(r=>setTimeout(r,0));
+ // 同账号/扩展/分支/commit 只提醒一次，包括重新创建 checker（模拟重载）
+ const again=[]; await createUpdateChecker({...opts,notify:(kind,info)=>{again.push(kind);info.onShown();return true;}}).check();
+ assert.deepEqual(again,[]);
+ // 新 commit 才再次提醒；账号切换拒绝旧检查结果且不弹
+ answer={...answer,currentCommitHash:'b'.repeat(40)};
+ await pending.check(); assert.deepEqual(notices,['available','available']); assert.equal(stored.size,1,'第二次提醒尚未显示，仍未记新已读'); assert.equal(meta.onShown(),true); assert.equal(stored.size,2);
+ user='user-b'; const switched=[]; const slow=createUpdateChecker({...opts,notify:(kind,info)=>{switched.push(kind);info.onShown();return true;},fetcher:async()=>({ok:true,json:async()=>{user='user-c';return answer;}})});
+ await slow.check(); assert.deepEqual(switched,[],'异步检查期间切账号不弹');
+ status=null; user='user-a';
+ // 更新已开始（pending/waiting）不再弹，也不响应旧 meta
+ status='pending'; const started=[]; await createUpdateChecker({...opts,notify:x=>started.push(x)}).check(); assert.deepEqual(started,[]);
+ // 旧请求在 invalidate 后即使返回也不恢复 available；已读/未读状态保留
+ let done; const stale=createUpdateChecker({...opts,fetcher:()=>new Promise(r=>done=r),notify:x=>started.push(x)}); status=null;
+ const p=stale.check(); stale.invalidate(); assert.equal(status,null); done({ok:true,json:async()=>answer}); await p; assert.equal(status,null); assert.deepEqual(started,[]);
+});
+
+test('旧账号迟到回调不清新账号提示，静默换号在检查开始时作废旧提醒',async()=>{
+ const stored=new Map(), notices=[], infos=[]; let user='user-a', status=null, fail=false;
+ let answer={isUpToDate:false,currentBranchName:'main',currentCommitHash:'d'.repeat(40)};
+ const storage={getItem:k=>stored.get(k)||null,setItem:(k,v)=>stored.set(k,v)};
+ const guard={setAvailable(){if(status==='pending'||status==='waiting')return false;status='available';return true;},clearAvailable(){if(status==='available')status=null;},getStatus:()=>status};
+ const opts={extensionName:'ST-Ruchang',getContext:()=>({getRequestHeaders:()=>({'X-CSRF-Token':'test'})}),isGlobal:()=>false,getUser:()=>user,storage,guard,
+  fetcher:async()=>{if(fail)throw new Error('offline');return {ok:true,json:async()=>answer};}};
+ const checker=createUpdateChecker({...opts,notify:(kind,info)=>{notices.push(kind);infos.push(info);return new Promise(()=>{});}});
+ await checker.check();
+ assert.deepEqual(notices,['available']); assert.equal(status,'available');
+ const oldA=infos[0];
+ // 静默换号后旧 A 的迟到回调先发现换号：不写已读，也不把旧状态当新提示
+ user='user-b'; answer={...answer,currentCommitHash:'e'.repeat(40)};
+ await checker.check();
+ assert.deepEqual(notices,['available','available'],'静默换号后重新检查并提醒新账号');
+ assert.equal(status,'available');
+ assert.equal(oldA.isCurrent(),false);
+ assert.equal(oldA.onShown(),false);
+ assert.equal(status,'available','A 迟到回调不能清掉 B 的新提示');
+ assert.equal([...stored.keys()].some(k=>k.includes(encodeURIComponent('user-a'))),false,'A 不能把 B 的提示记成已读');
+ assert.equal(infos[1].isCurrent(),true,'B 的新提示保持有效');
+ // 新一轮检查开始时发现静默换号：清掉旧账号状态，即使新检查失败也不保留旧提醒
+ let seenUser='user-x', state2=null, fail2=false;
+ const guard2={setAvailable(){state2='available';return true;},clearAvailable(){if(state2==='available')state2=null;},getStatus:()=>state2};
+ const visible=[]; const c2=createUpdateChecker({...opts,getUser:()=>seenUser,guard:guard2,fetcher:async()=>{if(fail2)throw new Error('offline');return {ok:true,json:async()=>answer};},notify:(kind,info)=>{visible.push(info);return true;}});
+ await c2.check(); assert.equal(state2,'available'); assert.equal(visible.length,1);
+ seenUser='user-y'; fail2=true; const oldMeta=visible[0];
+ await c2.check(); assert.equal(state2,null,'静默换号后旧 A 的 available 被清掉'); assert.equal(oldMeta.isCurrent(),false);
+});
+
+const POPUP_RESULT = { AFFIRMATIVE: 1, NEGATIVE: 0, CANCELLED: null };
+function spyToastr(){const toasts=[];globalThis.toastr={info:m=>toasts.push(['info',m]),warning:m=>toasts.push(['warning',m])};return toasts;}
+test('通知只由当前有效提示的显示动作写已读；过期的按钮不打开管理扩展',async()=>{
+ const created=[];
+ function installConfirmPopup({failShow=false,failCtor=false}={}){
+  class ConfirmPopup{constructor(content,type,input,opts){if(failCtor)throw new Error('构造失败');Object.assign(this,{content,type,input,opts});created.push(this);}show(){if(failShow)return Promise.reject(new Error('失败'));return new Promise(r=>{this.answer=r;});}}
+  globalThis.SillyTavern={getContext:()=>({Popup:ConfirmPopup,POPUP_TYPE:{TEXT:1,CONFIRM:2,DISPLAY:4},POPUP_RESULT})};
+  return created;
+ }
+ const tick=()=>new Promise(r=>setTimeout(r,0));
+ globalThis.document={createElement:t=>({tagName:t.toUpperCase(),children:[],className:'',textContent:'',appendChild(n){this.children.push(n);return n;}})};
+ installConfirmPopup(); const toasts=spyToastr(); let opened=0, saves=0;
+ const { notifyUpdate } = await import('../ui.js');
+ const mkMeta=over=>({isCurrent:()=>true,onShown:()=>true,onSkipped:()=>{saves++;},openManager:()=>{opened++;return true;},...over});
+ try{
+  for(const result of [null,undefined,POPUP_RESULT.NEGATIVE,POPUP_RESULT.CANCELLED,false,0,'x',{result:POPUP_RESULT.NEGATIVE}]){
+   const r=await notifyUpdate('available',null,null,mkMeta()); assert.equal(r,true);
+   created.at(-1).answer(result); await tick(); await tick();
+   assert.equal(opened,0,`close ${String(result)} does not open manager`);
+  }
+  for(const result of [POPUP_RESULT.AFFIRMATIVE,true,'AFFIRMATIVE',{result:POPUP_RESULT.AFFIRMATIVE}]){
+   const before=opened; await notifyUpdate('available',null,null,mkMeta()); created.at(-1).answer(result); await tick(); await tick();
+   assert.equal(opened,before+1,`affirmative ${String(result)} opens manager only after close`); assert.equal(saves,0);
+  }
+  // 失效后点击确认：不打开；关闭也不改设置
+  let current=true; const staleMeta=mkMeta({isCurrent:()=>current});
+  await notifyUpdate('available',null,null,staleMeta); current=false; created.at(-1).answer(POPUP_RESULT.AFFIRMATIVE); await tick(); await tick();
+  assert.equal(opened,4,'stale confirm ignored');
+  // 无 Popup / 构造或 show 失败 -> 退回原短提示，不打开管理扩展，不卡住
+  let r; delete globalThis.SillyTavern; r=await notifyUpdate('available',null,null,mkMeta()); assert.equal(r,true);
+  assert.ok(toasts.some(([,m])=>/新版本.*管理扩展.*不会自动安装/.test(m)));
+  installConfirmPopup({failCtor:true}); r=await notifyUpdate('available',null,null,mkMeta()); assert.equal(r,true);
+  installConfirmPopup({failShow:true}); r=await notifyUpdate('available',null,null,mkMeta()); assert.equal(r,true);
+  assert.equal(opened,4);
+ } finally { delete globalThis.toastr; delete globalThis.SillyTavern; }
+});
+
+test('管理扩展入口缺失/不可用只给简短手动指路，不触达更新按钮或自动安装',async()=>{
+ let clicked=0, guessed=0;
+ const details={id:'extensions_details',disabled:false,present:false,getAttribute:k=>k==='id'?'extensions_details':null,click(){clicked++;}};
+ globalThis.document={getElementById:id=>id==='extensions_details'&&details.present?details:null,querySelector:()=>null,createElement:t=>({tagName:t.toUpperCase(),children:[],className:'',textContent:'',appendChild(n){this.children.push(n);return n;}})};
+ const toasts=spyToastr();
+ try{
+  delete globalThis.SillyTavern;
+  const {openExtensionsManager}=await import('../ui.js');
+  assert.equal(openExtensionsManager(),false,'入口和按钮都不存在'); assert.equal(clicked,0);
+  details.present=true; details.disabled=true;
+  assert.equal(openExtensionsManager(),false,'入口禁用不可用'); assert.equal(clicked,0);
+  details.disabled=false; assert.equal(openExtensionsManager(),true,'可用原生入口打开'); assert.equal(clicked,1);
+  // 宿主没有猜出来的管理函数：只有真实入口缺失时返回 false
+  details.present=false;
+  globalThis.SillyTavern={getContext:()=>({showExtensionsDetails:()=>{guessed++;}})};
+  assert.equal(openExtensionsManager(),false,'不调用猜测的宿主函数'); assert.equal(guessed,0); assert.equal(clicked,1);
+ } finally { delete globalThis.toastr; delete globalThis.SillyTavern; }
+});
+
 test('manifest 和模块使用同一版本 URL，旧安装目录保持不变',async()=>{
  const manifest=JSON.parse(await readFile(new URL('../manifest.json',import.meta.url),'utf8'));
  const source=await readFile(new URL('../index.js',import.meta.url),'utf8');
- assert.equal(manifest.version,'0.1.50-beta.1'); assert.equal(manifest.hooks.update,'onExtensionUpdate');
+ assert.equal(manifest.version,'0.1.50-beta.2'); assert.equal(manifest.hooks.update,'onExtensionUpdate');
  for(const [asset,expected] of [[manifest.js,'index.js'],[manifest.css,'style.css']]) {
   const base=new URL('https://example.test/scripts/extensions/third-party/ST-Ruchang/');
   const url=new URL(asset,base);
-  assert.equal(url.pathname,base.pathname+expected); assert.equal(url.search,'?v=0.1.50-beta.1');
+  assert.equal(url.pathname,base.pathname+expected); assert.equal(url.search,'?v=0.1.50-beta.2');
   assert.ok((await readFile(new URL('../'+expected,import.meta.url))).length>0);
  }
- for(const name of ['ui','cycle','timeline','storage','smart','custom-connections','pregnancy','date-prompt','update-reload','request-check','update-check','models','memory-source','cycle-schemes']) assert.ok(source.includes(`'./${name}.js?v=0.1.50-beta.1'`));
+ for(const name of ['ui','cycle','timeline','storage','smart','custom-connections','pregnancy','date-prompt','update-reload','request-check','update-check','models','memory-source','cycle-schemes']) assert.ok(source.includes(`'./${name}.js?v=0.1.50-beta.2'`));
 });
 
 test('剧情日模板始终保留事实，未启用或仅自己看不注入',async()=>{
@@ -137,7 +250,7 @@ test('酒馆适配：隔离聊天、剧情校准、智能接续及关闭清理',
   .replace("'/script.js'",`'data:text/javascript,export%20function%20isGenerating()%7Breturn%20false%7D'`)
   .replace("'/scripts/group-chats.js'",`'data:text/javascript,export%20const%20is_group_generating%3Dfalse'`)
   .replace(/'\.\/ui\.js\?v=[^']+'/,`'data:text/javascript,export%20function%20mountUI(api)%7BglobalThis.__ruchangApi%3Dapi%3Breturn%20%7Brefresh()%7B%7D%7D%7D'`);
- for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.50-beta.1'`,`'${new URL('../'+name+'?v=0.1.50-beta.1',import.meta.url).href}'`);
+ for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.50-beta.2'`,`'${new URL('../'+name+'?v=0.1.50-beta.2',import.meta.url).href}'`);
  await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
  const api=globalThis.__ruchangApi;
  assert.equal(api.getState().storyDate,'2026-01-01'); assert.equal(api.getState().dateSource,'auto');assert.equal(api.getState().dateMode,'auto');

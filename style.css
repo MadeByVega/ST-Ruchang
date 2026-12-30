@@ -878,7 +878,10 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 .rc-update > span, .rc-card.rc-update { font-size: 0.9em; }
 .rc-card.rc-update { flex-direction: row; justify-content: space-between; }
 .rc-update .rc-update-btn { margin-left: auto; }
-.rc-update-ask p { margin: 8px 0 0; }
+.rc-update .rc-update-manage { margin-left: auto; }
+.rc-update .rc-update-manage + .rc-update-btn { margin-left: 0; }
+.rc-update .rc-update-actions { margin-left: auto; }
+.rc-update-ask p, .rc-update-available p { margin: 8px 0 0; overflow-wrap: anywhere; }
 .rc-inline:empty, .rc-ob-slot:empty { display: none; }
 .rc-inline, .rc-ob-slot { margin-top: 6px; scroll-margin-top: 8px; }
 .rc-inline .rc-sheet, .rc-ob-slot .rc-sheet {
