@@ -4,26 +4,26 @@ import * as stScript from '/script.js';
 import * as stGroup from '/scripts/group-chats.js';
 import * as stExtensions from '/scripts/extensions.js';
 import * as stOpenAI from '/scripts/openai.js';
-import * as uiModule from './ui.js?v=0.1.51-beta.2';
-import { getCycleInfo, projectAutomaticCycleDate, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind, intimacyEvent, pregnancyOpportunityEvent, intimacyOf, intimacyBelongs, smartIntimacyBelongs, cardBirthday } from './cycle.js?v=0.1.51-beta.2';
-import { addDays, deriveTimeline, deriveTimelineWithMessageDates, openingTimeConstraint, openingFirstDate, memoryFirstDate, recentFirstDate, fingerprint, messagesHashPrefixes, legacyFoldMatches, validDate, stripHiddenSceneBlocks, bbsEndTimeAnchor } from './timeline.js?v=0.1.51-beta.2';
-import { defaults, settings as storedSettings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.51-beta.2';
-import * as smartModule from './smart.js?v=0.1.51-beta.2';
-import { createCustomConnections } from './custom-connections.js?v=0.1.51-beta.2';
-import { currentPregnancySnapshot, currentPregnancyIdentity, changePregnancyNotice, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, judgeIntimacy, tryManualPregnancy, pregnancyDetails, pregnancyOpportunityOwner, pregnancyLossPlan, lossDismissed, dismissLoss, lossAnnounced, announceLoss, messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './pregnancy.js?v=0.1.51-beta.2';
-import { getDatePromptView } from './date-prompt.js?v=0.1.51-beta.2';
-import { createUpdateReloadGuard } from './update-reload.js?v=0.1.51-beta.2';
-import { expectedLines, checkAssembled } from './request-check.js?v=0.1.51-beta.2';
-import { createUpdateChecker } from './update-check.js?v=0.1.51-beta.2';
-import { listModels, getSavedProfile } from './models.js?v=0.1.51-beta.2';
-import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId, cardResidenceRegion, fixedSceneFields, openingLocationOf, openingLocationFromScene } from './weather-context.js?v=0.1.51-beta.2';
-import * as memorySource from './memory-source.js?v=0.1.51-beta.2';
-import { cycleSchemeSnapshot, applyCycleSchemeSnapshot, schemeModeOf, firstStartDayOf, firstStartDate } from './cycle-schemes.js?v=0.1.51-beta.2';
+import * as uiModule from './ui.js?v=0.1.51-beta.3';
+import { getCycleInfo, projectAutomaticCycleDate, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind, intimacyEvent, pregnancyOpportunityEvent, intimacyOf, intimacyBelongs, smartIntimacyBelongs, cardBirthday } from './cycle.js?v=0.1.51-beta.3';
+import { addDays, deriveTimeline, deriveTimelineWithMessageDates, openingTimeConstraint, openingFirstDate, memoryFirstDate, recentFirstDate, fingerprint, messagesHashPrefixes, legacyFoldMatches, validDate, stripHiddenSceneBlocks, bbsEndTimeAnchor } from './timeline.js?v=0.1.51-beta.3';
+import { defaults, settings as storedSettings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.51-beta.3';
+import * as smartModule from './smart.js?v=0.1.51-beta.3';
+import { createCustomConnections } from './custom-connections.js?v=0.1.51-beta.3';
+import { currentPregnancySnapshot, currentPregnancyIdentity, changePregnancyNotice, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, judgeIntimacy, tryManualPregnancy, pregnancyDetails, pregnancyOpportunityOwner, pregnancyLossPlan, lossDismissed, dismissLoss, lossAnnounced, announceLoss, messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './pregnancy.js?v=0.1.51-beta.3';
+import { getDatePromptView } from './date-prompt.js?v=0.1.51-beta.3';
+import { createUpdateReloadGuard } from './update-reload.js?v=0.1.51-beta.3';
+import { expectedLines, checkAssembled } from './request-check.js?v=0.1.51-beta.3';
+import { createUpdateChecker } from './update-check.js?v=0.1.51-beta.3';
+import { listModels, getSavedProfile } from './models.js?v=0.1.51-beta.3';
+import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId, cardResidenceRegion, fixedSceneFields, openingLocationOf, openingLocationFromScene } from './weather-context.js?v=0.1.51-beta.3';
+import * as memorySource from './memory-source.js?v=0.1.51-beta.3';
+import { cycleSchemeSnapshot, applyCycleSchemeSnapshot, schemeModeOf, firstStartDayOf, firstStartDate } from './cycle-schemes.js?v=0.1.51-beta.3';
 const readMemoryScene=memorySource.readMemoryScene;
 
 const {recognize,testSmartConnection,buildSmartStatusRows,smartFailureKind,smartFailureText,CUSTOM_PREFIX}=smartModule;
 // The version belongs to the running code, not to the currently selected reply.
-const PLUGIN_VERSION='0.1.51-beta.2';
+const PLUGIN_VERSION='0.1.51-beta.3';
 // One stable account-scoped id for the "smart recognition is now either/or" notice.
 // It intentionally contains no version, chat, card or persona identity.
 const RECOGNITION_UPDATE_SEEN='anniversary-birthdays-v2';
@@ -1981,6 +1981,50 @@ function readCardBirthdayOverride(c) {
     return validBirthdayMonthDay(value) ? {scope,month:value.month,day:value.day} : {scope,month:null,day:null};
 }
 const BDAY_CHAR_TEXT_MAX=12000,BDAY_PERSONA_TEXT_MAX=8000,BDAY_CACHE_MAX=60;
+const BDAY_BOOK_KEY_RE=/(?:生日|生辰|诞辰|出生日期|birthday|date\s+of\s+birth)/i;
+const BDAY_BOOK_MONTH_DAY_RE=/(?:\d{1,2}\s*[月.\/\-]\s*\d{1,2}|[一二三四五六七八九十]{1,3}\s*月\s*[一二三四五六七八九十]{1,3}\s*[日号]?)/;
+const BDAY_BOOK_MAX_ITEMS=6,BDAY_BOOK_BUDGET=3000,BDAY_BOOK_SNIPPET=1200,BDAY_BOOK_MIN_BUDGET=80;
+// 只取启用条目里明确写到生日的连续原文片段（不拼接非连续字段，保证逐字引用可核验）。
+// 排序只做输入优先级：本人名/{{char}} 与含具体月日的条目优先，通用“生日习俗”类无日期条目靠后，避免挤占名额。
+function cardBirthdayBookTexts(c) {
+    const card=c.characters?.[c.characterId];if(!card)return [];
+    const books=[card.data?.character_book,card.character_book];
+    const entries=[];
+    for(const b of books)if(Array.isArray(b?.entries))for(const e of b.entries)entries.push(e);
+    const ownName=String(card.name||card.data?.name||'').trim();
+    const candidates=[];
+    for(const e of entries) {
+        if(!e||typeof e!=='object'||e.disable===true||e.enabled===false)continue;
+        const content=typeof e.content==='string'?e.content:'';
+        if(!content.trim())continue;
+        const m=BDAY_BOOK_KEY_RE.exec(content);
+        if(!m)continue;
+        let score=0;
+        if((ownName&&content.includes(ownName))||content.includes('{{char}}'))score+=4;
+        if(BDAY_BOOK_MONTH_DAY_RE.test(content.slice(Math.max(0,m.index-60),m.index+160)))score+=4;
+        candidates.push({content,index:candidates.length,score,m});
+    }
+    candidates.sort((a,b)=>b.score-a.score||a.index-b.index);
+    const out=[],seen=new Set();
+    let budget=BDAY_BOOK_BUDGET;
+    for(const item of candidates) {
+        if(out.length>=BDAY_BOOK_MAX_ITEMS||budget<BDAY_BOOK_MIN_BUDGET)break;
+        const {content,m}=item;
+        let piece=content;
+        if(piece.length>budget||piece.length>BDAY_BOOK_SNIPPET) {
+            const limit=Math.min(budget,BDAY_BOOK_SNIPPET,content.length);
+            if(limit<BDAY_BOOK_MIN_BUDGET)continue;
+            const lead=Math.min(Math.floor(limit/2),m.index);
+            let start=Math.max(0,m.index-lead);
+            if(start+limit>content.length)start=Math.max(0,content.length-limit);
+            piece=content.slice(start,start+limit);
+        }
+        // 任何返回片段都必须包含关键词本身，绝不产出切掉关键词的残片
+        if(!piece.includes(m[0])||!piece.trim()||seen.has(piece))continue;
+        seen.add(piece);out.push(piece);budget-=piece.length;
+    }
+    return out;
+}
 function cardBirthdayText(c) {
     const card=c.characters?.[c.characterId];if(!card)return '';
     const seen=new Set(),parts=[];
@@ -1988,7 +2032,30 @@ function cardBirthdayText(c) {
         if(typeof value!=='string'||!value.trim()||seen.has(value))continue;
         seen.add(value);parts.push(value);
     }
-    return parts.join('\n').slice(0,BDAY_CHAR_TEXT_MAX);
+    const fullMain=parts.join('\n');
+    const bookParts=[];
+    for(const value of cardBirthdayBookTexts(c)) {
+        if(seen.has(value)||bookParts.includes(value))continue;
+        bookParts.push(value);
+    }
+    const extraText=bookParts.length?bookParts.join('\n'):'';
+    // 世界书生日片段先占预算，剩余额度留给描述，保证长描述不会把世界书补漏整段挤掉
+    const mainCap=extraText.length?Math.max(0,BDAY_CHAR_TEXT_MAX-extraText.length-bookParts.length):BDAY_CHAR_TEXT_MAX;
+    const mainText=fullMain.slice(0,mainCap);
+    if(!extraText)return mainText;
+    const extraArr=[];let len=mainText.length;
+    for(const value of bookParts) {
+        if(len+value.length+1>BDAY_CHAR_TEXT_MAX)continue;
+        len+=value.length+1;extraArr.push(value);
+    }
+    return extraArr.length?(mainText?mainText+'\n':'')+extraArr.join('\n'):mainText;
+}
+// 本地识别：描述与人格已读出唯一生日时绝不混入世界书旁人日期；只有主字段没读出时才用生日相关世界书条目兜底。
+function localCardBirthday(c,fields,name) {
+    const direct=cardBirthday(fields,name,'char');
+    if(direct)return direct;
+    const book=cardBirthdayBookTexts(c);
+    return book.length?cardBirthday(book,name,'char'):null;
 }
 function personaBirthdayText(c) {const text=personaText(c);return typeof text==='string'?text.slice(0,BDAY_PERSONA_TEXT_MAX):'';}
 let bdayJobs=[],bdayChain=Promise.resolve(),bdayTimer=null;
@@ -2138,9 +2205,9 @@ function cardBirthdayEvent(c,opts,data,events,storyDate,name,read={},override={}
         md=manual;
         if(smartOn){const hit=readSmartBirthdayCache(c,cacheKey);auto=hit&&hit.status==='found'?{month:hit.month,day:hit.day}:null;}
         else {
-            const fields=[card.description,card.personality,card.data?.description,card.data?.personality].filter(x=>typeof x==='string');
-            const localKey=JSON.stringify([avatar,name,fields]);
-            if(localKey!==cardBirthdayKey){cardBirthdayKey=localKey;cardBirthdayValue=cardBirthday(fields,name,'char');}
+            const fields=[card.description,card.personality,card.data?.description,card.data?.personality].filter(x=>typeof x==='string'),bookFields=cardBirthdayBookTexts(c);
+            const localKey=JSON.stringify([avatar,name,fields,bookFields]);
+            if(localKey!==cardBirthdayKey){cardBirthdayKey=localKey;cardBirthdayValue=localCardBirthday(c,fields,name);}
             auto=cardBirthdayValue;
         }
     } else if(smartOn) {
@@ -2153,9 +2220,9 @@ function cardBirthdayEvent(c,opts,data,events,storyDate,name,read={},override={}
             else {status='loading';shouldSchedule=true;}
         }
     } else {
-        const fields=[card.description,card.personality,card.data?.description,card.data?.personality].filter(x=>typeof x==='string');
-        const localKey=JSON.stringify([avatar,name,fields]);
-        if(localKey!==cardBirthdayKey){cardBirthdayKey=localKey;cardBirthdayValue=cardBirthday(fields,name,'char');}
+        const fields=[card.description,card.personality,card.data?.description,card.data?.personality].filter(x=>typeof x==='string'),bookFields=cardBirthdayBookTexts(c);
+        const localKey=JSON.stringify([avatar,name,fields,bookFields]);
+        if(localKey!==cardBirthdayKey){cardBirthdayKey=localKey;cardBirthdayValue=localCardBirthday(c,fields,name);}
         md=cardBirthdayValue;auto=md;
     }
     read.cardAutoMonthDay=auto||null;
@@ -2617,7 +2684,8 @@ function stateCore(previous=null) {
             const revealed=!!(reveal && validDate(reveal.date) && validDate(cycleDate) && reveal.date<=cycleDate);
             const delay=Number.isSafeInteger(cycle.discoveryDelayDays)&&cycle.discoveryDelayDays>=0 ? cycle.discoveryDelayDays : 10;
             const elapsed=validDate(cycleDate)&&validDate(cycle.pregnancy.conceivedDate) ? Math.round((Date.parse(`${cycleDate}T00:00:00Z`)-Date.parse(`${cycle.pregnancy.conceivedDate}T00:00:00Z`))/86400000) : -1;
-            if(!revealed)pregnancyKnowledge={restricted:true,clue:event.visible && cycle.discoveryWait!==true && elapsed>=delay};
+            // 旧档 discoveryWait 字段保留不删数据，但界面开关已移除，不再让隐藏旧值阻断线索（可见的 discoveryDelayDays 仍生效）。
+            if(!revealed)pregnancyKnowledge={restricted:true,clue:event.visible && elapsed>=delay};
         }
         const n=activePregnancy && opts.enabled!==false && opts.cycleEnabled!==false ? pregnancySnapshot.notice : null;
         const pregnancyNotice=n ? {id:JSON.stringify([chatKey(c),user_avatar??null,characterIdentity(c),id,n.id]),owner:id,date:n.date,source:n.source,floor:n.floor,recorded:n.recorded} : null;

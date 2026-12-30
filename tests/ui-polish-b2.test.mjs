@@ -367,26 +367,41 @@ test('B2 功能保留：月历格子天气 mask 图标、心形、圆点位置�
     await t.destroy();
 });
 
-test('B2 功能保留：谁先发现完整 7 项、可改提示句、自定义框、随机提示；「等剧情揭晓」开关彻底移除且天数独立行可编辑', async () => {
+test('B2 功能保留：谁先发现收敛为三项、可改提示句、自定义框ⓘ；「等剧情揭晓」开关彻底移除且天数独立行可编辑', async () => {
     const t = setup(s => { s.cycle.discovery = 'random'; s.cycle.discoveryWait = true; });
     await t.open('cycle');
     const whoFold = t.root().findAll(n => n.tagName === 'DETAILS' && n.getAttribute('data-tell') === 'preg-disc')[0];
     assert.ok(whoFold, '谁先发现 fold exists');
     const sumV = whoFold.findAll(n => hasCls(n, 'rc-tell-v'))[0];
-    assert.equal(sumV.textContent, '随机', 'fold summary shows current option label');
+    assert.equal(sumV.textContent, '随机', 'legacy random: fold summary shows current option label');
     const seg = whoFold.findAll(n => n.getAttribute('aria-label') === '谁先发现')[0];
-    assert.deepEqual(seg.children.map(b => b.textContent), ['随机', '自己', '阿青', '朋友', '意外', '自定义', '开场已知'], 'all 7 discovery options preserved');
-    assert.ok(whoFold.textContent.includes('从'), 'random hint shown');
+    assert.deepEqual(seg.children.map(b => b.textContent), ['自己', '阿青', '自定义'], 'only the three visible options');
+    for (const b of seg.children) assert.equal(b.getAttribute('aria-checked'), 'false', 'legacy random: none of the three is selected');
+    assert.ok(t.qCls(null, 'rc-discovery').findAll(n => hasCls(n, 'rc-disc-legacy') && n.textContent.includes('随机')).length, 'legacy status line shown');
+    assert.ok(!whoFold.textContent.includes('四种'), 'old random hint removed');
 
-    t.byText(seg, '自定义').dispatch('click'); await tick();
+    // 点「自己」切到 self，旧值提示消失
+    t.byText(seg, '自己').dispatch('click'); await tick();
+    assert.deepEqual(t.api.calls.filter(c => c[0] === 'updateCycle').at(-1), ['updateCycle', { discovery: 'self' }]);
+    assert.equal(t.qCls(null, 'rc-disc-legacy'), null, 'legacy status cleared after choosing a new key');
+    assert.ok(t.qCls(null, 'rc-discovery').findAll(n => n.getAttribute('data-discovery') === 'self')[0], 'self textarea shown');
+
+    // 自定义框：占位示例 + ⓘ 默认收起、可展开/收起
+    t.byText(whoFoldSeg(t), '自定义').dispatch('click'); await tick();
     const cIn = t.byAria(t.root(), '自定义发现方式');
     assert.ok(cIn, 'custom discoveryText input shown');
+    assert.ok(cIn.getAttribute('placeholder') && /朋友/.test(cIn.getAttribute('placeholder')) && /意外/.test(cIn.getAttribute('placeholder')), 'placeholder gives friend/accident examples');
+    const info = t.root().findAll(n => n.getAttribute('aria-label') === '说明：自定义发现')[0];
+    assert.ok(info && info.getAttribute('aria-expanded') === 'false', 'custom ⓘ collapsed by default');
+    const infoBody = t.root().findAll(n => hasCls(n, 'rc-info-body') && n.textContent.includes('留空'))[0];
+    assert.ok(infoBody && infoBody.hidden, 'hint body stays hidden until ⓘ opened');
+    info.dispatch('click');
+    assert.equal(info.getAttribute('aria-expanded'), 'true', 'ⓘ expands');
+    assert.ok(!infoBody.hidden, 'hint body shown');
+    info.dispatch('click');
+    assert.equal(info.getAttribute('aria-expanded'), 'false', 'ⓘ collapses again');
     cIn.value = '一起看到两道杠'; cIn.dispatch('change'); await tick();
     assert.equal(t.st.cycle.discoveryText, '一起看到两道杠', 'custom text saved via updateCycle');
-
-    t.byText(whoFoldSeg(t), '朋友').dispatch('click'); await tick();
-    const box = t.qCls(null, 'rc-discovery').findAll(n => n.getAttribute('data-discovery') === 'friend')[0];
-    assert.ok(box && box.tagName === 'TEXTAREA', 'discoveryTexts editable textarea for chosen key');
 
     // 「等剧情揭晓」完全不存在（即使旧存档 discoveryWait=true）
     assert.equal(t.root().findAll(n => n.tagName === 'LABEL' && n.textContent.includes('等剧情揭晓')).length, 0, 'no 等剧情揭晓 switch rendered');
@@ -402,8 +417,8 @@ test('B2 功能保留：谁先发现完整 7 项、可改提示句、自定义�
     assert.deepEqual(t.api.calls.filter(c => c[0] === 'updateCycle').at(-1), ['updateCycle', { discoveryDelayDays: 11 }]);
     assert.ok(t.qCls(null, 'rc-discovery-timing').findAll(n => hasCls(n, 'rc-num-tight'))[0] === t.byAria(t.qCls(null, 'rc-discovery-timing'), '最早察觉天数'), 'only one tight input in timing');
 
-    // 「开场已知」时整组最早察觉隐藏
-    t.byText(whoFoldSeg(t), '开场已知').dispatch('click'); await tick();
+    // 老存档 known：整组最早察觉隐藏
+    t.st.cycle.discovery = 'known'; t.ui.refresh();
     assert.equal(t.qCls(null, 'rc-discovery-timing'), null, 'known hides discoveryTiming group');
     await t.destroy();
 });
@@ -520,14 +535,16 @@ test('B2 周期页：允许怀孕情节完整顺序、谁先发现/概率/孕期
 
     // 同级折叠行 CSS 统一字级行高箭头
     const sumRules = [...css.matchAll(/\.rc-root \.rc-tell-fold > summary\.rc-tell-sum\s*\{([^}]*)\}/g)].map(m => m[1]).join('\n');
-    assert.match(sumRules, /min-height:\s*38px/); assert.match(sumRules, /font-weight:\s*400/);
+    assert.match(sumRules, /min-height:\s*34px/); assert.match(sumRules, /font-weight:\s*400/); assert.match(sumRules, /font-size:\s*inherit/);
     await t.destroy();
 });
 
-test('B2 数字框只收窄指定两个：默认起算日 与 最早察觉 为 52px，其它概率/阶段输入不缩成 48px', async () => {
+test('周期页紧凑数字框：默认起算日 与 最早察觉 为 44x28px，按阶段概率为对齐网格 56x28px', async () => {
     const css = await readFile(new URL('../style.css', import.meta.url), 'utf8');
     const tightRule = /\.rc-root input\.rc-input\.rc-num\.rc-num-tight\s*\{([^}]*)\}/.exec(css)[1];
-    assert.match(tightRule, /width:\s*52px/); assert.match(tightRule, /height:\s*33px/); assert.match(tightRule, /font-size:\s*14px/);
+    assert.match(tightRule, /width:\s*44px/); assert.match(tightRule, /height:\s*28px/); assert.match(tightRule, /font-size:\s*14px/);
+    const phaseRule = [...css.matchAll(/\.rc-root \.rc-preg-phases input\.rc-input\.rc-num\s*\{([^}]*)\}/g)].map(m => m[1]).join('\n');
+    assert.match(phaseRule, /width:\s*56px/); assert.match(phaseRule, /height:\s*28px/);
     const numRule = /\.rc-root input\.rc-input\.rc-num\s*\{([^}]*)\}/.exec(css)[1];
     assert.match(numRule, /max-width:\s*72px/, 'generic rc-num keeps 72px width for probabilities and days');
 

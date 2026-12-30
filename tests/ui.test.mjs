@@ -495,7 +495,9 @@ test('cycle tab: basics, reactions, modes, description as text', async () => {
     setMode(api, ui, 'care');
     ov = overlays(doc)[0];
     assert.equal(promptAreas(ov).length, 1, 'an old caring wording: one template editor in place');
-    assert.match(ov.textContent, /\{内容\} 处换成当前事实；留空保存恢复默认。/);
+    assert.match(ov.textContent, /\{内容\}换成实际内容，留空用默认。/);
+    const tplHeadBody = ov.findAll(n => hasCls(n, 'rc-tpl-edit-head'))[0]?.findAll(n => hasCls(n, 'rc-info-body'))[0];
+    assert.ok(tplHeadBody && tplHeadBody.hidden === true, '模板说明收在 ⓘ 内且默认收起');
 });
 
 // 与宿主 index.js 一致：验孕棒命中时当场把剧情今天登记为受孕日并刷新；未中不留记录
@@ -2284,12 +2286,12 @@ test('current profile: weather merges people at the same place with the same wea
     t2.ui.destroy();
 });
 
-test('ui.js imports cycle.js, smart.js and weather-context.js with the 0.1.51-beta.2 cache key', async () => {
+test('ui.js imports cycle.js, smart.js and weather-context.js with the 0.1.51-beta.3 cache key', async () => {
     const { readFile } = await import('node:fs/promises');
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
-    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.51-beta\.2'/);
-    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.51-beta\.2'/);
-    assert.match(src, /from '\.\/smart\.js\?v=0\.1\.51-beta\.2'/);
+    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.51-beta\.3'/);
+    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.51-beta\.3'/);
+    assert.match(src, /from '\.\/smart\.js\?v=0\.1\.51-beta\.3'/);
     assert.doesNotMatch(src, /\?v=0\.1\.50'/);
     assert.doesNotMatch(src, /\?v=0\.1\.48'/);
     assert.doesNotMatch(src, /\?v=0\.1\.45'/);
@@ -3815,7 +3817,7 @@ test('0.1.8 style: segmented choice follows theme colors; prompt fold and mini c
 });
 
 // ---------- 0.1.8 收尾：谁先发现、切页滚动与折叠、焦点、默认阶段描述、编辑不重复 ----------
-test('0.1.8: discovery choice is inline, defaults to random, custom text editable; hidden while pregnancy is off', async () => {
+test('0.1.8: discovery choice is inline, defaults to self, custom text editable; hidden while pregnancy is off', async () => {
     const off = setup(s => { s.settings.onboardingDone = true; });
     off.ui.open('cycle');
     assert.equal(byAria(overlays(off.doc)[0], '谁先发现'), undefined, 'off: only the switch');
@@ -3825,19 +3827,19 @@ test('0.1.8: discovery choice is inline, defaults to random, custom text editabl
     ui.open('cycle');
     const seg = () => byAria(overlays(doc)[0], '谁先发现');
     assert.equal(seg().attributes.role, 'radiogroup');
-    assert.deepEqual(seg().children.map(b => b.textContent), ['随机', '自己', '角色', '朋友', '意外', '自定义', '开场已知']);
-    assert.equal(byText(seg(), '随机').getAttribute('aria-checked'), 'true', 'default random');
+    assert.deepEqual(seg().children.map(b => b.textContent), ['自己', '角色', '自定义'], 'only three visible options');
+    assert.equal(byText(seg(), '自己').getAttribute('aria-checked'), 'true', 'unset discovery defaults to self');
     assert.equal(nativeSelect(overlays(doc)[0]).length, 0);
-    byText(seg(), '朋友').dispatch('click');
+    byText(seg(), '角色').dispatch('click');
     await tick();
-    assert.deepEqual(api.calls.at(-1), ['updateCycle', { discovery: 'friend' }]);
-    assert.equal(byText(seg(), '朋友').getAttribute('aria-checked'), 'true');
+    assert.deepEqual(api.calls.at(-1), ['updateCycle', { discovery: 'partner' }]);
+    assert.equal(byText(seg(), '角色').getAttribute('aria-checked'), 'true');
     assert.equal(byAria(overlays(doc)[0], '自定义发现方式'), undefined);
     byText(seg(), '自定义').dispatch('click');
     await tick();
     assert.deepEqual(api.calls.at(-1), ['updateCycle', { discovery: 'custom' }]);
     const box = byAria(overlays(doc)[0], '自定义发现方式');
-    assert.equal(box.attributes.placeholder, '谁、怎样发现');
+    assert.ok(box.attributes.placeholder && box.attributes.placeholder.includes('朋友') && box.attributes.placeholder.includes('意外'), 'placeholder gives friend/accident examples');
     pick(box, '  体检时医生说的  ');
     await tick();
     assert.deepEqual(api.calls.at(-1), ['updateCycle', { discoveryText: '体检时医生说的' }]);
@@ -3852,9 +3854,61 @@ test('0.1.8: discovery choice is inline, defaults to random, custom text editabl
     assert.ok(seg(), 'discovery stays editable after conception');
     assert.equal(byText(seg(), '自定义').getAttribute('aria-checked'), 'true', 'choice unchanged');
     assert.equal(byAria(overlays(doc)[0], '自定义发现方式').value, '体检时医生说的', 'text kept');
-    byText(seg(), '朋友').dispatch('click');
+    byText(seg(), '角色').dispatch('click');
     await tick();
-    assert.deepEqual(api.calls.at(-1), ['updateCycle', { discovery: 'friend' }]);
+    assert.deepEqual(api.calls.at(-1), ['updateCycle', { discovery: 'partner' }]);
+    ui.destroy();
+});
+
+test('0.1.51 discovery player labels: 自己 / dynamic character name / 自定义', async () => {
+    const { doc, ui } = setup(s => { s.settings.onboardingDone = true; s.cycle.pregnancy = { enabled: true, probability: 0.2, conceivedDate: null }; s.discoveryPartnerName = '丁紫棠'; });
+    ui.open('cycle');
+    const seg = byAria(overlays(doc)[0], '谁先发现');
+    assert.deepEqual(seg.children.map(b => b.textContent), ['自己', '丁紫棠', '自定义']);
+    ui.destroy();
+});
+
+test('0.1.51 discovery legacy random: three buttons unselected, current value shown, render never rewrites', async () => {
+    const { discoveryInstruction } = await import('../discovery.js');
+    const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; s.cycle.discovery = 'random'; s.cycle.pregnancy = { enabled: true, probability: 0.2, conceivedDate: null }; });
+    // 后端旧值 random 稳定，多次调用一致
+    const cycle = { ...api.raw.cycle, mode: 'notice', seed: 'seed-legacy', pregnancy: { enabled: true, conceivedDate: '2025-03-01' }, discovery: 'random' };
+    const first = discoveryInstruction(cycle);
+    for (let i = 0; i < 8; i++) assert.equal(discoveryInstruction(cycle), first, 'legacy random stays stable');
+    ui.open('cycle');
+    const ov = () => overlays(doc)[0];
+    const seg = () => byAria(ov(), '谁先发现');
+    assert.deepEqual(seg().children.map(b => b.textContent), ['自己', '角色', '自定义']);
+    for (const b of seg().children) assert.equal(b.getAttribute('aria-checked'), 'false', 'legacy random: none highlighted');
+    assert.ok(ov().findAll(n => hasCls(n, 'rc-disc-legacy') && n.textContent.includes('随机')).length, 'status line shows 随机');
+    const foldValue = ov().findAll(n => n.tagName === 'DETAILS' && n.getAttribute('data-tell') === 'preg-disc')[0].findAll(n => hasCls(n, 'rc-tell-v'))[0];
+    assert.equal(foldValue.textContent, '随机', 'collapsed value shows 随机');
+    assert.equal(api.calls.filter(c => c[0] === 'updateCycle').length, 0, 'render never rewrites legacy discovery');
+    assert.equal(api.raw.cycle.discovery, 'random', 'stored value not washed');
+    byText(seg(), '自己').dispatch('click');
+    await tick();
+    assert.deepEqual(api.calls.filter(c => c[0] === 'updateCycle').at(-1), ['updateCycle', { discovery: 'self' }]);
+    assert.equal(ov().findAll(n => hasCls(n, 'rc-disc-legacy')).length, 0, 'status cleared after choosing 自己');
+    ui.destroy();
+});
+
+test('0.1.51 discovery legacy friend: backend still injects friend plan, UI keeps editable friend text, switching to custom keeps edits', async () => {
+    const { discoveryInstruction } = await import('../discovery.js');
+    const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; s.cycle.discovery = 'friend'; s.cycle.discoveryTexts = { friend: '老朋友酒桌上一句' }; s.cycle.pregnancy = { enabled: true, probability: 0.2, conceivedDate: null }; });
+    const cycle = { ...api.raw.cycle, mode: 'notice', pregnancy: { enabled: true, conceivedDate: '2025-03-01' }, discovery: 'friend', discoveryTexts: { friend: '老朋友酒桌上一句' } };
+    assert.ok(discoveryInstruction(cycle).includes('老朋友酒桌上一句'), 'friend sentence still injected');
+    ui.open('cycle');
+    const ov = () => overlays(doc)[0];
+    const seg = () => byAria(ov(), '谁先发现');
+    for (const b of seg().children) assert.equal(b.getAttribute('aria-checked'), 'false', 'legacy friend: none highlighted');
+    assert.ok(ov().findAll(n => hasCls(n, 'rc-disc-legacy') && n.textContent.includes('朋友')).length, 'status line shows 朋友');
+    const friendBox = ov().findAll(n => n.attributes['data-discovery'] === 'friend')[0];
+    assert.ok(friendBox && friendBox.tagName === 'TEXTAREA', 'friend text still editable');
+    assert.equal(friendBox.value, '老朋友酒桌上一句');
+    byText(seg(), '自定义').dispatch('click');
+    await tick();
+    assert.deepEqual(api.calls.filter(c => c[0] === 'updateCycle').at(-1), ['updateCycle', { discovery: 'custom' }]);
+    assert.deepEqual(api.raw.cycle.discoveryTexts, { friend: '老朋友酒桌上一句' }, 'friend edits preserved after switching to custom');
     ui.destroy();
 });
 
@@ -5364,7 +5418,9 @@ test('0.1.27 phase notes: hidden by default under both boxes; each opens and clo
         assert.ok(kids.indexOf(info(k).parentNode) > 0, 'note sits after both boxes');
         assert.ok(byAria(block(k), '阶段名称') && byAria(block(k), '阶段描述'), 'name and state both editable');
     }
-    assert.doesNotMatch(ov().textContent, /左边是名称|留空用默认。|这个时期会怎样/, 'old constant hint and text links gone');
+    const phasesCard = ov().findAll(n => hasCls(n, 'rc-phases'))[0];
+    assert.ok(phasesCard, 'phases container present');
+    assert.doesNotMatch(phasesCard.textContent, /左边是名称|留空用默认|这个时期会怎样/, 'old constant hint and text links gone in phase card');
     assert.equal(byAria(block('follicular'), '阶段名称').value, '回暖期');
     // 输入框正在输入时点开科普：同一个节点，不重建，草稿和焦点保留
     const desc = byAria(block('ovulation'), '阶段描述');
@@ -5555,7 +5611,8 @@ test('0.1.13 discovery: one editable line for the chosen way, clear restores def
     assert.match(tune().findAll(n => n.tagName === 'SUMMARY')[0].textContent, /^概率(按阶段|固定)$/);
     assert.equal(byAria(tune(), '谁先发现'), undefined, 'discovery not in the probability fold');
     assert.ok(byAria(ov(), '谁先发现').closest('rc-fold'), 'discovery is its own folded line');
-    assert.equal(boxes().length, 0, 'random: no boxes');
+    assert.equal(boxes().length, 1, 'default self shows its editable line');
+    assert.equal(boxes()[0].attributes['data-discovery'], 'self', 'unset discovery defaults to self');
     byText(byAria(ov(), '谁先发现'), '角色').dispatch('click');
     await tick();
     assert.deepEqual(api.calls.at(-1), ['updateCycle', { discovery: 'partner' }]);
@@ -5572,14 +5629,10 @@ test('0.1.13 discovery: one editable line for the chosen way, clear restores def
     pick(boxes()[0], '  端汤时手一抖，对方先察觉不对  ');
     await tick();
     assert.deepEqual(api.calls.at(-1), ['updateCycle', { discoveryTexts: { partner: '端汤时手一抖，对方先察觉不对' } }]);
-    byText(byAria(ov(), '谁先发现'), '朋友').dispatch('click');
+    // 切到自定义：换行输入框，已改内容不丢
+    byText(byAria(ov(), '谁先发现'), '自定义').dispatch('click');
     await tick();
-    assert.equal(boxes()[0].attributes['data-discovery'], 'friend');
-    assert.equal(boxes()[0].value, DEFAULT_DISCOVERY_TEXTS.friend);
-    // 切到随机：不显示框，已改内容不丢
-    byText(byAria(ov(), '谁先发现'), '随机').dispatch('click');
-    await tick();
-    assert.equal(boxes().length, 0);
+    assert.equal(boxes().length, 0, 'custom uses an input, not a data-discovery textarea');
     assert.deepEqual(api.raw.cycle.discoveryTexts, { partner: '端汤时手一抖，对方先察觉不对' }, 'edits kept');
     byText(byAria(ov(), '谁先发现'), '角色').dispatch('click');
     await tick();
@@ -5589,7 +5642,7 @@ test('0.1.13 discovery: one editable line for the chosen way, clear restores def
     await tick();
     assert.deepEqual(api.calls.at(-1), ['updateCycle', { discoveryTexts: {} }]);
     assert.equal(boxes()[0].value, DEFAULT_DISCOVERY_TEXTS.partner.replace(/^(角色|对方)/, '角色'));
-    // 自定义：仍是原来的一行
+    // 自定义：一行输入框
     byText(byAria(ov(), '谁先发现'), '自定义').dispatch('click');
     await tick();
     assert.equal(boxes().length, 0);
@@ -5839,21 +5892,21 @@ test('0.1.15 pregnant discovery: current value inside 怎么告诉角色, tap to
     assert.ok(!api.calls.some(c => c[0] === 'updateCycle'), 'opening writes nothing');
     assert.equal(cur().getAttribute('aria-expanded'), 'true');
     const seg = () => byAria(ov(), '谁先发现');
-    for (const t of ['随机', '自己', '角色', '朋友', '意外', '自定义', '开场已知']) assert.ok(byText(seg(), t), t);
+    for (const t of ['自己', '角色', '自定义']) assert.ok(byText(seg(), t), t);
     assert.equal(ov().findAll(n => n.attributes['data-discovery'] === 'partner')[0].value, '对方先看出来', 'edited text kept');
-    byText(seg(), '开场已知').dispatch('click');
+    byText(seg(), '自定义').dispatch('click');
     await tick();
-    assert.deepEqual(api.calls.at(-1), ['updateCycle', { discovery: 'known' }]);
-    assert.equal(cur().textContent, '开场已知');
-    byText(seg(), '随机').dispatch('click');
+    assert.deepEqual(api.calls.at(-1), ['updateCycle', { discovery: 'custom' }]);
+    assert.equal(cur().textContent, '自定义');
+    byText(seg(), '自己').dispatch('click');
     await tick();
-    assert.deepEqual(api.calls.at(-1), ['updateCycle', { discovery: 'random' }]);
+    assert.deepEqual(api.calls.at(-1), ['updateCycle', { discovery: 'self' }]);
     cur().dispatch('click');
     assert.equal(seg(), undefined, 'closed again');
     const n = api.calls.length;
     ui.refresh(); ui.refresh();
     assert.equal(api.calls.length, n, 'refresh never changes the choice');
-    assert.equal(cur().textContent, '随机');
+    assert.equal(cur().textContent, '自己');
     ui.destroy();
 });
 
@@ -5945,27 +5998,31 @@ test('0.1.13 postpartum pause hides notice days, daily phases, ovulation and pro
     t.ui.destroy();
 });
 
-test('0.1.13 discovery 开场已知: selectable, no box or explanation, title follows, switching back keeps edited text', async () => {
-    const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; s.cycle.pregnancy = { enabled: true, probability: 0.2, conceivedDate: null }; s.cycle.discovery = 'partner'; s.cycle.discoveryTexts = { partner: '对方先看出来' }; });
+test('0.1.13 discovery 开场已知 legacy: not one of the three buttons, current value shown, no box or explanation, switching keeps edited text', async () => {
+    const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; s.cycle.pregnancy = { enabled: true, probability: 0.2, conceivedDate: null }; s.cycle.discovery = 'known'; s.cycle.discoveryTexts = { partner: '对方先看出来' }; });
     ui.open('cycle');
     const ov = () => overlays(doc)[0];
-    byText(byAria(ov(), '谁先发现'), '开场已知').dispatch('click');
-    await tick();
-    assert.deepEqual(api.calls.at(-1), ['updateCycle', { discovery: 'known' }]);
-    const block = ov().findAll(n => hasCls(n, 'rc-discovery'))[0];
-    assert.equal(block.findAll(n => n.tagName === 'TEXTAREA' || n.tagName === 'INPUT').length, 0, 'no edit box');
-    assert.equal(block.findAll(n => hasCls(n, 'rc-hint')).length, 0, 'no explanation');
-    assert.equal(byText(byAria(ov(), '谁先发现'), '开场已知').getAttribute('aria-checked'), 'true');
-    assert.match(block.closest('rc-fold').querySelector('rc-tell-v').textContent, /开场已知/, 'the folded line shows the current way');
+    const block = () => ov().findAll(n => hasCls(n, 'rc-discovery'))[0];
+    const seg = () => byAria(ov(), '谁先发现');
+    // 老存档 known：三个新按钮都不亮，另给当前值提示
+    for (const t of ['自己', '角色', '自定义']) assert.equal(byText(seg(), t).getAttribute('aria-checked'), 'false', `${t} not highlighted`);
+    assert.ok(block().findAll(n => hasCls(n, 'rc-disc-legacy') && n.textContent.includes('开场已知')).length, 'legacy status line shows current value');
+    assert.equal(block().findAll(n => n.tagName === 'TEXTAREA' || n.tagName === 'INPUT').length, 0, 'no edit box');
+    assert.equal(block().findAll(n => hasCls(n, 'rc-hint')).length, 0, 'no explanation');
+    assert.match(block().closest('rc-fold').querySelector('rc-tell-v').textContent, /开场已知/, 'the folded line shows the current way');
     assert.deepEqual(api.raw.cycle.discoveryTexts, { partner: '对方先看出来' }, 'edits kept');
-    byText(byAria(ov(), '谁先发现'), '角色').dispatch('click');
+    // 点「角色」切走后正常，旧值提示消失
+    byText(seg(), '角色').dispatch('click');
     await tick();
+    assert.deepEqual(api.calls.at(-1), ['updateCycle', { discovery: 'partner' }]);
     assert.equal(ov().findAll(n => n.attributes['data-discovery'] === 'partner')[0].value, '对方先看出来');
-    // 已怀孕同样可选
+    assert.equal(block().findAll(n => hasCls(n, 'rc-disc-legacy')).length, 0, 'legacy status cleared after choosing a new key');
+    // 已怀孕同样显示旧值
     api.raw.cycle.pregnancy.conceivedDate = '2025-03-01'; api.raw.cycle.discovery = 'known'; ui.refresh();
     assert.equal(byAria(ov(), '修改谁先发现').textContent, '开场已知');
     byAria(ov(), '修改谁先发现').dispatch('click');
-    assert.equal(byText(byAria(ov(), '谁先发现'), '开场已知').getAttribute('aria-checked'), 'true');
+    for (const t of ['自己', '角色', '自定义']) assert.equal(byText(seg(), t).getAttribute('aria-checked'), 'false', `pregnant ${t} not highlighted`);
+    assert.ok(block().findAll(n => hasCls(n, 'rc-disc-legacy') && n.textContent.includes('开场已知')).length, 'legacy status shown after opening');
     assert.match(ov().textContent, /（3 周 2 天）/, 'pregnancy state unchanged');
     ui.destroy();
 });
@@ -6471,8 +6528,8 @@ test('0.1.15 discovery: partner shows the host partner name in options, title, a
     ui.open('cycle');
     const ov = () => overlays(doc)[0];
     const seg = () => byAria(ov(), '谁先发现');
-    assert.deepEqual(seg().children.map(b => b.textContent), ['随机', '自己', '丁紫棠', '朋友', '意外', '自定义', '开场已知']);
-    assert.match(ov().textContent, /从自己、丁紫棠、朋友、意外四种里选一种/);
+    assert.deepEqual(seg().children.map(b => b.textContent), ['自己', '丁紫棠', '自定义']);
+    assert.doesNotMatch(ov().textContent, /四种里选一种/, 'old random hint removed');
     byText(seg(), '丁紫棠').dispatch('click');
     await tick();
     assert.deepEqual(api.calls.at(-1), ['updateCycle', { discovery: 'partner' }], 'logic key unchanged');
@@ -8281,7 +8338,7 @@ test('0.1.27 an opening without a written day reads like the story: no 推算 or
 
 test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newest first, plain words only', async () => {
     const { CHANGELOG } = await import('../ui.js');
-    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.51-beta.2', '0.1.51-beta.1', '0.1.50', '0.1.49', '0.1.48', '0.1.47', '0.1.46', '0.1.45', '0.1.44', '0.1.43', '0.1.42', '0.1.41', '0.1.40', '0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
+    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.51-beta.3', '0.1.51-beta.2', '0.1.51-beta.1', '0.1.50', '0.1.49', '0.1.48', '0.1.47', '0.1.46', '0.1.45', '0.1.44', '0.1.43', '0.1.42', '0.1.41', '0.1.40', '0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
     const all = CHANGELOG.flatMap(x => x[1]).join('');
     // 不含私人信息或技术细节：路径、邮箱、网址、账号句柄、模型名
     assert.doesNotMatch(all, /[A-Za-z]:[\\/]|\/(?:home|Users)\/|@[\w-]+\.\w|https?:\/\/|\bwww\.|@\w{2,}|Claude|GPT|聊天记录/);
@@ -8302,7 +8359,14 @@ test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newe
     assert.equal(ov.findAll(n => hasCls(n, 'rc-title'))[0].textContent, '潮汐月信', 'plugin title has no version');
     fold.open = true; fold.dispatch('toggle');
     ov = overlays(t.doc)[0];
-    const [beta52, beta51, stable50, newestLog, betaLog, newLog, stableLog, currentLog, previous, latest, release, ...logs] = ov.findAll(n => hasCls(n, 'rc-log'));
+    const [beta53, beta52, beta51, stable50, newestLog, betaLog, newLog, stableLog, currentLog, previous, latest, release, ...logs] = ov.findAll(n => hasCls(n, 'rc-log'));
+    assert.equal(beta53.attributes['data-version'], '0.1.51-beta.3');
+    assert.deepEqual(beta53.findAll(n => n.tagName === 'LI').map(n => n.textContent), [
+        '面板、细栏与状态栏恢复原来的大小和字号，设置页保持原样。',
+        '「谁先发现」收为自己、角色和自定义三项，自定义可直接写朋友、意外或其他发现方式，说明收进 ⓘ。',
+        '智能识别下「今天」的生日与纪念日更不易漏记，配角生日不混入，生日里的月日不再带偏剧情日期。',
+        '角色卡生日支持读取世界书里的生日条目；已下线的「等剧情揭晓」旧值不再挡住老存档线索。',
+    ]);
     assert.equal(beta52.attributes['data-version'], '0.1.51-beta.2');
     assert.deepEqual(beta52.findAll(n => n.tagName === 'LI').map(n => n.textContent), [
         '开启智能识别时，角色卡和人设生日由所选模型读取，资料不变不重复发送；没读到可用小铅笔手填或智能重读，本地生日也支持资料代码块。',
@@ -8354,7 +8418,7 @@ test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newe
     for (const change of ['长聊天', '补识别当前一轮', '额外计费', '不会自动重试', '每楼只显示当前回复', '空状态栏占位符', '重复请求', '采取避孕措施']) {
         assert.ok(release.textContent.includes(change), change);
     }
-    assert.deepEqual(logs.map(n => n.attributes['data-version']), CHANGELOG.slice(11).map(([version]) => version));
+    assert.deepEqual(logs.map(n => n.attributes['data-version']), CHANGELOG.slice(12).map(([version]) => version));
     assert.equal(logs[0].attributes['data-version'], '0.1.41');
     for (const change of ['生日', '不规律', '明天下雨，后天放晴', '亲密记录', '受孕日', '可能计费', '最近 10 轮', '诊断摘要', '共同叙事提示']) {
         assert.ok(logs[0].textContent.includes(change), change);

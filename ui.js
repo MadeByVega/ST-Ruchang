@@ -1,11 +1,11 @@
 // 潮汐月信 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.51-beta.2';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.51-beta.3';
 // 命名空间读取可选导出（如 DEFAULT_LACTATION_DESCRIPTION）：周期模块未提供时不影响加载
-import * as cycleModule from './cycle.js?v=0.1.51-beta.2';
+import * as cycleModule from './cycle.js?v=0.1.51-beta.3';
 // 命名空间导入：主线的 sceneWeatherPeople 只用于显示分组；缺失时按各人原地区分组。
 // hasSeparateOutdoorScenes(people) 判断这一批人是否确认异地；缺失时只按真实地区保守判断
-import * as weatherContext from './weather-context.js?v=0.1.51-beta.2';
-import { CUSTOM_PREFIX, smartLimits, smartOutputTokens, smartRetryCount, smartFailureText, smartThinkingLevel, smartThinkingChoice, customThinkingControllable } from './smart.js?v=0.1.51-beta.2';
+import * as weatherContext from './weather-context.js?v=0.1.51-beta.3';
+import { CUSTOM_PREFIX, smartLimits, smartOutputTokens, smartRetryCount, smartFailureText, smartThinkingLevel, smartThinkingChoice, customThinkingControllable } from './smart.js?v=0.1.51-beta.3';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -215,6 +215,12 @@ export const UI_INFO_COPY = {
 const FIRST_START_INFO = UI_INFO_COPY.firstStart;
 // 更新日志：随插件内置，离线可看；新版本在最前，每版几句用户能懂的话
 export const CHANGELOG = [
+    ['0.1.51-beta.3', [
+        '面板、细栏与状态栏恢复原来的大小和字号，设置页保持原样。',
+        '「谁先发现」收为自己、角色和自定义三项，自定义可直接写朋友、意外或其他发现方式，说明收进 ⓘ。',
+        '智能识别下「今天」的生日与纪念日更不易漏记，配角生日不混入，生日里的月日不再带偏剧情日期。',
+        '角色卡生日支持读取世界书里的生日条目；已下线的「等剧情揭晓」旧值不再挡住老存档线索。',
+    ]],
     ['0.1.51-beta.2', [
         '开启智能识别时，角色卡和人设生日由所选模型读取，资料不变不重复发送；没读到可用小铅笔手填或智能重读，本地生日也支持资料代码块。',
         '对齐记忆插件正文结束时间标签，剧情日期与天气同步更新；开启智能识别后本地不篡改模型判断，识别请求不再改动全局连接参数。',
@@ -1920,8 +1926,10 @@ export function mountUI(api) {
             (kind === 'cycle' ? actC : act)(async () => { await onSave(next); delete ui.drafts[dk]; }, '已保存');
         };
         return el('div', { class: 'rc-prompt', 'data-prompt': dk },
+            el('div', { class: 'rc-tpl-edit-head' },
+                el('span', { class: 'rc-field-label', text: '自定义模板' }),
+                infoText('自定义模板', '{内容}换成实际内容，留空用默认。', 'tpl-note:' + dk)),
             area,
-            el('small', { class: 'rc-hint rc-tpl-note', text: '{内容} 处换成当前事实；留空保存恢复默认。' }),
             el('div', { class: 'rc-row rc-end rc-tpl-actions' },
                 revert,
                 btn('恢复默认模板', () => (kind === 'cycle' ? actC : act)(async () => { await (onReset ? onReset() : onSave('')); delete ui.drafts[dk]; }, '已恢复默认'), 'rc-ghost'),
@@ -1938,28 +1946,39 @@ export function mountUI(api) {
         ui.promptEditOpen ??= new Map();
         const open = ui.promptEditOpen.get(dk) === true;
         const view = promptView(kind, mode);
-        const rawPreview = str(view?.example) || str(view?.actual) || str(view?.template) || '';
+        // 日期只有时刻没完整日期时 actual 会把时刻拼进日期行，按原规则不单独露时刻，退回示例；有真实日期/日期标签才用真实发送内容
+        const dateActual = (toDays(state?.storyDate) != null || str(state?.storyDateLabel)) ? str(view?.actual) : '';
+        const rawPreview = (kind === 'date' ? dateActual : str(view?.actual)) || str(view?.example) || str(view?.template) || '';
         const previewText = '发送预览：' + (rawPreview.replace(/\s+/g, ' ').trim() || '按默认模板发送当前事实');
         const wrap = el('div', { class: 'rc-tpl-wrap' }, templateEditor(kind, mode, onSave, label, reset));
         setNodeHidden(wrap, !open);
-        const pencil = pencilBtn(() => {
+        let pencil = null, preview = null;
+        const toggleEditor = () => {
             const next = !(ui.promptEditOpen.get(dk) === true);
             ui.promptEditOpen.set(dk, next);
             setNodeHidden(wrap, !next);
-            pencil.setAttribute('aria-expanded', String(next));
-            setCls(pencil, 'rc-on', next);
+            if (pencil) {
+                pencil.setAttribute('aria-expanded', String(next));
+                setCls(pencil, 'rc-on', next);
+            }
+            if (preview) {
+                preview.setAttribute('aria-expanded', String(next));
+                setCls(preview, 'rc-on', next);
+            }
             if (ui.calSheet) {
                 layoutCalSheet();
                 scheduleCalSheetLayout();
             }
-        }, '自定义提示词', 'rc-tpl-pencil' + (open ? ' rc-on' : ''));
+        };
+        pencil = pencilBtn(toggleEditor, '自定义提示词', 'rc-tpl-pencil' + (open ? ' rc-on' : ''));
         pencil.setAttribute('aria-expanded', String(open));
         pencil.setAttribute('data-prompt-edit', dk);
+        preview = el('small', { class: 'rc-tpl-preview' + (open ? ' rc-on' : ''), role: 'button', tabindex: '0', title: '点开自定义提示词模板', 'aria-expanded': String(open), text: previewText,
+            onclick: toggleEditor,
+            onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault?.(); toggleEditor(); } } });
         return el('div', { class: 'rc-mode', role: 'group', 'aria-label': '怎么告诉角色', 'data-mode': mode },
             customEmpty(kind, mode) ? el('small', { class: 'rc-hint rc-warn', role: 'alert', text: CUSTOM_EMPTY }) : null,
-            el('div', { class: 'rc-tpl-preview-row' },
-                el('small', { class: 'rc-tpl-preview', title: rawPreview || null, text: previewText }),
-                pencil),
+            el('div', { class: 'rc-tpl-preview-row' }, preview, pencil),
             wrap);
     }
 
@@ -4344,9 +4363,13 @@ export function mountUI(api) {
         const note = cur === 'abo' ? 'ABO：玩家和当前角色各自选身份，分别记录。'
             : cur === 'advanced' ? '进阶：可为当前角色卡单独记录周期，并自定义阶段。' : '只记录玩家的常规周期。';
         // 三种模式的区别收进对应 ⓘ（默认收起零占位）
+        const modeInfo = infoText('周期模式', note, 'cycle-mode');
         return el('div', { class: (inline ? 'rc-plan-mode ' : 'rc-card ') + 'rc-cycle-mode', 'data-mode': cur },
-            optRow('周期模式', cur, labels, pickMode, 'rc-mode-opt'),
-            infoText('周期模式', note, 'cycle-mode'));
+            el('div', { class: 'rc-opt rc-mode-opt' },
+                el('div', { class: 'rc-cycle-mode-head' },
+                    el('span', { class: 'rc-field-label', text: '周期模式' }),
+                    modeInfo),
+                segPick(cur, labels, pickMode, '周期模式')));
     }
     // 共享周期与我的方案：双人档案时共享只管玩家，方案跟随正在编辑的档案
     function shareCard() {
@@ -5479,7 +5502,11 @@ export function mountUI(api) {
     // 谁先发现：内嵌单选；自定义时一行可编辑，失焦保存
     // 谁先发现：内嵌单选；每次只露当前选项的一句，可直接改，清空恢复默认；随机不露框，从四句里选
     const DISCOVERY_KEYS = ['self', 'partner', 'friend', 'accident'];
-    const discoveryOf = c => (Object.hasOwn(DISCOVERY_LABELS, c.discovery) ? c.discovery : 'random');
+    // 界面只露这三个按钮；老存档的 random/friend/accident/known 仍按原键保留显示，不渲染时改写
+    const VISIBLE_DISCOVERY_KEYS = ['self', 'partner', 'custom'];
+    const CUSTOM_DISCOVERY_PLACEHOLDER = '如：朋友打趣、意外查出、别的角色先察觉';
+    const CUSTOM_DISCOVERY_HINT = '自定义内容按你写的注入；留空则不发送发现安排。';
+    const discoveryOf = c => (Object.hasOwn(DISCOVERY_LABELS, c.discovery) ? c.discovery : 'self');
     // 泌乳：宿主 cycle.lactation.available 决定是否出现；关着时只有开关；开后一条状态，留空恢复本阶段默认
     // inline（孕期）：返回 { sw, body }，开关与孕期记录并排，body 含开始孕月；产后为独立卡片，不要开始孕月
     const LACT_MONTH_HINT = '开始孕月请填 0 到 10 的整数，0 表示立即生效。';
@@ -5561,9 +5588,11 @@ export function mountUI(api) {
         const textOf = k => (typeof saved[k] === 'string' && saved[k].trim() ? saved[k] : dflt(k));
         let box = null;
         if (v === 'custom') {
-            box = labeled(el('input', { class: 'rc-input rc-discovery-text', type: 'text', maxlength: '160', placeholder: '谁、怎样发现',
+            const input = labeled(el('input', { class: 'rc-input rc-discovery-text', type: 'text', maxlength: '160', placeholder: CUSTOM_DISCOVERY_PLACEHOLDER,
                 value: typeof c.discoveryText === 'string' ? c.discoveryText : '',
                 onchange: e => { const t = String(e.target.value || '').trim(); if (t !== (c.discoveryText || '')) setC({ discoveryText: t }); } }), '自定义发现方式');
+            box = el('div', { class: 'rc-row rc-center rc-discovery-custom' }, input,
+                infoDot('自定义发现', () => el('small', { class: 'rc-hint', text: CUSTOM_DISCOVERY_HINT }), 'discovery-custom'));
         } else if (DISCOVERY_KEYS.includes(v)) {
             box = labeled(el('textarea', { class: 'rc-input rc-discovery-text rc-desc-input', rows: '2', maxlength: '160', placeholder: dflt(v), 'data-discovery': v, value: textOf(v),
                 onchange: e => {
@@ -5575,13 +5604,16 @@ export function mountUI(api) {
                 } }), `${labels[v]}发现的方式`);
         }
         const pickWay = k => setC({ discovery: k });
-        const seg = bare ? segPick(v, labels, pickWay, '谁先发现', 'rc-disc-seg') : optRow('谁先发现', v, labels, pickWay, 'rc-disc-opt');
+        // 只把三个可见选项给选择器；老存档值不在其中时三键都不高亮，另给一行当前值说明
+        const pickLabels = { self: labels.self, partner: labels.partner, custom: labels.custom };
+        const seg = bare ? segPick(v, pickLabels, pickWay, '谁先发现', 'rc-disc-seg') : optRow('谁先发现', v, pickLabels, pickWay, 'rc-disc-opt');
         // 长角色名在窄屏省略，完整名放 title
         for (const b of seg.findAll ? seg.findAll(n => n.tagName === 'BUTTON') : seg.querySelectorAll?.('button') || []) b.setAttribute('title', b.textContent);
+        const legacyNote = VISIBLE_DISCOVERY_KEYS.includes(v) ? null : el('span', { class: 'rc-disc-legacy', text: `当前仍为：${labels[v]}` });
         return el('div', { class: 'rc-discovery' },
             seg,
-            box,
-            v === 'random' ? el('small', { class: 'rc-hint', text: `从${labels.self}、${labels.partner}、朋友、意外四种里选一种。` }) : null);
+            legacyNote,
+            box);
     }
     // 未怀孕：只有概率细调收起（判定方式与概率），默认收起
     function pregTune(body, value = '') {

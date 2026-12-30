@@ -82,7 +82,7 @@ test('新判中的角色知情按剧情日、设置与明确揭晓变化',async(
  api.setStoryDate('2026-03-20');assert.match(actual(),/发现安排/);assert.doesNotMatch(actual(),/孕|宝宝|胎/);
  api.updateCycle({discoveryDelayDays:11});assert.doesNotMatch(actual(),/发现安排|孕/);
  api.updateCycle({discoveryDelayDays:0});assert.match(actual(),/发现安排/);
- api.updateCycle({discoveryWait:true});assert.doesNotMatch(actual(),/发现安排|孕/);
+ api.updateCycle({discoveryWait:true});assert.match(actual(),/发现安排/);
  api.updateCycle({discoveryWait:false,discovery:'known'});assert.match(actual(),/孕/);
 });
 

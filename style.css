@@ -1545,8 +1545,8 @@ dialog.popup[open].rc-native-contained { height: min(76vh, 76dvh); max-height: m
     .rc-root .rc-day-row .rc-day-actions > .rc-btn { padding-left: 0; padding-right: 0; }
 }
 /* ================= B2 A 版统一视觉皮肤（只改视觉与排版，不改业务） ================= */
-.rc-root .rc-sheet { font-size: 14px; line-height: 1.4; }
-.rc-root .rc-body { font-size: 14px; gap: 10px; }
+.rc-root .rc-sheet { font-size: inherit; line-height: 1.4; }
+.rc-root .rc-body { font-size: inherit; gap: 10px; }
 .rc-root .rc-card {
     padding: 10px 12px;
     border-radius: 12px;
@@ -1554,14 +1554,14 @@ dialog.popup[open].rc-native-contained { height: min(76vh, 76dvh); max-height: m
     background: color-mix(in srgb, var(--rc-fg) 4%, transparent);
     gap: 8px;
 }
-.rc-root .rc-btn { border-radius: 9px; font-size: 14px; font-weight: 400; min-height: 32px; }
+.rc-root .rc-btn { font-weight: 400; }
 .rc-root .rc-ghost { border: 1px solid var(--rc-line); background: color-mix(in srgb, var(--rc-fg) 2%, transparent); }
 .rc-root .rc-ghost:hover { background: var(--rc-soft); }
 .rc-root .rc-primary { border-radius: 9px; font-weight: 500; }
 .rc-root .rc-plain-btn {
     display: inline-flex; align-items: center; justify-content: center; gap: 4px;
     text-decoration: none !important; border: 0; background: transparent; color: var(--rc-fg);
-    min-height: 30px; padding: 2px 6px; cursor: pointer; font-size: 14px; font-weight: 400;
+    min-height: 30px; padding: 2px 6px; cursor: pointer; font-size: inherit; font-weight: 400;
 }
 .rc-root .rc-plain-btn:hover { background: var(--rc-soft); }
 .rc-root .rc-sheet[data-tab="calendar"] .rc-link,
@@ -1592,11 +1592,11 @@ dialog.popup[open].rc-native-contained { height: min(76vh, 76dvh); max-height: m
 .rc-root .rc-story .rc-tell-block { padding-top: 4px; }
 
 /* 月历格子：保留原版天气 mask 图标、心形、圆点位置；圆角、字级统一 */
-.rc-root .rc-cell { font-size: 14px; font-weight: 400; border-radius: 9px; }
-.rc-root .rc-cell.rc-today { font-weight: 600; }
+.rc-root .rc-cell { font-size: inherit; font-weight: inherit; }
+.rc-root .rc-cell.rc-today { font-weight: 700; }
 .rc-root .rc-month-card { gap: 8px; }
 .rc-root .rc-month-card > .rc-row.rc-between > b { font-size: 14px; font-weight: 500; }
-.rc-root .rc-wd { font-size: 12px; }
+.rc-root .rc-wd { font-size: 0.78em; }
 
 /* 默认起算日跳转入口：无下划线 + chevron */
 .rc-root .rc-first-start-go { align-items: center; }
@@ -1709,15 +1709,20 @@ dialog.popup[open].rc-native-contained { height: min(76vh, 76dvh); max-height: m
 .rc-root .rc-ity-mrow-r { display: inline-flex; align-items: center; gap: 2px; color: var(--rc-muted); font-size: 12px; }
 .rc-root .rc-ity-month-view .rc-special { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--rc-line); }
 
-/* 提示词：默认 1–2 行只读预览 + 小铅笔，编辑器 hidden 收起 */
+/* 提示词：默认直接显示真实发送预览（可点击展开模板编辑）+ 小铅笔，编辑器 hidden 收起 */
 .rc-mode { min-width: 0; }
-.rc-tpl-preview-row { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 2px 0; }
-.rc-root .rc-tpl-preview {
-    flex: 1 1 auto; min-width: 0; color: var(--rc-muted); font-size: 12.5px; font-weight: 400; line-height: 1.4;
-    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
-    overflow-wrap: anywhere; max-height: 2.8em;
+.rc-root .rc-tpl-preview-row { display: flex; align-items: flex-start; gap: 6px; min-width: 0; padding: 2px 0; }
+.rc-root small.rc-tpl-preview {
+    flex: 1 1 auto; min-width: 0; display: block;
+    color: var(--rc-fg); font-size: 0.86em; font-weight: 400; line-height: 1.45;
+    white-space: pre-wrap; overflow-wrap: anywhere;
+    background: color-mix(in srgb, var(--rc-fg) 5%, transparent);
+    border: 1px solid var(--rc-line); border-radius: 8px;
+    padding: 6px 8px; margin: 0; cursor: pointer; max-height: none; overflow: visible;
 }
-.rc-root .rc-btn.rc-tpl-pencil { flex: 0 0 32px; width: 32px; min-width: 32px; height: 32px; }
+.rc-root small.rc-tpl-preview:hover { border-color: color-mix(in srgb, var(--rc-accent) 45%, var(--rc-line)); }
+.rc-root small.rc-tpl-preview.rc-on { border-color: color-mix(in srgb, var(--rc-accent) 60%, var(--rc-line)); }
+.rc-root .rc-btn.rc-tpl-pencil { flex: 0 0 30px; width: 30px; min-width: 30px; height: 30px; min-height: 30px; margin-top: 1px; }
 .rc-tpl-wrap { min-width: 0; width: 100%; }
 
 /* 天气编辑区：细线分区不套厚盒，chips 等分网格，地区独占一行，温度两列对齐 */
@@ -1750,7 +1755,8 @@ dialog.popup[open].rc-native-contained { height: min(76vh, 76dvh); max-height: m
 .rc-root .rc-drawer-foot > .rc-btn.rc-restore-left { margin-right: auto; }
 
 /* 周期页 */
-.rc-root input.rc-input.rc-num.rc-num-tight { width: 52px; min-width: 52px; max-width: 52px; flex: 0 0 52px; height: 33px; min-height: 0; max-height: 33px; font-size: 14px; font-weight: 400; padding: 3px 4px; }
+.rc-root input.rc-input.rc-num.rc-num-tight { width: 44px; min-width: 44px; max-width: 44px; flex: 0 0 44px; height: 28px; min-height: 28px; max-height: 28px; padding: 1px 3px; font-size: 14px; font-weight: 400; line-height: 1.2; border-radius: 7px; appearance: textfield; -moz-appearance: textfield; }
+.rc-root input.rc-input.rc-num.rc-num-tight::-webkit-outer-spin-button, .rc-root input.rc-input.rc-num.rc-num-tight::-webkit-inner-spin-button, .rc-root .rc-preg-phases input.rc-input.rc-num::-webkit-outer-spin-button, .rc-root .rc-preg-phases input.rc-input.rc-num::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 .rc-root .rc-input:disabled { opacity: 0.5; cursor: not-allowed; }
 .rc-root select.rc-input:disabled { opacity: 0.55; cursor: not-allowed; background: var(--rc-soft); }
 .rc-disc-delay-grid { display: grid; grid-template-columns: minmax(0, 1fr) 24px; align-items: center; column-gap: 4px; row-gap: 4px; min-width: 0; padding: 2px 0; }
@@ -1780,11 +1786,12 @@ dialog.popup[open].rc-native-contained { height: min(76vh, 76dvh); max-height: m
 .rc-root .rc-react .rc-react-phases .rc-btn { min-height: 28px; height: 28px; font-size: 12px; padding: 0 8px; }
 
 /* 同源折叠行字级字重统一 14px/400 */
-.rc-root .rc-tell-fold > summary.rc-tell-sum { font-size: 14px; font-weight: 400; min-height: 38px; }
-.rc-root .rc-tell-fold > summary.rc-tell-sum .rc-tell-k { font-size: 14px; font-weight: 400; }
-.rc-root .rc-tell-fold > summary.rc-tell-sum .rc-tell-v { font-size: 14px; font-weight: 400; }
-.rc-root .rc-tell-fold > summary.rc-tell-sum { height: 38px; box-sizing: border-box; }
+.rc-root .rc-tell-fold > summary.rc-tell-sum { font-size: inherit; font-weight: 400; min-height: 34px; height: auto; padding: 3px 2px; }
+.rc-root .rc-tell-fold > summary.rc-tell-sum .rc-tell-k { font-size: inherit; font-weight: 400; }
+.rc-root .rc-tell-fold > summary.rc-tell-sum .rc-tell-v { font-size: 0.92em; font-weight: 400; }
+.rc-root .rc-tell-fold > summary.rc-tell-sum { box-sizing: border-box; }
 .rc-root .rc-tell-fold > summary.rc-tell-sum > .rc-tell-v { white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; line-height: 1.2 !important; }
+.rc-root .rc-preg-folds > .rc-tell-fold > summary.rc-tell-sum { min-height: 34px; font-size: inherit; height: auto; }
 .rc-root .rc-preg-folds, .rc-root .rc-preg-tells { border-top-color: var(--rc-line); }
 
 /* 亲密与判定：36px 固定行高 + 6 行整数倍限高（216px）隐藏滚动条，不截半行 */
@@ -1933,3 +1940,54 @@ dialog.popup[open].rc-native-contained { height: min(76vh, 76dvh); max-height: m
 @media (max-width: 350px) {
     .rc-root .rc-control > .rc-display { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* 周期页紧凑数字框与四阶段对齐 */
+.rc-root .rc-explained.rc-first-start { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-start; column-gap: 4px; row-gap: 3px; }
+.rc-root .rc-explained.rc-first-start > .rc-field.rc-preg-prob { flex: 0 0 auto; width: auto; gap: 8px; margin: 0; }
+.rc-root .rc-explained.rc-first-start > .rc-info { display: contents; }
+.rc-root .rc-explained.rc-first-start .rc-info-btn { flex: 0 0 24px; width: 24px; height: 24px; margin: 0; }
+.rc-root .rc-explained.rc-first-start .rc-info-body { flex: 1 1 100%; width: 100%; min-width: 0; margin: 0; }
+.rc-root .rc-disc-delay-grid { grid-template-columns: minmax(0, 1fr) 24px; column-gap: 4px; }
+.rc-root .rc-disc-delay-grid > .rc-variation { flex-wrap: nowrap; gap: 4px; margin-top: 0; font-size: 0.92em; min-width: 0; }
+.rc-root .rc-disc-delay-grid > .rc-variation > span { white-space: nowrap; flex: 0 0 auto; }
+.rc-root .rc-discovery-timing .rc-variation .rc-btn { min-width: 24px; width: 24px; min-height: 28px; height: 28px; flex: 0 0 24px; padding: 0; border: 0; background: transparent; font-size: 15px; }
+.rc-root .rc-preg-mode .rc-seg .rc-btn { min-height: 28px; height: 28px; padding: 2px 8px; font-size: inherit; }
+.rc-root .rc-preg-phases { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px; width: 100%; min-width: 0; }
+.rc-root .rc-preg-phases .rc-preg-prob { display: grid; grid-template-columns: minmax(0, 1fr) 56px; align-items: center; gap: 6px; width: 100%; min-width: 0; justify-content: initial; }
+.rc-root .rc-preg-phases .rc-preg-prob > .rc-field-label { white-space: nowrap; font-size: 0.92em; }
+.rc-root .rc-preg-phases input.rc-input.rc-num { width: 56px; min-width: 56px; max-width: 56px; flex: 0 0 56px; height: 28px; min-height: 28px; max-height: 28px; padding: 1px 4px; font-size: 14px; line-height: 1.2; border-radius: 7px; }
+.rc-root .rc-preg-mode > .rc-field.rc-preg-prob input.rc-input.rc-num { width: 56px; min-width: 56px; max-width: 56px; flex: 0 0 56px; height: 28px; min-height: 28px; max-height: 28px; padding: 1px 4px; font-size: 14px; line-height: 1.2; border-radius: 7px; }
+.rc-root .rc-preg-phase-reset { margin-top: -2px; }
+.rc-root .rc-preg-phase-reset > .rc-btn { min-height: 26px; height: 26px; padding: 1px 4px; font-size: 0.86em; text-decoration: none; }
+.rc-root .rc-preg-peek .rc-preg-try > .rc-btn.rc-preg-testone { flex: 0 0 auto; min-height: 28px; height: 28px; max-height: 28px; padding: 0 10px; font-size: 0.92em; border-radius: 8px; }
+.rc-root .rc-preg-peek .rc-preg-try > .rc-btn.rc-preg-peek-hide { min-height: 28px; height: 28px; padding: 0 4px; font-size: 0.88em; }
+
+/* 周期模式 ⓘ 与说明同行右侧展开 */
+.rc-root .rc-cycle-mode-head { display: flex; flex-wrap: nowrap; align-items: center; gap: 2px; min-width: 0; }
+.rc-root .rc-cycle-mode-head > .rc-field-label { flex: 0 0 auto; white-space: nowrap; }
+.rc-root .rc-cycle-mode-head > .rc-info { display: flex; flex: 1 1 auto; flex-wrap: nowrap; align-items: center; gap: 2px; min-width: 0; }
+.rc-root .rc-cycle-mode-head .rc-info-btn { flex: 0 0 24px; margin: 0; }
+.rc-root .rc-cycle-mode-head .rc-info-body { flex: 1 1 auto; min-width: 0; margin: 0; font-size: 0.86em; line-height: 1.35; white-space: normal; overflow-wrap: anywhere; }
+
+/* 模板编辑器与紧凑操作按钮 */
+
+.rc-root .rc-tpl-edit-head { display: flex; flex-wrap: nowrap; align-items: center; gap: 2px; min-width: 0; }
+.rc-root .rc-tpl-edit-head > .rc-field-label { flex: 0 0 auto; white-space: nowrap; }
+.rc-root .rc-tpl-edit-head > .rc-info { display: flex; flex: 1 1 auto; flex-wrap: nowrap; align-items: center; gap: 2px; min-width: 0; }
+.rc-root .rc-tpl-edit-head .rc-info-btn { flex: 0 0 24px; margin: 0; }
+.rc-root .rc-tpl-edit-head .rc-info-body { flex: 1 1 auto; min-width: 0; margin: 0; font-size: 0.84em; line-height: 1.35; }
+.rc-root .rc-tpl-actions { flex-wrap: nowrap; gap: 6px; }
+.rc-root .rc-tpl-actions > .rc-btn { min-height: 28px; height: 28px; padding: 0 8px; font-size: 0.86em; border-radius: 7px; white-space: nowrap; }
+
+/* 设置页保持 B2 外观（末段保护，压过前面的恢复改动） */
+.rc-root .rc-sheet[data-tab="settings"] { font-size: 14px; }
+.rc-root .rc-sheet[data-tab="settings"] .rc-btn { font-size: 14px; min-height: 32px; }
+.rc-root .rc-sheet[data-tab="settings"] .rc-tell-fold > summary.rc-tell-sum { min-height: 38px; height: auto; font-size: 14px; }
+.rc-root .rc-sheet[data-tab="settings"] .rc-tell-fold > summary.rc-tell-sum .rc-tell-k { font-size: 14px; }
+.rc-root .rc-sheet[data-tab="settings"] .rc-tell-fold > summary.rc-tell-sum .rc-tell-v { font-size: 14px; }
+
+/* 自定义发现行：输入框与 ⓘ 同行靠右，说明展开在下方整行，不让 ⓘ 掉到单独一行 */
+.rc-root .rc-discovery-custom { flex-wrap: wrap; column-gap: 4px; row-gap: 4px; }
+.rc-root .rc-discovery-custom > input.rc-discovery-text { flex: 1 1 0; width: auto; min-width: 0; }
+.rc-root .rc-discovery-custom .rc-info-btn { flex: 0 0 24px; width: 24px; height: 24px; min-height: 24px; padding: 0; margin: 0; }
+.rc-root .rc-discovery-custom .rc-info-body:not([hidden]) { flex: 1 1 100%; width: 100%; margin: 0; line-height: 1.4; white-space: normal; overflow-wrap: anywhere; }
