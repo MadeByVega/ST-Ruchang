@@ -1,11 +1,11 @@
 // 潮汐月信 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.50-beta.2';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.50-beta.3';
 // 命名空间读取可选导出（如 DEFAULT_LACTATION_DESCRIPTION）：周期模块未提供时不影响加载
-import * as cycleModule from './cycle.js?v=0.1.50-beta.2';
+import * as cycleModule from './cycle.js?v=0.1.50-beta.3';
 // 命名空间导入：主线的 sceneWeatherPeople 只用于显示分组；缺失时按各人原地区分组。
 // hasSeparateOutdoorScenes(people) 判断这一批人是否确认异地；缺失时只按真实地区保守判断
-import * as weatherContext from './weather-context.js?v=0.1.50-beta.2';
-import { CUSTOM_PREFIX, smartLimits, smartOutputTokens, smartRetryCount, smartFailureText, smartThinkingLevel, customThinkingControllable } from './smart.js?v=0.1.50-beta.2';
+import * as weatherContext from './weather-context.js?v=0.1.50-beta.3';
+import { CUSTOM_PREFIX, smartLimits, smartOutputTokens, smartRetryCount, smartFailureText, smartThinkingLevel, smartThinkingChoice, customThinkingControllable } from './smart.js?v=0.1.50-beta.3';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -45,7 +45,7 @@ const DEFAULT_PHASES = { period: '经期', follicular: '卵泡期', ovulation: '
 // 四个阶段的科普：默认收起，点开才显示；只给玩家看，不进提示词、存档或状态栏
 const PHASE_INFO = {
     period: '经期是月经来潮的几天。上一个周期没有受孕，增厚的子宫内膜脱落，随经血从阴道排出，一般持续 3 到 7 天。月经第一天就是新周期的第 1 天，卵巢里新一批卵泡也从这时开始发育。这段时间雌激素和孕激素都处在低位，部分女性会有小腹坠胀、腰酸、乏力或情绪低落，程度因人而异。',
-    follicular: '卵泡期在医学上从月经第一天算起，一直到排卵，与经期是重叠的；这里显示的是经期结束后到排卵前的那一段。这期间卵巢中的卵泡在激素作用下逐渐长大，通常只有一个最终发育成熟；子宫内膜随雌激素升高而修复、增厚。临近排卵时，宫颈分泌物逐渐增多，变得清亮。部分女性在雌激素上升的这段时间感到精力和情绪较好。',
+    follicular: '卵泡期从月经第一天算起，一直到排卵，与经期是重叠的；这里显示的是经期结束后到排卵前的那一段。这期间卵巢中的卵泡在激素作用下逐渐长大，通常只有一个最终发育成熟；子宫内膜随雌激素升高而修复、增厚。临近排卵时，宫颈分泌物逐渐增多，变得清亮。部分女性在雌激素上升的这段时间感到精力和情绪较好。',
     ovulation: '排卵是成熟卵泡破裂、把卵子释放进输卵管的过程，本身在一天之内完成，卵子排出后只能存活约 12 到 24 小时。精子在女性体内最多可存活约 5 天，因此能够受孕的“易孕窗口”是排卵日加上之前约 5 天，这是一个周期里最容易怀孕的时候。这里的排卵期指预计排卵日前后的几天。排卵前后，宫颈分泌物常变得清亮、能拉成丝；部分女性会有小腹一侧短暂隐痛；排卵后基础体温升高约 0.3 到 0.5℃。',
     luteal: '黄体期是排卵后到下次月经前，通常约 14 天，长度比卵泡期稳定。排出卵子后的卵泡变成黄体，分泌孕激素，让增厚的子宫内膜变得松软，便于受精卵着床。如果受孕，黄体继续工作，维持早期妊娠；如果没有受孕，黄体约两周后萎缩，孕激素下降，子宫内膜脱落，下一次月经开始。这段时间基础体温偏高；临近月经时，部分女性会出现乳房胀痛、长痘、水肿或情绪波动，即经前期症状。',
 };
@@ -207,6 +207,10 @@ const MODULES = [
 const FIRST_START_INFO = '只填几号，按剧情今天往前找最近一次，缺这天就用月底，留空自动。';
 // 更新日志：随插件内置，离线可看；新版本在最前，每版几句用户能懂的话
 export const CHANGELOG = [
+    ['0.1.50-beta.3', [
+        '识别思考档位始终可选，默认高（推荐），关闭可能降低识别准确率。',
+        '常规周期的阶段名称与描述排版更紧凑，科普说明收进各自的 ⓘ。',
+    ]],
     ['0.1.50-beta.2', [
         '发现新版本且酒馆空闲时会弹出简短提醒，可直接前往管理扩展，不会自动安装。',
     ]],
@@ -4051,30 +4055,17 @@ export function mountUI(api) {
                     pressBtn('全部', all, () => setPhases(i, null), '全部阶段'),
                     keys.map(k => pressBtn(phaseLabel(k), cur.includes(k), () => flip(k), phaseLabel(k)))));
         };
-        // 阶段名称与描述四组常显，直接改；随机反应在同一块最底部，直接加
+        // 阶段名称与描述四组常显，直接改；科普收进各自独立的 ⓘ，随机反应在同一块最底部，直接加
         out.push(el('div', { class: 'rc-card rc-phases' }, foldAs('cycle-phases', '周期阶段与反应',
-            el('small', { class: 'rc-hint', text: '左边是名称，右边是身体状态；留空用默认。' }),
             phaseKeys.map(k => {
-                // 科普在两框下方，每项各自点开、收起；只切换这一段的显示，不重建页面，正在输入的框不丢焦点
                 const info = PHASE_INFO[k];
-                ui.phaseInfo ??= new Set();
-                const open = !!info && ui.phaseInfo.has(k);
                 const name = c.phaseNames?.[k] || DEFAULT_PHASES[k] || k;
-                const label = on => (on ? '收起' : '这个时期会怎样');
-                const body = info ? el('div', { class: 'rc-phase-info' + (open ? ' rc-open' : ''), id: `rc-phase-info-${k}`, 'data-open': String(open), text: open ? info : '' }) : null;
-                let tog = null;
-                tog = info ? el('button', { type: 'button', class: 'rc-btn rc-link rc-phase-info-btn', 'aria-expanded': String(open), 'aria-controls': `rc-phase-info-${k}`, 'aria-label': `${name}小科普`, text: label(open),
-                    onclick: () => {
-                        const now = !ui.phaseInfo.has(k);
-                        if (now) ui.phaseInfo.add(k); else ui.phaseInfo.delete(k);
-                        tog.setAttribute('aria-expanded', String(now)); tog.textContent = label(now);
-                        body.className = 'rc-phase-info' + (now ? ' rc-open' : ''); body.setAttribute('data-open', String(now)); body.textContent = now ? info : '';
-                    } }) : null;
+                const infoControl = info ? infoDot(`${name}小科普`, () => el('small', { class: 'rc-hint rc-phase-info', text: info }), `cycle-phase:${k}`) : null;
                 return el('div', { class: 'rc-phase-block', 'data-phase': k },
                     el('div', { class: 'rc-phase rc-phase-edit' },
                         el('input', { class: 'rc-input', type: 'text', maxlength: '12', 'aria-label': '阶段名称', placeholder: DEFAULT_PHASES[k] || k, value: c.phaseNames?.[k] || '', onchange: e => setC({ phaseNames: { ...(c.phaseNames || {}), [k]: e.target.value.trim() } }) }),
                         el('textarea', { class: 'rc-input rc-desc-input', rows: '2', maxlength: '160', 'aria-label': '阶段描述', placeholder: '留空用默认', value: phaseDesc(k), onchange: e => setC({ phaseDescriptions: { ...(c.phaseDescriptions || {}), [k]: e.target.value.trim() } }) })),
-                    tog, body);
+                    infoControl);
             }),
             el('div', { class: 'rc-reacts' },
                 el('div', { class: 'rc-row rc-center rc-between' },
@@ -5488,45 +5479,48 @@ export function mountUI(api) {
     const defaultLimits = retryLimits();
     const SMART_LIMIT_DEFAULTS = Object.fromEntries(SMART_LIMIT_FIELDS.map(([key, setting]) => [setting, defaultLimits[key]]));
     SMART_LIMIT_DEFAULTS.smartMaxTokens = null; // 恢复默认输出为自动跟随，而不是固定手填值
-    SMART_LIMIT_DEFAULTS.smartThinkingLevel = null; // 恢复默认＝交给连接：官方默认高、非官方默认跟随连接
+    SMART_LIMIT_DEFAULTS.smartThinkingLevel = null; // 恢复默认＝高（推荐）
     const SMART_TIMEOUT_MAX = 2147483;
-    // 思考能力直接取 index.js getSmartThinkingSupport 的结果；只有真实可传参的 DeepSeek Flash 才亮选择。
-    // reason 说明为什么不能控制（不是 Flash / 只能整段生成 / 代理 / 已有请求体冲突），用于给真实简短状态。
+    // 思考能力直接取 index.js getSmartThinkingSupport 的结果；所有连接都能改偏好，实际是否生效由能力决定。
+    // reason 说明为什么实际跟随连接，用于控制旁的短状态和折叠说明。
     function smartThinkingSupport(smart, s) {
+        const preference = smartThinkingChoice(s) ?? 'high';
         const level = smartThinkingLevel(s);
         try {
             const support = typeof api.getSmartThinkingSupport === 'function' ? api.getSmartThinkingSupport() : null;
             if (support && typeof support === 'object') return {
                 controllable: support.controllable === true,
-                level: SMART_THINKING_LABELS[support.level] ? support.level : level,
+                level: SMART_THINKING_LABELS[support.level] ? support.level : preference,
                 reason: typeof support.reason === 'string' ? support.reason : null,
                 official: support.official === true,
             };
         } catch { /* 能力查询失败时按可控范围保守显示 */ }
-        if (smart.source === 'custom' && smart.cur && customThinkingControllable(smart.cur, smart.chosen || smart.cur.model)) return { controllable: true, level, reason: null, official: false };
-        return { controllable: false, level, reason: null, official: false };
+        if (smart.source === 'custom' && smart.cur && customThinkingControllable(smart.cur, smart.chosen || smart.cur.model)) return { controllable: true, level: preference, reason: null, official: false };
+        return { controllable: false, level: preference || level, reason: null, official: false };
     }
     function smartThinkingActive(level) { return level === 'high' || level === 'low'; }
     function smartThinkingStatusText(reason) {
-        return reason === 'proxy' ? '连接走代理，思考跟随连接。'
-            : reason === 'conflict' ? '已有请求体设置，无法安全合并思考参数，思考跟随连接。'
-                : reason === 'host' ? '当前连接只能整段生成，思考跟随连接。'
-                    : reason === 'connection' ? '连接不可用，思考跟随连接。'
-                        : reason === 'model' ? '当前模型不是 DeepSeek Flash，思考跟随连接。'
-                            : '当前模型的思考设置跟随连接。';
+        return reason === 'proxy' ? '当前连接走代理，思考实际跟随连接。'
+            : reason === 'conflict' ? '当前连接有额外请求设置，思考实际跟随连接。'
+                : reason === 'host' ? '当前连接不能单独设置思考，实际跟随连接。'
+                    : reason === 'connection' ? '连接不可用，思考实际跟随连接。'
+                        : reason === 'model' ? '当前模型不是兼容 Flash，思考实际跟随连接。'
+                            : '当前连接的思考设置跟随连接。';
     }
     function smartEffectiveLimits(s, smart, draftThinking) {
         const support = smartThinkingSupport(smart, s);
-        const selected = SMART_THINKING_LABELS[draftThinking] ? draftThinking : support.level;
+        const savedPreference = smartThinkingChoice(s) ?? 'high';
+        const selected = SMART_THINKING_LABELS[draftThinking] ? draftThinking : savedPreference;
         const limits = retryLimits(s);
         limits.maxTokens = smartOutputTokens(s, support.controllable && smartThinkingActive(selected), 'full');
-        return { limits, support, selected: support.controllable ? selected : null };
+        return { limits, support, selected };
     }
     function smartLimitDraftDirty() {
         const draft = ui.smartLimitDraft;
         if (!draft) return false;
         const s = S(), smart = smartParts(s), { limits, support } = smartEffectiveLimits(s, smart, draft.thinkingLevel);
-        if (Object.hasOwn(draft, 'thinkingLevel') && SMART_THINKING_LABELS[draft.thinkingLevel] && draft.thinkingLevel !== support.level) return true;
+        const savedPreference = smartThinkingChoice(s);
+        if (Object.hasOwn(draft, 'thinkingLevel') && SMART_THINKING_LABELS[draft.thinkingLevel] && draft.thinkingLevel !== savedPreference) return true;
         return SMART_LIMIT_FIELDS.some(([key]) => {
             if (!Object.hasOwn(draft, key)) return false;
             if (key === 'maxTokens') {
@@ -5579,26 +5573,23 @@ export function mountUI(api) {
                 }
                 if (number !== draftLimits[key]) patch[setting] = number;
             }
-            const selectedThinking = SMART_THINKING_LABELS[ui.smartLimitDraft?.thinkingLevel] ? ui.smartLimitDraft.thinkingLevel : thinkingSupport.level;
-            if (thinkingSupport.controllable && selectedThinking && selectedThinking !== thinkingSupport.level) patch.smartThinkingLevel = selectedThinking;
+            const selectedThinking = SMART_THINKING_LABELS[ui.smartLimitDraft?.thinkingLevel] ? ui.smartLimitDraft.thinkingLevel : null;
+            if (selectedThinking && selectedThinking !== smartThinkingChoice(s)) patch.smartThinkingLevel = selectedThinking;
             // 未手改输出/其它额度时不写入它们；只保存思考档也不会把自动输出预算变成手填值。
             if (Object.keys(patch).length) write(patch, '已保存识别参数');
             else if (ui.smartLimitDraft) { ui.smartLimitDraft = undefined; refresh(); }
         };
         let maxTokensInput = null;
-        const thinkingControl = thinkingSupport.controllable
-            ? (() => {
-                const picker = select(thinkingValue, SMART_THINKING_OPTIONS, v => {
-                    ui.smartLimitDraft = { ...ui.smartLimitDraft, thinkingLevel: v };
-                    if (maxTokensInput && !Object.hasOwn(ui.smartLimitDraft, 'maxTokens')) maxTokensInput.value = String(smartOutputTokens(s, smartThinkingActive(v), 'full'));
-                    error.hidden = true;
-                }, 'rc-smart-thinking');
-                picker.setAttribute('aria-label', '思考');
-                return picker;
-            })()
-            : el('span', { class: 'rc-hint rc-smart-thinking-follow', role: 'status', 'aria-label': '思考', text: '跟随连接' });
+        const picker = select(thinkingValue, SMART_THINKING_OPTIONS, v => {
+            ui.smartLimitDraft = { ...ui.smartLimitDraft, thinkingLevel: v };
+            if (maxTokensInput && !Object.hasOwn(ui.smartLimitDraft, 'maxTokens')) maxTokensInput.value = String(smartOutputTokens(s, thinkingSupport.controllable && smartThinkingActive(v), 'full'));
+            error.hidden = true;
+        }, 'rc-smart-thinking');
+        picker.setAttribute('aria-label', '思考');
+        const thinkingControl = el('div', { class: 'rc-thinking-control' }, picker,
+            thinkingSupport.controllable ? null : el('small', { class: 'rc-hint rc-smart-thinking-follow', role: 'status', text: '实际跟随连接' }));
         const summaryThinking = thinkingSupport.controllable ? (SMART_THINKING_LABELS[thinkingSupport.level] || '高（推荐）') : '跟随连接';
-        // 不能控制时只留“跟随连接”这一真实标记；具体原因放进同一个 ⓘ，不占页面、不放假输入框。
+        // 不能控制时旁边只留“实际跟随连接”这一真实短状态；具体原因放进同一个 ⓘ。
         const thinkingReasonNote = thinkingSupport.controllable ? '' : ` 当前连接：${smartThinkingStatusText(thinkingSupport.reason)}`;
         const summaryValue = el('span', { class: 'rc-smart-limit-sum' },
             `正文 ${savedLimits.inputChars} 字 · 输出 ${savedLimits.maxTokens} Token · ${savedLimits.timeoutSeconds} 秒 · `,

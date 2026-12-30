@@ -1,7 +1,7 @@
-import { validDate, fingerprint, smartDateEvidence, verifiedDateQuote, verifiedNextYearMonthDay, verifiedRelativeDate, verifiedRelativeAdvance, relativeAdvanceFrom, evidenceDateFrom, relativeDateFrom, parseSceneClock, hasBirthdayEvidence, contradictedEvent, historicalEventTime } from './timeline.js?v=0.1.50-beta.2';
-import { smartWeatherFact, normalizeWeatherFact, withoutIncidentalSky } from './weather.js?v=0.1.50-beta.2';
-import { fixedSceneFields, supportsTemperatureReadings, indoorTemperatureFitsRoom, splitAutoLocation, cityPattern } from './weather-context.js?v=0.1.50-beta.2';
-export { buildSmartStatusRows } from './smart-status.js?v=0.1.50-beta.2';
+import { validDate, fingerprint, smartDateEvidence, verifiedDateQuote, verifiedNextYearMonthDay, verifiedRelativeDate, verifiedRelativeAdvance, relativeAdvanceFrom, evidenceDateFrom, relativeDateFrom, parseSceneClock, hasBirthdayEvidence, contradictedEvent, historicalEventTime } from './timeline.js?v=0.1.50-beta.3';
+import { smartWeatherFact, normalizeWeatherFact, withoutIncidentalSky } from './weather.js?v=0.1.50-beta.3';
+import { fixedSceneFields, supportsTemperatureReadings, indoorTemperatureFitsRoom, splitAutoLocation, cityPattern } from './weather-context.js?v=0.1.50-beta.3';
+export { buildSmartStatusRows } from './smart-status.js?v=0.1.50-beta.3';
 export const CUSTOM_PREFIX = 'ruchang-custom:';
 // 可信的完整 Flash 别名：大小写无关、允许首尾空格、允许 deepseek/ 前缀与 vX.Y / 日期后缀；
 // 用整串匹配而不是子串，避免把 my-deepseek-flash、deepseek-flash-xyz、deepseek-reasoner 误判成 Flash。
@@ -206,7 +206,76 @@ function officialDeepSeekOrigin(value) {
 const OFFICIAL_DEEPSEEK_URL=/^https:\/\/api\.deepseek\.com(?:\/v1)?\/?$/;
 // 酒馆当前 custom 源：只认精确直连官方（根地址、/v1、完整 /v1/chat/completions，可带一个末尾斜杠）。
 const CURRENT_OFFICIAL_CUSTOM_URL=/^https:\/\/api\.deepseek\.com(?:\/v1(?:\/chat\/completions)?)?\/?$/;
-const hasBodyOverride=values=>values.some(value=>value!=null&&(typeof value!=='string'||value.trim()!==''));
+// 自定义请求体：沿用酒馆后端 yaml.parse 再 Object.assign 的合并规则做一次副本预演。
+// 只保留可可靠解析且不覆盖关键字段的对象/对象数组；否则视为无法控制，实际跟随连接。
+const CUSTOM_CRITICAL_KEYS=new Set(['model','messages','prompt','input','tools','functions','tool_choice','stream','max_tokens','max_completion_tokens','max_output_tokens',
+    'chat_completion_source','custom_url','api_url','api-url','base_url','reverse_proxy','proxy_password','proxy_username','api_key','secret-id','secret_id']);
+const customBodyField=(source,snake,hyphen)=>source&&typeof source==='object'
+    ? (source[snake]!==undefined?source[snake]:(source[hyphen]!==undefined?source[hyphen]:'')) : '';
+function parseCustomBodyValue(raw) {
+    if(raw==null)return {ok:true,empty:true,value:null};
+    if(typeof raw==='object')return {ok:true,empty:false,value:structuredClone(raw)};
+    if(typeof raw!=='string')return {ok:false};
+    if(!raw.trim())return {ok:true,empty:true,value:null};
+    try {
+        const yaml=globalThis.SillyTavern?.libs?.yaml;
+        const value=typeof yaml?.parse==='function'?yaml.parse(raw):JSON.parse(raw);
+        return {ok:true,empty:false,value};
+    } catch { return {ok:false}; }
+}
+function customExcludedKeys(raw) {
+    const parsed=parseCustomBodyValue(raw);
+    if(!parsed.ok)return null;
+    if(parsed.empty)return [];
+    const keys=[];
+    const collect=item=>{
+        if(typeof item==='string'){const key=item.trim();if(key)keys.push(key);return true;}
+        if(Array.isArray(item))return item.every(collect);
+        if(item&&typeof item==='object'){keys.push(...Object.keys(item));return true;}
+        return false;
+    };
+    return collect(parsed.value)?keys:null;
+}
+function analyzeCustomBody(includeRaw,excludeRaw) {
+    const excluded=customExcludedKeys(excludeRaw);
+    if(!excluded)return {ok:false,safe:false};
+    const exclude=new Set(excluded);
+    let critical=excluded.some(key=>CUSTOM_CRITICAL_KEYS.has(key));
+    const thinkingBlocked=exclude.has('thinking')||exclude.has('reasoning_effort');
+    const parsed=parseCustomBodyValue(includeRaw);
+    if(!parsed.ok)return {ok:false,safe:false};
+    const include={};
+    if(!parsed.empty) {
+        const items=Array.isArray(parsed.value)?parsed.value:[parsed.value];
+        if(!Array.isArray(parsed.value)||parsed.value.length) {
+            for(const item of items) {
+                if(!item||typeof item!=='object'||Array.isArray(item))return {ok:false,safe:false};
+                if(Object.keys(item).some(key=>CUSTOM_CRITICAL_KEYS.has(key)))critical=true;
+                Object.assign(include,item);
+            }
+        }
+    }
+    return {ok:!critical&&!thinkingBlocked,safe:!critical,include,exclude};
+}
+const CUSTOM_FORCE_FALSE_KEYS=['enable_web_search','request_images'];
+function sanitizeCustomInclude(include) {
+    const out={...include};let changed=false;
+    for(const key of CUSTOM_FORCE_FALSE_KEYS)if(Object.hasOwn(out,key)&&out[key]!==false){out[key]=false;changed=true;}
+    return {include:out,changed};
+}
+function mergeCustomThinking(include,level) {
+    const out=sanitizeCustomInclude(include).include;
+    if(level==='off'){out.thinking={type:'disabled'};delete out.reasoning_effort;}
+    else if(level==='high'||level==='low'){out.thinking={type:'enabled'};out.reasoning_effort=level;}
+    return out;
+}
+function sanitizeCustomBodyForcedFlags(body) {
+    if(!body||typeof body!=='object')return;
+    const analysis=analyzeCustomBody(body.custom_include_body,body.custom_exclude_body);
+    if(!analysis.safe)return;
+    const sanitized=sanitizeCustomInclude(analysis.include);
+    if(sanitized.changed)body.custom_include_body=JSON.stringify(sanitized.include);
+}
 function currentModel(context,openai) {try{return context?.getChatCompletionModel?.()||openai?.getChatCompletionModel?.()||'';}catch{return '';}}
 const EMPTY_INFO={controllable:false,official:false,flash:false,kind:null,conflict:false,reason:null,model:''};
 /**
@@ -239,9 +308,8 @@ export function savedThinkingInfo(context,saved,selectedModel='') {
     }
     if(route.source==='custom') {
         const official=OFFICIAL_DEEPSEEK_URL.test(trimModel(profile['api-url']));
-        const conflict=hasBodyOverride([profile['custom-include-body'],profile['custom-exclude-body'],profile.custom_include_body,profile.custom_exclude_body,
-            context?.chatCompletionSettings?.custom_include_body,context?.chatCompletionSettings?.custom_exclude_body]);
-        if(conflict)return {...base,official,kind:'custom',conflict:true,reason:'conflict'};
+        const body=analyzeCustomBody(customBodyField(profile,'custom_include_body','custom-include-body'),customBodyField(profile,'custom_exclude_body','custom-exclude-body'));
+        if(!body.ok)return {...base,official,kind:'custom',conflict:true,reason:'conflict'};
         return {...base,controllable:true,official,kind:'custom',reason:null};
     }
     return {...base,reason:'host'};
@@ -266,8 +334,8 @@ export function currentThinkingInfo(context,openai,model) {
     }
     if(source==='custom') {
         const official=CURRENT_OFFICIAL_CUSTOM_URL.test(trimModel(settings?.custom_url));
-        const conflict=hasBodyOverride([settings?.custom_include_body,settings?.custom_exclude_body]);
-        if(conflict)return {...base,official,kind:'custom',conflict:true,reason:'conflict'};
+        const body=analyzeCustomBody(customBodyField(settings,'custom_include_body','custom-include-body'),customBodyField(settings,'custom_exclude_body','custom-exclude-body'));
+        if(!body.ok)return {...base,official,kind:'custom',conflict:true,reason:'conflict'};
         return {...base,controllable:true,official,kind:'custom',reason:null};
     }
     return base;
@@ -275,26 +343,18 @@ export function currentThinkingInfo(context,openai,model) {
 export function currentThinkingControllable(context,openai,model) {
     return currentThinkingInfo(context,openai,model).controllable;
 }
-// 'low'/'off'/'follow' 在旧版只可能是用户主动选的（旧默认是高）；而 'high' 也可能只是旧"恢复默认"写入的，
-// 必须用 smartThinkingLevelPicked 区分"用户真的选过高"与"旧默认残留"。未确认时交给路由默认（官方高、第三方跟随）。
-const THINKING_ALWAYS_EXPLICIT=new Set(['follow','low','off']);
-function thinkingExplicit(choice,picked) {
-    if(choice===null)return false;
-    if(picked===true)return true;
-    return THINKING_ALWAYS_EXPLICIT.has(choice);
-}
-/** Effective level: a real user choice wins; otherwise official→high, third-party/relay→follow. */
+/** Effective level: an explicit saved choice wins; otherwise every compatible Flash defaults to high. */
 function effectiveThinkingLevel(choice,info,picked=false) {
-    return thinkingExplicit(choice,picked)?choice:(info?.official?'high':'follow');
+    return choice ?? 'high';
 }
 export function smartThinkingRoute(context,settings,customConnection=null,openai=null,saved=null) {
-    const choice=smartThinkingChoice(settings),picked=settings?.smartThinkingLevelPicked===true,id=settings?.smartProfileId||'';
+    const choice=smartThinkingChoice(settings),id=settings?.smartProfileId||'';
     const selected=typeof settings?.smartModels?.[id]==='string'?settings.smartModels[id].trim():'';
     let info;
     if(id.startsWith(CUSTOM_PREFIX))info=customThinkingInfo(customConnection,selected);
     else if(id)info=savedThinkingInfo(context,saved,selected);
     else info=currentThinkingInfo(context,openai,selected||currentModel(context,openai));
-    const level=effectiveThinkingLevel(choice,info,picked),controllable=info.controllable;
+    const level=effectiveThinkingLevel(choice,info),controllable=info.controllable;
     return {level,controllable,active:controllable&&(level==='high'||level==='low'),official:!!info.official,
         kind:info.kind||null,reason:controllable?null:(info.reason||null),model:info.model||''};
 }
@@ -1002,32 +1062,36 @@ function sendSmartPrompt(context,settings,prompt,customConnection,openai,saved,{
     return withSmartDeadline({maxTokens,timeoutMs:timeoutSeconds*1000},request=>sendSmartRoute(context,settings,prompt,customConnection,openai,saved,request));
 }
 // Apply a resolved thinking level to a saved/custom connection override object (native or custom field shape).
-function applySavedThinking(override,info,level) {
-    if(!info.controllable)return;
+function applySavedThinking(override,info,level,saved=null) {
+    if(!info.controllable||level==='follow')return;
     const on=level==='high'||level==='low';
     if(info.kind==='native') {
-        if(level==='off')override.include_reasoning=false;
+        if(level==='off'){override.include_reasoning=false;delete override.reasoning_effort;}
         else if(on){override.include_reasoning=true;override.reasoning_effort=level;}
     } else if(info.kind==='custom') {
-        if(level==='off')override.custom_include_body=JSON.stringify({thinking:{type:'disabled'}});
-        else if(on)override.custom_include_body=JSON.stringify({thinking:{type:'enabled'},reasoning_effort:level});
+        const profile=saved?.profile||{};
+        const includeRaw=customBodyField(profile,'custom_include_body','custom-include-body');
+        const excludeRaw=customBodyField(profile,'custom_exclude_body','custom-exclude-body');
+        const body=analyzeCustomBody(includeRaw,excludeRaw);
+        if(!body.ok)return;
+        override.custom_include_body=JSON.stringify(mergeCustomThinking(body.include,level));
+        if(typeof excludeRaw==='string'?excludeRaw.trim():excludeRaw!=null)override.custom_exclude_body=excludeRaw;
     }
 }
 // Apply a resolved thinking level directly to a request body built for the current tavern connection.
 function applyCurrentThinking(body,info,level) {
-    if(!info.controllable)return;
+    if(!info.controllable||level==='follow')return;
     const on=level==='high'||level==='low';
     if(info.kind==='native') {
         if(level==='off'){body.include_reasoning=false;delete body.reasoning_effort;}
         else if(on){body.include_reasoning=true;body.reasoning_effort=level;}
     } else if(info.kind==='custom') {
         // SillyTavern 的 custom 源请求最终只带限定参数 + custom_include_body（openai.js 写、chat-completions.js 合并），
-        // 顶层 thinking/reasoning_effort 会被丢掉，必须序列化进 custom_include_body（与已存 custom 覆盖一致）。
-        // 构造后若宿主已带非空 custom_include_body，绝不覆盖，避免吞掉用户已有请求体。
-        if(String(body.custom_include_body||'').trim())return;
-        delete body.reasoning_effort;
-        if(level==='off'){delete body.thinking;body.custom_include_body=JSON.stringify({thinking:{type:'disabled'}});}
-        else if(on){delete body.thinking;body.custom_include_body=JSON.stringify({thinking:{type:'enabled'},reasoning_effort:level});}
+        // 顶层 thinking/reasoning_effort 会被丢掉，必须合并进请求体副本。保留已有无关参数，冲突时不覆盖。
+        const analysis=analyzeCustomBody(body.custom_include_body,body.custom_exclude_body);
+        if(!analysis.ok)return;
+        body.custom_include_body=JSON.stringify(mergeCustomThinking(analysis.include,level));
+        delete body.thinking;delete body.reasoning_effort;
     }
 }
 async function sendSmartRoute(context,settings,prompt,customConnection,openai,saved,request) {
@@ -1046,7 +1110,7 @@ async function sendSmartRoute(context,settings,prompt,customConnection,openai,sa
         if(selected && saved.route?.selected==='openai' && !OVERRIDE_CHAT_SOURCES.has(saved.route.source))throw new Error('该连接类型不能可靠指定模型，请选择支持的连接');
         const override=selected?{model:selected}:{},requestOptions={stream:false,extractData:saved.route?.selected!=='openai',includePreset:false,includeInstruct:false,signal};
         const info=savedThinkingInfo(context,saved,selected),level=effectiveThinkingLevel(choice,info,picked);
-        applySavedThinking(override,info,level);
+        applySavedThinking(override,info,level,saved);
         return dispatch(()=>context.ConnectionManagerRequestService.sendRequest(id,prompt,maxTokens,requestOptions,override));
     }
     let requestModel=selected;
@@ -1067,8 +1131,9 @@ async function sendSmartRoute(context,settings,prompt,customConnection,openai,sa
     const current=context.chatCompletionSettings;
     if(!current?.chat_completion_source)throw new Error('无法确认当前连接类型');
     if(!OVERRIDE_CHAT_SOURCES.has(current.chat_completion_source))throw new Error('当前连接类型不能可靠指定模型，请选用支持的连接');
-    if(current.chat_completion_source==='custom' && (String(current.custom_include_body || '').trim() || String(current.custom_exclude_body || '').trim())) throw new Error('当前自定义连接使用了请求体覆盖，无法保证所选模型；请使用已存连接或独立接口');
     const source=current.chat_completion_source,customUrl=typeof current.custom_url==='string'?current.custom_url:'';
+    if(source==='custom'&&!analyzeCustomBody(customBodyField(current,'custom_include_body','custom-include-body'),customBodyField(current,'custom_exclude_body','custom-exclude-body')).safe)
+        throw new Error('当前自定义连接的请求体设置无法安全合并，无法构造可靠的所选模型请求；请使用已存连接或独立接口');
     const routeBefore=chatRouteSignature(current),mainApiBefore=context.mainApi,needsModelCheck=!selected;
     const info=currentThinkingInfo(context,openai,requestModel),level=effectiveThinkingLevel(choice,info,picked);
     const data=await safeSmartRequest(()=>{
@@ -1081,7 +1146,10 @@ async function sendSmartRoute(context,settings,prompt,customConnection,openai,sa
         ||(needsModelCheck&&currentModel(context,openai)!==requestModel))
         throw new Error('主连接已切换，无法构造当前连接请求');
     const body=smartChatRequestBody(data,source,customUrl);
+    if(source==='custom'&&!analyzeCustomBody(body.custom_include_body,body.custom_exclude_body).safe)
+        throw new Error('当前自定义连接的请求体设置无法安全合并，无法构造可靠的所选模型请求；请使用已存连接或独立接口');
     body.model=requestModel;body.max_tokens=maxTokens;body.stream=false;body.enable_web_search=false;body.request_images=false;
+    if(source==='custom')sanitizeCustomBodyForcedFlags(body);
     applyCurrentThinking(body,info,level);
     delete body.tools; delete body.tool_choice;
     return dispatch(()=>context.ChatCompletionService.sendRequest(body,false,signal));

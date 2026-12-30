@@ -844,7 +844,7 @@ test('settings: module toggles, preview, smart recognition one switch writes bot
     assert.deepEqual(api.calls.at(-1), ['updateSettings', { smartEnabled: true, smartAutoEnabled: true }], 'one write for both fields');
     api.raw.settings.smartAutoEnabled = true; ui.refresh();
     ov = overlays(doc)[0];
-    const sel = ov.findAll(n => n.tagName === 'SELECT').at(-1);
+    const sel = ov.findAll(n => n.tagName === 'SELECT' && !hasCls(n, 'rc-smart-thinking')).at(-1);
     assert.deepEqual(sel.children.map(o => o.value), ['', 'p1']);
     for (const gone of ['识别一次', '确认发送']) assert.equal(byText(ov, gone), undefined, gone);
     assert.doesNotMatch(ov.textContent, /(?<!不额外)收费|最近 4 条|读取范围|仅在你确认后/);
@@ -1661,7 +1661,7 @@ test('custom API: add with hidden key and remember on by default, select, exact 
     assert.deepEqual(api.calls.at(-1), ['saveCustomConnection', { name: '识别专用', url: 'https://api.example.com/v1', model: 'mini-1', rememberKey: true, key: 'sk-SECRET-123' }]);
     assert.equal(leaks(ov(), 'SECRET').length, 0, 'key never echoed after save');
     assert.match(ov().textContent, /mini-1 · api\.example\.com · 已存密钥/);
-    const sel = ov().findAll(n => n.tagName === 'SELECT').at(-1);
+    const sel = ov().findAll(n => n.tagName === 'SELECT' && !hasCls(n, 'rc-smart-thinking')).at(-1);
     assert.deepEqual(sel.children.map(o => o.value), ['__none__', 'ruchang-custom:1'], 'independent connection is listed once in its own group');
     byText(ov(), '选用').dispatch('click');
     await tick();
@@ -1805,7 +1805,7 @@ test('custom API: edit keeps key on empty, changed address needs key, remember o
     await tick();
     assert.deepEqual(api.calls.at(-1), ['deleteCustomConnection', 'ruchang-custom:c1']);
     assert.ok(!api.calls.some(c => c[0] === 'updateSettings'), 'selection not silently changed');
-    const sel = ov().findAll(n => n.tagName === 'SELECT').at(-1);
+    const sel = ov().findAll(n => n.tagName === 'SELECT' && !hasCls(n, 'rc-smart-thinking')).at(-1);
     assert.equal(sel.children.find(o => o.selected).value, 'ruchang-custom:c1');
     assert.match(ov().textContent, /原选连接已不存在.*不会自动改用酒馆主连接/);
     assert.ok(!api.calls.some(c => c[0] === 'recognizeOnce'));
@@ -1813,8 +1813,8 @@ test('custom API: edit keeps key on empty, changed address needs key, remember o
 
 test('missing old profile and keyless custom API block sending; hosts without custom API still work', async () => {
     const t1 = setupCustom(s => { s.settings.smartProfileId = 'gone'; });
-    assert.equal(t1.ov().findAll(n => n.tagName === 'SELECT').at(-1).children.find(o => o.selected).textContent, '原连接已不存在');
-    pick(t1.ov().findAll(n => n.tagName === 'SELECT').at(-1), '');
+    assert.equal(t1.ov().findAll(n => n.tagName === 'SELECT' && !hasCls(n, 'rc-smart-thinking')).at(-1).children.find(o => o.selected).textContent, '原连接已不存在');
+    pick(t1.ov().findAll(n => n.tagName === 'SELECT' && !hasCls(n, 'rc-smart-thinking')).at(-1), '');
     await tick();
     assert.deepEqual(t1.api.calls.at(-1), ['updateSettings', { smartProfileId: '' }], 'user chooses main model explicitly');
 
@@ -2250,12 +2250,12 @@ test('current profile: weather merges people at the same place with the same wea
     t2.ui.destroy();
 });
 
-test('ui.js imports cycle.js, smart.js and weather-context.js with the 0.1.50-beta.2 cache key', async () => {
+test('ui.js imports cycle.js, smart.js and weather-context.js with the 0.1.50-beta.3 cache key', async () => {
     const { readFile } = await import('node:fs/promises');
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
-    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.50-beta\.2'/);
-    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.50-beta\.2'/);
-    assert.match(src, /from '\.\/smart\.js\?v=0\.1\.50-beta\.2'/);
+    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.50-beta\.3'/);
+    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.50-beta\.3'/);
+    assert.match(src, /from '\.\/smart\.js\?v=0\.1\.50-beta\.3'/);
     assert.doesNotMatch(src, /\?v=0\.1\.48'/);
     assert.doesNotMatch(src, /\?v=0\.1\.45'/);
 });
@@ -5290,17 +5290,19 @@ test('0.1.27 phase notes: hidden by default under both boxes; each opens and clo
     const ov = () => overlays(doc)[0];
     const block = k => ov().findAll(n => hasCls(n, 'rc-phase-block') && n.attributes['data-phase'] === k)[0];
     const info = k => block(k).findAll(n => hasCls(n, 'rc-phase-info'))[0];
-    const tog = k => block(k).findAll(n => hasCls(n, 'rc-phase-info-btn'))[0];
+    const tog = k => block(k).findAll(n => hasCls(n, 'rc-info-btn'))[0];
     const keys = ['period', 'follicular', 'ovulation', 'luteal'];
     for (const k of keys) {
-        assert.equal(info(k).attributes['data-open'], 'false', k + ' hidden by default');
-        assert.equal(info(k).textContent, '', k + ' text not shown before tapping');
+        assert.equal(info(k).hidden, true, k + ' hidden by default');
         assert.equal(tog(k).attributes['aria-expanded'], 'false');
+        assert.equal(tog(k).textContent, 'ⓘ');
         const kids = block(k).children;
-        assert.ok(hasCls(kids[0], 'rc-phase-edit') && kids.indexOf(tog(k)) > 0 && kids.indexOf(info(k)) > kids.indexOf(tog(k)), 'note sits below both boxes');
+        assert.ok(hasCls(kids[0], 'rc-phase-edit'), 'fields wrap stays first');
+        assert.equal(info(k).parentNode, tog(k).parentNode, 'info and its dot share the shared info component');
+        assert.ok(kids.indexOf(info(k).parentNode) > 0, 'note sits after both boxes');
         assert.ok(byAria(block(k), '阶段名称') && byAria(block(k), '阶段描述'), 'name and state both editable');
     }
-    assert.doesNotMatch(ov().textContent, /来月经的几天|经期结束到排卵前|预计排卵日前后|排卵后到下次月经前/, 'old one-liners gone');
+    assert.doesNotMatch(ov().textContent, /左边是名称|留空用默认。|这个时期会怎样/, 'old constant hint and text links gone');
     assert.equal(byAria(block('follicular'), '阶段名称').value, '回暖期');
     // 输入框正在输入时点开科普：同一个节点，不重建，草稿和焦点保留
     const desc = byAria(block('ovulation'), '阶段描述');
@@ -5310,25 +5312,78 @@ test('0.1.27 phase notes: hidden by default under both boxes; each opens and clo
     assert.equal(byAria(block('ovulation'), '阶段描述'), desc, 'no rebuild');
     assert.equal(desc.value, '草稿'); assert.equal(doc.activeElement, desc, 'focus kept');
     assert.equal(api.calls.length, before, 'opening writes nothing');
-    assert.equal(info('ovulation').attributes['data-open'], 'true');
+    assert.equal(info('ovulation').hidden, false);
     assert.equal(tog('ovulation').attributes['aria-expanded'], 'true');
-    assert.equal(tog('ovulation').textContent, '收起');
     assert.match(info('ovulation').textContent, /最容易怀孕/);
-    assert.equal(info('period').textContent, '', 'others stay closed');
+    assert.equal(info('period').hidden, true, 'others stay closed');
     for (const k of ['period', 'follicular', 'luteal']) tog(k).dispatch('click');
     assert.match(info('period').textContent, /经血/);
     assert.match(info('follicular').textContent, /卵泡/);
     assert.match(info('luteal').textContent, /孕激素/);
     for (const k of keys) assert.doesNotMatch(info(k).textContent, /你/, 'objective wording');
     tog('ovulation').dispatch('click');
-    assert.equal(info('ovulation').textContent, ''); assert.equal(tog('ovulation').attributes['aria-expanded'], 'false');
-    assert.match(info('period').textContent, /经血/, 'closing one leaves others open');
+    assert.equal(info('ovulation').hidden, true); assert.equal(tog('ovulation').attributes['aria-expanded'], 'false');
+    assert.equal(info('period').hidden, false, 'closing one leaves others open');
     assert.equal(api.calls.length, before, 'toggling never saves');
     assert.ok(!api.getState().preview.includes('经血') && !form.textContent.includes('经血'), 'not sent or in the bar');
     assert.ok(!JSON.stringify(api.raw.cycle).includes('经血'), 'not stored');
     const css = await (await import('node:fs/promises')).readFile(new URL('../style.css', import.meta.url), 'utf8');
     assert.match(/\.rc-phase-info\s*\{([^}]*)\}/.exec(css)?.[1] || '', /display:\s*none[^}]*overflow-wrap:\s*anywhere/);
     assert.match(/\.rc-phase-info\.rc-open\s*\{([^}]*)\}/.exec(css)?.[1] || '', /display:\s*block/);
+    ui.destroy();
+});
+
+test('beta.3 常规周期阶段局部排版：独立 ⓘ、四组不互斥、无旧提示文字链，窄屏与输入样式按规格', async () => {
+    const { doc, ui } = setup(s => { s.settings.onboardingDone = true; });
+    ui.open('cycle');
+    const ov = overlays(doc)[0];
+    const card = ov.findAll(n => hasCls(n, 'rc-phases'))[0];
+    const blocks = card.findAll(n => hasCls(n, 'rc-phase-block'));
+    assert.equal(blocks.length, 4);
+    assert.equal(card.findAll(n => hasCls(n, 'rc-phase-info-btn')).length, 0, '旧文字链已移除');
+    assert.equal(byText(card, '这个时期会怎样'), undefined);
+    assert.doesNotMatch(card.textContent, /左边是名称|右边是身体状态/);
+    const keys = ['period', 'follicular', 'ovulation', 'luteal'];
+    for (const [i, k] of keys.entries()) {
+        const b = blocks[i];
+        const dots = b.findAll(n => hasCls(n, 'rc-info-btn'));
+        const bodies = b.findAll(n => hasCls(n, 'rc-phase-info'));
+        assert.equal(dots.length, 1, k + ' one info dot');
+        assert.equal(dots[0].textContent, 'ⓘ');
+        assert.ok(dots[0].getAttribute('aria-label').startsWith('说明：'));
+        assert.equal(dots[0].parentNode.getAttribute('data-info-group'), 'cycle-phase:' + k, k + ' independent group');
+        assert.equal(bodies.length, 1);
+        assert.equal(bodies[0].hidden, true);
+        assert.equal(bodies[0].parentNode, dots[0].parentNode);
+    }
+    // 各自独立收展，互不关闭；不重建输入框和焦点
+    const dot = (k) => blocks[keys.indexOf(k)].findAll(n => hasCls(n, 'rc-info-btn'))[0];
+    const body = (k) => blocks[keys.indexOf(k)].findAll(n => hasCls(n, 'rc-phase-info'))[0];
+    const desc = byAria(blocks[2], '阶段描述');
+    desc.value = '草稿'; doc.activeElement = desc;
+    dot('period').dispatch('click'); dot('ovulation').dispatch('click');
+    assert.equal(body('period').hidden, false); assert.equal(body('ovulation').hidden, false, 'two groups stay open');
+    assert.equal(byAria(blocks[2], '阶段描述'), desc); assert.equal(doc.activeElement, desc, 'focus kept');
+    dot('period').dispatch('click');
+    assert.equal(body('period').hidden, true); assert.equal(body('ovulation').hidden, false, 'closing one leaves other open');
+    const css = await (await import('node:fs/promises')).readFile(new URL('../style.css', import.meta.url), 'utf8');
+    const blockRule = /\.rc-phases \.rc-phase-block\s*\{([^}]*)\}/.exec(css)?.[1] || '';
+    for (const re of [/display:\s*grid/, /grid-template-columns:\s*84px minmax\(0, 1fr\)/, /column-gap:\s*8px/, /row-gap:\s*4px/, /align-items:\s*start/]) assert.match(blockRule, re);
+    assert.match(/\.rc-phases \.rc-phase-block \+ \.rc-phase-block\s*\{([^}]*)\}/.exec(css)?.[1] || '', /border-top:\s*1px solid var\(--rc-line\)/);
+    assert.match(/\.rc-phases \.rc-phase-block \+ \.rc-phase-block\s*\{([^}]*)\}/.exec(css)?.[1] || '', /padding-top:\s*8px/);
+    assert.match(css, /\.rc-phases \.rc-phase-block > \.rc-phase-edit\s*\{\s*display:\s*contents/);
+    const nameRule = /\.rc-phases \.rc-phase-block > \.rc-phase-edit > \.rc-input:first-child\s*\{([^}]*)\}/.exec(css)?.[1] || '';
+    for (const re of [/grid-column:\s*1/, /grid-row:\s*1/, /width:\s*100%/, /height:\s*34px/, /min-height:\s*34px/, /color:\s*var\(--rc-fg\)/, /background:\s*color-mix\(in srgb, var\(--rc-fg\) 5%, transparent\)/, /background-image:\s*none/, /border:\s*1px solid var\(--rc-line\)/, /border-radius:\s*8px/, /padding:\s*6px 8px/, /box-shadow:\s*none/]) assert.match(nameRule, re);
+    const descRule = /\.rc-phases \.rc-phase-block > \.rc-phase-edit > textarea\.rc-desc-input\s*\{([^}]*)\}/.exec(css)?.[1] || '';
+    for (const re of [/grid-column:\s*2/, /grid-row:\s*1 \/ span 2/, /min-height:\s*54px/, /resize:\s*none/, /overflow-y:\s*auto/, /line-height:\s*1\.35/, /background-image:\s*none/, /box-shadow:\s*none/]) assert.match(descRule, re);
+    const infoRule = /\.rc-root \.rc-phases \.rc-phase-block \.rc-info-body\.rc-phase-info\s*\{([^}]*)\}/.exec(css)?.[1] || '';
+    for (const re of [/grid-column:\s*1 \/ -1/, /grid-row:\s*3/, /font-size:\s*0\.88em/, /line-height:\s*1\.45/, /color:\s*var\(--rc-muted\)/, /border:\s*0/, /background:\s*none/, /overflow-wrap:\s*anywhere/]) assert.match(infoRule, re);
+    const narrow = /@media \(max-width: 360px\)\s*\{([\s\S]*?)\n\}/.exec(css.slice(css.indexOf('.rc-phases .rc-phase-block {')))?.[1] || '';
+    assert.match(narrow, /grid-template-columns:\s*112px 24px minmax\(0, 1fr\)/, 'narrow three columns');
+    assert.match(narrow, /column-gap:\s*6px/);
+    assert.match(narrow, /row-gap:\s*6px/);
+    assert.match(narrow, /grid-column:\s*2/);
+    assert.match(narrow, /grid-column:\s*1 \/ -1/);
     ui.destroy();
 });
 
@@ -8161,7 +8216,7 @@ test('0.1.27 an opening without a written day reads like the story: no 推算 or
 
 test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newest first, plain words only', async () => {
     const { CHANGELOG } = await import('../ui.js');
-    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.50-beta.2', '0.1.50-beta.1', '0.1.49', '0.1.48', '0.1.47', '0.1.46', '0.1.45', '0.1.44', '0.1.43', '0.1.42', '0.1.41', '0.1.40', '0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
+    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.50-beta.3', '0.1.50-beta.2', '0.1.50-beta.1', '0.1.49', '0.1.48', '0.1.47', '0.1.46', '0.1.45', '0.1.44', '0.1.43', '0.1.42', '0.1.41', '0.1.40', '0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
     const all = CHANGELOG.flatMap(x => x[1]).join('');
     // 不含私人信息或技术细节：路径、邮箱、网址、账号句柄、模型名
     assert.doesNotMatch(all, /[A-Za-z]:[\\/]|\/(?:home|Users)\/|@[\w-]+\.\w|https?:\/\/|\bwww\.|@\w{2,}|Claude|GPT|聊天记录/);
@@ -8182,7 +8237,10 @@ test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newe
     assert.equal(ov.findAll(n => hasCls(n, 'rc-title'))[0].textContent, '潮汐月信', 'plugin title has no version');
     fold.open = true; fold.dispatch('toggle');
     ov = overlays(t.doc)[0];
-    const [newestTwo, newestBeta, newestLog, betaLog, newLog, stableLog, currentLog, previous, latest, release, ...logs] = ov.findAll(n => hasCls(n, 'rc-log'));
+    const [newestThree, newestTwo, newestBeta, newestLog, betaLog, newLog, stableLog, currentLog, previous, latest, release, ...logs] = ov.findAll(n => hasCls(n, 'rc-log'));
+    assert.equal(newestThree.attributes['data-version'], '0.1.50-beta.3');
+    for (const change of ['思考', '默认高', '关闭可能降低识别准确率', '阶段名称', 'ⓘ']) assert.ok(newestThree.textContent.includes(change), change);
+    for (const internal of ['reasoning_effort', 'custom_include_body', '16384', 'JSON', '自动输出上限', '预算']) assert.equal(newestThree.textContent.includes(internal), false, internal);
     assert.equal(newestTwo.attributes['data-version'], '0.1.50-beta.2');
     assert.match(newestTwo.textContent, /发现新版本.*管理扩展.*不会自动安装/);
     assert.equal(newestBeta.attributes['data-version'], '0.1.50-beta.1');
@@ -8219,7 +8277,7 @@ test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newe
     for (const change of ['长聊天', '补识别当前一轮', '额外计费', '不会自动重试', '每楼只显示当前回复', '空状态栏占位符', '重复请求', '采取避孕措施']) {
         assert.ok(release.textContent.includes(change), change);
     }
-    assert.deepEqual(logs.map(n => n.attributes['data-version']), CHANGELOG.slice(10).map(([version]) => version));
+    assert.deepEqual(logs.map(n => n.attributes['data-version']), CHANGELOG.slice(11).map(([version]) => version));
     assert.equal(logs[0].attributes['data-version'], '0.1.41');
     for (const change of ['生日', '不规律', '明天下雨，后天放晴', '亲密记录', '受孕日', '可能计费', '最近 10 轮', '诊断摘要', '共同叙事提示']) {
         assert.ok(logs[0].textContent.includes(change), change);
@@ -9514,9 +9572,12 @@ test('识别参数统一用新默认，三项长说明共用一个 ⓘ，草稿�
     assert.equal(panel().findAll(n => hasCls(n, 'rc-smart-thinking-hint') || hasCls(n, 'rc-smart-thinking-cost') || hasCls(n, 'rc-smart-thinking-range')).length, 0, 'no permanent thinking explanation rows');
     assert.doesNotMatch(panel().textContent, /建议保留思考，关闭后可能降低识别准确率。/);
     assert.doesNotMatch(panel().textContent, /开启思考可能多等，用量和费用也会增加。/);
-    const followStatus = byAria(panel(), '思考');
-    assert.equal(followStatus.tagName, 'SPAN', '不可控连接不亮假输入框');
-    assert.equal(followStatus.textContent, '跟随连接', '只留真实简短标记');
+    const thinkingSelect = byAria(panel(), '思考');
+    assert.equal(thinkingSelect.tagName, 'SELECT', '不支持的连接也能保存偏好');
+    assert.deepEqual(thinkingSelect.findAll(n => n.tagName === 'OPTION').map(n => n.textContent), ['跟随连接', '高（推荐）', '低', '关闭']);
+    assert.equal(thinkingSelect.findAll(n => n.tagName === 'OPTION').find(n => n.selected)?.value, 'high', '未主动选默认高');
+    const actualFollow = panel().findAll(n => hasCls(n, 'rc-smart-thinking-follow'))[0];
+    assert.equal(actualFollow.textContent, '实际跟随连接', '不支持的连接明确显示实际跟随');
     assert.match(byAria(panel(), '说明：识别参数').parentNode.findAll(n => hasCls(n, 'rc-info-body'))[0].textContent, /当前连接：.*跟随连接/, '具体原因放进同一个 ⓘ');
     assert.doesNotMatch(panel().textContent, /generateRaw|代理、中转|请求体覆盖/, '正常页面不显示代码词或长技术清单');
     // 三项长说明统一藏进一个小 ⓘ；实际值仍在摘要和输入框，说明保留外发、费用与默认值
@@ -9586,7 +9647,7 @@ test('思考档位：可控连接用小型原生下拉三档、与数值同草�
     assert.deepEqual(picker().findAll(n => n.tagName === 'OPTION').map(n => n.textContent), ['跟随连接', '高（推荐）', '低', '关闭']);
     assert.equal(picked(), 'high');
     assert.equal(byAria(p, '输出上限（Token）').value, '16384', '未手填输出显示自动跟随值');
-    assert.ok(picker().parentNode === p.findAll(n => hasCls(n, 'rc-smart-limit-fields'))[0].children[3], '思考紧邻超时成对在同一行');
+    assert.ok(picker().closest('rc-thinking-field') === p.findAll(n => hasCls(n, 'rc-smart-limit-fields'))[0].children[3], '思考紧邻超时成对在同一行');
     assert.equal(p.findAll(n => hasCls(n, 'rc-smart-thinking-hint')).length, 0, '三行思考说明不再常驻');
     assert.match(byAria(p, '说明：识别参数').parentNode.findAll(n => hasCls(n, 'rc-info-body'))[0].textContent, /关闭可能降低识别准确率/);
     assert.equal(api.calls.length, 0, '查看不写设置');
@@ -9661,15 +9722,16 @@ test('思考自动输出预算：手填优先、切换连接不亮假档且保�
     assert.equal(api.calls.at(-1)[1].smartMaxTokens, null);
     api.raw.settings.smartMaxTokens = null;
     assert.equal(byAria(panel(), '输出上限（Token）').value, '16384');
-    // 切到不支持通道：不显示可选档，自动输出显示旧预算 4096，已有草稿不丢；切回可控恢复草稿。
+    // 切到不支持通道：仍可选偏好并显示实际跟随，自动输出按实际跟跟随显示 4096，已有草稿不丢；切回可控恢复草稿。
     p = open();
     const timeout = byAria(p, '超时（秒）'); timeout.value = '99'; timeout.dispatch('input');
     byAria(p, '思考').value = 'low'; byAria(p, '思考').dispatch('change');
     controllable = false; api.raw.settings.smartProfileId = 'other'; ui.refresh();
     p = open();
-    assert.equal(byAria(p, '思考').tagName, 'SPAN', '不支持通道不亮假输入框');
-    assert.match(byAria(p, '思考').textContent, /跟随连接/);
-    assert.equal(byAria(p, '输出上限（Token）').value, '4096', '不可控通道显示既有预算 4096');
+    assert.equal(byAria(p, '思考').tagName, 'SELECT', '不支持通道仍显示可选档位');
+    assert.equal(byAria(p, '思考').findAll(n => n.tagName === 'OPTION').find(n => n.selected)?.value, 'low', '保留偏好草稿');
+    assert.equal(p.findAll(n => hasCls(n, 'rc-smart-thinking-follow'))[0].textContent, '实际跟随连接');
+    assert.equal(byAria(p, '输出上限（Token）').value, '4096', '不可控通道实际跟随连接，自动输出 4096');
     assert.equal(byAria(p, '超时（秒）').value, '99', '切换通道保留已有数值草稿');
     // 切回可控通道：保留思考草稿与数值草稿，未保存不写设置。
     controllable = true; api.raw.settings.smartProfileId = ''; ui.refresh();
@@ -9755,6 +9817,61 @@ test('输出上限手填与自动区分：填相同值存为手填、留空恢�
         assert.equal(api.calls.length, before, bad + ' 被拒绝');
         assert.equal(p.findAll(n => n.attributes.role === 'alert')[0].hidden, false);
     }
+    ui.destroy();
+});
+
+test('beta.3 思考偏好始终可保存：未选默认高，手选高保存偏好非有效档，不支持连接保存低并显示实际跟随', async () => {
+    const { doc, api, ui } = setup(s => { s.settings.onboardingDone = true; s.settings.smartEnabled = true; s.settings.smartAutoEnabled = true; });
+    let controllable = false;
+    api.getSmartThinkingSupport = () => { const level = api.raw.settings.smartThinkingLevel || 'high'; return { level, controllable, active: controllable && (level === 'high' || level === 'low') }; };
+    ui.open('settings');
+    const panel = () => overlays(doc)[0].findAll(n => n.attributes['data-tell'] === 'smart-limits')[0];
+    const open = () => { const p = panel(); if (!p.open) { p.open = true; p.dispatch('toggle'); } return panel(); };
+    let p = open();
+    const picker = () => byAria(p, '思考');
+    const output = () => byAria(p, '输出上限（Token）');
+    assert.equal(picker().tagName, 'SELECT');
+    assert.equal(picker().findAll(n => n.tagName === 'OPTION').find(n => n.selected)?.value, 'high', '未主动选显示默认高');
+    const followNode = p.findAll(n => hasCls(n, 'rc-smart-thinking-follow'))[0];
+    assert.equal(followNode.textContent, '实际跟随连接');
+    assert.ok(hasCls(picker().parentNode, 'rc-thinking-control'));
+    assert.equal(picker().parentNode.children[0], picker(), '选择框独占一行');
+    assert.equal(picker().parentNode.children[1], followNode, '短状态放在控件下面，不挤占选择框');
+    assert.equal(output().value, '4096', '不支持连接自动按实际跟随 4096');
+    const css = await (await import('node:fs/promises')).readFile(new URL('../style.css', import.meta.url), 'utf8');
+    const controlRule = /\.rc-thinking-control\s*\{([^}]*)\}/.exec(css)?.[1] || '';
+    for (const re of [/flex-direction:\s*column/, /align-items:\s*stretch/, /gap:\s*4px/, /width:\s*100%/, /max-width:\s*100%/, /min-width:\s*0/]) assert.match(controlRule, re);
+    const selectRule = /\.rc-thinking-control \.rc-smart-thinking\s*\{([^}]*)\}/.exec(css)?.[1] || '';
+    for (const re of [/width:\s*100%/, /max-width:\s*100%/, /min-width:\s*0/]) assert.match(selectRule, re);
+    const followRule = /\.rc-root \.rc-smart-limit-fields \.rc-smart-thinking-follow\s*\{([^}]*)\}/.exec(css)?.[1] || '';
+    for (const re of [/display:\s*block/, /min-height:\s*0/, /white-space:\s*normal/, /overflow-wrap:\s*anywhere/, /line-height:\s*1\.25/]) assert.match(followRule, re);
+    assert.match(/\.rc-smart-limit-fields\s*\{([^}]*)\}/.exec(css)?.[1] || '', /align-items:\s*start/, '同一行超时与思考输入框顶部对齐');
+    assert.match(css, /@media \(max-width: 520px\) \{ \.rc-smart-limit-fields \{ grid-template-columns: repeat\(2, minmax\(0, 1fr\)\); \} \}/, '320px 仍是可收缩的两列布局');
+    // 未选过偏好时主动选高：比较偏好（null→high）而不是有效档高，保存偏好
+    picker().value = 'high'; picker().dispatch('change');
+    assert.equal(ui.hasUnsavedWork(), true, '主动选高应标记未保存');
+    byText(p, '保存').dispatch('click'); await tick();
+    assert.deepEqual(api.calls.at(-1), ['updateSettings', { smartThinkingLevel: 'high' }]);
+    assert.equal(api.raw.settings.smartThinkingLevel, 'high');
+    assert.match(panel().children[0].textContent, /思考 跟随连接/, '不支持时段要显示实际跟随');
+    assert.equal(output().value, '4096');
+    // 不支持连接仍能保存偏好低，摘要仍如实显示实际跟随
+    p = open(); picker().value = 'low'; picker().dispatch('change'); byText(p, '保存').dispatch('click'); await tick();
+    assert.deepEqual(api.calls.at(-1), ['updateSettings', { smartThinkingLevel: 'low' }]);
+    assert.equal(api.raw.settings.smartThinkingLevel, 'low');
+    assert.equal(panel().children[0].textContent.includes('实际跟随连接') || panel().findAll(n => hasCls(n, 'rc-smart-thinking-follow')).length === 1, true);
+    assert.equal(output().value, '4096');
+    // 切回支持连接：已保存偏好低真实生效，自动输出 16384，不再显示实际跟随短状态
+    controllable = true; ui.refresh(); p = open();
+    assert.equal(picker().findAll(n => n.tagName === 'OPTION').find(n => n.selected)?.value, 'low');
+    assert.match(panel().children[0].textContent, /思考 低/);
+    assert.equal(panel().findAll(n => hasCls(n, 'rc-smart-thinking-follow')).length, 0);
+    assert.equal(output().value, '16384');
+    // 恢复默认回高（null 偏好），继续按默认高自动 16384
+    byText(p, '恢复默认').dispatch('click'); await tick();
+    assert.equal(api.raw.settings.smartThinkingLevel, null);
+    assert.equal(panel().children[0].textContent.includes('思考 高（推荐）'), true);
+    assert.equal(output().value, '16384');
     ui.destroy();
 });
 
