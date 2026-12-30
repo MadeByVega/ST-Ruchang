@@ -1120,9 +1120,9 @@ test('真实 index.js 挂载真实 ui.js：日历单日表单就地同存天气+
         .replace("'/scripts/openai.js'", `'data:text/javascript,export%20const%20proxies%3D%5B%5D'`)
         .replace("'/script.js'", `'data:text/javascript,export%20function%20isGenerating()%7Breturn%20false%7D'`)
         .replace("'/scripts/group-chats.js'", `'data:text/javascript,export%20const%20is_group_generating%3Dfalse'`)
-        .replace(/'\.\/ui\.js\?v=[^']+'/, `'${new URL('../ui.js', import.meta.url).href}?v=0.1.50-beta.3'`);
+        .replace(/'\.\/ui\.js\?v=[^']+'/, `'${new URL('../ui.js', import.meta.url).href}?v=0.1.50'`);
     for (const name of ['cycle-schemes.js', 'memory-source.js', 'cycle.js', 'timeline.js', 'storage.js', 'smart.js', 'custom-connections.js', 'pregnancy.js', 'date-prompt.js', 'update-reload.js', 'request-check.js', 'update-check.js', 'models.js', 'weather-context.js']) {
-        source = source.replace(`'./${name}?v=0.1.50-beta.3'`, `'${new URL('../' + name + '?v=0.1.50-beta.3', import.meta.url).href}'`);
+        source = source.replace(`'./${name}?v=0.1.50'`, `'${new URL('../' + name + '?v=0.1.50', import.meta.url).href}'`);
     }
     await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
     // The synthetic account can receive the existing update notice before opening the panel.
