@@ -1,11 +1,11 @@
 // 潮汐月信 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.50';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.51-beta.1';
 // 命名空间读取可选导出（如 DEFAULT_LACTATION_DESCRIPTION）：周期模块未提供时不影响加载
-import * as cycleModule from './cycle.js?v=0.1.50';
+import * as cycleModule from './cycle.js?v=0.1.51-beta.1';
 // 命名空间导入：主线的 sceneWeatherPeople 只用于显示分组；缺失时按各人原地区分组。
 // hasSeparateOutdoorScenes(people) 判断这一批人是否确认异地；缺失时只按真实地区保守判断
-import * as weatherContext from './weather-context.js?v=0.1.50';
-import { CUSTOM_PREFIX, smartLimits, smartOutputTokens, smartRetryCount, smartFailureText, smartThinkingLevel, smartThinkingChoice, customThinkingControllable } from './smart.js?v=0.1.50';
+import * as weatherContext from './weather-context.js?v=0.1.51-beta.1';
+import { CUSTOM_PREFIX, smartLimits, smartOutputTokens, smartRetryCount, smartFailureText, smartThinkingLevel, smartThinkingChoice, customThinkingControllable } from './smart.js?v=0.1.51-beta.1';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -207,6 +207,11 @@ const MODULES = [
 const FIRST_START_INFO = '只填几号，按剧情今天往前找最近一次，缺这天就用月底，留空自动。';
 // 更新日志：随插件内置，离线可看；新版本在最前，每版几句用户能懂的话
 export const CHANGELOG = [
+    ['0.1.51-beta.1', [
+        '编辑生日时，标题和关闭键留在原位。',
+        '日历只保留亲密记录，判定详情在周期页查看。',
+        '补全城市后，自动估温按当地气候计算。',
+    ]],
     ['0.1.50', [
         '识别参数里的思考档位可选高、低、关闭或跟随连接。兼容的 Flash 默认高，已选过的档位不变。关闭可能降低识别准确率。',
         '生日支持 1991.10.11、出生年月、表格、换行和带引号的写法，减少把家人的生日记错的情况。',
@@ -1418,6 +1423,7 @@ export function mountUI(api) {
         ui.folds.delete('smart-limits');
         ui.anchor = null; ui.storyPick = null; ui.storyAsk = false; ui.pregResult = null; ui.pregReg = null; ui.pregEnd = false; ui.discOpen = false; ui.scheme = null; ui.specialAsk = null; ui.personaBday = null; ui.aboSupDays = undefined; // 收起小月历；验孕棒结果与孕周草稿不跨次保留
         ui.wEdit = null; ui.wDay = null; ui.wHist = null; ui.monthCache = null; ui.focusWeather = false; ui.back = null;
+        cancelPanelReveal();
         resetDayFlowState();
         refresh();
         // 内嵌面板收起后把焦点交还给抽屉按钮，不滚动页面
@@ -3114,17 +3120,75 @@ export function mountUI(api) {
         if (ui.tab === 'calendar') (ui.scroll ??= {}).calendar = target;
     }
     // 把视口坐标区间 [topEdge, bottomEdge] 最小幅度移进 [clearTop, clearBottom]；已在里面就一步不动
-    function revealSpanInBody(body, topEdge, bottomEdge, clearTop, clearBottom) {
+    // 高于可视区的区间默认露出尾部；preferStart 时改为优先对齐开头（超高编辑器先露出表单开头，下面可继续滚到保存取消）
+    function revealSpanInBody(body, topEdge, bottomEdge, clearTop, clearBottom, preferStart = false) {
         if (!body || !(clearBottom > clearTop)) return false;
         const m = 6, lo = clearTop + m, hi = Math.max(lo, clearBottom - m);
         if (topEdge >= lo && bottomEdge <= hi) return false;
         const span = bottomEdge - topEdge, band = hi - lo;
         let delta;
         if (span <= band) delta = topEdge < lo ? topEdge - lo : bottomEdge - hi;
-        else delta = bottomEdge - hi;
+        else delta = preferStart ? topEdge - lo : bottomEdge - hi;
         const before = body.scrollTop || 0;
         scrollBodyTo(body, before + delta);
         return (body.scrollTop || 0) !== before;
+    }
+    // 面板内定位统一只动 currentBody() 的 .rc-body；原生弹窗/抽屉/内嵌宿主外层绝不参与滚动。
+    // 旧的两帧定位回调在换页、关闭、换编辑器或玩家手动滑动后自动作废，不会回头抢滚动。
+    let panelRevealSeq = 0, panelRevealRaf = null;
+    function cancelPanelReveal(advance = true) {
+        if (advance) panelRevealSeq++;
+        if (panelRevealRaf != null && typeof globalThis.cancelAnimationFrame === 'function') {
+            try { globalThis.cancelAnimationFrame(panelRevealRaf); } catch { /* 已执行或环境不支持 */ }
+        }
+        panelRevealRaf = null;
+    }
+    function revealPanelNode(node, { preferStart = false, state = null } = {}) {
+        const body = currentBody(), vis = bodyVisibleRect(body);
+        if (!body || !vis || !node || !connected(node)) return false;
+        if (state) {
+            if (ui.destroyed || !ui.open || (state.tab != null && ui.tab !== state.tab)) return false;
+            if (state.editing !== undefined && ui.editing !== state.editing) return false;
+            if (state.manualTick != null && (ui.manualScrollTick || 0) !== state.manualTick) return false;
+        }
+        const r = rectOf(node);
+        if (!r) return false;
+        // 原生主弹窗 / 宿主外层被别的代码滚动过：局部复位到 0，不在全局改酒馆样式。
+        // 仅复位本插件自己的 .rc-native-contained 链与当前弹窗宿主，不碰其它节点。
+        if (ui.where === 'popup' && popup && !popup.closing) {
+            try {
+                const chain = [popup.host];
+                for (let n = popup.host?.parentNode; n && n !== doc.body && n !== doc.documentElement; n = n.parentNode) { chain.push(n); if (n === popup.p?.dlg) break; }
+                for (const n of chain) if (String(n.className || '').split(/\s+/).includes('rc-native-contained') && (n.scrollTop || 0) !== 0) n.scrollTop = 0;
+            } catch { /* 忽略复位失败 */ }
+        }
+        return revealSpanInBody(body, r.top, r.bottom, vis.top, vis.bottom, preferStart);
+    }
+    function armPanelReveal(items) {
+        if (!items.length) return;
+        const seq = panelRevealSeq;
+        const state = { tab: ui.tab, editing: ui.editing, manualTick: ui.manualScrollTick || 0 };
+        // 场景切换（日历→周期等）与换编辑器后的帧定位必须重取目标，不按旧节点重复定位
+        let tokens = items.map(it => ({ node: it.node, preferStart: it.preferStart }));
+        const run = () => {
+            if (seq !== panelRevealSeq) return;
+            for (const it of tokens) revealPanelNode(it.node, { preferStart: it.preferStart, state });
+        };
+        run();
+        if (typeof globalThis.requestAnimationFrame !== 'function') return;
+        if (panelRevealRaf != null) {
+            try { globalThis.cancelAnimationFrame(panelRevealRaf); } catch { /* 忽略 */ }
+        }
+        panelRevealRaf = globalThis.requestAnimationFrame(() => {
+            panelRevealRaf = null;
+            if (seq !== panelRevealSeq) return;
+            // 第二帧按当前状态重查目标（编辑器可能已被刷新重建），旧编辑器的捕获节点不在时才放弃
+            tokens = items.map(it => {
+                if (it.selector) return { node: q(currentPanelRoot(), it.selector), preferStart: it.preferStart };
+                return it;
+            });
+            run();
+        });
     }
     let selectScrollRaf = null;
     function revealSelectedActions() {
@@ -3196,25 +3260,6 @@ export function mountUI(api) {
             explained(toggle('记录亲密', on, v => setS({ intimacyRecord: v })), '亲密记录', '记录日期和措施，智能识别下关闭后不再记录亲密或自动判孕。', 'intimacy'),
             on && str(ity.smartNote) ? el('small', { class: 'rc-hint rc-ity-smart', role: 'status', text: str(ity.smartNote) }) : null,
             specialScenes());
-    }
-    // 月历点开某一天：复用“查看判定”的只读数据，写出这天的来源、阶段、措施、实际概率和是否判定。
-    // 不给怀没怀上、不给随机数；缺数据、未开启、记录关闭或不同档案都不出现，免得误导。
-    function pregnancyDayBlock(date) {
-        if (typeof api.pregnancyDetails !== 'function' || toDays(date) == null) return null;
-        let r = null; try { r = api.pregnancyDetails(); } catch { r = null; }
-        if (!r || (r.status !== 'ok' && r.status !== 'no-record')) return null;
-        const day = Array.isArray(r.days) ? r.days.find(d => d && d.date === date) : null;
-        if (!day) return null;
-        const parts = [day.sources.map(s => SOURCE_LABELS[s]).filter(Boolean).join('、') || '来源未知'];
-        if (!day.judged) parts.push('未判定');
-        else if (day.legacy) parts.push('阶段未知', '措施未知', '概率未知', '已判定');
-        else parts.push(phaseLabel(day.phase), PROT_LABELS[day.protection] || '措施未知', `${pct1(day.probability)}%`, '已判定');
-        return el('div', { class: 'rc-card rc-preg-day', role: 'note', 'data-date': date },
-            el('div', { class: 'rc-row rc-center rc-between' },
-                el('b', { class: 'rc-preg-day-head', text: `这天的判定 · ${shortDate(date)}` }),
-                btn('查看判定', () => goCyclePreg(date), 'rc-link rc-preg-day-view', `在周期页查看${shortDate(date)}的判定`)),
-            el('div', { class: 'rc-preg-day-row', text: parts.join(' · ') }),
-            !day.judged ? el('small', { class: 'rc-hint', text: '这天有亲密记录，但可能未见明确受孕机会、当时未开启怀孕或无法确定对象，不补判。' }) : null);
     }
     function eventListRow(ev, story) {
         const d = describeEvent(ev, story), tag = eventTag(ev);
@@ -3508,8 +3553,6 @@ export function mountUI(api) {
                 dayNoteNode,
                 // 选中日记录仍在原处查看；点“编辑”在底部抽屉里改，列表本身不插入/抽走编辑器而上下跳
                 dayListNode,
-                // 点开有亲密的这天：只读这天的判定详情，不剧透、不改数据
-                ui.selected && !picking && ityDays[ui.selected] ? pregnancyDayBlock(ui.selected) : null,
                 monthHearts ? el('div', { class: 'rc-legend rc-ity-legend' }, el('span', { class: 'rc-lg rc-ity', text: `♥ 亲密 · 本月 ${Object.keys(ityDays).filter(d => d.slice(0, 7) === ui.view).length} 天` })) : null,
                 intimacyFold(ity)));
         }
@@ -4205,7 +4248,7 @@ export function mountUI(api) {
         ui.editing = null; ui.wDay = null; ui.drawerSession = null; ui.ityDel = null; ui.storyPick = null; ui.storyAsk = false;
         refresh();
     }
-    // 月历某天的“查看判定”：回到周期页，展开“亲密与判定”并定位到这一天
+    // 周期页或档案里的“查看判定”：展开“亲密与判定”并定位到这一天
     function goCyclePreg(date) {
         ui.tab = 'cycle'; ui.back = null; ui.msg = '';
         ui.editing = null; ui.wDay = null; ui.drawerSession = null; ui.ityDel = null; ui.anchor = null; ui.storyPick = null; ui.storyAsk = false;
@@ -6174,7 +6217,7 @@ export function mountUI(api) {
                         if (cr && ar) revealSpanInBody(body, Math.min(cr.top, ar.top), Math.max(cr.bottom, ar.bottom), vis.top, vis.bottom);
                         else if (cr) revealSpanInBody(body, cr.top, cr.bottom, vis.top, vis.bottom);
                     } else {
-                        const fr = rectOf(q(body, 'rc-preg-day') || q(body, 'rc-day-note') || q(body, 'rc-day-actions'));
+                        const fr = rectOf(q(body, 'rc-day-note') || q(body, 'rc-day-actions'));
                         if (fr) revealSpanInBody(body, fr.top, fr.bottom, vis.top, vis.bottom);
                     }
                 }
@@ -6186,58 +6229,49 @@ export function mountUI(api) {
         // 新弹层直接挂载首屏，不一定经过 placeSheet。置顶只在打开当次生效。
         ui.calendarStart = false;
         runDayFlowPostRender();
-        // 细栏天候点开后，把天候折叠滚到面板可见处（只滚面板内部）
+        const root = ui.where === 'inline' ? q(drawer, 'rc-inline') : (popup && !popup.closing ? popup.host : overlay);
+        const revealItems = [];
+        const wantReveal = (node, preferStart = false) => { if (node) revealItems.push({ node, preferStart }); };
+        // 以下所有面板内定位只滚动 .rc-body，绝不调用 scrollIntoView 把原生弹窗或宿主外层卷走。
+        // 细栏天候点开后，把天候折叠滚到正文可见处（从设置直达校正时定位到展开的那一行，不自动聚焦输入框）
         if (ui.focusWeather && ui.open) {
             ui.focusWeather = false;
-            const root = ui.where === 'inline' ? q(drawer, 'rc-inline') : (popup && !popup.closing ? popup.host : overlay);
             const target = q(root, 'rc-weather');
-            // 从设置直达校正时滚到展开的那一行（不自动聚焦输入框，手机上不弹键盘）
-            const row = target && ui.wEdit ? q(target, 'rc-cur') : null;
-            try { (row || target)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); } catch { /* 旧 WebView 忽略 */ }
+            wantReveal(target && ui.wEdit ? q(target, 'rc-cur') || target : target);
         }
-        // 列表内联纪念日编辑仍就近滚到可见；底部抽屉里的编辑已固定在可视区，绝不走 scrollIntoView 去滚外层页面
-        if (ui.focusEvent && ui.open && ui.editing?.at !== 'day') {
+        // 列表内联纪念日编辑：超高编辑器优先露出开头、可继续滚到保存取消，短的就近可见；底部抽屉编辑器固定在可视区不走这里
+        if (ui.focusEvent && ui.open && ui.tab === 'calendar' && ui.editing?.at !== 'day') {
             ui.focusEvent = false;
-            const root = ui.where === 'inline' ? q(drawer, 'rc-inline') : (popup && !popup.closing ? popup.host : overlay);
-            const go = () => { const t = q(root, 'rc-ev-edit'); if (connected(t)) { try { t.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); } catch { /* 旧 WebView 忽略 */ } } };
-            go();
-            try { globalThis.requestAnimationFrame?.(() => { if (!ui.destroyed && ui.open && ui.tab === 'calendar' && ui.editing?.at !== 'day') go(); }); } catch { /* 忽略 */ }
+            revealItems.push({ node: q(root, 'rc-ev-edit'), selector: 'rc-ev-edit', preferStart: true });
         } else if (ui.focusEvent) ui.focusEvent = false;
-        // 选中日就地保存/取消后：回到这天并把当天记录区就近滚入视野；抽屉流程由 runDayFlowPostRender 只滚 .rc-body 处理
+        // 选中日就地保存/取消后：回到这天并把当天记录区就近滚入正文视野；抽屉流程由 runDayFlowPostRender 只滚 .rc-body 处理
         if (ui.focusDayEvents && dayDrawerOpen()) ui.focusDayEvents = false;
         if (ui.focusDayEvents && ui.open && ui.tab === 'calendar') {
             ui.focusDayEvents = false;
-            const root = ui.where === 'inline' ? q(drawer, 'rc-inline') : (popup && !popup.closing ? popup.host : overlay);
-            const t = q(root, 'rc-day-events') || q(root, 'rc-day-row');
-            try { if (connected(t)) t.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); } catch { /* 旧 WebView 忽略 */ }
+            wantReveal(q(root, 'rc-day-events') || q(root, 'rc-day-row'));
         } else if (ui.focusDayEvents && (!ui.open || ui.tab !== 'calendar')) ui.focusDayEvents = false;
-        // 从月历“查看判定”跳回周期页：把对应日期那一行滚到可见处
+        // 从月历/档案“查看判定”跳回周期页：把对应日期那一行定位到正文可见处
         if (ui.focusPreg && ui.open) {
             const date = ui.focusPreg; ui.focusPreg = null; ui.pregFocus = null;
-            const root = ui.where === 'inline' ? q(drawer, 'rc-inline') : (popup && !popup.closing ? popup.host : overlay);
             let row = null;
             try { row = root?.querySelector?.(`[data-preg-date="${date}"]`); } catch { row = null; }
             if (!row && root?.findAll) row = root.findAll(n => n.attributes?.['data-preg-date'] === date)[0] || null;
-            try { (row || q(root, 'rc-preg-judge'))?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); } catch { /* 旧 WebView 忽略 */ }
+            wantReveal(row || q(root, 'rc-preg-judge'));
         }
-        // 从月历“默认起算日 ›”进来：滚到方案里的这一项（不自动聚焦，手机上不弹键盘）
+        // 从月历“默认起算日 ›”进来：定位到方案里的这一项（不自动聚焦，手机上不弹键盘）
         if (ui.focusFirstStart && ui.open) {
             ui.focusFirstStart = false;
-            const root = ui.where === 'inline' ? q(drawer, 'rc-inline') : (popup && !popup.closing ? popup.host : overlay);
-            const t = q(root, 'rc-plan-start') || q(root, 'rc-plan');
-            try { t?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); } catch { /* 旧 WebView 忽略 */ }
+            wantReveal(q(root, 'rc-plan-start') || q(root, 'rc-plan'));
         }
-        // 从更新提示“去配置智能识别”进来：把智能识别开关滚到面板可见处，只滚动，不改任何设置
+        // 从更新提示“去配置智能识别”进来：定位智能识别开关，只滚动正文，不改任何设置
         if (ui.focusSmart && ui.open && ui.tab === 'settings') {
             ui.focusSmart = false;
-            const root = ui.where === 'inline' ? q(drawer, 'rc-inline') : (popup && !popup.closing ? popup.host : overlay);
-            const go = () => { const t = q(root, 'rc-smart-toggle'); if (connected(t)) { try { t.scrollIntoView?.({ block: 'start', inline: 'nearest' }); } catch { /* 旧 WebView 忽略 */ } } };
-            go();
-            // 弹窗刚打开时排版可能还没完成，下一帧再对齐一次
-            try { globalThis.requestAnimationFrame?.(() => { if (!ui.destroyed && ui.open) go(); }); } catch { /* 忽略 */ }
+            wantReveal(q(root, 'rc-smart-toggle'), true);
         } else if (ui.focusSmart && !ui.open) ui.focusSmart = false;
+        armPanelReveal(revealItems);
     }
     function renderPanelInner() {
+        cancelPanelReveal();
         const want = ui.open ? ui.where : null;
         if (want !== 'inline') clear(q(drawer, 'rc-inline'));
         if (want !== 'popup') closeFloating();

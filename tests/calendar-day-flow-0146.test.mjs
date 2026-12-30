@@ -437,7 +437,9 @@ function installPopup(doc) {
             this.content = content; this.type = type; this.opts = opts;
             this.dlg = doc.createElement('dialog'); this.dlg.className = 'popup';
             this.dlg._fixedRect = { left: 0, top: 20, width: 344, height: 600, right: 344, bottom: 620 };
-            this.dlg.appendChild(content);
+            const body = doc.createElement('div'); body.className = 'popup-body';
+            const pc = doc.createElement('div'); pc.className = 'popup-content';
+            body.appendChild(pc); pc.appendChild(content); this.dlg.appendChild(body);
             FakePopup.created.push(this);
         }
         show() { doc.body.appendChild(this.dlg); open.push(this); return new Promise(r => { this._resolve = r; }); }
@@ -565,6 +567,7 @@ test('选中日：临时星标唯一且动画后消失，动作居中与删除�
     t.api.addIntimacy = async d => { t.calls.push(['addIntimacy', d]); t.st.intimacy.days[d] = { count: 1, manual: 1 }; t.api.emit(); };
     t.api.removeIntimacy = async d => { t.calls.push(['removeIntimacy', d]); delete t.st.intimacy.days[d]; t.api.emit(); };
     t.api.pregnancyDetails = () => ({ status: 'ok', days: Object.keys(t.st.intimacy.days).map(d => ({ date: d, sources: ['manual'], judged: false })) });
+    t.ui.refresh();
     const R = () => t.root();
     const monthCard = () => qCls(R(), 'rc-month-card');
 
@@ -610,7 +613,11 @@ test('选中日：临时星标唯一且动画后消失，动作居中与删除�
     assert.equal(afterBtns.length, 3);
     for (let i = 0; i < 2; i++) assert.ok(Math.abs((beforeBtns[i].left + beforeBtns[i].width / 2) - (afterBtns[i].left + afterBtns[i].width / 2)) < 0.5, `neighbor button ${i} center unchanged on delete confirm`);
     assert.ok(qCls(monthCard(), 'rc-ity-warn'), 'pregnancy source warning still shown');
-    assert.ok(qCls(monthCard(), 'rc-preg-day') && byText(qCls(monthCard(), 'rc-preg-day'), '查看判定'), 'judgement basis and jump kept');
+    assert.equal(qCls(R(), 'rc-preg-day'), null, 'calendar heart day no longer repeats the judgement card');
+    assert.equal(allCls(monthCard(), 'rc-preg-day').length, 0, 'no judgement source/probability card inside month card');
+    assert.equal(allCls(R(), 'rc-preg-day-view').length, 0, 'no calendar judgement entry');
+    assert.ok(qCls(monthCard(), 'rc-ity-legend') && /♥ 亲密 · 本月 1 天/.test(qCls(monthCard(), 'rc-ity-legend').textContent), 'heart and month count legend stay');
+    assert.ok(byText(R(), '确认删亲密') || byText(R(), '删亲密') || byText(R(), '补记亲密'), 'intimacy edit stays on the day');
 
     // 圈只在按压时显示，星标不接收点击；原有天气角标仍有样式。
     const css = await readFile(new URL('../style.css', import.meta.url), 'utf8');
@@ -1070,7 +1077,7 @@ test('补记/删亲密即时操作：进行中连点只写一次、写入期间�
     assert.equal(qCls(R(), 'rc-day-note').textContent, '已删除这天的亲密记录');
     assert.equal(t.st.storyDate, '2025-03-10', 'intimacy ops never change story date');
 
-    // 怀孕来源日的撤销警告与“查看判定”跳转保留；换日再回来不残留旧确认防误删
+    // 怀孕来源日的撤销警告保留；换日再回来不残留旧确认防误删；日历不再重复判定卡，周期页详情仍可查
     cellOf(R(), '2025-03-05').dispatch('click');
     byText(R(), '删亲密').dispatch('click');
     const warn = qCls(R(), 'rc-ity-warn');
@@ -1079,11 +1086,24 @@ test('补记/删亲密即时操作：进行中连点只写一次、写入期间�
     cellOf(R(), '2025-03-05').dispatch('click'); // 再选回来：确认态不残留
     assert.equal(byText(R(), '确认删亲密'), undefined, 'stale delete confirm cleared after reselecting day');
     assert.ok(byText(R(), '删亲密'));
-    const pd = qCls(R(), 'rc-preg-day');
-    assert.ok(pd && byText(pd, '查看判定'));
-    byText(pd, '查看判定').dispatch('click');
-    assert.equal(qCls(R(), 'rc-sheet').getAttribute('data-tab'), 'cycle', '查看判定 jumps to cycle judgement list as before');
-    assert.equal(removeCalls.length, 1, 'viewing judgement never deletes');
+    assert.equal(qCls(R(), 'rc-preg-day'), null, 'no judgement card on the calendar');
+    assert.equal(allCls(R(), 'rc-preg-day-view').length, 0, 'no calendar 查看判定 entry');
+    assert.doesNotMatch(R().textContent, /这天的判定|查看判定/, 'calendar adds no replacement explanation');
+    assert.ok(qCls(R(), 'rc-day-note') || qCls(monthCard(), 'rc-day-note'), 'local day area intact');
+    assert.equal(removeCalls.length, 1, 'warnings and reselection never delete');
+    // 周期页原“亲密与判定”详情仍列出这两天和来源/概率，日期仍可跳回对应月历
+    byText(R(), '周期').dispatch('click');
+    assert.equal(qCls(R(), 'rc-sheet').getAttribute('data-tab'), 'cycle');
+    const conceivedLink = qCls(R(), 'rc-preg-conceived-link');
+    assert.ok(conceivedLink, 'pregnancy archive keeps its judgement link');
+    conceivedLink.dispatch('click');
+    const judge = qCls(R(), 'rc-preg-judge');
+    assert.ok(judge, 'cycle closeness & judgement details preserved');
+    assert.ok(qCls(judge, 'rc-preg-judge-row') && judge.findAll(n => n.getAttribute('data-preg-date') === '2025-03-05').length === 1, 'judgement row for the heart day still shown');
+    judge.findAll(n => n.getAttribute('data-preg-date') === '2025-03-05')[0].findAll(n => n.tagName === 'BUTTON')[0].dispatch('click');
+    assert.equal(qCls(R(), 'rc-sheet').getAttribute('data-tab'), 'calendar', 'cycle date link still jumps back to calendar');
+    assert.ok(hasCls(cellOf(R(), '2025-03-05'), 'rc-sel'), 'target day selected without writing story date');
+    assert.equal(t.st.storyDate, '2025-03-10');
     t.ui.destroy();
 });
 
@@ -1120,9 +1140,9 @@ test('真实 index.js 挂载真实 ui.js：日历单日表单就地同存天气+
         .replace("'/scripts/openai.js'", `'data:text/javascript,export%20const%20proxies%3D%5B%5D'`)
         .replace("'/script.js'", `'data:text/javascript,export%20function%20isGenerating()%7Breturn%20false%7D'`)
         .replace("'/scripts/group-chats.js'", `'data:text/javascript,export%20const%20is_group_generating%3Dfalse'`)
-        .replace(/'\.\/ui\.js\?v=[^']+'/, `'${new URL('../ui.js', import.meta.url).href}?v=0.1.50'`);
+        .replace(/'\.\/ui\.js\?v=[^']+'/, `'${new URL('../ui.js', import.meta.url).href}?v=0.1.51-beta.1'`);
     for (const name of ['cycle-schemes.js', 'memory-source.js', 'cycle.js', 'timeline.js', 'storage.js', 'smart.js', 'custom-connections.js', 'pregnancy.js', 'date-prompt.js', 'update-reload.js', 'request-check.js', 'update-check.js', 'models.js', 'weather-context.js']) {
-        source = source.replace(`'./${name}?v=0.1.50'`, `'${new URL('../' + name + '?v=0.1.50', import.meta.url).href}'`);
+        source = source.replace(`'./${name}?v=0.1.51-beta.1'`, `'${new URL('../' + name + '?v=0.1.51-beta.1', import.meta.url).href}'`);
     }
     await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
     // The synthetic account can receive the existing update notice before opening the panel.
@@ -1381,4 +1401,261 @@ test('关闭时旧删除按钮在换日后无效，禁止误删其他日期',asy
     const editor=qCls(R(),'rc-ev-edit');byText(editor,'删除').dispatch('click');
     cellOf(R(),'2025-03-12').dispatch('click');byText(editor,'确认删除').dispatch('click');await tick();await tick();
     assert.equal(t.calls.filter(c=>c[0]==='deleteEvent').length,0);assert.equal(t.st.events.length,1);t.ui.destroy();
+});
+
+// ---------- 0.1.51-beta.1 原生主弹窗：只滚 .rc-body，标题/页签/关闭键固定，外层祖先不滚 ----------
+test('0.1.51-beta.1 原生弹窗点纪念日“改”：超高编辑器露出开头、祖先不滚、标题固定，可滚到保存取消；短编辑器就近可见，取消/关闭/再开/保存正常', async () => {
+    const t = setupFlow({ where: 'popup', mutate: s => {
+        s.settings.weatherEnabled = false;
+        s.events = [
+            { id: 'm-1', title: '普通纪念日', date: '2025-03-14', type: 'anniversary', source: 'manual' },
+            { id: 'card-bday', title: '角色生日', date: '2025-03-14', type: 'birthday', source: 'card' },
+        ];
+    } });
+    const R = () => t.root(), sheet = () => qCls(R(), 'rc-sheet'), bodyOf = () => qCls(R(), 'rc-body'), ann = () => qCls(R(), 'rc-ann');
+    const p = t.pops.open[0], dlg = p.dlg, outer = [dlg, dlg.querySelector('.popup-body'), dlg.querySelector('.popup-content'), R()];
+    const outerTops = () => outer.map(n => n.scrollTop || 0);
+    const evEdits = () => allCls(R(), 'rc-ev-edit');
+    const bodyNow = () => bodyOf();
+    // 模拟玩家已把正文滚到纪念日列表附近，编辑器挂载在列表内、起点落在正文底部之外
+    bodyNow().scrollTop = bodyNow().scrollHeight - bodyNow().clientHeight;
+    // 真实路径：日历 → 底部纪念日列表角色卡生日“改”
+    const cardRow = ann().findAll(n => n.getAttribute('data-event-id') === 'card-bday')[0];
+    byText(cardRow, '改').dispatch('click');
+    const body = bodyNow();
+    assert.equal(evEdits().length, 1, 'one inline editor opened');
+    assert.ok(ann().contains(evEdits()[0]), 'editor mounted inside anniversary list');
+    const editor = evEdits()[0];
+    assert.equal(t.doc.scrollIntoViewCalls.length, 0, 'no scrollIntoView anywhere (inner or outer)');
+    const br0 = body.getBoundingClientRect();
+    const vis = { top: Math.max(br0.top, dlg.getBoundingClientRect().top), bottom: Math.min(br0.bottom, dlg.getBoundingClientRect().bottom) };
+    const er = editor.getBoundingClientRect(), hr = qCls(sheet(), 'rc-head').getBoundingClientRect();
+    assert.ok(body.scrollTop > 0, 'body scrolled internally');
+    assert.ok(er.top >= vis.top - 0.5 && er.top <= vis.top + 40, `tall editor start is visible near top (editor top ${er.top}, visible top ${vis.top})`);
+    assert.ok(er.height > (vis.bottom - vis.top), 'test editor is taller than the visible body');
+    assert.ok(hr.top >= dlg.getBoundingClientRect().top && hr.bottom <= dlg.getBoundingClientRect().bottom, 'header, tabs and close stay inside the fixed popup');
+    assert.deepEqual(outerTops(), [0, 0, 0, 0], 'native dialog, popup-body, popup-content and host never scroll');
+    assert.equal(t.winScrolls.length, 0, 'window never scrolls');
+    // 正文能继续滚到编辑器底部保存/取消
+    const save = byText(editor, '保存'), cancel = byText(editor, '取消');
+    assert.ok(save && cancel);
+    body.scrollTop = body.scrollHeight - body.clientHeight;
+    const sr = save.getBoundingClientRect(), cr = cancel.getBoundingClientRect();
+    assert.ok(sr.bottom <= vis.bottom + 0.5 && sr.top >= vis.top - 0.5, 'save reachable inside body');
+    assert.ok(cr.bottom <= vis.bottom + 0.5 && cr.top >= vis.top - 0.5, 'cancel reachable inside body');
+    assert.deepEqual(outerTops(), [0, 0, 0, 0], 'manual body scroll never moves outer ancestors');
+    // 取消：草稿关闭，原记录不变
+    cancel.dispatch('click');
+    assert.equal(evEdits().length, 0, 'cancel closes editor');
+    assert.equal(t.st.events.find(e => e.id === 'card-bday').title, '角色生日', 'cancel never writes');
+    // 再打开较短编辑器（无备注）：在高视口里能整块放进正文时就近可见，不强制顶对齐
+    t.metrics.height = 1000;
+    dlg._fixedRect = { left: 0, top: 20, width: 344, height: 900, right: 344, bottom: 920 };
+    t.metrics.sheetRect = { left: 12, top: 60, width: 320, height: 850, right: 332, bottom: 910 };
+    t.ui.refresh();
+    const item = ann().findAll(n => n.getAttribute('data-event-id') === 'm-1' && n.tagName === 'DIV')[0];
+    byText(item, '改').dispatch('click');
+    assert.equal(evEdits().length, 1, 'reopened after cancel');
+    const shortEd = evEdits()[0], sbr = bodyNow().getBoundingClientRect();
+    const sv = { top: Math.max(sbr.top, dlg.getBoundingClientRect().top), bottom: Math.min(sbr.bottom, dlg.getBoundingClientRect().bottom) };
+    const ser = shortEd.getBoundingClientRect();
+    assert.ok(ser.height < (sv.bottom - sv.top), 'short editor fits the visible body');
+    assert.ok(ser.top >= sv.top - 0.5 && ser.bottom <= sv.bottom + 0.5, 'short editor fully visible in body');
+    assert.deepEqual(outerTops(), [0, 0, 0, 0], 'reopen never scrolls outer ancestors');
+    // 保存：只更新这条记录，弹窗仍在且标题可见
+    const noteIn = shortEd.findAll(n => n.tagName === 'TEXTAREA' && n.getAttribute('aria-label') === '纪念日内容')[0];
+    noteIn.value = '保存后的备注'; noteIn.dispatch('input');
+    byText(shortEd, '保存').dispatch('click');
+    await tick(); await tick();
+    assert.equal(t.st.events.find(e => e.id === 'm-1').note, '保存后的备注', 'save writes edited record');
+    assert.equal(evEdits().length, 0, 'editor closes after save');
+    assert.equal(t.pops.open.length, 1, 'same native popup remains open');
+    assert.ok(qCls(R(), 'rc-head')?.getBoundingClientRect().top >= dlg.getBoundingClientRect().top, 'header stays fixed after save');
+    assert.deepEqual(outerTops(), [0, 0, 0, 0], 'save never scrolls outer ancestors');
+    // 关闭并再次打开：新弹窗从顶部开始，标题/页签/关闭键都在，正文回到顶部
+    byText(R(), '×').dispatch('click');
+    await tick(); await tick();
+    assert.equal(t.pops.open.length, 0, 'closed');
+    t.ui.open('calendar', 'popup');
+    assert.equal(t.pops.open.length, 1, 'reopened new native popup');
+    const root2 = t.root(), b2 = qCls(root2, 'rc-body');
+    assert.ok(qCls(root2, 'rc-sheet') && qCls(root2, 'rc-head') && byText(root2, '×'), 'header, tabs and close present after reopen');
+    assert.equal(b2.scrollTop, 0, 'reopened calendar starts at top');
+    t.ui.destroy();
+});
+
+test('0.1.51-beta.1 原生弹窗手机尺寸 320×475 与主题 fit-content 高优先级：编辑器开头露出，主面板正文有内部滚动且不被外层卷走', async () => {
+    const t = setupFlow({ where: 'popup', mutate: s => {
+        s.settings.weatherEnabled = false;
+        s.events = [{ id: 'card-bday', title: '角色生日', date: '2025-03-14', type: 'birthday', source: 'card' }];
+    } });
+    const p = t.pops.open[0], dlg = p.dlg, R = () => t.root();
+    // 手机小屏：320×475，弹窗下移贴近底部（模拟真实酒馆视觉视口）
+    t.metrics.width = 320; t.metrics.height = 475;
+    dlg._fixedRect = { left: 0, top: 123, width: 320, height: 352, right: 320, bottom: 475 };
+    t.metrics.sheetRect = { left: 0, top: 123, width: 320, height: 352, right: 320, bottom: 475 };
+    t.ui.refresh();
+    const body0 = qCls(R(), 'rc-body');
+    assert.ok(Math.abs(body0.getBoundingClientRect().height - (352 - 40)) < 0.5, 'body fills remaining popup height');
+    // 先把正文滚到列表附近，再点角色卡生日“改”；编辑器高于可视正文，应露出开头
+    body0.scrollTop = body0.scrollHeight - body0.clientHeight;
+    const row = qCls(R(), 'rc-ann').findAll(n => n.getAttribute('data-event-id') === 'card-bday')[0];
+    byText(row, '改').dispatch('click');
+    const bodyNow = qCls(R(), 'rc-body');
+    const editor = qCls(R(), 'rc-ev-edit'), br = bodyNow.getBoundingClientRect(), er = editor.getBoundingClientRect();
+    assert.ok(er.top >= br.top - 0.5 && er.top <= br.top + 40, `320×475 editor start visible (editor top ${er.top}, body top ${br.top})`);
+    assert.ok(bodyNow.scrollTop > 0, 'body scrolled internally');
+    assert.equal(dlg.scrollTop || 0, 0, 'native dialog never scrolled');
+    assert.equal(p.content.scrollTop || 0, 0, 'rc-popup host never scrolled');
+    // 样式：原生主面板局部高优先级 min-height:0 !important 压过主题 fit-content，且只在 .rc-native-contained 内生效
+    const css = await readFile(new URL('../style.css', import.meta.url), 'utf8');
+    assert.match(css, /\.rc-native-contained \.rc-sheet\s*\{[^}]*min-height:\s*0 !important/, 'contained sheet overrides theme fit-content min-height');
+    assert.match(css, /\.rc-native-contained \.rc-body\s*\{[^}]*min-height:\s*0 !important/, 'contained body keeps internal scroll despite theme min-height');
+    assert.match(css, /dialog\.popup\[open\]\.rc-native-contained\s*\{[^}]*overflow:\s*clip !important/, 'native main dialog clips outer scrolling');
+    assert.match(css, /\.rc-native-contained \.popup-content\s*\{[^}]*overflow:\s*clip !important/, 'contained popup-content clips outer scrolling');
+    assert.doesNotMatch(css, /(^|\n)\.popup\s*\{[^}]*overflow:\s*clip/, 'never restyles tavern global popup');
+    assert.doesNotMatch(css, /(^|\n)\.rc-sheet\s*\{[^}]*min-height:\s*0 !important/, 'global sheet rule untouched');
+    t.ui.destroy();
+});
+
+test('0.1.51-beta.1 列表编辑器双帧定位：旧 RAF 在换页、关闭、换编辑器和手动滑动后作废；同帧内仍只滚正文', async () => {
+    const t = setupFlow({ where: 'popup', mutate: s => {
+        s.settings.weatherEnabled = false;
+        s.events = [
+            { id: 'm-1', title: '普通纪念日', date: '2025-03-14', type: 'anniversary', source: 'manual' },
+            { id: 'card-bday', title: '角色生日', date: '2025-03-14', type: 'birthday', source: 'card' },
+        ];
+    } });
+    const rafQ = [];
+    globalThis.requestAnimationFrame = cb => { rafQ.push(cb); return rafQ.length; };
+    globalThis.cancelAnimationFrame = () => {};
+    const flush = () => { for (const cb of rafQ.splice(0)) cb(); };
+    try {
+        const R = () => t.root(), body = () => qCls(R(), 'rc-body'), ann = () => qCls(R(), 'rc-ann');
+        const p = t.pops.open[0], dlg = p.dlg;
+        const outerTop = () => [dlg.scrollTop || 0, R().scrollTop || 0];
+        // 1) 命中双帧：同步与下一帧都执行，仍只改 .rc-body，外层祖先为 0，无 scrollIntoView
+        byText(ann(), '改').dispatch('click');
+        const edit1 = qCls(R(), 'rc-ev-edit');
+        const afterSync = body().scrollTop;
+        assert.ok(rafQ.length >= 1, 'second frame reveal scheduled');
+        flush();
+        assert.equal(qCls(R(), 'rc-ev-edit'), edit1, 'same editor after second frame');
+        assert.ok(body().scrollTop >= afterSync, 'body reveal settled on second frame');
+        assert.equal(t.doc.scrollIntoViewCalls.length, 0, 'double frame never uses scrollIntoView');
+        assert.deepEqual(outerTop(), [0, 0], 'outer ancestors stay at 0 across both frames');
+        // 2) 换页后旧 RAF 不抢滚动
+        byText(ann(), '改').dispatch('click'); // 关闭刚开的列表编辑？先点取消更直接
+        const cancel1 = byText(qCls(R(), 'rc-ev-edit'), '取消');
+        cancel1.dispatch('click');
+        byText(ann(), '改').dispatch('click');
+        assert.ok(rafQ.length >= 1, 'pending frame before tab switch');
+        body().scrollTop = 0;
+        byText(R(), '周期').dispatch('click');
+        const cycleBody = body(), beforeCycle = cycleBody.scrollTop;
+        flush();
+        assert.equal(qCls(R(), 'rc-sheet').getAttribute('data-tab'), 'cycle', 'stayed on cycle page');
+        assert.equal(body().scrollTop, beforeCycle, 'stale RAF does not scroll after tab switch');
+        assert.equal(qCls(R(), 'rc-ev-edit'), null, 'stale RAF does not resurrect editor');
+        assert.deepEqual(outerTop(), [0, 0]);
+        // 3) 关闭后旧 RAF 不重开/不滚动
+        byText(R(), '日历').dispatch('click');
+        byText(ann(), '改').dispatch('click');
+        assert.ok(rafQ.length >= 1, 'pending frame before close');
+        byText(R(), '×').dispatch('click');
+        flush();
+        assert.equal(t.pops.open.length, 0, 'closed popup stays closed after stale frame');
+        // 4) 换编辑器后旧 RAF 不按旧目标定位
+        t.ui.open('calendar', 'popup');
+        assert.equal(t.pops.open.length, 1, 'reopened via popup entry');
+        const R2 = () => t.root(), ann2 = () => qCls(R2(), 'rc-ann'), body2 = () => qCls(R2(), 'rc-body');
+        const firstRow = () => ann2().findAll(n => n.getAttribute('data-event-id') === 'm-1' && n.tagName === 'DIV')[0];
+        const secondRow = () => ann2().findAll(n => n.getAttribute('data-event-id') === 'card-bday' && n.tagName === 'DIV')[0];
+        // 用 RAF 队列不立即执行：先点第一条“改”，再在帧前点第二条“改”
+        byText(firstRow(), '改').dispatch('click');
+        assert.ok(rafQ.length >= 1, 'pending frame from first editor');
+        byText(secondRow(), '改').dispatch('click');
+        const editB = qCls(R2(), 'rc-ev-edit');
+        assert.ok(editB && editB.findAll(n => n.tagName === 'INPUT').some(n => n.value === '角色生日'), 'editor switched to second record');
+        const beforeB = body2().scrollTop;
+        flush();
+        assert.equal(qCls(R2(), 'rc-ev-edit'), editB, 'current editor preserved');
+        assert.equal(body2().scrollTop, beforeB, 'stale RAF from first editor does not re-scroll current editor');
+        assert.deepEqual([t.pops.open[0].dlg.scrollTop || 0, R2().scrollTop || 0], [0, 0]);
+        // 5) 手动滑动后旧 RAF 不抢回
+        byText(editB, '取消').dispatch('click');
+        byText(secondRow(), '改').dispatch('click');
+        assert.ok(rafQ.length >= 1, 'pending frame before manual scroll');
+        const b = body2();
+        // 确保有可滚空间再手动滑动，记录手动后的位置
+        if (b.scrollHeight - b.clientHeight > 0) b.scrollTop = Math.max(0, (b.scrollHeight - b.clientHeight) - Math.abs(b.scrollTop - 40));
+        b.dispatch('wheel');
+        const manual = b.scrollTop;
+        flush();
+        assert.equal(body2().scrollTop, manual, 'manual scroll is not overridden by stale frame');
+        assert.deepEqual([t.pops.open[0].dlg.scrollTop || 0, R2().scrollTop || 0], [0, 0]);
+        t.ui.destroy();
+    } finally {
+        delete globalThis.requestAnimationFrame; delete globalThis.cancelAnimationFrame;
+    }
+});
+
+test('0.1.51-beta.1 正文内定位统一收口：天气、选中日记录、周期判定行、默认起算日、智能识别都只滚 .rc-body，原生弹窗外层祖先不动；外链入口保留', async () => {
+    const t = setupFlow({ where: 'popup', mutate: s => {
+        s.settings.smartEnabled = true; s.settings.weatherEnabled = true;
+        s.weather = { date: '2025-03-10', regions: [{ id: 'region:cur1', region: '上海', weather: '晴', hasFacts: true }] };
+        s.intimacy = { enabled: true, days: { '2025-03-05': { count: 1, manual: 1 } } };
+        s.cycle.pregnancy = { enabled: true, probability: 0.2, conceivedDate: '2025-03-05' };
+    } });
+    t.api.addIntimacy = async () => {};
+    t.api.removeIntimacy = async () => {};
+    t.api.pregnancyDetails = () => ({ status: 'ok', days: [
+        ...Array.from({ length: 12 }, (_, i) => ({ date: `2025-03-${String(17 - i).padStart(2, '0')}`, sources: ['story'], judged: false })),
+        { date: '2025-03-05', sources: ['story'], judged: true, probability: 0.2, phase: 'ovulation', protection: 'switch-off' },
+    ] });
+    const R = () => t.root(), body = () => qCls(R(), 'rc-body'), p = t.pops.open[0], dlg = p.dlg;
+    const outerTop = () => [dlg.scrollTop || 0, p.content.scrollTop || 0];
+    const noScrollInto = () => assert.equal(t.doc.scrollIntoViewCalls.length, 0, 'no scrollIntoView on internal panel navigation');
+    // 1) 细栏/状态栏天候入口：打开日历定位天候，只滚正文
+    byText(R(), '×').dispatch('click'); await tick(); await tick();
+    const weatherChip = t.doc.body.findAll(n => n.getAttribute('data-rc-focus') === 'weather')[0];
+    assert.ok(weatherChip, 'weather entry exists');
+    weatherChip.dispatch('click');
+    assert.equal(t.pops.open.length, 1);
+    const b1 = qCls(t.root(), 'rc-body');
+    assert.ok(qCls(t.root(), 'rc-weather'), 'weather card shown');
+    noScrollInto();
+    assert.equal(t.pops.open[0].dlg.scrollTop || 0, 0, 'weather focus never scrolls native dialog');
+    // 2) 选中日记录区（点击日期后定位选中日/动作）只滚正文
+    cellOf(t.root(), '2025-03-14').dispatch('click');
+    noScrollInto();
+    assert.equal(t.pops.open[0].dlg.scrollTop || 0, 0);
+    // 3) 周期页判定行定位：从受孕日链接展开并定位，只滚正文
+    byText(t.root(), '周期').dispatch('click');
+    qCls(t.root(), 'rc-preg-conceived-link').dispatch('click');
+    noScrollInto();
+    assert.ok(qCls(t.root(), 'rc-preg-judge-row'), 'judgement row rendered');
+    assert.equal(t.pops.open[0].dlg.scrollTop || 0, 0);
+    // 4) 默认起算日：从日历链接去周期页方案并定位，只滚正文（未孕档案才有该入口）
+    const tPlan = setupFlow({ where: 'popup' });
+    const planLink = qCls(tPlan.root(), 'rc-first-start-link');
+    assert.ok(planLink, 'calendar first-start link present');
+    planLink.dispatch('click');
+    assert.ok(qCls(tPlan.root(), 'rc-plan-start'), 'plan start field present');
+    assert.equal(tPlan.doc.scrollIntoViewCalls.length, 0, 'plan focus never uses scrollIntoView');
+    assert.equal(tPlan.pops.open[0].dlg.scrollTop || 0, 0, 'plan focus never scrolls native dialog');
+    // 5) 智能识别开关：设置页定位只滚正文
+    byText(tPlan.root(), '设置').dispatch('click');
+    const toggle = qCls(tPlan.root(), 'rc-smart-toggle');
+    assert.ok(toggle, 'smart switch exists');
+    assert.equal(tPlan.doc.scrollIntoViewCalls.length, 0, 'smart focus never uses scrollIntoView');
+    assert.equal(tPlan.pops.open[0].dlg.scrollTop || 0, 0, 'smart focus never scrolls native dialog');
+    tPlan.ui.destroy();
+    // 6) 外部内嵌入口仍可正常打开内嵌面板（保留既有 slot scrollIntoView 行为）
+    const inlineEnv = setupFlow({ where: 'inline' });
+    const slot = qCls(inlineEnv.doc.getElementById('rc_settings'), 'rc-inline');
+    assert.ok(slot && qCls(slot, 'rc-sheet'), 'inline entry renders panel');
+    assert.ok(inlineEnv.doc.scrollIntoViewCalls.some(([n]) => n === slot), 'inline entry keeps its own slot reveal');
+    inlineEnv.ui.destroy();
+    t.ui.destroy();
 });

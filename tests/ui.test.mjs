@@ -2250,12 +2250,13 @@ test('current profile: weather merges people at the same place with the same wea
     t2.ui.destroy();
 });
 
-test('ui.js imports cycle.js, smart.js and weather-context.js with the 0.1.50 cache key', async () => {
+test('ui.js imports cycle.js, smart.js and weather-context.js with the 0.1.51-beta.1 cache key', async () => {
     const { readFile } = await import('node:fs/promises');
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
-    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.50'/);
-    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.50'/);
-    assert.match(src, /from '\.\/smart\.js\?v=0\.1\.50'/);
+    assert.match(src, /from '\.\/cycle\.js\?v=0\.1\.51-beta\.1'/);
+    assert.match(src, /from '\.\/weather-context\.js\?v=0\.1\.51-beta\.1'/);
+    assert.match(src, /from '\.\/smart\.js\?v=0\.1\.51-beta\.1'/);
+    assert.doesNotMatch(src, /\?v=0\.1\.50'/);
     assert.doesNotMatch(src, /\?v=0\.1\.48'/);
     assert.doesNotMatch(src, /\?v=0\.1\.45'/);
 });
@@ -5455,7 +5456,8 @@ test('0.1.13 calendar weather is always shown, no fold; calibration still opens 
     byText(overlays(doc)[0], '×').dispatch('click');
     doc.scrolls.length = 0;
     form.findAll(n => n.attributes['data-rc-focus'] === 'weather')[0].dispatch('click');
-    assert.ok(doc.scrolls.some(([n]) => hasCls(n, 'rc-weather')), 'bar chip still scrolls to it');
+    assert.ok(overlays(doc)[0].findAll(n => hasCls(n, 'rc-weather')).length === 1, 'bar chip opens weather card');
+    assert.equal(doc.scrolls.filter(([n]) => hasCls(n, 'rc-weather')).length, 0, 'weather focus only uses .rc-body, never outer scrollIntoView');
     assert.ok(wxSettings(doc) && !inDetails(wxSettings(doc)), 'weather settings at the bottom of the card, not folded');
     assert.ok(labelInput(wxSettings(doc), '告诉角色天候'), 'tell switch visible without expanding');
     ui.open('settings');
@@ -8216,7 +8218,7 @@ test('0.1.27 an opening without a written day reads like the story: no 推算 or
 
 test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newest first, plain words only', async () => {
     const { CHANGELOG } = await import('../ui.js');
-    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.50', '0.1.49', '0.1.48', '0.1.47', '0.1.46', '0.1.45', '0.1.44', '0.1.43', '0.1.42', '0.1.41', '0.1.40', '0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
+    assert.deepEqual(CHANGELOG.map(x => x[0]), ['0.1.51-beta.1', '0.1.50', '0.1.49', '0.1.48', '0.1.47', '0.1.46', '0.1.45', '0.1.44', '0.1.43', '0.1.42', '0.1.41', '0.1.40', '0.1.39', '0.1.38', '0.1.37', '0.1.36', '0.1.35', '0.1.34', '0.1.33', '0.1.32', '0.1.31', '0.1.30', '0.1.29', '0.1.28', '0.1.27', '0.1.26', '0.1.25']);
     const all = CHANGELOG.flatMap(x => x[1]).join('');
     // 不含私人信息或技术细节：路径、邮箱、网址、账号句柄、模型名
     assert.doesNotMatch(all, /[A-Za-z]:[\\/]|\/(?:home|Users)\/|@[\w-]+\.\w|https?:\/\/|\bwww\.|@\w{2,}|Claude|GPT|聊天记录/);
@@ -8237,7 +8239,14 @@ test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newe
     assert.equal(ov.findAll(n => hasCls(n, 'rc-title'))[0].textContent, '潮汐月信', 'plugin title has no version');
     fold.open = true; fold.dispatch('toggle');
     ov = overlays(t.doc)[0];
-    const [stable50, newestLog, betaLog, newLog, stableLog, currentLog, previous, latest, release, ...logs] = ov.findAll(n => hasCls(n, 'rc-log'));
+    const [beta51, stable50, newestLog, betaLog, newLog, stableLog, currentLog, previous, latest, release, ...logs] = ov.findAll(n => hasCls(n, 'rc-log'));
+    assert.equal(beta51.attributes['data-version'], '0.1.51-beta.1');
+    assert.deepEqual(beta51.findAll(n => n.tagName === 'LI').map(n => n.textContent), [
+        '编辑生日时，标题和关闭键留在原位。',
+        '日历只保留亲密记录，判定详情在周期页查看。',
+        '补全城市后，自动估温按当地气候计算。',
+    ]);
+    for (const internal of ['scrollIntoView', 'overflow', 'pregnancyDayBlock', 'DOM', 'rc-body', 'CSS']) assert.equal(beta51.textContent.includes(internal), false, internal);
     assert.equal(stable50.attributes['data-version'], '0.1.50');
     for (const change of ['思考', '默认高', '关闭可能降低识别准确率', '阶段名称', 'ⓘ']) assert.ok(stable50.textContent.includes(change), change);
     for (const internal of ['reasoning_effort', 'custom_include_body', '16384', 'JSON', '自动输出上限', '预算']) assert.equal(stable50.textContent.includes(internal), false, internal);
@@ -8275,7 +8284,7 @@ test('0.1.27 settings: 更新日志 is a folded row at the bottom, offline, newe
     for (const change of ['长聊天', '补识别当前一轮', '额外计费', '不会自动重试', '每楼只显示当前回复', '空状态栏占位符', '重复请求', '采取避孕措施']) {
         assert.ok(release.textContent.includes(change), change);
     }
-    assert.deepEqual(logs.map(n => n.attributes['data-version']), CHANGELOG.slice(9).map(([version]) => version));
+    assert.deepEqual(logs.map(n => n.attributes['data-version']), CHANGELOG.slice(10).map(([version]) => version));
     assert.equal(logs[0].attributes['data-version'], '0.1.41');
     for (const change of ['生日', '不规律', '明天下雨，后天放晴', '亲密记录', '受孕日', '可能计费', '最近 10 轮', '诊断摘要', '共同叙事提示']) {
         assert.ok(logs[0].textContent.includes(change), change);
@@ -8541,14 +8550,13 @@ test('0.1.46 日历“默认起算日 ›”：一点到周期页展开方案并
         const target = planOf(doc).findAll(n => hasCls(n, 'rc-plan-start'))[0];
         assert.ok(target, 'the existing field is there');
         assert.equal(target.findAll(n => n.tagName === 'INPUT' && n.attributes['aria-label'] === '默认起算日（选填）')[0].value, '22');
-        assert.ok(doc.scrolls.some(([node, opts]) => node === target && opts?.block === 'nearest'), 'scrolled to the field');
+        assert.equal(doc.scrolls.filter(([node]) => node === target || hasCls(node, 'rc-plan-start')).length, 0, 'field focus only uses .rc-body, never outer scrollIntoView');
         assert.notEqual(doc.activeElement?.attributes?.['aria-label'], '默认起算日（选填）', 'no auto focus, no phone keyboard');
         assert.equal(planOf(doc).querySelector('rc-plan-k').textContent, '方案与起算日');
         assert.deepEqual(api.calls, [], 'pure navigation');
         assert.equal(api.raw.storyDate, story);
         assert.equal(api.raw.cycleOwner, owner);
         ui.refresh();
-        assert.equal(doc.scrolls.filter(([node]) => hasCls(node, 'rc-plan-start')).length, 1, 'scrolls only once');
         ui.destroy();
     }
     // 正在填纪念日时链接也不消失（位置不动、日历不上移）；写脏时点链接不跳走、不丢草稿
@@ -9030,7 +9038,7 @@ test('0.1.41 onboarding: smart recognition already on just says so; a re-view th
         const setPanel = slotOf(partial.doc); // 扩展设置里的引导就地打开设置页
         const smartToggle = setPanel?.querySelector('rc-smart-toggle');
         assert.ok(smartToggle, 'lands on the settings page');
-        assert.ok(partial.doc.scrolls.some(([node]) => node === smartToggle), 'scrolled to the smart switch');
+        assert.equal(partial.doc.scrolls.filter(([node]) => node === smartToggle).length, 0, 'smart switch focus only uses .rc-body, never outer scrollIntoView');
         assert.equal(partial.api.raw.settings.smartAutoEnabled, false, 'never switched on for the player');
         assert.ok(!partial.api.calls.some(c => c[0] === 'updateSettings'));
         partial.ui.destroy();
@@ -10482,13 +10490,15 @@ test('共享 ⓘ：24px 热区、14px 图形，aria-label 说明、aria-expanded
     ui.destroy();
 });
 
-test('月历爱心日：点开复用 pregnancyDetails 显示来源/阶段/措施/实际概率/是否判定，不剧透；查看判定跳回周期并定位这一天', async () => {
+test('月历爱心日只保留亲密记录、月计数、补记/删除，不再显示“这天的判定”卡或入口；周期页判定详情与日期跳转不变', async () => {
     const { doc, api, ui } = setup(s => {
         s.settings.onboardingDone = true;
         s.cycle.pregnancy = { enabled: true, probability: 0.2, conceivedDate: null };
         s.intimacy = { enabled: true, days: { '2025-03-05': { source: 'story' }, '2025-03-03': { source: 'story' } } };
     });
     api.registerPregnancy = async () => {};
+    api.addIntimacy = async () => {};
+    api.removeIntimacy = async () => {};
     api.pregnancyDetails = () => { api.calls.push(['pregnancyDetails']); return { status: 'ok', days: [
         { date: '2025-03-05', sources: ['story'], judged: true, count: 1, probability: 0.3, phase: 'ovulation', protection: 'switch-on' },
         { date: '2025-03-03', sources: ['story'], judged: false },
@@ -10497,39 +10507,32 @@ test('月历爱心日：点开复用 pregnancyDetails 显示来源/阶段/措施
     const ov = () => overlays(doc)[0];
     const cell = ov().findAll(n => n.attributes['aria-label'] === '2025-03-05')[0];
     assert.ok(cell, 'the heart day cell');
+    assert.equal(cell.findAll(n => hasCls(n, 'rc-heart')).length, 1, 'heart mark stays');
     cell.dispatch('click');
-    const dayOf = () => ov().findAll(n => hasCls(n, 'rc-preg-day'))[0];
-    assert.ok(dayOf(), 'a read-only day detail appears');
-    assert.equal(dayOf().findAll(n => hasCls(n, 'rc-preg-day-head'))[0].textContent, '这天的判定 · 3月5日');
-    assert.match(dayOf().findAll(n => hasCls(n, 'rc-preg-day-row'))[0].textContent, /本地 · 排卵期 · 未写明，按开关：开 · 30% · 已判定/);
-    assert.doesNotMatch(dayOf().textContent, /怀上|未怀孕|两条线|随机/, 'no result, no die');
-    // 未判定的那天也有提示，但不编造结果
+    assert.equal(ov().findAll(n => hasCls(n, 'rc-preg-day')).length, 0, 'no day judgement card on calendar');
+    assert.doesNotMatch(ov().textContent, /这天的判定|来源未知|已判定|未判定|查看判定/, 'no source/probability/judged text or judgement entry on calendar');
+    assert.ok(byText(ov(), '删亲密'), 'calendar keeps intimacy delete action');
     const cell2 = ov().findAll(n => n.attributes['aria-label'] === '2025-03-03')[0];
     cell2.dispatch('click');
-    assert.match(dayOf().textContent, /未判定/);
-    // 查看判定：跳回周期页，展开“亲密与判定”，定位到这一天
-    const original = api.pregnancyDetails;
-    api.pregnancyDetails = () => ({ status: 'ok', days: [
-        ...Array.from({ length: 12 }, (_, i) => ({ date: `2025-03-${17-i < 10 ? '0' : ''}${17-i}`, sources: ['story'], judged: false })),
-        ...original().days,
-    ] });
-    const cell1 = ov().findAll(n => n.attributes['aria-label'] === '2025-03-05')[0];
-    cell1.dispatch('click');
-    byText(dayOf(), '查看判定').dispatch('click');
-    assert.equal(ov().querySelector('rc-sheet').getAttribute('data-tab'), 'cycle', 'jumped to the cycle page');
+    assert.equal(ov().findAll(n => hasCls(n, 'rc-preg-day')).length, 0, 'unjudged heart day also has no judgement card');
+    const legend = ov().findAll(n => hasCls(n, 'rc-ity-legend'))[0];
+    assert.ok(legend && /♥ 亲密 · 本月 2 天/.test(legend.textContent), 'month count legend stays');
+    // 周期页“亲密与判定”详情仍在：展开后列出这两天，并可点日期跳回对应月历（只选中查看，不改剧情日期）
+    ui.open('cycle');
+    expandPreg(doc, '亲密与判定');
     const panel = ov().findAll(n => hasCls(n, 'rc-preg-judge'))[0];
-    assert.ok(panel, '亲密与判定 expanded');
+    assert.ok(panel, 'cycle judgement details intact');
     const row = panel.findAll(n => n.attributes['data-preg-date'] === '2025-03-05')[0];
-    assert.ok(row && hasCls(row, 'rc-cur'), 'the day is located/highlighted');
-    assert.ok(doc.scrolls.some(([node, opts]) => node === row && opts?.block === 'nearest'), 'the real rendered row is scrolled into view');
-    // 日期可跳回对应月历（只选中查看，不改剧情日期）
+    assert.ok(row && /本地 · 排卵期 · 未写明，按开关：开 · 30% · 已判定/.test(row.textContent), 'cycle detail still shows source/phase/protection/probability/judged');
+    assert.ok(panel.findAll(n => n.attributes['data-preg-date'] === '2025-03-03')[0], 'unjudged day still listed on cycle page');
     const before = api.raw.storyDate;
     row.findAll(n => n.tagName === 'BUTTON')[0].dispatch('click');
     assert.equal(ov().querySelector('rc-sheet').getAttribute('data-tab'), 'calendar', 'date jumps to the calendar');
+    assert.equal(ov().findAll(n => n.attributes['aria-label'] === '2025-03-05')[0] && hasCls(ov().findAll(n => n.attributes['aria-label'] === '2025-03-05')[0], 'rc-sel'), true, 'jumped to the selected day');
     assert.equal(api.raw.storyDate, before, 'story date unchanged');
 });
 
-test('real conceivedDate pregnancy archive and calendar both locate the existing judgement; hidden details stay plain text', () => {
+test('real conceivedDate pregnancy archive and cycle page locate the existing judgement; calendar heart day omits the judgement card; hidden cycle details stay plain text', () => {
     const { doc, api, ui } = setup(s => {
         s.settings.onboardingDone = true;
         s.cycle.pregnancy = { enabled: true, probability: 0.2, conceivedDate: '2025-03-05' };
@@ -10539,6 +10542,8 @@ test('real conceivedDate pregnancy archive and calendar both locate the existing
         { date: '2025-03-05', sources: ['story'], judged: true, probability: 0.2, phase: 'ovulation', protection: 'switch-off' },
     ] };
     api.pregnancyDetails = () => details;
+    api.addIntimacy = async () => {};
+    api.removeIntimacy = async () => {};
     const ov = () => overlays(doc)[0];
     const storyBefore = api.raw.storyDate;
     ui.open('cycle');
@@ -10548,13 +10553,17 @@ test('real conceivedDate pregnancy archive and calendar both locate the existing
     let panel = ov().findAll(n => hasCls(n, 'rc-preg-judge'))[0];
     let row = panel?.findAll(n => n.attributes['data-preg-date'] === '2025-03-05')[0];
     assert.ok(row && hasCls(row, 'rc-cur'), 'archive link reuses the visible judgement list and locates the day');
+    assert.ok(!doc.scrolls.some(([n]) => hasCls(n, 'rc-preg-judge-row') || n === row), 'locating never uses outer scrollIntoView');
     ui.open('calendar');
     ov().findAll(n => n.attributes['aria-label'] === '2025-03-05')[0].dispatch('click');
-    const day = ov().findAll(n => hasCls(n, 'rc-preg-day'))[0];
-    byText(day, '查看判定').dispatch('click');
+    assert.equal(ov().findAll(n => hasCls(n, 'rc-preg-day')).length, 0, 'calendar no longer shows the judgement card');
+    assert.equal(byText(ov(), '查看判定'), undefined, 'calendar no longer shows the judgement entry');
+    assert.ok(byText(ov(), '删亲密') || byText(ov(), '补记亲密'), 'calendar intimacy actions stay');
+    // 周期页本身仍能定位到已判定的这一天（复用已展开的“亲密与判定”）
+    ui.open('cycle');
     panel = ov().findAll(n => hasCls(n, 'rc-preg-judge'))[0];
     row = panel?.findAll(n => n.attributes['data-preg-date'] === '2025-03-05')[0];
-    assert.ok(row && hasCls(row, 'rc-cur'), 'calendar jump has a target even after the profile is already pregnant');
+    assert.ok(panel && row, 'cycle judgement list still shows this day');
     assert.equal(api.raw.storyDate, storyBefore);
     assert.ok(!api.calls.some(c => ['updateCycle', 'updateSettings', 'addIntimacy', 'tryPregnancy'].includes(c[0])), 'all archive navigation is read-only and does not test again');
     details = { status: 'record-off', days: [] }; ui.refresh();
@@ -10885,7 +10894,7 @@ test('0.1.46-beta.2 纪念日卡 ＋ 就近展开；列表记录原处编辑；�
     assert.equal(evEdits(ov()).length, 1);
     assert.ok(ann().contains(evEdits(ov())[0]), '＋ opens in the anniversary card');
     assert.equal(evYmd(ov(), 'd').value, '10', 'defaults to story today');
-    assert.ok(doc.scrolls.some(([n]) => hasCls(n, 'rc-ev-edit')));
+    assert.equal(doc.scrolls.filter(([n]) => hasCls(n, 'rc-ev-edit')).length, 0, 'list editor reveal only scrolls .rc-body, never outer scrollIntoView');
     byText(evEdits(ov())[0], '取消').dispatch('click');
     byText(ann(), '改').dispatch('click');
     const item = evEdits(ov())[0];

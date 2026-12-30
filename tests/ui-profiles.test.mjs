@@ -269,7 +269,7 @@ test('specialOf: custom only, normalized copy with summed length', () => {
 test('ui.js imports cycle/weather plus the canonical smart connection prefix', async () => {
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
     const imports = [...src.matchAll(/^import[^;]*from\s+'([^']+)'/gm)].map(m => m[1]);
-    assert.deepEqual([...new Set(imports)].sort(), ['./cycle.js?v=0.1.50', './smart.js?v=0.1.50', './weather-context.js?v=0.1.50']);
+    assert.deepEqual([...new Set(imports)].sort(), ['./cycle.js?v=0.1.51-beta.1', './smart.js?v=0.1.51-beta.1', './weather-context.js?v=0.1.51-beta.1']);
     assert.doesNotMatch(src, /profile-copy/);
 });
 

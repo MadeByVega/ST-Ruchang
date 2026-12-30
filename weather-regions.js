@@ -1,5 +1,5 @@
-import {parseDate,parseSceneClock,validDate,fingerprint,addDays} from './timeline.js?v=0.1.50';
-import {simulateWeather,smartWeatherFact,noSmartSkyHere,withoutIncidentalSky} from './weather.js?v=0.1.50';
+import {parseDate,parseSceneClock,validDate,fingerprint,addDays} from './timeline.js?v=0.1.51-beta.1';
+import {simulateWeather,smartWeatherFact,noSmartSkyHere,withoutIncidentalSky,hasClimatePlace} from './weather.js?v=0.1.51-beta.1';
 
 const safeName=value=>typeof value==='string'?value.trim().slice(0,80):'';
 const regionKey=value=>safeName(value).normalize('NFKC').toLocaleLowerCase();
@@ -40,6 +40,22 @@ function playerWeatherPlans(msg){
  return plans.length?{current,plans}:null;
 }
 const rolelessCities=['北京','上海','广州','深圳','杭州','南京','苏州','成都','重庆','武汉','西安','天津','长沙','青岛','厦门','哈尔滨','香港','澳门','台北','东京','京都','大阪','首尔','曼谷','伦敦','巴黎','纽约','洛杉矶','悉尼','新加坡'];
+// 香港的市级别名及明确细地区；中环等歧义名称只有已在香港场景内才归入香港。
+const HK_REGION_ALIASES=new Map([
+ ['香港','香港'],['香港特别行政区','香港'],['香港特別行政區','香港'],['香港岛','香港'],['香港島','香港'],['港岛','香港'],['港島','香港'],['九龙','香港'],['九龍','香港'],['新界','香港'],
+]);
+const HK_UNAMBIGUOUS_DETAILS=/^(?:铜锣湾|銅鑼灣|尖沙咀|尖沙嘴|湾仔|灣仔|湾仔区|灣仔區|旺角|油麻地|北角|沙田|屯门|屯門|元朗|大埔|荃湾|荃灣|葵涌|将军澳|將軍澳|红磡|紅磡|观塘|觀塘|深水埗|黄大仙|黃大仙|离岛|離島|跑马地|跑馬地|浅水湾|淺水灣|赤柱)$/;
+const HK_DETAILS=/^(?:铜锣湾|銅鑼灣|尖沙咀|尖沙嘴|湾仔|灣仔|湾仔区|灣仔區|旺角|油麻地|北角|沙田|屯门|屯門|元朗|大埔|荃湾|荃灣|葵涌|将军澳|將軍澳|红磡|紅磡|观塘|觀塘|深水埗|黄大仙|黃大仙|离岛|離島|上环|上環|西环|西環|中环|中環|半山|跑马地|跑馬地|浅水湾|淺水灣|赤柱|太平山|维多利亚港|維多利亞港)$/;
+const CITY_LEVEL_SUFFIX=/(?:特别行政区|自治区|自治州|省|市|城|州|郡|县|镇|村|岛|旗|盟|星)$/;
+// 明确的下级细地区特征（区、街、路、楼宇、同城街区等）；普通无后缀城市名不在此列。
+const LOCAL_DETAIL=/(?:新区|区|街道|大道|街|路|巷|弄|楼|層|层|室|号|號|大厦|大廈|广场|廣場|商场|商場|小区|小區|公寓|酒店|会馆|會館|花园|花園|公园|公園|中心|机场|機場|车站|車站|码头|碼頭|站|苑|邨|坊|苑|街口|路口|巷口|门口|门口|桥口|渡口|城门|城门|南门|北门|东门|西门|正门|后门|前门|校门|院门|大门|寺|庙|廟|宫|宮|殿|府|馆|館|店|院|环|環|湾|灣|咀|嘴)$/;
+const isSubordinateDetail=region=>HK_DETAILS.test(region)||LOCAL_DETAIL.test(region);
+function canonicalCityName(value) {
+ const name=safeName(value);
+ if(HK_REGION_ALIASES.has(name))return HK_REGION_ALIASES.get(name);
+ if(HK_UNAMBIGUOUS_DETAILS.test(name))return '香港';
+ return name;
+}
 // Only a location field determines which scene is current. Status identifiers
 // (Info, Tweets, dates...) are not towns, and room names are not new climates.
 function historicalLocation(line){
@@ -162,6 +178,14 @@ function effectiveManual(saved,target) {
  }
  return result;
 }
+function effectiveManualMerged(primary,fallback,target) {
+ const first=effectiveManual(primary||{},target);
+ if(!fallback)return first;
+ const second=effectiveManual(fallback,target),result={};
+ for(const field of ['location','weather','temperature','indoorTemperature','climate'])
+  result[field]=first[field]!==undefined?first[field]:second[field];
+ return result;
+}
 function cloneState(value) {return {...value};}
 function hasFact(value) {return !!(value.region||value.place||value.room||value.weather||Number.isFinite(value.temperature)||Number.isFinite(value.indoorTemperature));}
 function newRegion(region='') {return {id:weatherRegionId(region),region,place:'',room:'',weather:null,weatherDate:null,noRainDate:null,temperature:null,temperatureDate:null,indoorTemperature:null,indoorDate:null,climateControl:null,climateHint:null,hasScene:false,sceneRevision:0};}
@@ -231,6 +255,26 @@ function weatherText(msg,tools) {
 export function deriveRegions(args,tools) {
  const {messages=[],storyDate=null,storyTime=null,messageDates=null,smart=[],smartValidated=false,manual={},regionManual={},regionDays={},regionCurrent=null,initialRegion='',openingLocation=null,seed='',options={},memoryScene=null,worldClimateHints=[]}=args;
  const {factOf,sceneSeason,outdoorRegion,splitAutoLocation,geography}=tools;
+ // Keep a known city when a new result only names a subordinate district,
+ // street or building; a known or city-level destination is still a real move.
+ const resolveRegion=(raw,currentRaw='',locationOverride=null)=>{
+  const location=locationOverride||splitAutoLocation(raw);
+  let region=outdoorRegion(location.region);
+  const place=location.place||'';
+  const current=canonicalCityName(outdoorRegion(currentRaw||''));
+  const rawRegion=location.region||'';
+  const finish=finalRegion=>({region:finalRegion,place,
+   sourceRegion:rawRegion&&rawRegion!==finalRegion?rawRegion:'',
+   climateReference:location.climateReference||''});
+  if(HK_REGION_ALIASES.has(region))region=HK_REGION_ALIASES.get(region);
+  const currentIsCity=!!current&&(hasClimatePlace(current)||CITY_LEVEL_SUFFIX.test(current));
+  if(currentIsCity&&current!==region&&isSubordinateDetail(region))return finish(current);
+  if(isSubordinateDetail(region)){
+   if(current==='香港')return finish('香港');
+   if(HK_UNAMBIGUOUS_DETAILS.test(region)&&!currentIsCity)return finish('香港');
+  }
+  return finish(region);
+ };
  const prototypeRegion=clause=>{
   for(const [name,reference] of geography.references){
    if(!reference)continue;
@@ -246,7 +290,7 @@ export function deriveRegions(args,tools) {
  const player=safeName(args.names?.user),character=safeName(args.names?.character);
  const states=new Map(),history=new Map(),world=new Map(),plans=new Map();let active=[],date=null,time=null,season=null;
  const ensure=name=>{const normalized=safeName(name),id=weatherRegionId(normalized);if(!states.has(id))states.set(id,newRegion(normalized));return states.get(id);};
- const initial=geography.setting||outdoorRegion(splitAutoLocation(initialRegion).region),hasCurrentBinding=Array.isArray(regionCurrent)?regionCurrent.length>0:!!regionCurrent;
+ const initialRaw=outdoorRegion(splitAutoLocation(initialRegion).region),initial=geography.setting||canonicalCityName(initialRaw),initialSource=!geography.setting&&initialRaw&&initialRaw!==initial?initialRaw:'',hasCurrentBinding=Array.isArray(regionCurrent)?regionCurrent.length>0:!!regionCurrent;
  const initialId=weatherRegionId(initial);
  const hasManualRegion=Object.entries(regionManual||{}).some(([id,item])=>id!==initialId||item?.location||item?.locationHistory?.length)||Object.values(manual||{}).some(item=>safeName(item?.location?.region));
  const residenceVenue=value=>!value||/^(?:家|家里|家中|住所|住处|房子|公寓|卧室|客厅|厨房|书房|房间|寝殿|寝宫|厢房)$/.test(value)
@@ -258,6 +302,7 @@ export function deriveRegions(args,tools) {
   if(!geography.setting&&provisional&&(!residenceVenue(provisional.place)||!residenceVenue(provisional.room)))return;
   const destination=ensure(initial);
   if(provisional){const id=destination.id;Object.assign(destination,cloneState(provisional),{id,region:initial});}
+  destination.sourceRegion=initialSource;
   active=[destination.id];
  };
  // Opening coordinates are only a starting point. Later rounds, transfers and
@@ -269,9 +314,10 @@ export function deriveRegions(args,tools) {
  const seedOpening=()=>{
   if(!hasOpeningSeed||openingSeeded)return;
   openingSeeded=true;
-  const seedRegion=outdoorRegion(openingSeedRegion)||initial;
+  const seedRaw=outdoorRegion(openingSeedRegion),seedRegion=canonicalCityName(seedRaw)||initial;
   const seed=seedRegion?ensure(seedRegion):(states.get('region:scene')||ensure(''));
   seed.region=seedRegion||seed.region;seed.place=openingSeedPlace;seed.room=openingSeedRoom;seed.hasScene=true;
+  seed.sourceRegion=seedRaw&&seedRaw!==seedRegion?seedRaw:'';
   if(seed.place||seed.room)seed.sceneRevision++;
   active=[seed.id];
  };
@@ -353,7 +399,9 @@ export function deriveRegions(args,tools) {
    const marked=locations.get(clause);
    // 下文会按当前视角更新温度和地点，不能改写复用的结果。
    const localText=parsed.facts.get(clause),fact={...localText?.fact};
-   const name=marked||outdoorRegion(splitAutoLocation(localText?.direct||'').region||fact.region)||prototypeRegion(clause);
+   let name=marked||outdoorRegion(splitAutoLocation(localText?.direct||'').region||fact.region)||prototypeRegion(clause);
+   let regionMeta={sourceRegion:'',climateReference:''};
+   if(name&&!marked){regionMeta=resolveRegion(name,states.get(active[0])?.region||states.get('region:scene')?.region||states.get(prior)?.region||'');name=regionMeta.region;}
    const subject=subjects[clauseIndex];
    const status=now.includes(clause)||info.includes(clause)||/(?:地点|位置|所在地|所在地区|场景)\s*[:：｜|]/.test(clause);
    if(status||subject||name)separateRoom=!status&&subject==='other'&&(hasPlayer||states.get(prior)?.playerHere===true);
@@ -373,6 +421,11 @@ export function deriveRegions(args,tools) {
    if(noSky&&!evidence.weather&&fact.weather!=='雨停'&&(!isNowClause||!fixedStrength.weather))fact.weather=null;
    if(name){
     last=ensure(name);
+    if(!marked){
+     last.sourceRegion=regionMeta.sourceRegion||'';
+     const climateRef=fact.climateReference||regionMeta.climateReference||'';
+     if(climateRef)last.climateReference=climateRef;
+    }
     const before=clause.slice(0,Math.max(0,clause.lastIndexOf(name))).trim();
     const mine=subject==='player',other=subject==='other';
     if(now.includes(clause))focus.push(last.id);
@@ -438,7 +491,7 @@ export function deriveRegions(args,tools) {
    const matchesScene=rawList.length>0&&rawList.some(item=>{
     if(!item.region)return true;
     if(active.length!==1)return false;
-    return weatherRegionId(outdoorRegion(splitAutoLocation(item.region).region))===active[0];
+    return weatherRegionId(resolveRegion(item.region,states.get(active[0])?.region||'').region)===active[0];
    });
    if(matchesScene)for(const [id,fields] of weakLocal){
     if(!active.includes(id))continue;
@@ -452,7 +505,10 @@ export function deriveRegions(args,tools) {
    // Old snapshots may contain both locations in either order. Never mix the
    // other city's readings into a local scene, even if it was returned first.
    const choices=list.filter(item=>item&&typeof item==='object').map(item=>{
-    const location=splitAutoLocation(item.region),region=outdoorRegion(location.region);
+    const currentRegion=states.get(active[0])?.region||'';
+    const rawLocation=splitAutoLocation(item.region),resolved=resolveRegion(item.region,currentRegion,rawLocation);
+    const region=outdoorRegion(resolved.region);
+    const location={region,place:resolved.place||rawLocation.place||'',sourceRegion:resolved.sourceRegion||'',climateReference:resolved.climateReference||''};
     return {item:{...item,weather:smartWeatherFact(item.weather)},location,region,id:weatherRegionId(region)};
    }).filter(choice=>hasFact(choice.item));
    const fixed=active[0]&&active[0]!=='region:scene'&&(anchor||mentioned.length||memoryText);
@@ -516,6 +572,10 @@ export function deriveRegions(args,tools) {
     if(fixedStrength.indoorTemperature&&fixedNow.indoorTemperature!=null){delete supplement.indoorTemperature;delete supplement.place;delete supplement.room;}
    }
    setFact(dest,supplement,date);
+   if(region&&dest.region===region){
+    dest.sourceRegion=location.sourceRegion||'';
+    if(location.climateReference)dest.climateReference=location.climateReference;
+   }
    if(fillAnchor)dest.fillAnchor=fillAnchor;
    active=[dest.id];
   }
@@ -563,8 +623,15 @@ export function deriveRegions(args,tools) {
   });
   ids=[...new Set(ids)];
   const regions=ids.map((id,index)=>{
-   const saved=effectiveManual(regionManual[id]||legacyByRegion.get(id)||{},target),original=map.get(id) || newRegion(saved.location?.region||'');
-   const day=regionDays?.[target]?.[id]||{},lockApplies=lock=>lock&&(!validDate(lock.startDate)||!validDate(target)||target>=lock.startDate);
+   const primaryManual=regionManual[id]||legacyByRegion.get(id)||{};
+   const original=map.get(id) || newRegion(primaryManual.location?.region||'');
+   // 仅用于找旧地区 ID 上保存的手动/逐日校正；不迁移旧数据，也不影响其他地区。
+   const sourceId=original.sourceRegion?weatherRegionId(original.sourceRegion):'';
+   const sourceManual=sourceId&&sourceId!==id?(regionManual[sourceId]||legacyByRegion.get(sourceId)||null):null;
+   const saved=effectiveManualMerged(primaryManual,sourceManual,target);
+   const primaryDay=regionDays?.[target]?.[id]||{};
+   const sourceDay=sourceId&&sourceId!==id?(regionDays?.[target]?.[sourceId]||{}):{};
+   const day={...sourceDay,...primaryDay},lockApplies=lock=>lock&&(!validDate(lock.startDate)||!validDate(target)||target>=lock.startDate);
    const location=lockApplies(saved.location)?saved.location:{},region=safeName(location.region ?? original.region),place=safeName(location.place ?? original.place),room=safeName(location.room ?? original.room);
    const observed=currentView && (!validDate(date) || (options.weatherManualDate && target>=date)) ? date : target;
    const plan=plans.get(target);
@@ -575,8 +642,9 @@ export function deriveRegions(args,tools) {
    const climate=saved.climate && typeof saved.climate==='object' && lockApplies(saved.climate)?saved.climate:null;
    // When automatic weather is on, an unknown or hidden venue still uses the
    // default temperate simulation for a known story day; never invent a name.
-   const climateReference=geography.references.get(region)??geography.references.get(region.replace(/[市县]$/,''));
-   const fillAnchor=original.fillAnchor&&original.fillAnchor.date===target&&original.fillAnchor.region===''?original.fillAnchor:null;
+   const provinceReference=(original.region===region||!original.region)?original.climateReference||'':'' ;
+   const climateReference=geography.references.get(region)??geography.references.get(region.replace(/[市县]$/,''))??(provinceReference||null);
+   const fillAnchor=original.fillAnchor&&original.fillAnchor.date===target&&original.fillAnchor.region===''&&!hasClimatePlace(region)&&!provinceReference?original.fillAnchor:null;
    const fallbackClimate=fillAnchor?(fillAnchor.climateHint||null):(world.get(regionKey(region))||original.climateHint||geography.climates.get(region)||null);
    const simulated=simulateWeather({date:target,time:selectedTime,location:fillAnchor?{region:'',place:fillAnchor.place,room:fillAnchor.room}:{region,climateReference},seed,weather,temperature,climate,fallbackClimate,
     estimate:options.weatherAuto!==false && (!!(region||place||room||original.hasScene) || validDate(target)),observedRange:options.weatherAuto!==false && manualTemperature==null});

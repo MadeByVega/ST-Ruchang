@@ -1,7 +1,7 @@
-import { validDate, fingerprint, smartDateEvidence, verifiedDateQuote, verifiedNextYearMonthDay, verifiedRelativeDate, verifiedRelativeAdvance, relativeAdvanceFrom, evidenceDateFrom, relativeDateFrom, parseSceneClock, hasBirthdayEvidence, contradictedEvent, historicalEventTime } from './timeline.js?v=0.1.50';
-import { smartWeatherFact, normalizeWeatherFact, withoutIncidentalSky } from './weather.js?v=0.1.50';
-import { fixedSceneFields, supportsTemperatureReadings, indoorTemperatureFitsRoom, splitAutoLocation, cityPattern } from './weather-context.js?v=0.1.50';
-export { buildSmartStatusRows } from './smart-status.js?v=0.1.50';
+import { validDate, fingerprint, smartDateEvidence, verifiedDateQuote, verifiedNextYearMonthDay, verifiedRelativeDate, verifiedRelativeAdvance, relativeAdvanceFrom, evidenceDateFrom, relativeDateFrom, parseSceneClock, hasBirthdayEvidence, contradictedEvent, historicalEventTime } from './timeline.js?v=0.1.51-beta.1';
+import { smartWeatherFact, normalizeWeatherFact, withoutIncidentalSky } from './weather.js?v=0.1.51-beta.1';
+import { fixedSceneFields, supportsTemperatureReadings, indoorTemperatureFitsRoom, splitAutoLocation, cityPattern } from './weather-context.js?v=0.1.51-beta.1';
+export { buildSmartStatusRows } from './smart-status.js?v=0.1.51-beta.1';
 export const CUSTOM_PREFIX = 'ruchang-custom:';
 // 可信的完整 Flash 别名：大小写无关、允许首尾空格、允许 deepseek/ 前缀与 vX.Y / 日期后缀；
 // 用整串匹配而不是子串，避免把 my-deepseek-flash、deepseek-flash-xyz、deepseek-reasoner 误判成 Flash。

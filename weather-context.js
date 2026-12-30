@@ -1,7 +1,7 @@
-import {deriveRegions,weatherRegionId,nowField,explicitSkyChange} from './weather-regions.js?v=0.1.50';
-export {weatherRegionId} from './weather-regions.js?v=0.1.50';
-import {parseDate, parseSceneClock, messagesHash, validDate, stripHiddenSceneBlocks} from './timeline.js?v=0.1.50';
-import {simulateWeather,smartWeatherFact,noSmartSkyHere,withoutIncidentalSky,displayTemperature} from './weather.js?v=0.1.50';
+import {deriveRegions,weatherRegionId,nowField,explicitSkyChange} from './weather-regions.js?v=0.1.51-beta.1';
+export {weatherRegionId} from './weather-regions.js?v=0.1.51-beta.1';
+import {parseDate, parseSceneClock, messagesHash, validDate, stripHiddenSceneBlocks} from './timeline.js?v=0.1.51-beta.1';
+import {simulateWeather,smartWeatherFact,noSmartSkyHere,withoutIncidentalSky,displayTemperature,hasClimatePlace} from './weather.js?v=0.1.51-beta.1';
 
 const clean=v=>typeof v==='string' ? v.trim().slice(0,80) : '';
 const absent=/回忆|回想|想起|曾经|曾在|曾去|曾到|以前|从前|早年|当年|往事|梦见|梦中|做梦|计划|打算|准备(?:去|到|在|前往)|想去|(?:没有|并未|不|未曾|尚未|如果|假如)(?:在|到达|来到|抵达|去|前往)|将来|天气预报|预报|预计|预测|明天(?:去|到|会|要|见)|电话|视频通话|短信|出生|原籍|remembered|recalled|flashback|dream(?:ed|ing)?|planned|want to|born in|next (?:day|week)|tomorrow|phone|called|texted/i;
@@ -229,11 +229,54 @@ const addressPart=/(?:楼|层|院|馆|廊|门|口|入口|出口|门前|门口|�
 const compoundAddress=value=>value.length>=4&&addressVenue.test(value)&&addressPart.test(value);
 // 常见城市后紧接的行政区、街巷或地段写法，按城市级归属地区，余下部分作场所。
 const areaTailPattern=/^[\u4e00-\u9fa5]{1,6}?(?:新区|区|县|镇|乡|村|街道|大道|街|路|道|巷|弄|湾|邨|坊|里|苑)/;
+// 行政区全名归一：省+市+区县只保留市，只有省份时沿用省；香港、澳门按特别行政区归一。
+const CN_PROVINCES='黑龙江|内蒙古|新疆|西藏|宁夏|广西|吉林|辽宁|河北|河南|山东|山西|陕西|甘肃|青海|四川|云南|贵州|湖南|湖北|江西|江苏|浙江|安徽|福建|广东|海南|台湾';
+const CN_ADMIN_CITIES=['北京','上海','广州','深圳','杭州','南京','苏州','成都','重庆','武汉','西安','天津','长沙','青岛','厦门','哈尔滨','香港','澳门','台北','高雄','石家庄','太原','呼和浩特','长春','济南','郑州','合肥','南昌','福州','南宁','海口','贵阳','兰州','西宁','银川','乌鲁木齐','大连','无锡','宁波','温州','佛山','东莞','珠海','烟台','桂林','三亚','嘉兴','扬州','镇江','开封','洛阳','荆州','宣城','沈阳','昆明','拉萨'].sort((a,b)=>b.length-a.length);
+const HK_ADMIN_DISTRICTS=['香港岛','香港島','港岛','港島','九龙','九龍','新界','铜锣湾','銅鑼灣','尖沙咀','尖沙嘴','湾仔','灣仔','湾仔区','灣仔區','旺角','油麻地','北角','沙田','屯门','屯門','元朗','大埔','荃湾','荃灣','葵涌','将军澳','將軍澳','红磡','紅磡','观塘','觀塘','深水埗','黄大仙','黃大仙','离岛','離島','上环','上環','西环','西環','中环','中環','半山','跑马地','跑馬地','浅水湾','淺水灣','赤柱','太平山','维多利亚港','維多利亞港'].sort((a,b)=>b.length-a.length);
+function administrativeLocation(text) {
+    const sar=text.match(/^(香港特别行政区|香港特別行政區|澳门特别行政区|澳門特別行政區)[\s·>＞-]*(.*)$/);
+    if(sar){
+        const region=/^香港/.test(sar[1])?'香港':'澳门';
+        const tail=sar[2].trim();
+        return {region,place:tail};
+    }
+    const m=text.match(new RegExp(`^(?:中国)?(${CN_PROVINCES})(省|自治区|壮族自治区|回族自治区|维吾尔自治区)?(.*)$`));
+    if(!m)return null;
+    const [,prov,suffix,restRaw]=m;
+    if(!suffix&&/^市/.test(restRaw)){
+        const rest=restRaw.slice(1).replace(/^[·>＞\s-]+/,'');
+        return {region:prov+'市',place:rest,climateReference:prov};
+    }
+    const cleanTail=value=>value.replace(/^[·>＞\s-]+/,'');
+    const cityAt=tail=>{
+        const cm=tail.match(/^([\u4e00-\u9fa5]{1,10}?(?:自治州|地区|盟|市))(.*)$/);
+        if(cm&&!/^(?:市辖区|市区)/.test(tail))return {region:cm[1],place:cleanTail(cm[2])};
+        const known=CN_ADMIN_CITIES.find(name=>tail.startsWith(name));
+        if(known)return {region:known,place:cleanTail(tail.slice(known.length))};
+        return null;
+    };
+    if(suffix){
+        const region=prov+suffix,tail=cleanTail(restRaw);
+        if(!tail)return {region,place:''};
+        const city=cityAt(tail);
+        return city?{...city,climateReference:prov}:{region,place:tail};
+    }
+    if(!restRaw)return {region:prov,place:''};
+    if(/^[·>＞\s-]/.test(restRaw)){
+        const tail=cleanTail(restRaw),city=cityAt(tail);
+        return city?{...city,climateReference:prov}:{region:prov,place:tail};
+    }
+    // 省略“省”时只接受后面确实跟着市/州/地区/盟或已知城市；普通词如“江苏路”“广东话”不按省拆。
+    const city=cityAt(restRaw);
+    return city?{...city,climateReference:prov}:null;
+}
 // Split only automatic location evidence. A venue remains a room-temperature
 // anchor, but only a separate or address-shaped region prefix can label it.
 export function splitAutoLocation(value) {
     const text=clean(value);
     if(!text)return {region:'',place:''};
+    const admin=administrativeLocation(text);
+    if(admin)return admin;
     const hyphenHead=text.split('-',1)[0];
     const separators=venueLike(hyphenHead)||/(?:城|市|州|郡|镇|村|岛|区|王都)$/.test(hyphenHead)?/[·>＞-]/:/[·>＞]/;
     const [head,...rest]=text.split(separators);
@@ -248,7 +291,8 @@ export function splitAutoLocation(value) {
         const hasAddress=address&&!venueLike(address);
         // An unseparated fictional suffix can be part of the venue name itself.
         if(prefix!==known&&/[星城]$/.test(prefix)&&!/^(?:的|\s)/.test(after)&&!hasAddress)continue;
-        if(areaTail&&(venueLike(areaTail)||hasAddress||areaTailPattern.test(areaTail)||(/市$/.test(prefix)&&/(?:区|路|街|宅|楼|房|厅|店|苑|室|院|公寓|卧|别墅|大厦|站)/.test(areaTail))))return {region:prefix+citySuffix,place:[areaTail,...rest].join('·')};
+        const hkTail=areaTail&&HK_ADMIN_DISTRICTS.some(name=>areaTail.startsWith(name));
+        if(areaTail&&(venueLike(areaTail)||hasAddress||areaTailPattern.test(areaTail)||hkTail||(/市$/.test(prefix)&&/(?:区|路|街|宅|楼|房|厅|店|苑|室|院|公寓|卧|别墅|大厦|站)/.test(areaTail))))return {region:prefix+citySuffix,place:[areaTail,...rest].join('·')};
         const fullTail=[tail,...rest].join('');
         if(prefix===known&&fullTail&&!placeAdminTail.test(tail)&&!placeWeatherTail.test(tail)&&compoundAddress(fullTail))return {region:prefix+citySuffix,place:[areaTail,...rest].join('·')};
     }
@@ -505,7 +549,7 @@ function factOf(s) {
     const afterRainClear=fixed&&!foreignWeather&&!guessed&&/(?:[｜|·]|天气[:：]?|室外)\s*雨后初晴/.test(s);
     const afterRain=fixed&&!foreignWeather&&!guessed&&/(?:[｜|·]|天气[:：]?|室外)\s*雨后(?=夜色|清晨|傍晚|微凉|潮湿|室外|[\s｜|·\d+\-]|$)/.test(s);
     const temps=temperatureValues(s);
-    return {region:city,place:roomPattern.test(place)?'':place,room,leaveRoom,departure,weather:weather||(afterRainClear?'晴':afterRain?'雨后':null),noRain,temperature:foreignWeather?null:temps.temperature,indoorTemperature:temps.indoorTemperature,climateHint:regionalClimate?.type||climateHintOf(s),climateRegion:regionalClimate?.region||''};
+    return {region:city,place:roomPattern.test(place)?'':place,room,leaveRoom,departure,weather:weather||(afterRainClear?'晴':afterRain?'雨后':null),noRain,temperature:foreignWeather?null:temps.temperature,indoorTemperature:temps.indoorTemperature,climateHint:regionalClimate?.type||climateHintOf(s),climateRegion:regionalClimate?.region||'',climateReference:location.climateReference||''};
 }
 // Bounded opening-only location evidence. Explicit location fields and the
 // selected candidate's memory locationPath are trustworthy coordinates; prose,
@@ -518,6 +562,8 @@ function openingRegionName(value) {
  const s=clean(value).normalize('NFKC');
  if(!s||s.length<2||s.length>30||OPENING_BROAD.test(s)||OPENING_BAD_TEXT.test(s))return '';
  if(venueDetail(s)||venueLike(s)||indoorLike(s)||homeLike(s))return '';
+ const admin=administrativeLocation(s);
+ if(admin&&admin.region&&admin.region!==s&&!admin.place)return admin.region;
  if([...s.matchAll(cityPattern)].some(m=>m.index===0&&m[0].length===s.length))return s;
  return OPENING_REGION_SUFFIX.test(s)?s:'';
 }
