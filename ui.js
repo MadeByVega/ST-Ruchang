@@ -1,11 +1,11 @@
 // 潮汐月信 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.51-beta.4';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.51-beta.5';
 // 命名空间读取可选导出（如 DEFAULT_LACTATION_DESCRIPTION）：周期模块未提供时不影响加载
-import * as cycleModule from './cycle.js?v=0.1.51-beta.4';
+import * as cycleModule from './cycle.js?v=0.1.51-beta.5';
 // 命名空间导入：主线的 sceneWeatherPeople 只用于显示分组；缺失时按各人原地区分组。
 // hasSeparateOutdoorScenes(people) 判断这一批人是否确认异地；缺失时只按真实地区保守判断
-import * as weatherContext from './weather-context.js?v=0.1.51-beta.4';
-import { CUSTOM_PREFIX, smartLimits, smartOutputTokens, smartRetryCount, smartFailureText, smartThinkingLevel, smartThinkingChoice, customThinkingControllable } from './smart.js?v=0.1.51-beta.4';
+import * as weatherContext from './weather-context.js?v=0.1.51-beta.5';
+import { CUSTOM_PREFIX, smartLimits, smartOutputTokens, smartRetryCount, smartFailureText, smartThinkingLevel, smartThinkingChoice, customThinkingControllable } from './smart.js?v=0.1.51-beta.5';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -215,6 +215,10 @@ export const UI_INFO_COPY = {
 const FIRST_START_INFO = UI_INFO_COPY.firstStart;
 // 更新日志：随插件内置，离线可看；新版本在最前，每版几句用户能懂的话
 export const CHANGELOG = [
+    ['0.1.51-beta.5', [
+        '日历、周期和设置的同级文字一起跟随酒馆字号，保留标题、正文和小提示的区别。',
+        '对齐周期页的验孕、亲密记录和察觉天数，调整天气编辑框里的字号和间距，单日天气说明移到地点旁。',
+    ]],
     ['0.1.51-beta.4', [
         '点选日历上的日期时，面板会按需滑到当天的天气。「改当天」移到天候旁，已确定的自动日期不再重复显示。',
         '细栏改回小圆角，统一周期页字号，缩小三处天数框。周期模式说明直接显示，窄屏大字下也能看清「最早察觉」和亲密记录摘要。',
@@ -2893,15 +2897,15 @@ export function mountUI(api) {
                 oninput: e => { w.vals[k] = e.target.value; clearErr(); } }),
             el('span', { class: 'rc-temp-unit', 'aria-hidden': 'true', text: '°' }));
         const fields = el('div', { class: 'rc-drawer-fields' },
-            whoRow,
+            el('div', { class: 'rc-explained rc-wx-day-subject' }, whoRow,
+                infoText('单日天气', ['只改所选这天，不改今天日期，恢复时保留室温。', !isToday && inOk ? '室温只改剧情今天的当前场景，这一天只改天气和室外。' : ''].filter(Boolean), 'weather-day')),
             wxOk ? el('div', { class: 'rc-wx-line-row' }, el('span', { class: 'rc-field-label rc-wx-line-k', text: '天气' }), dayWeatherInput) : null,
             dayChips ? dayChips.node : null,
             (tOk || showIndoor) ? el('div', { class: 'rc-row rc-wx-temps rc-temp-grid' },
                 showIndoor ? dayTempItem('indoorTemperature', '室内°C', { placeholder: '自动', disabled: !indoorEditable }) : null,
                 tOk ? dayTempItem('temperature', '室外°C', {}) : null) : null,
             showIndoor && !indoorEditable ? el('small', { class: 'rc-hint rc-warn', text: '当前场景或日期已变化，室温需取消后重新打开才能改。' }) : null,
-            !targetOk ? el('small', { class: 'rc-hint rc-warn', text: '这一天原来的场景已不在记录里，请取消后重新选择。' }) : null,
-            infoText('单日天气', ['只改所选这天，不改今天日期，恢复时保留室温。', !isToday && inOk ? '室温只改剧情今天的当前场景，这一天只改天气和室外。' : ''].filter(Boolean), 'weather-day'));
+            !targetOk ? el('small', { class: 'rc-hint rc-warn', text: '这一天原来的场景已不在记录里，请取消后重新选择。' }) : null);
         errNode = el('small', { class: 'rc-hint rc-warn rc-drawer-error', role: 'alert', text: w.error || '' });
         setNodeHidden(errNode, !w.error);
         const foot = el('div', { class: 'rc-row rc-end rc-ev-btns rc-drawer-foot' },
@@ -4769,7 +4773,7 @@ export function mountUI(api) {
                 startPregRegDraft();
                 refresh();
             }, 'rc-plain-btn rc-preg-reg-link')) : null;
-        return el('div', { class: 'rc-card rc-preg' },
+        return el('div', { class: 'rc-card rc-preg rc-preg-options' },
             toggle('允许怀孕情节', !!preg.enabled, v => setPreg({ enabled: v })),
             preg.enabled ? [
                 // 一行概率：今天的

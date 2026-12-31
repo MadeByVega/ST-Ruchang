@@ -979,9 +979,29 @@ test('B2 天气编辑与手动校正：铅笔图标、chips 4 等分网格、地
     const dEd = t.qCls(null, 'rc-wx-day');
     assert.ok(dEd, 'day weather drawer opens via pencil');
     assert.ok(dEd.findAll(n => hasCls(n, 'rc-wx-kinds')).length === 1, 'day editor also has aligned chips grid');
+    const subjectRow = t.qCls(dEd, 'rc-wx-day-subject');
+    const dayInfo = t.byAria(subjectRow, '说明：单日天气');
+    const dayHelp = t.qCls(subjectRow, 'rc-info-body');
+    assert.ok(subjectRow && dayInfo && dayHelp.hidden, '单日天气说明在地点行，默认收起');
+    dayInfo.dispatch('click');
+    assert.equal(dayHelp.hidden, false);
+    assert.match(dayHelp.textContent, /只改所选这天/);
+    dayInfo.dispatch('click');
+    assert.equal(dayHelp.hidden, true);
     t.byText(dEd, '取消').dispatch('click'); await tick();
     assert.equal(t.qCls(null, 'rc-wx-day'), null, 'day editor cancel works');
     await t.destroy();
+});
+
+test('三页跟随同一正文基准，辅助文字保留层次，天气和设置不再单独定字号', async () => {
+    const css = await readFile(new URL('../style.css', import.meta.url), 'utf8');
+    assert.equal((css.match(/--rc-ui-font\s*:/g) || []).length, 1);
+    assert.match(css, /--rc-ui-font:\s*calc\(var\(--mainFontSize/);
+    assert.match(css, /--rc-ui-note:\s*calc\(var\(--rc-ui-font\)\s*\*\s*0?\.\d+\)/);
+    assert.match(css, /\.rc-root \.rc-sheet\[data-tab\]\s*\{[^}]*font-size:\s*var\(--rc-ui-font\)/);
+    assert.doesNotMatch(css, /(?:\.rc-sheet\[data-tab="settings"\]|\.rc-wx-line-k|\.rc-wx-field-input|\.rc-wx-kind-btn|\.rc-temp-(?:k|num|unit))[^{}]*\{[^}]*font-size:\s*\d+px/);
+    assert.match(css, /\.rc-hint\s*\{[^}]*font-size:\s*0?\.\d+em/);
+    assert.match(css, /\.rc-root \.rc-card\.rc-preg-options\s*\{[^}]*--rc-preg-row:/);
 });
 
 test('B2 goCyclePlan：跳转展开方案露出 .rc-plan-start，1.2s 主题色高亮类自动移除且不 focus 输入框；切页清理 timer', async () => {

@@ -35,7 +35,7 @@ async function host(t,account=null){
   .replace("'/scripts/group-chats.js'",`'${url('export const is_group_generating=false')}'`)
   .replace(/'\.\/ui\.js\?v=[^']+'/,`'${url('export function mountUI(api){globalThis.__firstDateApi=api;return {refresh(){}}}')}'`)
   .replace(/'\.\/update-check\.js\?v=[^']+'/,`'${url('export function createUpdateChecker(){return {check(){},invalidate(){}}}')}'`)
-  .replace("'./memory-source.js?v=0.1.51-beta.4'",`'${url('export function readMemoryScene(c){return globalThis.__memoryProbe?globalThis.__memoryProbe(c):null}')}'`);
+  .replace("'./memory-source.js?v=0.1.51-beta.5'",`'${url('export function readMemoryScene(c){return globalThis.__memoryProbe?globalThis.__memoryProbe(c):null}')}'`);
  const timelineFile=new URL('../timeline.js',import.meta.url).href;
  const timelineWrapper=`data:text/javascript,${encodeURIComponent(`export * from "${timelineFile}";import{recentFirstDate as __recent,openingFirstDate as __opening}from"${timelineFile}";export function recentFirstDate(...a){globalThis.${counterKey}.recent++;return __recent(...a);}export function openingFirstDate(...a){globalThis.${counterKey}.opening++;return __opening(...a);}`)}`;
  source=source.replace(/'\.\/timeline\.js\?v=[^']+'/,`'${timelineWrapper}'`);
