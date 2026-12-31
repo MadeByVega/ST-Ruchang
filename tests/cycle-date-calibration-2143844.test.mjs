@@ -31,7 +31,7 @@ async function host(){
   .replace("'/scripts/group-chats.js'","'data:text/javascript,export%20const%20is_group_generating%3Dfalse'")
   .replace(/'\.\/ui\.js\?v=[^']+'/,"'data:text/javascript,export%20function%20mountUI(api)%7BglobalThis.__cycleCalibrationApi%3Dapi%3Breturn%20%7Brefresh()%7B%7D%7D%7D'");
  globalThis.__cycleTimelineCalls=0;
- const timelineUrl=new URL('../timeline.js?v=0.1.51',import.meta.url).href;
+ const timelineUrl=new URL('../timeline.js?v=0.1.52-beta.1',import.meta.url).href;
  const timelineWrapper=`data:text/javascript,${encodeURIComponent(`import * as timeline from "${timelineUrl}";export * from "${timelineUrl}";export function deriveTimelineWithMessageDates(...args){globalThis.__cycleTimelineCalls++;return timeline.deriveTimelineWithMessageDates(...args);}`)}`;
  source=source.replace(/'\.\/timeline\.js\?v=[^']+'/,`'${timelineWrapper}'`);
  source=source.replace(/'\.\/([a-z-]+\.js)\?v=([^']+)'/g,(match,name,version)=>`'${new URL('../'+name+'?v='+version,import.meta.url).href}'`)+`\n// ${Math.random()}`;

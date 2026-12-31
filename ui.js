@@ -1,11 +1,11 @@
 // 潮汐月信 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.51';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.52-beta.1';
 // 命名空间读取可选导出（如 DEFAULT_LACTATION_DESCRIPTION）：周期模块未提供时不影响加载
-import * as cycleModule from './cycle.js?v=0.1.51';
+import * as cycleModule from './cycle.js?v=0.1.52-beta.1';
 // 命名空间导入：主线的 sceneWeatherPeople 只用于显示分组；缺失时按各人原地区分组。
 // hasSeparateOutdoorScenes(people) 判断这一批人是否确认异地；缺失时只按真实地区保守判断
-import * as weatherContext from './weather-context.js?v=0.1.51';
-import { CUSTOM_PREFIX, smartLimits, smartOutputTokens, smartRetryCount, smartFailureText, smartThinkingLevel, smartThinkingChoice, customThinkingControllable } from './smart.js?v=0.1.51';
+import * as weatherContext from './weather-context.js?v=0.1.52-beta.1';
+import { CUSTOM_PREFIX, smartLimits, smartOutputTokens, smartRetryCount, smartFailureText, smartThinkingLevel, smartThinkingChoice, customThinkingControllable } from './smart.js?v=0.1.52-beta.1';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -215,6 +215,9 @@ export const UI_INFO_COPY = {
 const FIRST_START_INFO = UI_INFO_COPY.firstStart;
 // 更新日志：随插件内置，离线可看；新版本在最前，每版几句用户能懂的话
 export const CHANGELOG = [
+    ['0.1.52-beta.1', [
+        '智能识别会核对当前状态栏里的天气和室内外温度。换房间后，带摄氏单位的读数也能更新。',
+    ]],
     ['0.1.51', [
         '日历点选日期后会显示当天的天气，支持单独修改。认出所在城市后，自动估温会参考当地气候。',
         '开启智能识别和相应的生日读取后，所选模型可从角色卡、相关世界书条目或玩家人设中找生日。资料不变时复用结果，也能手填或重读。',
