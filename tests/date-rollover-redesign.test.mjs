@@ -8,14 +8,16 @@ const json=(storyDate,dateEvidence,extra={})=>JSON.stringify({storyDate,storyTim
 const none={kind:'none',value:null,advanced:false,amount:null,unit:null};
 const rel=(amount,unit,value)=>({kind:'relative',advanced:true,amount,unit,value});
 const exact=(value)=>({kind:'exact',value,advanced:false,amount:null,unit:null});
+const mockOpenAI={createGenerationParameters:(settings,model,type,messages)=>({chat_completion_source:'openai',model:model||'mock-model',messages,stream:true,max_tokens:16})};
+function mockContext(onPrompt){return {mainApi:'openai',chatCompletionSettings:{chat_completion_source:'openai'},generateRaw:()=>{throw new Error('no generateRaw');},ChatCompletionService:{sendRequest:async body=>{const p=body.messages.map(item=>item.content).join('\n');return onPrompt(p);}}};}
 async function pre(text,dateEvidence,{storyDate=null,ctx={},extra={}}={}){
     let prompt='';
-    const result=await recognizePrepass({generateRaw:async({prompt:p})=>{prompt=p;return json(storyDate,dateEvidence,extra);}},EXCLUSIVE,{is_user:true,mes:text},{baseContext:base('2030-01-04',ctx),needDate:true,needWeather:false});
+    const result=await recognizePrepass(mockContext(p=>{prompt=p;return json(storyDate,dateEvidence,extra);}),EXCLUSIVE,{is_user:true,mes:text},{baseContext:base('2030-01-04',ctx),needDate:true,needWeather:false},{},mockOpenAI);
     return {result,prompt};
 }
 async function full(messages,dateEvidence,{storyDate=null,ctx={dateContext:base(),prepass:null},extra={}}={}){
     let prompt='';
-    const result=await recognize({generateRaw:async({prompt:p})=>{prompt=p;return json(storyDate,dateEvidence,extra);}},EXCLUSIVE,messages,null,null,null,ctx);
+    const result=await recognize(mockContext(p=>{prompt=p;return json(storyDate,dateEvidence,extra);}),EXCLUSIVE,messages,null,mockOpenAI,null,ctx);
     return {result,prompt};
 }
 
@@ -137,25 +139,26 @@ test('跨年次日严格边界：可靠基准+模型月日仅把十二月三十�
     assert.equal(numeric.result.storyDate,'2031-01-01','数字月日后置保留');
     numeric=await full([{mes:numericText,is_user:true},{mes:'1月1日，新年第一天。',is_user:false}],numericEvidence,{ctx:{dateContext:base('2030-12-31'),prepass:{result:{storyDate:null,storyTime:null,dateEvidence:none},baseContext:base('2030-12-31')}}});
     assert.equal(numeric.result.storyDate,'2031-01-01','数字月日前置未给日期时后置校正');
+    // 独占纯核验不再读原文语义：模型给 month_day+一月一日，基准 12/31 时按纯算术跨年。
     numeric=await pre('计划1月1日出发。',numericEvidence,{ctx:{date:'2030-12-31'}});
-    assert.equal(numeric.result.storyDate,null,'数字月日计划不推进');
-    // 引用边界：不能把“十一月一日”里的“一月一日”或显式中文旧年当作跨年，也不回落当年 1/1。
+    assert.equal(numeric.result.storyDate,'2031-01-01','独占仅核对引文存在与纯算术，不读计划语义');
+    // 纯引用存在性不再检查原文日期边界或原文中的显式年份，只解析 value 本身。
     for(const [body,quote,label] of [
-        ['十一月一日，晴。','一月一日','嵌入十一月一日不误跳次年'],
-        ['二〇三〇年一月一日，晴。','一月一日','中文显式旧年不跳次年'],
-        ['2030年一月一日，晴。','一月一日','阿拉伯显式旧年不跳次年'],
+        ['十一月一日，晴。','一月一日','value 本身是一月一日'],
+        ['二〇三〇年一月一日，晴。','一月一日','value 不带年'],
+        ['2030年一月一日，晴。','一月一日','value 不带年'],
     ]){
         const badPre=await pre(body,{kind:'month_day',value:quote,advanced:false,amount:null,unit:null},{ctx:{date:'2030-12-31'}});
-        assert.equal(badPre.result.storyDate,null,label+'（前置）');
+        assert.equal(badPre.result.storyDate,'2031-01-01',label+'（前置）');
         const badFull=await full([{mes:body,is_user:false}],{kind:'month_day',value:quote,advanced:false,amount:null,unit:null},{ctx:{dateContext:base('2030-12-31'),prepass:null}});
-        assert.equal(badFull.result.storyDate,null,label+'（无前置）');
+        assert.equal(badFull.result.storyDate,'2031-01-01',label+'（无前置）');
     }
     // 含月日的较长连续引用，只要片段边界合法且紧邻跨年正例仍可校正。
     const longer=await pre('跨年倒计时归零，日历翻到一月一日，晴。',{kind:'month_day',value:'日历翻到一月一日',advanced:false,amount:null,unit:null},{ctx:{date:'2030-12-31'}});
     assert.equal(longer.result.storyDate,'2031-01-01','较长连续引用仍按紧邻换日校正');
-    // 显式中文新年份与真正换日句子匹配时仍按原文年份，不误判旧年。
+    // value 不带年时按基准 12/31→1/1 纯算术跨年，不再扫描原文其他年份。
     const chineseNew=await pre('跨年倒计时归零，二〇三一年一月一日，晴。',{kind:'month_day',value:'一月一日',advanced:false,amount:null,unit:null},{ctx:{date:'2030-12-31'}});
-    assert.equal(chineseNew.result.storyDate,null,'显式年份片段不当作省年月日走跨年推断');
+    assert.equal(chineseNew.result.storyDate,'2031-01-01','value 本身只有月日按基准跨年推算');
     // 非严格连续边界、较小日号、普通日期都不推未来。
     let out=await pre(text,evidence,{ctx:{date:'2030-12-30'}});
     assert.notEqual(out.result.storyDate,'2031-01-01','十二月三十日基准不把一月一日推到明年');
@@ -163,25 +166,23 @@ test('跨年次日严格边界：可靠基准+模型月日仅把十二月三十�
     assert.notEqual(out.result.storyDate,'2031-12-30','较小日号不推未来');
     out=await pre('今天是4月5日，清明节。',{kind:'month_day',value:'4月5日',advanced:false,amount:null,unit:null},{ctx:{date:'2030-12-31'}});
     assert.equal(out.result.storyDate,'2030-04-05','普通月日照旧按基准年');
-    // 计划/回忆/旧日记与只给日号仍拒绝；显式错年照旧不被改年。
-    for(const [body,ev,ctx,label] of [
-        ['计划一月一日出发。',evidence,{date:'2030-12-31'},'计划不算当前'],
-        ['旧日记写着：一月一日，晴。',evidence,{date:'2030-12-31'},'旧日记不算当前'],
-        ['今天只有一日。',{kind:'month_day',value:'一日',advanced:false,amount:null,unit:null},{date:'2030-12-31'},'只有日号不猜年月'],
-        ['2030年一月一日，大家庆祝。',evidence,{date:'2030-12-31'},'显式旧年不改成下一年'],
-        ['2031年1月1日，新年到了。',{kind:'exact',value:'2031年1月1日',advanced:false,amount:null,unit:null},{date:'2030-12-31'},'显式完整年按原文'],
+    // 独占不再用本地句子词表否决计划/日记，也不再扫描原文其他年份；只给日号仍不猜年月。
+    for(const [body,ev,ctx,label,expected] of [
+        ['计划一月一日出发。',evidence,{date:'2030-12-31'},'计划语义不再本地否决','2031-01-01'],
+        ['旧日记写着：一月一日，晴。',evidence,{date:'2030-12-31'},'旧日记语义不再本地否决','2031-01-01'],
+        ['今天只有一日。',{kind:'month_day',value:'一日',advanced:false,amount:null,unit:null},{date:'2030-12-31'},'只有日号不猜年月',null],
+        ['2030年一月一日，大家庆祝。',evidence,{date:'2030-12-31'},'value 不带年按基准跨年推算','2031-01-01'],
+        ['2031年1月1日，新年到了。',{kind:'exact',value:'2031年1月1日',advanced:false,amount:null,unit:null},{date:'2030-12-31'},'显式完整年按原文','2031-01-01'],
     ]){
         out=await pre(body,ev,{ctx});
-        if(label==='显式完整年按原文')assert.equal(out.result.storyDate,'2031-01-01',label);
-        else if(label==='显式旧年不改成下一年')assert.notEqual(out.result.storyDate,'2031-01-01',label);
-        else assert.equal(out.result.storyDate,null,label);
+        assert.equal(out.result.storyDate,expected,label);
     }
     out=await pre(text,{kind:'month_day',value:'2030年一月一日',advanced:false,amount:null,unit:null},{ctx:{date:'2030-12-31'}});
     assert.notEqual(out.result.storyDate,'2031-01-01','带年份的月日证据不走跨年校正');
     // 手动锁与不可靠基准不校正。
     out=await pre(text,evidence,{ctx:{date:'2030-12-31',locked:true}});
     assert.equal(out.result.storyDate,null,'手动锁保持');
-    const unreliable=await recognizePrepass({generateRaw:async()=>json(null,evidence)},EXCLUSIVE,{is_user:true,mes:text},{baseContext:{date:'2030-12-31',reliable:false,locked:false},needDate:true,needWeather:false});
+    const unreliable=await recognizePrepass(mockContext(()=>json(null,evidence)),EXCLUSIVE,{is_user:true,mes:text},{baseContext:{date:'2030-12-31',reliable:false,locked:false},needDate:true,needWeather:false},{},mockOpenAI);
     assert.equal(unreliable.storyDate,null,'不可靠基准不校正');
     // 显式 storyDate 错年不被本地改写。
     out=await pre(text,evidence,{ctx:{date:'2030-12-31'},storyDate:'2030-01-01'});
@@ -246,7 +247,7 @@ test('正式版日期提示词加提取顺序与字段顺序：前置/完整/后
     assert.ok(post.prompt.includes('{"dateEvidence":{"value":null,"amount":null,"unit":null,"advanced":false,"kind":"none"},"storyDate":null,"storyTime":null}'),'回复场景字段与子字段顺序保持');
     // 旧非独占协议不改：不加提取顺序，字段顺序和旧说明保持。
     let legacyPrompt='';
-    await recognize({generateRaw:async({prompt:p})=>{legacyPrompt=p;return JSON.stringify({storyDate:null,dateEvidence:{kind:'none',value:null},events:[]});}},{...EXCLUSIVE,smartAutoEnabled:false,calendarEnabled:false,weatherEnabled:false,intimacyRecord:false},[{mes:'继续。',is_user:true,send_date:'u'}],null,null,null,{dateContext:base(),prepass:null});
+    await recognize(mockContext(p=>{legacyPrompt=p;return JSON.stringify({storyDate:null,dateEvidence:{kind:'none',value:null},events:[]});}),{...EXCLUSIVE,smartAutoEnabled:false,calendarEnabled:false,weatherEnabled:false,intimacyRecord:false},[{mes:'继续。',is_user:true,send_date:'u'}],null,mockOpenAI,null,{dateContext:base(),prepass:null});
     assert.doesNotMatch(legacyPrompt,/先提取对当前时间判定/);
     assert.match(legacyPrompt,/主时间线：storyDate 只填明确的 YYYY-MM-DD/);
     assert.ok(legacyPrompt.includes('"storyDate":null,"dateEvidence":{"kind":"none","value":null}'),'非独占保持旧形状顺序');

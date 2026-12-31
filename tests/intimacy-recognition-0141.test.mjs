@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {DEFAULT_INTIMACY_WORDS,intimacyBelongs,intimacyEvent,intimacyOf,intimacyWordsOf,isPregnancyOpportunity,smartIntimacyBelongs} from '../cycle.js';
 import {recognize,parseSmartResult} from '../smart.js';
+import { withDirectMock } from './helpers/direct-mock.mjs';
 
 test('0.1.41 本地识别：问号、标签、否定都只看那一句；思考、代码、示例、引用块、回忆段落整段不算',()=>{
  const yes=t=>assert.ok(intimacyEvent(t),t), no=t=>assert.equal(intimacyEvent(t),null,t);
@@ -87,22 +88,22 @@ test('0.1.41 梦里：只有这张卡写明“梦里的也算”才认，仍要�
 
 test('0.1.41 智能识别：只在原请求里加 intimacy 字段；亲密记录关着就不问；没给、给错分得清；不带卡设',async()=>{
  const prompts=[];let reply='{"storyDate":null,"events":[],"intimacy":{"happened":true,"protection":"no","dream":false}}';
- const c={generateRaw:async({prompt})=>{prompts.push(prompt);return reply;}};
+ const c=withDirectMock({generateRaw:async({prompt})=>{prompts.push(prompt);return reply;}});
  const messages=[{mes:'他们一夜缠绵。'}];
- let r=await recognize(c,{enabled:true,smartEnabled:true},messages);
+ let r=await recognize(withDirectMock(c),{enabled:true,smartEnabled:true},messages);
  assert.equal(prompts.length,1,'one request only');
  assert.match(prompts[0],/"intimacy"/);assert.deepEqual(r.intimacy,{happened:true,protection:false,dream:false});
- reply='{"storyDate":null,"events":[]}';r=await recognize(c,{enabled:true,smartEnabled:true},messages);assert.deepEqual(r.intimacy,{missing:true});
- reply='{"storyDate":null,"events":[],"intimacy":"yes"}';r=await recognize(c,{enabled:true,smartEnabled:true},messages);assert.deepEqual(r.intimacy,{invalid:true});
+ reply='{"storyDate":null,"events":[]}';r=await recognize(withDirectMock(c),{enabled:true,smartEnabled:true},messages);assert.deepEqual(r.intimacy,{missing:true});
+ reply='{"storyDate":null,"events":[],"intimacy":"yes"}';r=await recognize(withDirectMock(c),{enabled:true,smartEnabled:true},messages);assert.deepEqual(r.intimacy,{invalid:true});
  reply='{"storyDate":null,"events":[],"intimacy":{"happened":true}}';
- r=await recognize(c,{enabled:true,smartEnabled:true,intimacyRecord:false},messages);
+ r=await recognize(withDirectMock(c),{enabled:true,smartEnabled:true,intimacyRecord:false},messages);
  assert.doesNotMatch(prompts.at(-1),/intimacy/,'recording off: not asked');assert.equal(Object.hasOwn(r,'intimacy'),false,'and not accepted');
  assert.equal(prompts.length,4);
  assert.deepEqual(parseSmartResult('{"storyDate":null,"events":[],"intimacy":{"happened":false,"protection":"unknown"}}').intimacy,{happened:false,protection:null,dream:false});
  // 识别指令不挤占正文；开关两侧都只发同一轮最后 20000 字符。
  const long=Array.from({length:8},(_,i)=>({mes:String(i).repeat(3000)}));
- const off=await recognize(c,{enabled:true,smartEnabled:true,intimacyRecord:false},long);
- const on=await recognize(c,{enabled:true,smartEnabled:true},long);
+ const off=await recognize(withDirectMock(c),{enabled:true,smartEnabled:true,intimacyRecord:false},long);
+ const on=await recognize(withDirectMock(c),{enabled:true,smartEnabled:true},long);
  assert.equal(prompts.length,6);
  assert.equal(off.inputChars,20000);assert.equal(on.inputChars,20000);
  assert.equal(prompts.at(-1).split('剧情：\n')[1],prompts.at(-2).split('剧情：\n')[1]);
@@ -113,9 +114,9 @@ const PERSONA="data:text/javascript,export%20let%20user_avatar%3D%22alice%22";
 async function host() {
  const handlers={},shared={},prompts=[];
  let reply='{"storyDate":null,"events":[]}';
- const mk=(id,avatar,date)=>({chatId:id,characterId:0,groupId:null,characters:[{name:avatar,avatar,description:'卡设秘密：梦中交合会在现实留下真实感'}],name1:'小甲',name2:avatar,chat:[{mes:`${date}。`,is_user:false,send_date:`${id}-0`}],chatMetadata:{},extensionSettings:shared,
+ const mk=(id,avatar,date)=>(withDirectMock({chatId:id,characterId:0,groupId:null,characters:[{name:avatar,avatar,description:'卡设秘密：梦中交合会在现实留下真实感'}],name1:'小甲',name2:avatar,chat:[{mes:`${date}。`,is_user:false,send_date:`${id}-0`}],chatMetadata:{},extensionSettings:shared,
   mainApi:'openai',generateRaw:async({prompt})=>{prompts.push(prompt);return reply;},
-  eventTypes:{CHAT_CHANGED:'chat',MESSAGE_SENT:'sent',MESSAGE_RECEIVED:'received',MESSAGE_DELETED:'deleted',MESSAGE_EDITED:'edited'},eventSource:{on:(k,fn)=>handlers[k]=fn},saveSettingsDebounced(){},saveMetadataDebounced(){},setExtensionPrompt(){},extensionPrompts:{}});
+  eventTypes:{CHAT_CHANGED:'chat',MESSAGE_SENT:'sent',MESSAGE_RECEIVED:'received',MESSAGE_DELETED:'deleted',MESSAGE_EDITED:'edited'},eventSource:{on:(k,fn)=>handlers[k]=fn},saveSettingsDebounced(){},saveMetadataDebounced(){},setExtensionPrompt(){},extensionPrompts:{}}));
  const ctx={active:mk(null,'none.png','2026-01-01')};ctx.active.chatId=undefined;ctx.active.chat=[];
  globalThis.SillyTavern={getContext:()=>ctx.active};globalThis.document={readyState:'complete',addEventListener(){},removeEventListener(){},querySelector(){return null;},querySelectorAll(){return [];}};
  globalThis.location={reload(){}};globalThis.localStorage={getItem(){return null;},setItem(){},removeItem(){}};
@@ -123,7 +124,7 @@ async function host() {
  source=source.replace("'/scripts/personas.js'", `'${PERSONA}'`)
   .replace("'/scripts/user.js'", "'data:text/javascript,export%20function%20getCurrentUserHandle()%7Breturn%20%22account%22%7D'")
   .replace("'/scripts/extensions.js'", "'data:text/javascript,export%20const%20extensionTypes%3D%7B%7D'")
-  .replace("'/scripts/openai.js'", "'data:text/javascript,export%20const%20proxies%3D%5B%5D'")
+  .replace("'/scripts/openai.js'", "'data:text/javascript,export%20const%20proxies%3D%5B%5D%3Bexport%20function%20createGenerationParameters(s%2Cm%2Ct%2Cmsgs)%7Breturn%20%7Bchat_completion_source%3A(s%26%26s.chat_completion_source)%7C%7C%22openai%22%2Cmodel%3Am%7C%7C%22mock-model%22%2Cmessages%3Amsgs%2Cstream%3Atrue%7D%3B%7D'")
   .replace("'/script.js'", "'data:text/javascript,export%20function%20isGenerating()%7Breturn%20false%7D'")
   .replace("'/scripts/group-chats.js'", "'data:text/javascript,export%20const%20is_group_generating%3Dfalse'")
   .replace(/'\.\/ui\.js\?v=[^']+'/, "'data:text/javascript,export%20function%20mountUI(api)%7BglobalThis.__smartItyApi%3Dapi%3Breturn%20%7Brefresh()%7B%7D%7D%7D'");

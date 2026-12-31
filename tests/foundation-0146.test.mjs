@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {recognize,cleanForSmart} from '../smart.js';
 import {deriveTimeline} from '../timeline.js';
 import {openingLocationOf,fixedSceneFields} from '../weather-context.js';
+import { withDirectMock } from './helpers/direct-mock.mjs';
 
 const prep='<FOUNDATION mode="prep"><thinking>内嵌思考：初遇准备</thinking>准备段：初遇、第一次约会、第一次见面。2099-01-01，地点：香港·图书馆。NOW｜香港｜暴雨。</FOUNDATION>';
 const content='<content>他只是笑了笑。</content>';
@@ -25,7 +26,7 @@ test('成对完整 foundation（大小写/属性/内嵌标签/多块）不进入
  assert.equal(fixedSceneFields(`${prep}\n${content}`),null,'状态栏天气不从 foundation 取');
 
  const prompts=[];
- await recognize({generateRaw:async request=>{prompts.push(request.prompt);return JSON.stringify({storyDate:null,events:[]});}},{enabled:true,smartEnabled:true,smartAutoEnabled:true,calendarEnabled:true,weatherEnabled:false,intimacyRecord:false},messagesOf(`${prep}\n<content>2031年2月17日。今天他们第一次见面。</content>`));
+ await recognize(withDirectMock({generateRaw:async request=>{prompts.push(request.prompt);return JSON.stringify({storyDate:null,events:[]});}}),{enabled:true,smartEnabled:true,smartAutoEnabled:true,calendarEnabled:true,weatherEnabled:false,intimacyRecord:false},messagesOf(`${prep}\n<content>2031年2月17日。今天他们第一次见面。</content>`));
  assert.equal(prompts.length,1);
  assert.match(prompts[0],/2031年2月17日。今天他们第一次见面。/);
  for(const hidden of ['准备段','初遇准备','第一次约会','2099-01-01','香港','图书馆','暴雨'])assert.equal(prompts[0].includes(hidden),false,hidden);
@@ -40,7 +41,7 @@ test('未闭合 foundation 在正式 content 边界停止，保留正文/日期/
  assert.ok(cleaned.includes('2031年2月17日。今天他们第一次见面，他只是笑了笑。'));
  for(const hidden of ['准备段','草稿','第一次约会','2099-01-01'])assert.equal(cleaned.includes(hidden),false,hidden);
  const prompts=[];
- await recognize({generateRaw:async request=>{prompts.push(request.prompt);return JSON.stringify({storyDate:null,events:[]});}},{enabled:true,smartEnabled:true,smartAutoEnabled:true,calendarEnabled:true,weatherEnabled:false,intimacyRecord:false},messagesOf(unclosed));
+ await recognize(withDirectMock({generateRaw:async request=>{prompts.push(request.prompt);return JSON.stringify({storyDate:null,events:[]});}}),{enabled:true,smartEnabled:true,smartAutoEnabled:true,calendarEnabled:true,weatherEnabled:false,intimacyRecord:false},messagesOf(unclosed));
  assert.ok(prompts[0].includes('2031年2月17日。今天他们第一次见面'));
  assert.equal(prompts[0].includes('准备段'),false);
  assert.equal(prompts[0].includes('草稿'),false);

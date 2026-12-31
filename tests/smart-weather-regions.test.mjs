@@ -6,10 +6,11 @@ import { deriveWeatherEngine, weatherRegionId, getWeatherPromptView } from '../w
 const settings={enabled:true,smartEnabled:true};
 const result=async (text,regions,extra={})=>{
     let prompt='';
-    const context={generateRaw:async req=>{prompt=req.prompt;return JSON.stringify({
-        storyDate:'2026-01-10',events:[{title:'初见',date:'2026-01-09',type:'first_meet'}],weatherRegions:regions,
-    });}};
-    const data=await recognize(context,{...settings,...extra},[{mes:`2026-01-10。${text} 初次见面。`,is_user:false}],null,null,null,
+    const context={mainApi:'openai',chatCompletionSettings:{chat_completion_source:'openai'},generateRaw:()=>{throw new Error('no generateRaw');},ChatCompletionService:{sendRequest:async body=>{prompt=body.messages.map(item=>item.content).join('\n');return JSON.stringify({
+        storyDate:'2026-01-10',dateEvidence:{kind:'exact',value:'2026年1月10日'},events:[{title:'初见',date:'2026-01-09',type:'first_meet'}],weatherRegions:regions,
+    });}}};
+    const openai={createGenerationParameters:(settings,model,type,built)=>({chat_completion_source:'openai',model:model||'mock-model',messages:built,stream:true,max_tokens:16})};
+    const data=await recognize(context,{...settings,...extra},[{mes:`2026-01-10。${text} 初次见面。`,is_user:false}],null,openai,null,
         {names:['林乔','小满'],identity:{user:'小满',character:'林乔'}});
     return {data,prompt};
 };

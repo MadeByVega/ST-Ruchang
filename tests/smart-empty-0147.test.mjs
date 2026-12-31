@@ -37,10 +37,11 @@ test('结构化空响应按过滤、上限、思考、未知排序，完整链�
  ];
  for(const [raw,reason] of cases){
   assert.throws(()=>parseSmartResult(raw,{}),e=>smartFailureKind(e)===reason&&!String(e.message).includes(secret));
-  let calls=0;const ctx={generateRaw:async()=>{calls++;return raw;}};
-  await assert.rejects(retrySmartRequest(()=>recognize(ctx,options,sample),{retries:2}),e=>smartFailureKind(e)===reason&&!JSON.stringify(e).includes(secret));
+  let calls=0;const ctx={mainApi:'openai',chatCompletionSettings:{chat_completion_source:'openai'},generateRaw:()=>{throw new Error('no generateRaw');},ChatCompletionService:{sendRequest:async()=>{calls++;return raw;}}};
+  const ctxOpenAI={createGenerationParameters:(settings,model,type,messages)=>({chat_completion_source:'openai',model:model||'mock-model',messages,stream:true,max_tokens:16})};
+  await assert.rejects(retrySmartRequest(()=>recognize(ctx,options,sample,null,ctxOpenAI),{retries:2}),e=>smartFailureKind(e)===reason&&!JSON.stringify(e).includes(secret));
   assert.equal(calls,1,reason+' does not retry');
-  assert.deepEqual(await testSmartConnection(ctx,options),{status:'failed',reason});
+  assert.deepEqual(await testSmartConnection(ctx,options,null,ctxOpenAI),{status:'failed',reason});
   assert.equal(calls,2);
  }
  assert.equal(smartFailureKind({status:401,error:{code:'content_filter'}}),'auth');

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {recognize,buildSmartStatusRows} from '../smart.js';
 import {deriveTimelineWithMessageDates} from '../timeline.js';
 import {deriveWeatherEngine,fixedSceneFields,getWeatherPromptView,weatherRegionId} from '../weather-context.js';
+import { withDirectMock } from './helpers/direct-mock.mjs';
 
 const opts={enabled:true,smartEnabled:true,weatherEnabled:true,weatherAuto:true,weatherRegion:true,calendarEnabled:true,intimacyRecord:false};
 const forward='NOW｜2033年2月13日 09:45，香港，室外倒春寒冻雨夹雪（0℃），戏院大堂暖气充足（20℃）。';
@@ -18,10 +19,10 @@ function view(chat,smart=[],extra={},settings=opts){
 }
 async function simulate(chat,reply,settings=opts,scope={playerTurn:true}){
     let calls=0,prompt='';
-    const result=await recognize({generateRaw:async req=>{
+    const result=await recognize(withDirectMock({generateRaw:async req=>{
         calls++;prompt=req.prompt;
         return typeof reply==='function'?reply(req):JSON.stringify(reply);
-    }},settings,chat,null,null,null,scope);
+    }}),settings,chat,null,null,null,scope);
     const head=prompt.split('剧情：\n')[0];
     const shape=head.trim()?JSON.parse(head.trim().split('\n').at(-1).split('：').at(-1)):{};
     return {result,shape,prompt,head,calls};

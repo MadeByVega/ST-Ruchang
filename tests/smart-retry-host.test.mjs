@@ -18,6 +18,8 @@ async function host(t) {
  const mk=id=>({chatId:id,characterId:0,groupId:null,characters:[{name:'乙蓝',avatar:CARD}],name1:'小甲',name2:'乙蓝',
   chat:[{mes:`${DATE}。`,is_user:false,send_date:`${id}-0`}],chatMetadata:{},extensionSettings:shared,mainApi:'openai',
   eventTypes:{CHAT_CHANGED:'chat',MESSAGE_SENT:'sent',MESSAGE_RECEIVED:'received',MESSAGE_DELETED:'deleted',MESSAGE_EDITED:'edited',MESSAGE_UPDATED:'updated',MESSAGE_SWIPED:'swiped',PERSONA_CHANGED:'persona',GENERATION_STARTED:'generating',GENERATION_ENDED:'ended',GENERATION_STOPPED:'stopped',CHARACTER_MESSAGE_RENDERED:'rendered',USER_MESSAGE_RENDERED:'userrendered'},
+  chatCompletionSettings:{chat_completion_source:'openai'},getChatCompletionModel:()=> 'mock-model',
+  ChatCompletionService:{sendRequest:async body=>{const opts={prompt:body.messages.map(item=>item.content).join('\n'),responseLength:body.max_tokens};return ctx.active.generateRaw(opts);}},
   eventSource:{on:(key,fn)=>handlers[key]=fn,makeLast:(key,fn)=>handlers[key]=fn},saveSettingsDebounced(){},saveMetadataDebounced(){},setExtensionPrompt(){},extensionPrompts:{},
   generateRaw:async({prompt})=>{prompts.push(prompt);modelReplies.push(JSON.parse(reply));return reply;}});
  const ctx={active:mk('boot')};ctx.active.chatId=undefined;ctx.active.chat=[];
@@ -30,7 +32,7 @@ async function host(t) {
  source=source.replace("'/scripts/personas.js'",`'${personaUrl}'`)
   .replace("'/scripts/user.js'","'data:text/javascript,export%20function%20getCurrentUserHandle()%7Breturn%20%22account%22%7D'")
   .replace("'/scripts/extensions.js'","'data:text/javascript,export%20const%20extensionTypes%3D%7B%7D'")
-  .replace("'/scripts/openai.js'","'data:text/javascript,export%20const%20proxies%3D%5B%5D'")
+  .replace("'/scripts/openai.js'","'data:text/javascript,export%20const%20proxies%3D%5B%5D%3Bexport%20function%20createGenerationParameters(settings,model,type,messages)%7Breturn%20%7Bchat_completion_source%3A%22openai%22%2Cmodel%3Amodel%7C%7C%22mock-model%22%2Cmessages%2Cstream%3Atrue%2Cmax_tokens%3A16%7D%3B%7D'")
   .replace("'/script.js'","'data:text/javascript,export%20function%20isGenerating()%7Breturn%20false%7D'")
   .replace("'/scripts/group-chats.js'","'data:text/javascript,export%20const%20is_group_generating%3Dfalse'")
   .replace(/'\.\/ui\.js\?v=[^']+'/,`'${moduleUrl('export function mountUI(api){globalThis.__logicCrossApi=api;return {refresh(){}}} ')}'`)

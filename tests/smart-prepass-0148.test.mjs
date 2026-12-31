@@ -17,6 +17,8 @@ async function host(t,{userRendered=true}={}){
   eventTypes:{CHAT_CHANGED:'chat',MESSAGE_SENT:'sent',MESSAGE_RECEIVED:'received',MESSAGE_DELETED:'deleted',PERSONA_CHANGED:'persona',GENERATION_STARTED:'generating',GENERATION_ENDED:'ended',GENERATION_STOPPED:'stopped',CHARACTER_MESSAGE_RENDERED:'rendered',...(userRendered?{USER_MESSAGE_RENDERED:'userrendered'}:{}),MESSAGE_EDITED:'edited',MESSAGE_SWIPED:'swiped',MESSAGE_UPDATED:'updated'},
   eventSource:{on:(k,fn)=>handlers[k]=fn,makeLast:(k,fn)=>handlers[k]=fn},
   saveSettingsDebounced(){},saveMetadataDebounced(){saveMeta++;},setExtensionPrompt(key,value){injected.set(key,value);this.extensionPrompts=this.extensionPrompts||{};this.extensionPrompts[key]=value;},extensionPrompts:{},
+  chatCompletionSettings:{chat_completion_source:'openai'},getChatCompletionModel:()=> 'mock-model',
+  ChatCompletionService:{sendRequest:async body=>{const opts={prompt:body.messages[0].content,responseLength:body.max_tokens};const out=Promise.resolve(handler(opts,opts.prompt));calls++;prompts.push(opts.prompt);return out;}},
   generateRaw:async opts=>{calls++;prompts.push(opts.prompt);return handler(opts,opts.prompt);},...extra});
  active=mk('boot',[]);active.chatId=undefined;
  globalThis.SillyTavern={getContext:()=>active};
@@ -28,7 +30,7 @@ async function host(t,{userRendered=true}={}){
  source=source.replace("'/scripts/personas.js'",`'${url('export let user_avatar="fixture"')}'`)
   .replace("'/scripts/user.js'",`'${url('export function getCurrentUserHandle(){return "fixture"}')}'`)
   .replace("'/scripts/extensions.js'",`'${url('export const extensionTypes={}')}'`)
-  .replace("'/scripts/openai.js'",`'${url('export const proxies=[]')}'`)
+  .replace("'/scripts/openai.js'",`'${url('export const proxies=[];export function createGenerationParameters(settings,model,type,messages){return {chat_completion_source:"openai",model:model||"mock-model",messages,stream:true,max_tokens:16};}')}'`)
   .replace("'/script.js'",`'${url('export function isGenerating(){return false}')}'`)
   .replace("'/scripts/group-chats.js'",`'${url('export const is_group_generating=false')}'`)
   .replace(/'\.\/ui\.js\?v=[^']+'/,`'${url('export function mountUI(api){globalThis.__prepassApi=api;return {refresh(){}}}')}'`)
@@ -40,7 +42,7 @@ async function host(t,{userRendered=true}={}){
  const flush=async()=>{for(let i=0;i<15;i++)await Promise.resolve();await new Promise(r=>setTimeout(r,0));for(let i=0;i<15;i++)await Promise.resolve();};
  const go=c=>{active=c;handlers.chat();return api.getState();};
  // 贴近 ST release 时序：MESSAGE_SENT 不阻塞气泡；USER_MESSAGE_RENDERED 返回等待 Promise。
- const sent=async(index)=>{const r=handlers.sent(index);return {blocking:!!(r&&typeof r.then==='function'),result:r};};
+ const sent=async(index)=>{const r=handlers.sent(index);const out={blocking:!!(r&&typeof r.then==='function'),result:r};for(let i=0;i<12;i++)await Promise.resolve();return out;};
  const render=async(index)=>{const r=handlers.userrendered?.(index);if(r&&typeof r.then==='function')await r;};
  const send=async(index)=>{const s=await sent(index);if(userRendered)await render(index);else if(s.blocking)await s.result;return s;};
  const finish=async text=>{handlers.generating('normal',{},false);active.chat.push({mes:text,is_user:false,send_date:'current'});const i=active.chat.length-1;handlers.received(i,'normal');handlers.rendered(i,'normal');handlers.ended(active.chat.length);await flush();};
@@ -56,6 +58,8 @@ test('智能日期新协议：模型给推进量/单位与原文，宿主只校�
  h.api.updateSettings({...EXCLUSIVE});
  const run=async(id,base,user,reply,evidence,extra={})=>{
   const c=h.mk('date-'+id,[{mes:`${base}。旧楼秘密清晨。`,is_user:false,send_date:'open'},{mes:user,is_user:true,send_date:'u'},{mes:reply,is_user:false,send_date:'r'}]);
+  // 模拟正式 AI 开场识别锚点（非本地 firstDate 投影）。
+  c.chatMetadata.ruchang={smart:[{index:1,prefix:messagesHash(c.chat.slice(0,1)),storyDate:base,events:[]}]};
   h.go(c);
   h.setHandler(async()=>JSON.stringify({storyDate:null,storyTime:null,weatherRegions:[],events:[],dateEvidence:evidence,...extra}));
   await h.api.recognizeOnce();
@@ -91,9 +95,9 @@ test('智能日期新协议：模型给推进量/单位与原文，宿主只校�
  }
  s=await run('agreement-reply','2030-01-04','继续。','三天后我们约好去游乐园。',{kind:'relative',advanced:false,amount:null,unit:null,value:'三天后我们约好'});
  assert.equal(s.storyDate,'2030-01-04','模型判定约定不推进时宿主不采用推进');
- // Legacy return packet remains accepted.
+ // 独占模式不再按本地措辞解析无结构化字段的老式 relative，保持原基准日。
  s=await run('legacy','2030-01-04','继续。','次日，风波平息。',{kind:'relative',value:'次日'},{storyDate:'2030-01-05'});
- assert.equal(s.storyDate,'2030-01-05','旧相对回包兼容');
+ assert.equal(s.storyDate,'2030-01-04','老式无结构 relative 在独占模式不推进');
  // No reliable base and no opening date: relative progress is not invented.
  const bare=h.mk('date-no-base',[{mes:'普通场景。',is_user:false,send_date:'open'},{mes:'继续。',is_user:true,send_date:'u'},{mes:'一晃过了三天。',is_user:false,send_date:'r'}]);
  h.go(bare);
@@ -174,7 +178,7 @@ test('智能双轮：前置只用玩家新消息做临时投影并注入时间�
 test('角色回复真正新增一夜再+1（4→7→8），复述旧NOW不覆盖推进',async t=>{
  const h=await host(t);
  h.api.updateSettings({...EXCLUSIVE});
- const make=id=>{const c=h.mk(id,[{mes:'2030-01-04。清晨。',is_user:false,send_date:'open'}]);h.go(c);return c;};
+ const make=id=>{const c=h.mk(id,[{mes:'2030-01-04。清晨。',is_user:false,send_date:'open'}]);c.chatMetadata.ruchang={smart:[{index:1,prefix:messagesHash(c.chat.slice(0,1)),storyDate:'2030-01-04',events:[]}]};h.go(c);return c;};
  const run=async(id,reply,evidence,storyDate=null)=>{
   const c=make('night-'+id);
   const preReply={storyDate:null,dateEvidence:{kind:'relative',advanced:true,amount:3,unit:'day',value:'一晃过了三天'},storyTime:null,weatherRegions:[],events:[]};
@@ -195,6 +199,7 @@ test('角色回复真正新增一夜再+1（4→7→8），复述旧NOW不覆盖
  assert.equal(await run('reply-none','窗外安静下来。',{kind:'none',value:null,advanced:false,amount:null,unit:null}),'2030-01-07','角色没有新增时保留玩家已核实的推进');
  // 没有有效前置时保留完整本轮判断。
  const plain=h.mk('night-no-prepass',[{mes:'2030-01-04。清晨。',is_user:false,send_date:'open'},{mes:'继续。',is_user:true,send_date:'u'},{mes:'过了三天，我们到了。',is_user:false,send_date:'r'}]);
+ plain.chatMetadata.ruchang={smart:[{index:1,prefix:messagesHash(plain.chat.slice(0,1)),storyDate:'2030-01-04',events:[]}]};
  h.go(plain);
  h.setHandler(async()=>JSON.stringify({storyDate:null,storyTime:null,weatherRegions:[],events:[],dateEvidence:{kind:'relative',advanced:true,amount:3,unit:'day',value:'过了三天'}}));
  await h.api.recognizeOnce();
@@ -205,6 +210,7 @@ test('宿主时序：GENERATION_STARTED 早于 MESSAGE_SENT 仍共用一次前�
  const h=await host(t);
  h.api.updateSettings({...EXCLUSIVE});
  const c=h.mk('order-gs-first',[{mes:'2030-01-04。清晨。',is_user:false,send_date:'open'}]);
+ c.chatMetadata.ruchang={smart:[{index:1,prefix:messagesHash(c.chat.slice(0,1)),storyDate:'2030-01-04',events:[]}]};
  h.go(c);
  let nested=0;
  h.setHandler(async(req,prompt)=>{
@@ -237,6 +243,7 @@ test('旧宿主无 USER_MESSAGE_RENDERED 时 MESSAGE_SENT 返回可 await Promis
  const h=await host(t,{userRendered:false});
  h.api.updateSettings({...EXCLUSIVE});
  const c=h.mk('fallback-sent',[{mes:'2030-01-04。清晨。',is_user:false,send_date:'open'}]);
+ c.chatMetadata.ruchang={smart:[{index:1,prefix:messagesHash(c.chat.slice(0,1)),storyDate:'2030-01-04',events:[]}]};
  h.go(c);
  let release;
  h.setHandler(async(req,prompt)=>{
@@ -284,6 +291,7 @@ test('前置月日按基准年份换算、prepassNeeds 组合准确且不白发'
  // 月日+可靠基准年份：模型给 storyDate:null + month_day 证据也应换算并临时注入。
  h.api.updateSettings({...EXCLUSIVE,dateMode:'notice',timeEnabled:true,cycleEnabled:true,calendarEnabled:true,anniversaries:{enabled:true,mode:'notice'}});
  const md=h.mk('prepass-month-day',[{mes:'2030-01-04。清晨。',is_user:false,send_date:'open'}]);
+ md.chatMetadata.ruchang={smart:[{index:1,prefix:messagesHash(md.chat.slice(0,1)),storyDate:'2030-01-04',events:[]}]};
  h.go(md);
  h.setHandler(async(req,prompt)=>{
   if(prompt.includes('玩家新消息：\n'))return JSON.stringify({storyDate:null,dateEvidence:{kind:'month_day',value:'4月5日',advanced:false,amount:null,unit:null},storyTime:null,weatherRegions:[],events:[]});
@@ -302,6 +310,7 @@ test('重生成/切页不额外发前置但复用正确玩家投影，不沿用�
  const h=await host(t);
  h.api.updateSettings({...EXCLUSIVE});
  const c=h.mk('reuse-projection',[{mes:'2030-01-04。清晨。',is_user:false,send_date:'open'}]);
+ c.chatMetadata.ruchang={smart:[{index:1,prefix:messagesHash(c.chat.slice(0,1)),storyDate:'2030-01-04',events:[]}]};
  h.go(c);
  h.setHandler(async(req,prompt)=>{
   if(prompt.includes('玩家新消息：\n'))return JSON.stringify({storyDate:null,dateEvidence:{kind:'relative',advanced:true,amount:3,unit:'day',value:'过了三天'},storyTime:null,weatherRegions:[],events:[]});
@@ -327,6 +336,7 @@ test('上一轮后置未完时新玩家有序等待，完成后按新日期推�
  const h=await host(t);
  h.api.updateSettings({...EXCLUSIVE});
  const c=h.mk('order-after-post',[{mes:'2030-01-04。清晨。',is_user:false,send_date:'open'}]);
+ c.chatMetadata.ruchang={smart:[{index:1,prefix:messagesHash(c.chat.slice(0,1)),storyDate:'2030-01-04',events:[]}]};
  h.go(c);
  let fullCalls=0,preCalls=0,holdResolve=null;
  const prePrompts=[];
@@ -380,6 +390,7 @@ test('前置失败/超时/重复事件/切档/非正常生成/关闭日期但周
  h.api.updateSettings({...EXCLUSIVE,cycleEnabled:true,calendarEnabled:true,anniversaries:{enabled:true},weatherEnabled:false,dateMode:'off',smartTimeoutSeconds:1});
  // Date prompt off but cycle/anniversary on: still needed (without weather).
  const cyc=h.mk('cycle-only',[{mes:'2030-01-04。清晨。',is_user:false,send_date:'open'}]);
+ cyc.chatMetadata.ruchang={smart:[{index:1,prefix:messagesHash(cyc.chat.slice(0,1)),storyDate:'2030-01-04',events:[]}]};
  h.go(cyc);
  h.api.updateCycle({enabled:true,anchorDate:'2029-12-20',length:28,periodLength:5});
  const preOk={storyDate:null,dateEvidence:{kind:'relative',advanced:true,amount:3,unit:'day',value:'过了三天'},storyTime:null,weatherRegions:[],events:[]};

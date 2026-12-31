@@ -1,10 +1,10 @@
-import { discoveryInstruction } from './discovery.js?v=0.1.50';
-import { SPECIAL_PRESETS, CHARACTER_TEMPLATES } from './profile-copy.js?v=0.1.50';
-import { getAboSettings, getAboProfile, getAboContext, getAboPhase } from './abo-cycle.js?v=0.1.50';
-export { getAboSettings, getAboProfile } from './abo-cycle.js?v=0.1.50';
-export { SPECIAL_PRESETS, ABO_PRESETS, CHARACTER_TEMPLATES, CHARACTER_DISCOVERY_TEXTS } from './profile-copy.js?v=0.1.50';
-export { DEFAULT_DISCOVERY_TEXTS } from './discovery.js?v=0.1.50';
-export { cardBirthday } from './card-birthday.js?v=0.1.50';
+import { discoveryInstruction } from './discovery.js?v=0.1.51';
+import { SPECIAL_PRESETS, CHARACTER_TEMPLATES } from './profile-copy.js?v=0.1.51';
+import { getAboSettings, getAboProfile, getAboContext, getAboPhase } from './abo-cycle.js?v=0.1.51';
+export { getAboSettings, getAboProfile } from './abo-cycle.js?v=0.1.51';
+export { SPECIAL_PRESETS, ABO_PRESETS, CHARACTER_TEMPLATES, CHARACTER_DISCOVERY_TEXTS } from './profile-copy.js?v=0.1.51';
+export { DEFAULT_DISCOVERY_TEXTS } from './discovery.js?v=0.1.51';
+export { cardBirthday } from './card-birthday.js?v=0.1.51';
 
 // Fictional story simulation. All dates are story dates in UTC day units.
 const DAY = 86400000;
@@ -1167,7 +1167,21 @@ function cycleFacts(info, cycle, hideDates = false, partnerName = '角色', owne
         const start = info.periodStart && !hideDates ? `，本次开始于${info.periodStart}` : '';
         details.push(`${periodName}第${info.day}天${start}`);
         if (cycle?.periodPreference === 'allow') details.push(`${periodName}期间可接受插入式情节`);
-    } else details.push(`当前阶段：${info.phaseName}`);
+    } else {
+        // 常规非经期用相对天数说清周期进度，避免把卵泡期/黄体期误写成“刚过月经”；hideDates 下同样保留（不含绝对日期）。
+        const periodLength = integer(cycle?.periodLength, 5, 1, info.length - 1);
+        const endedDays = info.day - periodLength;
+        const nextDays = parseDate(info.nextPhaseDate) !== null && parseDate(info.date) !== null
+            ? parseDate(info.nextPhaseDate) - parseDate(info.date) : null;
+        const progress = [`周期第${info.day}天`];
+        if (endedDays >= 1) progress.push(`${periodName}已结束${endedDays}天`);
+        const noticeDaysNow = integer(cycle?.periodNoticeDays, 3, 0, 90);
+        const noticeCoversPeriod = info.nextPhaseName === periodName && info.nextPeriodDate
+            && info.daysUntilNextPeriod >= 1 && info.daysUntilNextPeriod <= noticeDaysNow;
+        if (!noticeCoversPeriod && typeof info.nextPhaseName === 'string' && info.nextPhaseName.trim() && Number.isFinite(nextDays) && nextDays >= 1)
+            progress.push(`距${info.nextPhaseName}约${nextDays}天`);
+        details.push(`当前阶段：${info.phaseName}，${progress.join('，')}`);
+    }
     const noticeDays=integer(cycle?.periodNoticeDays,3,0,90);
     if (info.phase!=='period' && info.nextPeriodDate && info.daysUntilNextPeriod>=1 && info.daysUntilNextPeriod<=noticeDays) {
         details.push(hideDates ? `下次预计${periodName}还有${info.daysUntilNextPeriod}天`

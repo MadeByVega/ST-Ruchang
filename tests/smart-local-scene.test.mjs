@@ -15,10 +15,13 @@ function view(chat,smart=[],extra={}){
 }
 async function simulate(mes,reply,options={}){
     const chat=messages(mes),opts={...settings,...options},before=view(chat);let calls=0,shape,request;
-    const result=await recognize({generateRaw:async({prompt})=>{
+    const context={mainApi:'openai',chatCompletionSettings:{chat_completion_source:'openai'},generateRaw:()=>{throw new Error('no generateRaw');},ChatCompletionService:{sendRequest:async body=>{
+        const prompt=body.messages.map(item=>item.content).join('\n');
         calls++;request=prompt;shape=JSON.parse(prompt.split('剧情：\n')[0].trim().split('\n').at(-1).split('：').at(-1));
         return JSON.stringify(reply);
-    }},opts,chat,null,null,null,{playerTurn:true});
+    }}};
+    const openai={createGenerationParameters:(settings,model,type,built)=>({chat_completion_source:'openai',model:model||'mock-model',messages:built,stream:true,max_tokens:16})};
+    const result=await recognize(context,opts,chat,null,openai,null,{playerTurn:true});
     const after=view(chat,[{...result,index:chat.length}]);
     const rows=buildSmartStatusRows({result,before,after,settings:opts,intimacy:result.intimacy?.happened?'recorded':'none'});
     return {calls,result,shape,request,rows,after};
@@ -72,6 +75,6 @@ test('无待判断项目不发空请求，接口失败也不影响固定场景�
     const off=await simulate(mes,{events:[],intimacy:{happened:true}},{intimacyRecord:false});
     assert.deepEqual(Object.keys(off.shape),['events']);assert.equal(off.result.intimacy,undefined);
     let calls=0;const chat=messages(mes);
-    await assert.rejects(recognize({generateRaw:async()=>{calls++;return 'bad output';}},settings,chat));
+    await assert.rejects(recognize({mainApi:'openai',chatCompletionSettings:{chat_completion_source:'openai'},generateRaw:()=>{throw new Error('no generateRaw');},ChatCompletionService:{sendRequest:async()=>{calls++;return 'bad output';}}},settings,chat,null,{createGenerationParameters:(settings,model,type,built)=>({chat_completion_source:'openai',model:model||'mock-model',messages:built,stream:true,max_tokens:16})}));
     assert.equal(calls,1);const w=view(chat).weather.regions[0];assert.deepEqual([w.weather,w.temperature,w.indoorTemperature],['雨后',17,21]);
 });

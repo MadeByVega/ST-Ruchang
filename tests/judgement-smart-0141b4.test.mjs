@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {judgeIntimacy,considerPregnancy,pregnancyDetails,tryManualPregnancy} from '../pregnancy.js';
 import {smartExcerpt,cleanForSmart,recognize,testSmartConnection,SMART_TEST_PROMPT} from '../smart.js';
+import { withDirectMock } from './helpers/direct-mock.mjs';
 
 // 周期：1月1日来经期、28天一轮、经期5天 → 1月14日排卵
 const settings={enabled:true,cycleEnabled:true},date='2026-01-28',ovulation='2026-01-14';
@@ -119,21 +120,21 @@ test('副 API 当前轮过长时只保留后 20000 字正文；新旧用户默�
 
 test('识别请求只带当前轮并要求只收当前回复新增事件；隐私开关和非枚举状态保留',async()=>{
  const prompts=[];
- const ctx={generateRaw:async({prompt})=>{prompts.push(prompt);return '{"storyDate":null,"events":[]}';}};
+ const ctx=withDirectMock({generateRaw:async({prompt})=>{prompts.push(prompt);return '{"storyDate":null,"events":[]}';}});
  const msgs=[{mes:'第一句',is_user:true},{mes:'回复一',is_user:false},{mes:'第二句',is_user:true},{mes:'回复二',is_user:false}];
- const on=await recognize(ctx,{enabled:true,smartEnabled:true,smartRounds:1},msgs);
+ const on=await recognize(withDirectMock(ctx),{enabled:true,smartEnabled:true,smartRounds:1},msgs);
  assert.doesNotMatch(prompts[0],/第一句|回复一/);assert.match(prompts[0],/第二句[\s\S]*回复二/);assert.match(prompts[0],/最后一条角色回复中新发生/);assert.match(prompts[0],/intimacy/);
  assert.deepEqual(on.intimacy,{missing:true});assert.equal(Object.keys(on).includes('omitted'),false,'range info is not enumerable');
  assert.equal(on.inputChars,'第二句回复二'.length);assert.equal(on.truncated,false);
  for(const key of ['inputChars','truncated'])assert.equal(Object.getOwnPropertyDescriptor(on,key).enumerable,false);
- const off=await recognize(ctx,{enabled:true,smartEnabled:true,smartRounds:9,intimacyRecord:false},msgs);
+ const off=await recognize(withDirectMock(ctx),{enabled:true,smartEnabled:true,smartRounds:9,intimacyRecord:false},msgs);
  assert.doesNotMatch(prompts[1],/第一句|回复一|intimacy|性关系/);assert.match(prompts[1],/第二句[\s\S]*回复二/);
  assert.equal(Object.hasOwn(off,'intimacy'),false);
- const eventCtx={generateRaw:async()=>JSON.stringify({storyDate:'2030-01-02',events:[
+ const eventCtx=withDirectMock({generateRaw:async()=>JSON.stringify({storyDate:'2030-01-02',events:[
   {title:'特别的一天',date:'2029-12-31',type:'other'},
   {title:'角色甲的生日',date:'2030-01-01',type:'birthday'},
-  {title:'角色甲的生日',date:'2030-01-02',type:'birthday'}]})};
- const events=await recognize(eventCtx,{enabled:true,smartEnabled:true},[
+  {title:'角色甲的生日',date:'2030-01-02',type:'birthday'}]})});
+ const events=await recognize(withDirectMock(eventCtx),{enabled:true,smartEnabled:true},[
   {mes:'2030-01-01。今天是角色甲的生日。',is_user:false},{mes:'继续',is_user:true},{mes:'2030-01-02。今天是角色甲的生日，两人把这一刻记在心里。',is_user:false}]);
  assert.deepEqual(events.events.map(event=>[event.title,event.date]),[
   ['特别的一天','2029-12-31'],['角色甲的生日','2030-01-02']],
@@ -142,29 +143,29 @@ test('识别请求只带当前轮并要求只收当前回复新增事件；隐�
 
 test('末条角色回复只剩草稿时不提升玩家或同轮早先回复，仍保留本轮日期和天候',async()=>{
  const prompts=[],opts={enabled:true,smartEnabled:true,smartInputChars:200};
- const context={generateRaw:async({prompt})=>{prompts.push(prompt);return {
+ const context=withDirectMock({generateRaw:async({prompt})=>{prompts.push(prompt);return {
   storyDate:'2032-04-05',events:[{title:'初见',date:'2032-04-05',type:'first_meet'}],
   weatherRegions:[{region:'合成城',weather:'晴'}],intimacy:{happened:true,protection:'no',dream:false},
- };}};
+ };}});
  const user={mes:'2032-04-05。地点：合成城。天气晴。',is_user:true};
  const last={mes:'<content><think>私稿</think></content>',is_user:false};
  for(const messages of [[user,last],[user,{mes:'同轮早先的回复',is_user:false},last]]){
-  const result=await recognize(context,opts,messages);
+  const result=await recognize(withDirectMock(context),opts,messages);
   assert.equal(result.storyDate,'2032-04-05');assert.deepEqual(result.events,[]);
   assert.deepEqual(result.weatherRegions,[{region:'合成城',place:'',room:'',weather:'晴',temperature:null}]);
   assert.deepEqual(result.intimacy,{happened:false,protection:null,dream:false});
   assert.match(prompts.at(-1),/最后没有可用的角色回复/);assert.doesNotMatch(prompts.at(-1),/"intimacy"|私稿/);
  }
- const manual=await recognize(context,opts,[{mes:'我们一夜缠绵。',is_user:true}]);
+ const manual=await recognize(withDirectMock(context),opts,[{mes:'我们一夜缠绵。',is_user:true}]);
  assert.match(prompts.at(-1),/只判断“当前玩家输入（不是角色回复）”这一段/);
  assert.deepEqual(manual.intimacy,{happened:true,protection:false,dream:false});
  assert.deepEqual(manual.events,[]);
- await assert.rejects(recognize(context,opts,[last]),/没有可识别的聊天内容/);
+ await assert.rejects(recognize(withDirectMock(context),opts,[last]),/没有可识别的聊天内容/);
  assert.equal(prompts.length,3,'only calls with readable current-round content are sent');
 });
 
 test('智能日期只接受本轮时间证据，旧响应兼容且拒绝日期不影响其他字段',async()=>{
- const run=async(text,reply,dateContext={})=>recognize({generateRaw:async({prompt})=>{assert.match(prompt,/dateEvidence/);return JSON.stringify(reply);}},{enabled:true,smartEnabled:true},[{mes:text,is_user:false}],null,null,null,{dateContext});
+ const run=async(text,reply,dateContext={})=>recognize(withDirectMock({generateRaw:async({prompt})=>{assert.match(prompt,/dateEvidence/);return JSON.stringify(reply);}}),{enabled:true,smartEnabled:true},[{mes:text,is_user:false}],null,null,null,{dateContext});
  let result=await run('2032-04-05。钟声响起。',{storyDate:'2032-04-05',events:[]});
  assert.equal(result.storyDate,'2032-04-05','old response without evidence remains compatible when locally proven');
  result=await run('高三开学，众人来到礼堂。',{storyDate:'2032-09-01',dateEvidence:{kind:'exact',value:'2032-09-01'},events:[{title:'特别的一天',date:'2032-09-01',type:'other'}],intimacy:{happened:false,protection:'unknown'}});
@@ -181,7 +182,7 @@ test('智能日期只接受本轮时间证据，旧响应兼容且拒绝日期�
  result=await run('次日，众人继续前行。',{storyDate:'2026-03-16',events:[]},{date:'2026-03-15',reliable:true,locked:false});assert.equal(result.storyDate,null,'locally advanced day is not counted twice');
  result=await run('暮春，花开正盛。',{storyDate:'2026-05-01',events:[]},{date:'2026-05-01',reliable:true,locked:false});assert.equal(result.storyDate,null,'season alone is not an exact date');
  result=await run('2032-04-05。',{storyDate:'2032-04-05',events:[]},{date:'2026-01-01',reliable:true,locked:true});assert.equal(result.storyDate,null,'manual lock rejects smart date only');
- let sent='';await recognize({generateRaw:async({prompt})=>{sent=prompt;return '{"storyDate":null,"events":[]}';}},{enabled:true,smartEnabled:true},
+ let sent='';await recognize(withDirectMock({generateRaw:async({prompt})=>{sent=prompt;return '{"storyDate":null,"events":[]}';}}),{enabled:true,smartEnabled:true},
   [{mes:'继续',is_user:true},{mes:'长'.repeat(10000),is_user:false}],null,null,null,{dateContext:{date:'2030-04-01',reliable:false,locked:false},openingTime:{kind:'year',year:2030,season:'春'}});
  const [rules,story]=sent.split('剧情：\n');
  assert.match(rules,/2030/,'开场时间约束仍生效');
@@ -190,7 +191,7 @@ test('智能日期只接受本轮时间证据，旧响应兼容且拒绝日期�
 
 test('测试连接：同一条请求路径、固定短文；连上、格式不对、失败分开；不重试，进行中再点无效',async()=>{
  const seen=[];let reply='{"storyDate":null,"events":[]}';let gate=null;
- const ctx={generateRaw:async({prompt})=>{seen.push(prompt);if(gate)await gate;if(reply instanceof Error)throw reply;return reply;}};
+ const ctx=withDirectMock({generateRaw:async({prompt})=>{seen.push(prompt);if(gate)await gate;if(reply instanceof Error)throw reply;return reply;}});
  const opts={enabled:true,smartEnabled:true};
  assert.deepEqual(await testSmartConnection(ctx,opts),{status:'ok'});
  assert.equal(seen[0],SMART_TEST_PROMPT);assert.ok(SMART_TEST_PROMPT.length<120);
@@ -215,8 +216,8 @@ test('测试连接：同一条请求路径、固定短文；连上、格式不�
 const PERSONA="data:text/javascript,export%20let%20user_avatar%3D%22alice%22%3Bexport%20function%20setAvatar(v)%7Buser_avatar%3Dv%7D";
 async function host() {
  const handlers={},shared={};
- const mk=(id,date)=>({chatId:id,characterId:0,groupId:null,characters:[{name:'乙',avatar:'b.png'}],name1:'甲',name2:'乙',chat:[{mes:`${date}。`,is_user:false,send_date:`${id}-0`}],chatMetadata:{},extensionSettings:shared,
-  mainApi:'openai',eventTypes:{CHAT_CHANGED:'chat',MESSAGE_SENT:'sent',MESSAGE_RECEIVED:'received',MESSAGE_DELETED:'deleted',MESSAGE_EDITED:'edited',MESSAGE_SWIPED:'swiped',PERSONA_CHANGED:'persona'},eventSource:{on:(k,fn)=>handlers[k]=fn},saveSettingsDebounced(){},saveMetadataDebounced(){},setExtensionPrompt(){},extensionPrompts:{}});
+ const mk=(id,date)=>withDirectMock({chatId:id,characterId:0,groupId:null,characters:[{name:'乙',avatar:'b.png'}],name1:'甲',name2:'乙',chat:[{mes:`${date}。`,is_user:false,send_date:`${id}-0`}],chatMetadata:{},extensionSettings:shared,
+  mainApi:'openai',generateRaw:async()=>'{"storyDate":null,"events":[]}',eventTypes:{CHAT_CHANGED:'chat',MESSAGE_SENT:'sent',MESSAGE_RECEIVED:'received',MESSAGE_DELETED:'deleted',MESSAGE_EDITED:'edited',MESSAGE_SWIPED:'swiped',PERSONA_CHANGED:'persona'},eventSource:{on:(k,fn)=>handlers[k]=fn},saveSettingsDebounced(){},saveMetadataDebounced(){},setExtensionPrompt(){},extensionPrompts:{}});
  const ctx={active:mk(null,'2026-01-01')};ctx.active.chatId=undefined;ctx.active.chat=[];
  globalThis.SillyTavern={getContext:()=>ctx.active};globalThis.document={readyState:'complete',addEventListener(){},removeEventListener(){},querySelector(){return null;},querySelectorAll(){return [];}};
  globalThis.location={reload(){}};globalThis.localStorage={getItem(){return null;},setItem(){},removeItem(){}};
@@ -224,7 +225,7 @@ async function host() {
  source=source.replace("'/scripts/personas.js'", `'${PERSONA}'`)
   .replace("'/scripts/user.js'", "'data:text/javascript,export%20function%20getCurrentUserHandle()%7Breturn%20%22account%22%7D'")
   .replace("'/scripts/extensions.js'", "'data:text/javascript,export%20const%20extensionTypes%3D%7B%7D'")
-  .replace("'/scripts/openai.js'", "'data:text/javascript,export%20const%20proxies%3D%5B%5D'")
+  .replace("'/scripts/openai.js'", "'data:text/javascript,export%20const%20proxies%3D%5B%5D%3Bexport%20function%20createGenerationParameters(s%2Cm%2Ct%2Cmsgs)%7Breturn%20%7Bchat_completion_source%3A(s%26%26s.chat_completion_source)%7C%7C%22openai%22%2Cmodel%3Am%7C%7C%22mock-model%22%2Cmessages%3Amsgs%2Cstream%3Atrue%7D%3B%7D'")
   .replace("'/script.js'", "'data:text/javascript,export%20function%20isGenerating()%7Breturn%20false%7D'")
   .replace("'/scripts/group-chats.js'", "'data:text/javascript,export%20const%20is_group_generating%3Dfalse'")
   .replace(/'\.\/ui\.js\?v=[^']+'/, "'data:text/javascript,export%20function%20mountUI(api)%7BglobalThis.__judgeApi%3Dapi%3Breturn%20%7Brefresh()%7B%7D%7D%7D'");

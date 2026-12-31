@@ -39,10 +39,9 @@ test('fixed and custom plans are conditional and never assert shared knowledge',
 });
 
 test('random plans are stable for the pregnancy seed and do not mutate data', () => {
-    const c = cycle();
+    const c = { ...cycle(), discovery: 'random' };
     const original = structuredClone(c);
     const instruction = discoveryInstruction(c);
-    assert.equal(discoveryInstruction({ ...c, discovery: 'random' }), instruction);
     assert.equal(discoveryInstruction(c), instruction);
     assert.deepEqual(c, original);
     const plans = new Set();
@@ -50,6 +49,14 @@ test('random plans are stable for the pregnancy seed and do not mutate data', ()
     assert.ok(plans.size > 1);
     assert.equal(discoveryInstruction({ ...c, mode: 'care' }), instruction);
     assert.equal(discoveryInstruction({ ...c, mode: 'custom' }), instruction);
+});
+
+test('unset discovery defaults to self; explicit empty custom sends nothing', () => {
+    const c = cycle();
+    assert.equal(c.discovery, undefined);
+    assert.ok(discoveryInstruction(c).includes(DEFAULT_DISCOVERY_TEXTS.self), 'unset discovery defaults to self plan');
+    const empty = { ...cycle(), discovery: 'custom', discoveryText: '' };
+    assert.equal(discoveryInstruction(empty), '', 'custom with empty text injects nothing');
 });
 
 test('四种发现方式可分别编辑，空白恢复默认，随机保留原来的稳定选择',()=>{

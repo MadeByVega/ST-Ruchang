@@ -131,8 +131,8 @@ test('beta.3 无法可靠合并或关键字段风险保留防护并标明实际�
     // 当前连接未显式选模型：实际跟随原连接（generateRaw），不注入
     const follow = currentRoute({settings: {custom_include_body: '{"stream":true}'}});
     assert.equal(smartThinkingRoute(follow.context, {...opts, smartThinkingLevel: 'high'}, {...follow.context.chatCompletionSettings, model: 'deepseek-flash'}, follow.openai).controllable, false);
-    await recognize(follow.context, {...opts, smartThinkingLevel: 'high'}, [{mes: 'x'}], null, follow.openai);
-    assert.deepEqual(follow.get(), {raw: true}, '不支持的当前连接实际跟随');
+    await assert.rejects(recognize(follow.context, {...opts, smartThinkingLevel: 'high'}, [{mes: 'x'}], null, follow.openai), /无法安全合并/);
+    assert.equal(follow.get(), undefined, '不安全请求体合并拒绝发送，且不走 generateRaw');
 
     // 排除列表只排除思考字段：请求安全，可实际跟随发送，但不写入无效思考
     const excluded = await runCurrent({settings: {smartThinkingLevel: 'high', custom_include_body: '{"temperature":0.2}', custom_exclude_body: '["thinking","reasoning_effort"]'}});

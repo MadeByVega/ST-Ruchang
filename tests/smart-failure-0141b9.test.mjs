@@ -112,9 +112,10 @@ test('官方独立 DeepSeek Flash 默认高档与旧账号缺省一致，低/关
 
 test('智能特殊场景仍只用原调用和 dream 字段，不扩大当前轮读取或输出额度',async()=>{
  const calls=[];
- const context={generateRaw:async request=>{calls.push(request);return {events:[],intimacy:{happened:true,protection:'no',dream:true}};}};
+ const openai={createGenerationParameters:(settings,model,type,messages)=>({chat_completion_source:'openai',model:model||'mock-model',messages,stream:true,max_tokens:16})};
+ const context={mainApi:'openai',chatCompletionSettings:{chat_completion_source:'openai'},generateRaw:()=>{throw new Error('no generateRaw');},ChatCompletionService:{sendRequest:async body=>{const request={prompt:body.messages.map(item=>item.content).join('\n'),responseLength:body.max_tokens};calls.push(request);return {events:[],intimacy:{happened:true,protection:'no',dream:true}};}}};
  const messages=[{mes:'合成旧轮玩家',is_user:true},{mes:'合成旧轮角色'},{mes:'合成当前玩家',is_user:true},{mes:'窗'.repeat(21000)+'在精神连接中，我们做了爱。'}];
- const result=await recognize(context,opts,messages);
+ const result=await recognize(context,opts,messages,null,openai);
  assert.equal(calls.length,1);
  assert.deepEqual(result.intimacy,{happened:true,protection:false,dream:true});
  const [{prompt,responseLength}]=calls;
@@ -129,7 +130,7 @@ test('智能特殊场景仍只用原调用和 dream 字段，不扩大当前轮�
  assert.match(story,/^（当前一轮太长，只保留了后面部分）/);
  assert.match(story,/在精神连接中，我们做了爱。$/);
  assert.doesNotMatch(story,/合成旧轮|合成当前玩家/);
- await recognize(context,{...opts,intimacyRecord:false},messages);
+ await recognize(context,{...opts,intimacyRecord:false},messages,null,openai);
  assert.equal(calls.length,2);
  assert.equal(result.inputChars,20000);
  assert.equal(story.slice(-20000),messages.at(-1).mes.slice(-20000));
@@ -257,11 +258,11 @@ test('酒馆已存 custom 保留无关 body、不借当前连接 body，代理/�
 });
 
 test('酒馆当前原生 DeepSeek 保持原模型选择和安全路径，思考档位按设置并显式传强度，关闭保留原方式',async()=>{
- let rawRequest;
- const current={mainApi:'openai',chatCompletionSettings:{chat_completion_source:'deepseek',reverse_proxy:''},getChatCompletionModel:()=> 'deepseek-flash',generateRaw:async request=>{rawRequest=request;return '{"storyDate":null,"events":[]}';}};
- await recognize(current,opts,[{mes:'示例剧情'}]);assert.equal(Object.hasOwn(rawRequest,'overridePayload'),false);assert.equal(Object.hasOwn(rawRequest,'model'),false);assert.equal(rawRequest.responseLength,4096,'unsupported host keeps the original native route');
- current.getChatCompletionModel=()=> 'deepseek-reasoner';await recognize(current,opts,[{mes:'示例剧情'}]);assert.equal(Object.hasOwn(rawRequest,'overridePayload'),false);
- current.getChatCompletionModel=()=> 'deepseek-flash';current.chatCompletionSettings.reverse_proxy='https://proxy.example';await recognize(current,opts,[{mes:'示例剧情'}]);assert.equal(Object.hasOwn(rawRequest,'overridePayload'),false);
+ // 原 generateRaw 兜底已移除：缺少参数构造/发送服务时明确 setup 拒绝，绝不回落 generateRaw。
+ let rawCalls=0;
+ const current={mainApi:'openai',chatCompletionSettings:{chat_completion_source:'deepseek',reverse_proxy:''},getChatCompletionModel:()=> 'deepseek-flash',generateRaw:async()=>{rawCalls++;return '{"storyDate":null,"events":[]}';}};
+ await assert.rejects(recognize(current,opts,[{mes:'示例剧情'}]),e=>smartFailureKind(e)==='setup');
+ assert.equal(rawCalls,0,'无直发服务时不回落 generateRaw');
 
  let currentData,currentCreate=0;const currentSupported={mainApi:'openai',chatCompletionSettings:{chat_completion_source:'deepseek',reverse_proxy:''},getChatCompletionModel:()=> 'deepseek-flash',ChatCompletionService:{sendRequest:async data=>{currentData=data;return '{"storyDate":null,"events":[]}';}}};
  const currentOpenAI={createGenerationParameters:async(settings,model)=>{currentCreate++;assert.equal(model,'deepseek-flash');return {}}};await recognize(currentSupported,opts,[{mes:'示例剧情'}],null,currentOpenAI);
@@ -291,19 +292,20 @@ test('酒馆当前原生 DeepSeek 保持原模型选择和安全路径，思考�
 
 test('正式识别和测试连接共用分类，错误包装不重试也不写成格式成功',async()=>{
  let reply=gateway,calls=0;
- const context={generateRaw:async()=>{calls++;if(reply instanceof Error)throw reply;return reply;}};
- assert.deepEqual(await testSmartConnection(context,opts),{status:'failed',reason:'server'});assert.equal(calls,1);
+ const context={mainApi:'openai',chatCompletionSettings:{chat_completion_source:'openai'},generateRaw:()=>{throw new Error('no generateRaw');},ChatCompletionService:{sendRequest:async()=>{calls++;if(reply instanceof Error)throw reply;return reply;}}};
+ const openai={createGenerationParameters:(settings,model,type,messages)=>({chat_completion_source:'openai',model:model||'mock-model',messages,stream:true,max_tokens:16})};
+ assert.deepEqual(await testSmartConnection(context,opts,null,openai),{status:'failed',reason:'server'});assert.equal(calls,1);
  reply='{"storyDate":null,"events":[{"title":"Bad Gateway","date":"2032-04-05","type":"other"}]}';
- assert.deepEqual(await testSmartConnection(context,opts),{status:'ok'});assert.equal(calls,2);
- reply='普通但不是 JSON';assert.deepEqual(await testSmartConnection(context,opts),{status:'format'});assert.equal(calls,3);
+ assert.deepEqual(await testSmartConnection(context,opts,null,openai),{status:'ok'});assert.equal(calls,2);
+ reply='普通但不是 JSON';assert.deepEqual(await testSmartConnection(context,opts,null,openai),{status:'format'});assert.equal(calls,3);
  const caused=new Error('通用请求失败');caused.cause={statusCode:503};reply=caused;
- assert.deepEqual(await testSmartConnection(context,opts),{status:'failed',reason:'server'});assert.equal(calls,4);
- reply=new Error('原因不可获得');assert.deepEqual(await testSmartConnection(context,opts),{status:'failed',reason:'other'});assert.equal(calls,5);
+ assert.deepEqual(await testSmartConnection(context,opts,null,openai),{status:'failed',reason:'server'});assert.equal(calls,4);
+ reply=new Error('原因不可获得');assert.deepEqual(await testSmartConnection(context,opts,null,openai),{status:'failed',reason:'other'});assert.equal(calls,5);
  reply={choices:[{message:{content:'',reasoning_content:'{"storyDate":null}'},finish_reason:'stop'}]};
- assert.deepEqual(await testSmartConnection(context,opts),{status:'failed',reason:'reasoningOnly'});assert.equal(calls,6);
+ assert.deepEqual(await testSmartConnection(context,opts,null,openai),{status:'failed',reason:'reasoningOnly'});assert.equal(calls,6);
  reply={choices:[{message:{content:'{"storyDate":null'},finish_reason:'length'}]};
- assert.deepEqual(await testSmartConnection(context,opts),{status:'failed',reason:'truncated'});assert.equal(calls,7);
- reply='{"storyDate":null';assert.deepEqual(await testSmartConnection(context,opts),{status:'format'});assert.equal(calls,8);
+ assert.deepEqual(await testSmartConnection(context,opts,null,openai),{status:'failed',reason:'truncated'});assert.equal(calls,7);
+ reply='{"storyDate":null';assert.deepEqual(await testSmartConnection(context,opts,null,openai),{status:'format'});assert.equal(calls,8);
 
  let savedCalls=0,savedReply=gateway;
  const savedContext={ConnectionManagerRequestService:{sendRequest:async()=>{savedCalls++;if(savedReply instanceof Error)throw savedReply;return savedReply;}}};

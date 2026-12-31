@@ -2,13 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {recognize} from '../smart.js';
 import {deriveTimeline} from '../timeline.js';
+import { withDirectMock } from './helpers/direct-mock.mjs';
 
 const date='2031-02-17',dateText='2031年2月17日';
 const local=mes=>deriveTimeline([{mes}],null,'manual',null,false,null,{user:'小满',character:'林乔'});
 const smartSettings={enabled:true,smartEnabled:true,smartAutoEnabled:true,calendarEnabled:true,weatherEnabled:false,intimacyRecord:false};
 async function smart(mes,events){
  let calls=0;
- const result=await recognize({generateRaw:async()=>{calls++;return JSON.stringify({storyDate:date,dateEvidence:{kind:'exact',value:dateText},storyTime:null,weatherRegions:[],events});}},smartSettings,[{mes:'继续。',is_user:true,send_date:'u'},{mes,is_user:false,send_date:'r'}]);
+ const result=await recognize(withDirectMock({generateRaw:async()=>{calls++;return JSON.stringify({storyDate:date,dateEvidence:{kind:'exact',value:dateText},storyTime:null,weatherRegions:[],events});}}),smartSettings,[{mes:'继续。',is_user:true,send_date:'u'},{mes,is_user:false,send_date:'r'}]);
  assert.equal(calls,1);
  return result;
 }

@@ -35,7 +35,7 @@ test('标准宿主字段：当前人设描述从 powerUserSettings.persona_descr
  const a=mk('a','2026-03-10',{description:'生日：3月14日'});
  let s=go(a);
  assert.deepEqual(pevents(s).map(e=>[e.title,e.date]),[['甲生日','2026-08-08']],'standard field is read');
- assert.deepEqual(s.birthdayReads,{card:'found',persona:'found'});
+ assert.deepEqual(s.birthdayReads,{card:'found',persona:'found',cardManual:null,personaManual:null,cardAutoMonthDay:{month:3,day:14},personaAutoMonthDay:{month:8,day:8}});
  // 标准字段是空串：就是没写，不拿旧的 personaDescription 顶上
  power.persona_description='';a.personaDescription='我的生日：1月1日';
  handlers.persona?.();s=go(a);
@@ -68,5 +68,5 @@ test('开关状态分得清：关闭、未读到、已读到、已有同一人�
  api.deleteEvent(cevents(s)[0].id);s=api.getState();
  assert.equal(s.birthdayReads.card,'deleted');
  const b=mk('b','2026-03-10',{description:'没写生日。'});power.persona_description='没写生日。';s=go(b);
- assert.deepEqual(s.birthdayReads,{card:'none',persona:'none'});
+ assert.deepEqual(s.birthdayReads,{card:'none',persona:'none',cardManual:null,personaManual:null,cardAutoMonthDay:null,personaAutoMonthDay:null});
 });

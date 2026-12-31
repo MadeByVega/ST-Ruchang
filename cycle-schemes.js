@@ -81,7 +81,7 @@ export function cycleSchemeSnapshot(cycle,startMonth=4,mode=undefined) {
             return result;
         }):[],
         templates:strings(c.templates,MODES),customInstruction:text(c.customInstruction),
-        discovery:text(c.discovery)||'random',discoveryText:text(c.discoveryText),discoveryTexts:strings(c.discoveryTexts,DISCOVERY),
+        discovery:text(c.discovery)||'self',discoveryText:text(c.discoveryText),discoveryTexts:strings(c.discoveryTexts,DISCOVERY),
         discoveryDelayDays:Number.isSafeInteger(c.discoveryDelayDays)&&c.discoveryDelayDays>=0?c.discoveryDelayDays:10,discoveryWait:c.discoveryWait===true,
         // Older schemes have no switch and leave the target's choice untouched; an explicit false is kept.
         pregnancy:{...(typeof p.enabled==='boolean'?{enabled:p.enabled}:{}),mode:p.mode==='fixed'?'fixed':'phase',probability:num(p.probability,0.2),

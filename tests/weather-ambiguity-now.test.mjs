@@ -4,6 +4,7 @@ import {withoutIncidentalSky} from '../weather.js';
 import {recognize,buildSmartStatusRows} from '../smart.js';
 import {deriveWeatherEngine,fixedSceneFields,getWeatherPromptView} from '../weather-context.js';
 import {deriveTimelineWithMessageDates} from '../timeline.js';
+import { withDirectMock } from './helpers/direct-mock.mjs';
 
 const opts={enabled:true,smartEnabled:true,weatherEnabled:true,weatherAuto:true,weatherRegion:true,calendarEnabled:true,intimacyRecord:false};
 const state=(messages,smart=[],extra={})=>{
@@ -24,7 +25,7 @@ test('人物“小雪/小雨”不冒充降雪，雨天保持原天气且智能�
         assert.equal(local.weather,'小雨',text);assert.doesNotMatch(local.weather,/雪/,text);
         assert.equal(withoutIncidentalSky(text).includes('小雪'),false,text);
         let calls=0;
-        const result=await recognize({generateRaw:async()=>{calls++;return JSON.stringify({events:[],weatherRegions:[{region:'上海',weather:'雪',weatherEvidence:'小雪'}]});}},opts,messages,null,null,null,{playerTurn:true});
+        const result=await recognize(withDirectMock({generateRaw:async()=>{calls++;return JSON.stringify({events:[],weatherRegions:[{region:'上海',weather:'雪',weatherEvidence:'小雪'}]});}}),opts,messages,null,null,null,{playerTurn:true});
         assert.equal(calls,1,text);
         assert.equal(result.weatherRegions.some(r=>r.weather==='雪'),false,text);
         const after=region(state(messages,[{...result,index:messages.length}]));
@@ -49,10 +50,10 @@ test('同一轮/分句里人物旁的真实天气仍被保留，不受误判影�
     const r=region(state(seoul));
     assert.deepEqual([r.region,r.weather,r.temperature],['首尔','小雪',-2]);
     const mixed=[prior,{is_user:true,mes:'继续。'},{mes:'小雪说窗外下起了小雨'}];
-    const result=await recognize({generateRaw:async()=>JSON.stringify({events:[],weatherRegions:[{region:'上海',weather:'雪',weatherEvidence:'小雪'}]})},opts,mixed,null,null,null,{playerTurn:true});
+    const result=await recognize(withDirectMock({generateRaw:async()=>JSON.stringify({events:[],weatherRegions:[{region:'上海',weather:'雪',weatherEvidence:'小雪'}]})}),opts,mixed,null,null,null,{playerTurn:true});
     assert.equal(result.weatherRegions.some(x=>x.weather==='雪'),false);
     assert.equal(region(state(mixed,[{...result,index:mixed.length}])).weather,'小雨');
-    const good=await recognize({generateRaw:async()=>JSON.stringify({events:[],weatherRegions:[{region:'上海',weather:'小雨',weatherEvidence:'窗外下起了小雨'}]})},opts,mixed,null,null,null,{playerTurn:true});
+    const good=await recognize(withDirectMock({generateRaw:async()=>JSON.stringify({events:[],weatherRegions:[{region:'上海',weather:'小雨',weatherEvidence:'窗外下起了小雨'}]})}),opts,mixed,null,null,null,{playerTurn:true});
     assert.equal(region(state(mixed,[{...good,index:mixed.length}])).weather,'小雨');
 });
 
@@ -87,7 +88,7 @@ test('NOW 复合地点承接前文香港，状态栏本地字段完整且不捏�
     const first=`<mise-en-scene>\nNOW｜2025年4月2日（周三）08:15，香港海边公寓二楼餐室，室外晨雾（18.1℃），室内恒温22℃\n</mise-en-scene>`;
     const chat=[{is_user:true,mes:'继续。'},{mes:first}];
     let calls=0;
-    const result=await recognize({generateRaw:async()=>{calls++;return '{}';}},{...opts,calendarEnabled:false,intimacyRecord:false},chat);
+    const result=await recognize(withDirectMock({generateRaw:async()=>{calls++;return '{}';}}),{...opts,calendarEnabled:false,intimacyRecord:false},chat);
     assert.equal(calls,0);assert.equal(result.localOnly,true);
     const rowState=(smart=[])=>{
         const t=deriveTimelineWithMessageDates(chat);
@@ -117,7 +118,7 @@ test('呼语、转身、昵称和代号都是人名，真天气与同句天气�
         const r=replayState(text).weather.regions[0];
         assert.equal(r.weather,'多云',text);assert.doesNotMatch(r.weather,/雨|雪/,text);
         const {messages}=replayState(text);
-        const result=await recognize({generateRaw:async()=>JSON.stringify({events:[],weatherRegions:[{region:'上海',weather:'雪',weatherEvidence:text.replace(/。$/,'')}]})},opts,messages,null,null,null,{playerTurn:true});
+        const result=await recognize(withDirectMock({generateRaw:async()=>JSON.stringify({events:[],weatherRegions:[{region:'上海',weather:'雪',weatherEvidence:text.replace(/。$/,'')}]})}),opts,messages,null,null,null,{playerTurn:true});
         assert.equal(result.weatherRegions.some(x=>x.weather==='雪'),false,text);
         assert.equal(replayState(text,[{...result,index:messages.length}]).weather.regions[0].weather,'多云',text);
     }
@@ -138,7 +139,7 @@ test('冒雨、有小雨、未停、城市加小雨和落在肩头都识别真�
     const hk=replayState('香港小雨，室外18℃。').weather.regions[0];
     assert.deepEqual([hk.region,hk.weather,hk.temperature],['香港','小雨',18]);
     const smartMixed=replayState('窗外飘起了小雪，叫小雨的同学笑了。');
-    const rejected=recognize({generateRaw:async()=>JSON.stringify({events:[],weatherRegions:[{region:'上海',weather:'小雨',weatherEvidence:'小雨'}]})},opts,smartMixed.messages,null,null,null,{playerTurn:true});
+    const rejected=recognize(withDirectMock({generateRaw:async()=>JSON.stringify({events:[],weatherRegions:[{region:'上海',weather:'小雨',weatherEvidence:'小雨'}]})}),opts,smartMixed.messages,null,null,null,{playerTurn:true});
     return rejected.then(result=>{
         assert.equal(result.weatherRegions.some(x=>x.weather==='小雨'),false);
         assert.equal(replayState('窗外飘起了小雪，叫小雨的同学笑了。',[{...result,index:smartMixed.messages.length}]).weather.regions[0].weather,'小雪');
@@ -204,7 +205,7 @@ test('“有”不自动等于天气，呼语和人物动作在本地与智能�
         const r=replayState(text).weather.regions[0];
         assert.equal(r.weather,'多云',text);assert.doesNotMatch(r.weather,/雨|雪/,text);
         const {messages}=replayState(text);
-        const result=await recognize({generateRaw:async()=>JSON.stringify({events:[],weatherRegions:[{region:'上海',weather:'雪',weatherEvidence:text.replace(/。$/,'')}]})},opts,messages,null,null,null,{playerTurn:true});
+        const result=await recognize(withDirectMock({generateRaw:async()=>JSON.stringify({events:[],weatherRegions:[{region:'上海',weather:'雪',weatherEvidence:text.replace(/。$/,'')}]})}),opts,messages,null,null,null,{playerTurn:true});
         assert.equal(result.weatherRegions.some(x=>x.weather==='雪'),false,text);
         assert.equal(replayState(text,[{...result,index:messages.length}]).weather.regions[0].weather,'多云',text);
     }
@@ -227,7 +228,7 @@ test('人物称谓与“有+人物+伴随动作”优先于有/停字面词根�
         const r=replayState(text).weather.regions[0];
         assert.equal(r.weather,'多云',text);assert.doesNotMatch(r.weather,/雨|雪/,text);
         const {messages}=replayState(text);
-        const result=await recognize({generateRaw:async()=>JSON.stringify({events:[],weatherRegions:[{region:'上海',weather:'雪',weatherEvidence:text.replace(/。$/,'')}]})},opts,messages,null,null,null,{playerTurn:true});
+        const result=await recognize(withDirectMock({generateRaw:async()=>JSON.stringify({events:[],weatherRegions:[{region:'上海',weather:'雪',weatherEvidence:text.replace(/。$/,'')}]})}),opts,messages,null,null,null,{playerTurn:true});
         assert.equal(result.weatherRegions.some(x=>/雨|雪/.test(x.weather||'')),false,text);
         assert.equal(replayState(text,[{...result,index:messages.length}]).weather.regions[0].weather,'多云',text);
     }

@@ -17,7 +17,7 @@ function state(messages,result=null,extra={}) {
 const fields=s=>{const r=s.weather.regions[0];return [r.region,r.weather,r.indoorTemperature,r.temperature];};
 async function simulate(messages,reply) {
  let prompt='',calls=0;
- const result=await recognize({generateRaw:async req=>{calls++;prompt=req.prompt;if(reply==='fail')throw new Error('synthetic');return JSON.stringify(reply);}},opts,messages,null,null,null,{playerTurn:true});
+ const result=await recognize({mainApi:'openai',chatCompletionSettings:{chat_completion_source:'openai'},generateRaw:()=>{throw new Error('no generateRaw');},ChatCompletionService:{sendRequest:async body=>{prompt=body.messages.map(item=>item.content).join('\n');calls++;if(reply==='fail')throw new Error('synthetic');return JSON.stringify(reply);}}},opts,messages,null,{createGenerationParameters:(settings,model,type,built)=>({chat_completion_source:'openai',model:model||'mock-model',messages:built,stream:true,max_tokens:16})},null,{playerTurn:true});
  const schema=JSON.parse(prompt.split('剧情：\n')[0].trim().split('\n').at(-1).split('：').at(-1));
  return {result,schema,calls};
 }
@@ -59,7 +59,7 @@ test('普通 NOW 括号中的明确室内外温度照读，不猜未标记的数
 
 test('固定梦境状态字段齐全且没有其他判断时，不发送空请求',async()=>{
  const messages=[user,{mes:bar('00:12','青竹市','多云',18,12.5)}];let calls=0;
- const result=await recognize({generateRaw:async()=>{calls++;return '{}';}},
+ const result=await recognize({mainApi:'openai',chatCompletionSettings:{chat_completion_source:'openai'},generateRaw:()=>{throw new Error('no generateRaw');},ChatCompletionService:{sendRequest:async()=>{calls++;return '{}';}}},
   {...opts,weatherRegion:false,calendarEnabled:false,intimacyRecord:false},messages);
  assert.equal(calls,0);assert.equal(result.localOnly,true);
 });

@@ -69,7 +69,7 @@ test('真实调用层：卡与人设描述里的新写法都派生出生日，�
   api.updateSettings({injectEnabled: true});
   const s = api.getState();
   assert.deepEqual(s.events.filter(e => e.type === 'birthday').map(e => [e.title, e.date, e.source]).sort(), [['乙生日', '2026-10-11', 'card'], ['甲生日', '2026-10-11', 'persona']]);
-  assert.deepEqual(s.birthdayReads, {card: 'found', persona: 'found'});
+  assert.deepEqual(s.birthdayReads, {card: 'found', persona: 'found', cardManual: null, personaManual: null, cardAutoMonthDay: {month: 10, day: 11}, personaAutoMonthDay: {month: 10, day: 11}});
   assert.doesNotMatch(s.preview, /甲生日|乙生日/);
   assert.doesNotMatch(JSON.stringify(s), /1991/);
 });

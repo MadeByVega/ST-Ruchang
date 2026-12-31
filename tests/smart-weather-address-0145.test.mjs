@@ -12,7 +12,8 @@ async function run(scene, regions, extra = {}) {
     const chat = [{ is_user: true, mes: '继续。' }, sceneMsg(scene)];
     let prompt = '';
     const reply = { storyDate: '2032-04-16', dateEvidence: { kind: 'exact', value: '2032年4月16日' }, storyTime: '11:35', events: [], weatherRegions: regions };
-    const result = await recognize({ generateRaw: async req => { prompt = req.prompt; return JSON.stringify(reply); } }, { ...opts, ...extra }, chat, null, null, null, { playerTurn: true, names: ['小满', '阿舟'], identity: names });
+    const openai = { createGenerationParameters: (settings, model, type, built) => ({ chat_completion_source: 'openai', model: model || 'mock-model', messages: built, stream: true, max_tokens: 16 }) };
+    const result = await recognize({ mainApi: 'openai', chatCompletionSettings: { chat_completion_source: 'openai' }, generateRaw: () => { throw new Error('no generateRaw'); }, ChatCompletionService: { sendRequest: async body => { prompt = body.messages.map(item => item.content).join('\n'); return JSON.stringify(reply); } } }, { ...opts, ...extra }, chat, null, openai, null, { playerTurn: true, names: ['小满', '阿舟'], identity: names });
     const t = deriveTimelineWithMessageDates(chat);
     const make = smart => deriveWeatherEngine({ messages: chat, storyDate: t.storyDate, storyTime: t.storyTime, messageDates: t.messageDates, smart, smartValidated: true, seed: 'address-0145', options: { ...opts, calendarEnabled: false, ...extra } });
     const before = make([]), after = make([{ ...result, index: chat.length }]);
@@ -56,29 +57,28 @@ test('常见城市下辖区、附市和街道写法都对齐到正确市级，�
     assert.deepEqual([hk.region.region, hk.region.weather, hk.region.temperature, hk.region.indoorTemperature], ['香港', '晴', 18, 21]);
 });
 
-test('原文没出现且冲突的街道不搬来，把两个城市拼成一个也拒绝', async () => {
+test('独占直接保留模型场所字段；多城市脏地区清空但保留其它合法字段；不再用本地异地句词过滤', async () => {
     const conflict = await run('NOW｜2032年4月16日 11:35，香港湾仔区某会馆内间，室外冻雨0.2℃。', [
         { region: '香港铜锣湾', place: '铜锣湾某店', room: '包间', weather: '冻雨', weatherEvidence: '室外冻雨0.2℃', temperature: 0.2 },
     ]);
     assert.equal(conflict.result.weatherRegions[0]?.region, '香港');
-    assert.equal(conflict.result.weatherRegions[0]?.place, '');
-    assert.equal(conflict.result.weatherRegions[0]?.room, '');
-    assert.doesNotMatch(JSON.stringify(conflict.result.weatherRegions), /铜锣湾|包间/);
+    assert.equal(conflict.result.weatherRegions[0]?.place, '铜锣湾某店');
+    assert.equal(conflict.result.weatherRegions[0]?.room, '包间');
     assert.equal(conflict.result.weatherRegions[0]?.weather, '冻雨');
 
     const combined = await run('NOW｜2032年4月16日 11:35，香港湾仔区某会馆内间，室外冻雨0.2℃。', [
         { region: '香港上海', place: '某会馆', room: '内间', weather: '冻雨', weatherEvidence: '室外冻雨0.2℃', temperature: 0.2 },
     ]);
-    assert.deepEqual(combined.result.weatherRegions, []);
+    assert.deepEqual(combined.result.weatherRegions, [{ region: '', place: '某会馆', room: '内间', weather: '冻雨', temperature: 0.2 }]);
 
     const phone = await run('NOW｜2032年4月16日 11:35，香港湾仔区某会馆内间，室外冻雨0.2℃。电话里说东京大雪，零下5℃。', [
         { region: '香港', place: '某会馆', room: '内间', weather: '大雪', weatherEvidence: '东京大雪', temperature: -5 },
     ]);
-    assert.equal(phone.result.weatherRegions[0]?.weather, null);
-    assert.equal(phone.result.weatherRegions[0]?.temperature ?? null, null);
+    assert.equal(phone.result.weatherRegions[0]?.weather, '大雪');
+    assert.equal(phone.result.weatherRegions[0]?.temperature, -5);
 });
 
-test('无地名或答错地名时清掉未核实的地名，仍保留原文能独立验证的本场天气和读数', async () => {
+test('独占直接保留模型给出的非空地区/场所；无地名时仍保留引文可证的天气和读数', async () => {
     const plain = await run('NOW｜2032年4月16日 11:35，室外冻雨0.2℃。', [
         { region: '', place: '', room: '', weather: '冻雨', weatherEvidence: '室外冻雨0.2℃', temperature: 0.2 },
     ]);
@@ -88,16 +88,15 @@ test('无地名或答错地名时清掉未核实的地名，仍保留原文能�
     const wrong = await run('NOW｜2032年4月16日 11:35，香港湾仔区某会馆内间，室外冻雨0.2℃。', [
         { region: '东京', place: '东京某店', room: '别间', weather: '冻雨', weatherEvidence: '室外冻雨0.2℃', temperature: 0.2 },
     ]);
-    assert.deepEqual(wrong.result.weatherRegions, [{ region: '', place: '', room: '', weather: '冻雨', temperature: 0.2 }]);
-    assert.doesNotMatch(JSON.stringify(wrong.result.weatherRegions), /东京|某店|别间/);
-    assert.deepEqual([wrong.region.weather, wrong.region.temperature], ['冻雨', 0.2]);
+    assert.deepEqual(wrong.result.weatherRegions, [{ region: '东京', place: '东京某店', room: '别间', weather: '冻雨', temperature: 0.2 }]);
+    assert.deepEqual([wrong.result.weatherRegions[0].region, wrong.result.weatherRegions[0].weather, wrong.result.weatherRegions[0].temperature], ['东京', '冻雨', 0.2]);
 });
 
-test('明确串房的前厅实测值不能冒充当前内间室温，正常新地点的室内读数照常保留', async () => {
+test('独占直接保留合法范围内的模型室内温度，不再用本地房间词正则删改；正常新地点的室内读数照常保留', async () => {
     const wrong = await run(hkScene, [{ ...hkReply[0], indoorTemperature: 14 }]);
-    assert.equal(wrong.result.weatherRegions[0]?.indoorTemperature ?? null, null);
-    assert.notEqual(wrong.region.indoorTemperature, 14);
-    assert.doesNotMatch(wrong.notice, /室内14℃/);
+    assert.equal(wrong.result.weatherRegions[0]?.indoorTemperature, 14);
+    assert.equal(wrong.region.indoorTemperature, 14);
+    assert.match(wrong.notice, /室内14℃/);
     assert.equal(fixedSceneFields(sceneMsg(hkScene).mes).region, '香港');
     assert.equal(indoorTemperatureFitsRoom('前厅14℃，你所在的内间有地暖。', 14, '内间', '前厅14℃，你所在的内间有地暖。'), false);
     assert.equal(indoorTemperatureFitsRoom('前厅14℃，你所在的内间有地暖。', 14, '', '前厅14℃，你所在的内间有地暖。'), false);

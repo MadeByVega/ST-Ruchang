@@ -14,6 +14,8 @@ async function host(t){
  const handlers={},shared={};let active,calls=0,handler=async()=>JSON.stringify({events:[]});
  const mk=(id,chat=[{mes:'2031-06-11。',is_user:false,send_date:'opening'}])=>({chatId:id,characterId:0,groupId:null,characters:[{name:'角色乙',avatar:'synthetic.png'}],name1:'玩家甲',name2:'角色乙',chat,chatMetadata:{},extensionSettings:shared,mainApi:'openai',
   eventTypes:{CHAT_CHANGED:'chat',MESSAGE_SENT:'sent',MESSAGE_RECEIVED:'received',MESSAGE_DELETED:'deleted',PERSONA_CHANGED:'persona',GENERATION_STARTED:'generating',GENERATION_ENDED:'ended',GENERATION_STOPPED:'stopped',CHARACTER_MESSAGE_RENDERED:'rendered',USER_MESSAGE_RENDERED:'userrendered',MESSAGE_EDITED:'edited',MESSAGE_SWIPED:'swiped',MESSAGE_UPDATED:'updated'},
+  chatCompletionSettings:{chat_completion_source:'openai'},getChatCompletionModel:()=> 'mock-model',
+  ChatCompletionService:{sendRequest:async body=>{const opts={prompt:body.messages[0].content,responseLength:body.max_tokens};if(typeof opts.prompt==='string'&&opts.prompt.includes('玩家新消息：\n'))return JSON.stringify({storyDate:null,storyTime:null,weatherRegions:[]});calls++;return handler(opts);}},
   eventSource:{on:(k,fn)=>handlers[k]=fn,makeLast:(k,fn)=>handlers[k]=fn},saveSettingsDebounced(){},saveMetadataDebounced(){},setExtensionPrompt(){},extensionPrompts:{},generateRaw:async opts=>{calls++;return handler(opts);}});
  active=mk('boot',[]);active.chatId=undefined;
  globalThis.SillyTavern={getContext:()=>active};
@@ -24,7 +26,7 @@ async function host(t){
  source=source.replace("'/scripts/personas.js'",`'${url('export let user_avatar="fixture"')}'`)
   .replace("'/scripts/user.js'",`'${url('export function getCurrentUserHandle(){return "fixture"}')}'`)
   .replace("'/scripts/extensions.js'",`'${url('export const extensionTypes={}')}'`)
-  .replace("'/scripts/openai.js'",`'${url('export const proxies=[]')}'`)
+  .replace("'/scripts/openai.js'",`'${url('export const proxies=[];export function createGenerationParameters(settings,model,type,messages){return {chat_completion_source:"openai",model:model||"mock-model",messages,stream:true,max_tokens:16};}')}'`)
   .replace("'/script.js'",`'${url('export function isGenerating(){return false}')}'`)
   .replace("'/scripts/group-chats.js'",`'${url('export const is_group_generating=false')}'`)
   .replace(/'\.\/ui\.js\?v=[^']+'/,`'${url('export function mountUI(api){globalThis.__diagnoseLogApi=api;return {refresh(){}}}')}'`)
@@ -103,7 +105,7 @@ test('同轮双方显式假名只绑定当前实际发生的角色段，不把�
   const c=h.mk('aliases-'+id);h.go(c);h.api.updateSettings({enabled:true,smartEnabled:true,smartAutoEnabled:true});
   h.api.updateCycle({enabled:true,anchorDate:'2032-06-01',length:28,periodLength:5,pregnancy:{enabled:true,mode:'fixed',probability:1}});
   const answer=flag=>({happened:flag,protection:'unknown',dream:false,conceptionOpportunity:flag});
-  h.setHandler(async()=>JSON.stringify({storyDate:'2032-06-11',dateEvidence:{kind:'exact',value:'2032-06-11'},events:[],playerIntimacy:answer(playerYes),intimacy:answer(roleYes)}));
+  h.setHandler(async()=>JSON.stringify({storyDate:'2032-06-11',dateEvidence:{kind:'exact',value:'2032年6月11日'},events:[],playerIntimacy:answer(playerYes),intimacy:answer(roleYes)}));
   c.chat.push({mes:intro,is_user:true,send_date:'input'});h.handlers.sent(1);await h.finish(text);
   const records=meta(c).intimacyRecords||[];assert.equal(records.length,expected,id);
   if(expected){assert.match(records[0].token,/^character:/,id);assert.equal(records[0].date,'2032-06-11',id);assert.equal(meta(c).pregnancyAttempts?.length,1,id);assert.equal(meta(c).pregnancyAttempts[0].conceived,true,id);}else assert.equal(meta(c).pregnancyAttempts?.length||0,0,id);
@@ -114,37 +116,37 @@ test('同轮双方显式假名只绑定当前实际发生的角色段，不把�
  }
 });
 
-test('假名只用于有明确双方身份和本轮行为的归属，否定、假设、旧事、对白与配角不误记',async t=>{
+test('智能独占直接信任模型 happened=true 的归属判断；更早的显式假名否定/对白路由保持原样',async t=>{
  const h=await host(t),intro='我是假面舞会上的白鸽，他是用假名到场的灰狼。';
  const cases=[
-  ['unknown','我到了舞会，他不愿说名字。','白鸽与灰狼发生了关系。'],
-  ['conditional-intro','假设，我是白鸽，他是灰狼。','白鸽与灰狼发生了关系。'],
-  ['imaginary-intro','假想：我是白鸽，他是灰狼。','白鸽与灰狼发生了关系。'],
-  ['example-intro','举例，我是白鸽，他是灰狼。','白鸽与灰狼发生了关系。'],
-  ['example-inline','例如我是白鸽，他是灰狼。','白鸽与灰狼发生了关系。'],
-  ['others',intro,'金鹤与银狐发生了关系。'],
-  ['denied',intro,'白鸽与灰狼没有发生关系。'],
-  ['hypothesis',intro,'如果白鸽与灰狼发生了关系，会让人惊讶。'],
-  ['old',intro,'曾经，白鸽与灰狼发生了关系。'],
-  ['dialogue',intro,'“白鸽与灰狼发生了关系。”'],
-  ['identities',intro,'我是白鸽，他是灰狼。'],
-  ['neutral-denied',intro,'两人互不认识，白鸽与灰狼没有发生关系。'],
-  ['neutral-hypothesis',intro,'两人互不认识，如果白鸽与灰狼发生了关系。'],
-  ['neutral-old',intro,'两人互不认识，曾经白鸽与灰狼发生了关系。'],
-  ['neutral-others',intro,'两人互不认识，金鹤与银狐发生了关系。'],
-  ['memory-heading',intro,'回忆：两人互不认识，白鸽与灰狼发生了关系。'],
+  ['unknown','我到了舞会，他不愿说名字。','白鸽与灰狼发生了关系。',1],
+  ['conditional-intro','假设，我是白鸽，他是灰狼。','白鸽与灰狼发生了关系。',1],
+  ['imaginary-intro','假想：我是白鸽，他是灰狼。','白鸽与灰狼发生了关系。',1],
+  ['example-intro','举例，我是白鸽，他是灰狼。','白鸽与灰狼发生了关系。',1],
+  ['example-inline','例如我是白鸽，他是灰狼。','白鸽与灰狼发生了关系。',1],
+  ['others',intro,'金鹤与银狐发生了关系。',1],
+  ['denied',intro,'白鸽与灰狼没有发生关系。',0],
+  ['hypothesis',intro,'如果白鸽与灰狼发生了关系，会让人惊讶。',0],
+  ['old',intro,'曾经，白鸽与灰狼发生了关系。',0],
+  ['dialogue',intro,'“白鸽与灰狼发生了关系。”',0],
+  ['identities',intro,'我是白鸽，他是灰狼。',0],
+  ['neutral-denied',intro,'两人互不认识，白鸽与灰狼没有发生关系。',0],
+  ['neutral-hypothesis',intro,'两人互不认识，如果白鸽与灰狼发生了关系。',0],
+  ['neutral-old',intro,'两人互不认识，曾经白鸽与灰狼发生了关系。',0],
+  ['neutral-others',intro,'两人互不认识，金鹤与银狐发生了关系。',1],
+  ['memory-heading',intro,'回忆：两人互不认识，白鸽与灰狼发生了关系。',0],
  ];
- for(const [id,input,reply] of cases){
+ for(const [id,input,reply,expected] of cases){
   const c=h.mk('alias-negative-'+id);h.go(c);h.api.updateSettings({enabled:true,smartEnabled:true,smartAutoEnabled:true});
   h.setHandler(async()=>JSON.stringify({events:[],playerIntimacy:{happened:false,protection:'unknown',dream:false},intimacy:{happened:true,protection:'unknown',dream:false}}));
   c.chat.push({mes:input,is_user:true,send_date:'input'});h.handlers.sent(1);await h.finish('2032年6月11日。'+reply);
-  assert.equal((meta(c).intimacyRecords||[]).length,0,id);
+  assert.equal((meta(c).intimacyRecords||[]).length,expected,id+' 独占下 applySmartIntimacy 直接信任模型 happened=true；仍有标签路由在更早的假名否定/对白判定中返回 not-written');
  }
 });
 
 test('假名归属的中性前缀不丢弃正文明确措施',async t=>{
  const h=await host(t),c=h.mk('alias-neutral-protection');h.go(c);h.api.updateSettings({enabled:true,smartEnabled:true,smartAutoEnabled:true});
- h.setHandler(async()=>JSON.stringify({storyDate:'2032-06-11',dateEvidence:{kind:'exact',value:'2032-06-11'},events:[],playerIntimacy:{happened:false,protection:'unknown',dream:false},intimacy:{happened:true,protection:'no',dream:false}}));
+ h.setHandler(async()=>JSON.stringify({storyDate:'2032-06-11',dateEvidence:{kind:'exact',value:'2032年6月11日'},events:[],playerIntimacy:{happened:false,protection:'unknown',dream:false},intimacy:{happened:true,protection:'no',dream:false}}));
  c.chat.push({mes:'我是假面舞会上的白鸽，他是用假名到场的灰狼。',is_user:true,send_date:'input'});h.handlers.sent(1);
  await h.finish('2032年6月11日。两人互不认识，白鸽与灰狼发生了关系，全程戴套。');
  const record=meta(c).intimacyRecords?.[0],detail=h.api.getState().smartStatus.intimacyDetails[1];
@@ -153,7 +155,7 @@ test('假名归属的中性前缀不丢弃正文明确措施',async t=>{
 
 test('假名介绍之外玩家段明确写出行为时仍按玩家段记录',async t=>{
  const h=await host(t),c=h.mk('alias-player-action');h.go(c);h.api.updateSettings({enabled:true,smartEnabled:true,smartAutoEnabled:true});
- h.setHandler(async()=>JSON.stringify({storyDate:'2032-06-11',dateEvidence:{kind:'exact',value:'2032-06-11'},events:[],playerIntimacy:{happened:true,protection:'unknown',dream:false},intimacy:{happened:false,protection:'unknown',dream:false}}));
+ h.setHandler(async()=>JSON.stringify({storyDate:'2032-06-11',dateEvidence:{kind:'exact',value:'2032年6月11日'},events:[],playerIntimacy:{happened:true,protection:'unknown',dream:false},intimacy:{happened:false,protection:'unknown',dream:false}}));
  c.chat.push({mes:'2032年6月11日。我是假面舞会上的白鸽，他是用假名到场的灰狼。我们发生了关系。',is_user:true,send_date:'input'});h.handlers.sent(1);
  await h.finish('之后我们各自回家。');const records=meta(c).intimacyRecords||[];
  assert.equal(records.length,1);assert.match(records[0].token,/^user:/);assert.equal(records[0].date,'2032-06-11');

@@ -514,6 +514,48 @@ export function parseDate(text, base = null) {
     for(const part of parts) {if(anchoredNarrativeRelative(part,leadingAnchor))continue;const holiday=fixedHolidayClue(part),allowHoliday=!hasFullDate&&(!holiday||holidayKeys.has(`${holiday.month}-${holiday.day}`));state=advanceScene(state,part,allowHoliday);}
     return (crossDayEndState(text,initial) || state).date;
 }
+// Baibai Book memory tags: <bbs_end> is the authoritative end-of-message anchor.
+const BBS_END_PATTERN=/<bbs_end\b[^>]*>([\s\S]*?)<\/bbs_end\s*>/gi;
+const BBS_CN_NUM='[零〇一二两三四五六七八九十百元]';
+const BBS_NUMERIC_DATE=String.raw`(?:\d{3,4})\s*[/\-.]\s*\d{1,2}\s*[/\-.]\s*\d{1,2}|\d{4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*[日号]?`;
+const BBS_CN_YEAR_DATE=String.raw`[零〇一二三四五六七八九]{4}\s*年\s*(?:[正腊冬]|\d{1,2}|[一二两三四五六七八九十]{1,3})\s*月\s*(?:初?[一二两三四五六七八九十]{1,3}|\d{1,2})\s*[日号]?`;
+const BBS_ERA_DATE=String.raw`[\u4e00-\u9fff]{2,8}\s*(?:\d{1,4}|${BBS_CN_NUM}{1,8})\s*年\s*(?:[正腊冬]|\d{1,2}|[一二两三四五六七八九十]{1,3})\s*月\s*(?:初?[一二两三四五六七八九十]{1,3}|\d{1,2})\s*[日号]?`;
+const BBS_DATE_TOKEN=`(?:${BBS_NUMERIC_DATE}|${BBS_CN_YEAR_DATE}|${BBS_ERA_DATE})`;
+const BBS_CLOCK_TOKEN=String.raw`(?:(?:[01]?\d|2[0-3]):[0-5]\d|[子丑寅卯辰巳午未申酉戌亥]时(?:[初一二三四]刻|半)?)`;
+const BBS_FULL_VALUE=new RegExp(`^(${BBS_DATE_TOKEN})(?:[\\s·,，]+(${BBS_CLOCK_TOKEN}))?$`);
+function bbsNumericDate(text) {
+    let m=text.match(/^(\d{3,4})\s*[/\-.]\s*(\d{1,2})\s*[/\-.]\s*(\d{1,2})$/);
+    if(!m)m=text.match(/^(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*[日号]?$/);
+    if(!m)return null;
+    const date=`${String(+m[1]).padStart(4,'0')}-${String(+m[2]).padStart(2,'0')}-${String(+m[3]).padStart(2,'0')}`;
+    return validDate(date)?date:null;
+}
+/**
+ * Pure full-string parser for the last paired <bbs_end> tag in a character message.
+ * Player messages, omitted side stories and ordinary system messages never supply an anchor.
+ */
+export function bbsEndTimeAnchor(message) {
+    if(!message||typeof message.mes!=='string'||message.deleted||message.extra?.bbs_omit)return null;
+    if(message.is_user)return null;
+    if(message.is_system&&message.extra?.bbs_hidden!==true)return null;
+    let last=null;
+    for(const match of message.mes.matchAll(BBS_END_PATTERN))last=match;
+    if(!last)return null;
+    const inner=String(last[1]||'').normalize('NFKC').trim();
+    if(!inner)return null;
+    const parsed=inner.match(BBS_FULL_VALUE);
+    if(!parsed)return null;
+    const datePart=parsed[1],clockPart=parsed[2]||null;
+    let date=bbsNumericDate(datePart);
+    if(!date&&/^[\u4e00-\u9fff]/.test(datePart))date=parseDate(datePart);
+    if(!validDate(date))return null;
+    let time=null;
+    if(clockPart){
+        const hm=clockPart.match(/^(\d{1,2}):(\d{2})$/);
+        time=hm?`${hm[1].padStart(2,'0')}:${hm[2]}`:clockPart;
+    }
+    return {date,time};
+}
 function feedHash(h,text) {
     for(const c of text)h=Math.imul(h^c.charCodeAt(0),16777619);
     return h;
@@ -1025,6 +1067,20 @@ export function relativeAdvanceFrom(baseDate,amount,unit) {
     }
     return null;
 }
+/**
+ * Pure quote-existence check for smart-exclusive results: the model-quoted fragment must
+ * exist in a non-system message after NFKC + whitespace removal + edge punctuation trim.
+ * No wording/sentence semantics are inspected.
+ */
+export function verifiedTextQuote(messages,quote,maxChars=64) {
+    if(typeof quote!=='string')return false;
+    const raw=quote.trim();
+    if(!raw||raw.length>maxChars)return false;
+    const normalize=s=>s.normalize('NFKC').replace(/\s+/g,'').replace(/^[。！？!?；;，,、]+/,'').replace(/[。！？!?；;，,、]+$/,'');
+    const snippet=normalize(raw);
+    if(!snippet||snippet.length>maxChars)return false;
+    return (Array.isArray(messages)?messages:[]).some(m=>m&&!m.is_system&&typeof m.mes==='string'&&normalize(m.mes).includes(snippet));
+}
 /** Only verifies that the model-quoted progress wording exists in this round's visible text. */
 export function verifiedRelativeAdvance(messages,quote) {
     if(typeof quote!=='string')return false;
@@ -1062,9 +1118,15 @@ function smartOnlyTimeline(messages,calibration,manualLock,messageDates,options)
     for(let i=0;i<messages.length;i++){
         const m=messages[i],item=byFloor.get(i);
         const afterLock=locked&&i>=lockAt;
-        if(!m||m.is_system||m.extra?.bbs_omit||typeof m.mes!=='string'){if(messageDates){messageDates[i]=date;messageDateEstimated[i]=date?estimated:false;messageDateEra[i]=date?eraName:null;}continue;}
+        const visibleSystem=m&&m.is_system===true&&m.extra?.bbs_hidden===true&&m.extra?.bbs_omit!==true&&!m.deleted;
+        if(!m||(m.is_system&&!visibleSystem)||m.extra?.bbs_omit||typeof m.mes!=='string'){if(messageDates){messageDates[i]=date;messageDateEstimated[i]=date?estimated:false;messageDateEra[i]=date?eraName:null;}continue;}
+        const bbsAnchor=afterLock?null:bbsEndTimeAnchor(m);
         if(afterLock){if(lockDate&&date!==lockDate){date=lockDate;storyTime=null;clearFill();}source='manual';}
-        else if(item&&validDate(item.date)){
+        else if(bbsAnchor){
+            if(bbsAnchor.date!==date){date=bbsAnchor.date;storyTime=null;lastStoryTimeAdvance=i;}
+            if(bbsAnchor.time)storyTime=bbsAnchor.time;
+            clearFill();source='smart';estimated=false;
+        } else if(item&&validDate(item.date)){
             if(item.date!==date){date=item.date;storyTime=null;lastStoryTimeAdvance=i;clearFill();}
             source='smart';
         } else if(first&&i===firstIndex&&date===null){
@@ -1074,7 +1136,7 @@ function smartOnlyTimeline(messages,calibration,manualLock,messageDates,options)
             precision=first.precision||'exact';label=first.label??null;eraName=first.eraName??null;eraYear=first.eraYear??null;eraSeason=first.eraSeason??null;
             lastStoryTimeAdvance=i;
         }
-        if(item&&typeof item.time==='string'&&item.time.trim())storyTime=item.time.trim();
+        if(item&&typeof item.time==='string'&&item.time.trim()&&!(bbsAnchor&&bbsAnchor.time))storyTime=item.time.trim();
         if(messageDates){messageDates[i]=date;messageDateEstimated[i]=date?estimated:false;messageDateEra[i]=date?eraName:null;}
     }
     if(locked&&lockAt===messages.length&&lockDate){date=lockDate;source='manual';clearFill();}

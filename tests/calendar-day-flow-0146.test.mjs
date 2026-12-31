@@ -143,6 +143,7 @@ function makeLayout(doc, metrics) {
     }
     function measure(n, width) {
         if (!n || isHidden(n)) return 0;
+        if (hasCls(n, 'rc-bday-pair')) return 60;
         if (hasCls(n, 'rc-info')) return n.children.reduce((s, c) => s + (isHidden(c) ? 0 : measure(c, width)), 0);
         if (n.tagName === 'INPUT' || n.tagName === 'SELECT') return 34;
         if (n.tagName === 'TEXTAREA') return Math.max(40, Number(n.getAttribute('rows') || 2) * 20 + 12);
@@ -203,6 +204,14 @@ function makeLayout(doc, metrics) {
         if (n.tagName === 'DETAILS') return;
         const padX = padXOf(n), padY = padYOf(n), gap = gapOf(n);
         const innerL = left + padX, innerW = Math.max(40, width - 2 * padX), innerT = top + padY;
+        if (hasCls(n, 'rc-bday-pair')) {
+            for (const c of n.children) {
+                if (isHidden(c)) continue;
+                const rowIdx = c.getAttribute('data-brow') === '2' ? 1 : 0;
+                place(c, innerL, innerT + rowIdx * 30, innerW * 0.5, 28);
+            }
+            return;
+        }
 
         if (hasCls(n, 'rc-day-row')) {
             const topBtns = n.children.filter(c => !isHidden(c) && !hasCls(c, 'rc-day-actions'));
@@ -322,6 +331,99 @@ function makeLayout(doc, metrics) {
         }
     }
 
+    function placeCalLayer(layer, sr, br) {
+        const left = br.left, width = br.width;
+        const top = sr.top + numPx(layer.style.top, br.top - sr.top);
+        const bottom = sr.bottom - numPx(layer.style.bottom, sr.bottom - br.bottom);
+        const layerRect = { left, top, width, height: Math.max(0, bottom - top), right: left + width, bottom };
+        layer._rect = layerRect;
+        for (const c of layer.children) if (hasCls(c, 'rc-cal-backdrop')) c._rect = { ...layerRect };
+        const box = layer.children.find(c => hasCls(c, 'rc-cal-sheet'));
+        if (!box || isHidden(box)) return;
+        const reqH = numPx(box.style.height, Math.floor(layerRect.height * 0.6));
+        const boxH = Math.max(40, Math.min(layerRect.height, reqH));
+        let boxRect = { left, top: layerRect.bottom - boxH, bottom: layerRect.bottom, width, height: boxH, right: left + width };
+        box._rect = boxRect;
+        const innerW = Math.max(60, width - 24);
+        const head = box.children.find(c => hasCls(c, 'rc-cal-sheet-head'));
+        const bday = box.children.find(c => hasCls(c, 'rc-bday-fixed'));
+        const foot = box.children.find(c => hasCls(c, 'rc-cal-sheet-foot'));
+        const scroller = box.children.find(c => hasCls(c, 'rc-ann') || hasCls(c, 'rc-ann-edit-pane') || hasCls(c, 'rc-cal-scroll'));
+        const headH = head ? 36 : 0, footH = foot ? measure(foot, innerW) + 10 : 0, bdayH = bday ? measure(bday, innerW) + 8 : 0;
+        let y = boxRect.top;
+        if (head) { place(head, left, y, width, headH); head._rect = { left, top: y, width, height: headH, right: left + width, bottom: y + headH }; y += headH; }
+        if (bday) { place(bday, left + 12, y, innerW, bdayH); bday._rect = { left: left + 12, top: y, width: innerW, height: bdayH, right: left + 12 + innerW, bottom: y + bdayH }; y += bdayH; }
+        const placeFootAt = ft => {
+            if (!foot) return;
+            place(foot, left + 12, ft + 4, innerW, Math.max(0, footH - 8));
+            foot._rect = { left: left + 12, top: ft + 4, width: innerW, height: Math.max(0, footH - 8), right: left + 12 + innerW, bottom: ft + 4 + Math.max(0, footH - 8) };
+        };
+        const midBottomLimit = boxRect.bottom - footH - 2;
+        if (scroller && hasCls(scroller, 'rc-ann')) {
+            const avail = Math.max(0, midBottomLimit - y);
+            let nRows = Math.min(4, Math.floor(avail / 50));
+            if (nRows === 0 && Math.floor((layerRect.bottom - footH - y) / 50) >= 1) nRows = 1;
+            const scH = nRows * 50;
+            scroller._rect = { left: left + 12, top: y, width: innerW, height: scH, right: left + 12 + innerW, bottom: y + scH };
+            scroller._clientH = scH;
+            const kids = scroller.children.filter(c => !isHidden(c));
+            const itemH = k => hasCls(k, 'rc-item') ? 50 : measure(k, innerW - 4);
+            const natH = kids.reduce((acc, k) => acc + itemH(k), 0);
+            scroller._scrollH = Math.max(scH, natH);
+            let fy = y - (scroller.scrollTop || 0);
+            for (const k of kids) { const h = itemH(k); place(k, left + 12, fy, innerW, h); fy += h; }
+            y += scH;
+        } else if (scroller && hasCls(scroller, 'rc-ann-edit-pane')) {
+            const paneH = Math.max(0, midBottomLimit - y);
+            scroller._rect = { left, top: y, width, height: paneH, right: left + width, bottom: y + paneH };
+            const ed = scroller.children.find(c => hasCls(c, 'rc-ev-edit'));
+            if (ed) {
+                place(ed, left + 12, y + 4, innerW, Math.max(0, paneH - 4));
+                ed._rect = { left: left + 12, top: y + 4, width: innerW, height: Math.max(0, paneH - 4), right: left + 12 + innerW, bottom: y + paneH };
+                const fields = ed.children.find(c => hasCls(c, 'rc-drawer-fields'));
+                const pFoot = ed.children.find(c => hasCls(c, 'rc-drawer-foot'));
+                const err = ed.children.find(c => hasCls(c, 'rc-drawer-error') && !isHidden(c));
+                const pFootH = pFoot ? 42 : 0, errH = err ? 18 : 0;
+                const edInnerH = Math.max(0, paneH - 4);
+                const fH = Math.max(0, edInnerH - pFootH - errH - 4);
+                if (fields) {
+                    const fx = left + 12, fw = innerW;
+                    fields._rect = { left: fx, top: y + 4, width: fw, height: fH, right: fx + fw, bottom: y + 4 + fH };
+                    fields._clientH = fH;
+                    const fKids = fields.children.filter(c => !isHidden(c));
+                    const fHs = fKids.map(k => Math.min(60, Math.max(26, measure(k, fw - 8) * 0.7)));
+                    const fNat = fHs.reduce((a, b) => a + b, 0) + Math.max(0, fKids.length - 1) * 6;
+                    fields._scrollH = Math.max(fH, fNat);
+                    let ky = y + 4 - (fields.scrollTop || 0);
+                    fKids.forEach((k, idx) => { place(k, fx + 4, ky, fw - 8, fHs[idx]); ky += fHs[idx] + 6; });
+                }
+                if (err) { place(err, left + 16, y + 4 + fH + 2, innerW - 8, errH); err._rect = { left: left + 16, top: y + 4 + fH + 2, width: innerW - 8, height: errH, right: left + 16 + innerW - 8, bottom: y + 4 + fH + 2 + errH }; }
+                if (pFoot) {
+                    const pft = y + paneH - pFootH;
+                    place(pFoot, left + 12, pft, innerW, pFootH - 6);
+                    pFoot._rect = { left: left + 12, top: pft, width: innerW, height: pFootH - 6, right: left + 12 + innerW, bottom: pft + pFootH - 6 };
+                }
+            }
+            y += paneH;
+        } else if (scroller) {
+            const scH = Math.max(0, midBottomLimit - y);
+            scroller._rect = { left: left + 12, top: y, width: innerW, height: scH, right: left + 12 + innerW, bottom: y + scH };
+            scroller._clientH = scH;
+            const kids = scroller.children.filter(c => !isHidden(c));
+            const natHs = kids.map(k => measure(k, innerW - 4));
+            const natH = natHs.reduce((a, b) => a + b, 0) + Math.max(0, kids.length - 1) * 6;
+            scroller._scrollH = Math.max(scH, natH);
+            let fy = y - (scroller.scrollTop || 0);
+            kids.forEach((k, idx) => { place(k, left + 14, fy, innerW - 4, natHs[idx]); fy += natHs[idx] + 6; });
+            y += scH;
+        }
+        const footTop = foot ? Math.min(y, boxRect.bottom - footH) : boxRect.bottom;
+        placeFootAt(footTop);
+        const finalBottom = foot ? foot._rect.bottom : y;
+        boxRect = { ...boxRect, bottom: finalBottom, height: Math.max(0, finalBottom - boxRect.top) };
+        box._rect = boxRect;
+    }
+
     return function layoutAll() {
         const all = doc.documentElement.findAll(() => true).concat([doc.documentElement, doc.body]);
         for (const n of all) {
@@ -369,6 +471,8 @@ function makeLayout(doc, metrics) {
             }
             const box = sheet.children.find(c => hasCls(c, 'rc-day-drawer'));
             if (box) placeDrawer(box, sr);
+            const calLayer = sheet.children.find(c => hasCls(c, 'rc-cal-layer'));
+            if (calLayer && body) placeCalLayer(calLayer, sr, body._rect);
         }
         // 原生 Popup dlg 的滚动与裁剪信息
         for (const d of doc.body.findAll(n => n.tagName === 'DIALOG')) {
@@ -437,7 +541,9 @@ function installPopup(doc) {
             this.content = content; this.type = type; this.opts = opts;
             this.dlg = doc.createElement('dialog'); this.dlg.className = 'popup';
             this.dlg._fixedRect = { left: 0, top: 20, width: 344, height: 600, right: 344, bottom: 620 };
-            this.dlg.appendChild(content);
+            const body = doc.createElement('div'); body.className = 'popup-body';
+            const pc = doc.createElement('div'); pc.className = 'popup-content';
+            body.appendChild(pc); pc.appendChild(content); this.dlg.appendChild(body);
             FakePopup.created.push(this);
         }
         show() { doc.body.appendChild(this.dlg); open.push(this); return new Promise(r => { this._resolve = r; }); }
@@ -454,6 +560,19 @@ const byAria = (root, label) => root?.findAll(n => n.getAttribute('aria-label') 
 const qCls = (root, cls) => root?.findAll(n => hasCls(n, cls))[0] || null;
 const allCls = (root, cls) => root?.findAll(n => hasCls(n, cls)) || [];
 const cellOf = (root, date) => root?.findAll(n => n.tagName === 'BUTTON' && hasCls(n, 'rc-cell') && n.getAttribute('aria-label') === date)[0];
+const evEditFlow = root => root?.findAll(n => n.tagName === 'BUTTON' && hasCls(n, 'rc-ev-edit-btn'))[0];
+const personaStatus = root => root?.findAll(n => hasCls(n, 'rc-bday-status') && n.getAttribute('data-brow') === '2')[0];
+function openCalSheetFlow(t, kind) {
+    const R0 = t.root();
+    if (!R0) return null;
+    if (!R0.findAll(n => hasCls(n, 'rc-cal-sheet') && n.getAttribute('data-sheet') === kind).length) {
+        R0.findAll(n => n.tagName === 'BUTTON' && n.getAttribute('data-cal-sheet') === kind)[0]?.dispatch('click');
+    }
+    return t.root()?.findAll(n => hasCls(n, 'rc-cal-sheet') && n.getAttribute('data-sheet') === kind)[0] || null;
+}
+function closeCalSheetFlow(t) {
+    t.root()?.findAll(n => hasCls(n, 'rc-cal-sheet-close'))[0]?.dispatch('click');
+}
 const tick = () => new Promise(r => setTimeout(r, 0));
 
 function baseState() {
@@ -565,6 +684,7 @@ test('选中日：临时星标唯一且动画后消失，动作居中与删除�
     t.api.addIntimacy = async d => { t.calls.push(['addIntimacy', d]); t.st.intimacy.days[d] = { count: 1, manual: 1 }; t.api.emit(); };
     t.api.removeIntimacy = async d => { t.calls.push(['removeIntimacy', d]); delete t.st.intimacy.days[d]; t.api.emit(); };
     t.api.pregnancyDetails = () => ({ status: 'ok', days: Object.keys(t.st.intimacy.days).map(d => ({ date: d, sources: ['manual'], judged: false })) });
+    t.ui.refresh();
     const R = () => t.root();
     const monthCard = () => qCls(R(), 'rc-month-card');
 
@@ -589,7 +709,7 @@ test('选中日：临时星标唯一且动画后消失，动作居中与删除�
     for (const [label, mutateSettings, selDate, expectedCount] of [
         ['one', s => { s.settings.calendarEnabled = false; s.settings.weatherEnabled = false; s.intimacy.enabled = false; }, '2025-03-06', 1],
         ['two', s => { s.settings.calendarEnabled = false; s.settings.weatherEnabled = false; s.intimacy.enabled = true; }, '2025-03-06', 2],
-        ['three', s => { s.settings.calendarEnabled = false; s.settings.weatherEnabled = true; s.intimacy.enabled = true; }, '2025-03-06', 3],
+        ['three', s => { s.settings.calendarEnabled = false; s.settings.weatherEnabled = true; s.intimacy.enabled = true; }, '2025-03-06', 2],
     ]) {
         mutateSettings(t.st); t.ui.refresh();
         if (hasCls(cellOf(R(), selDate), 'rc-sel')) cellOf(R(), selDate).dispatch('click');
@@ -607,10 +727,15 @@ test('选中日：临时星标唯一且动画后消失，动作居中与删除�
     const confirmBtn = byText(R(), '确认删亲密');
     assert.ok(confirmBtn && hasCls(confirmBtn, 'rc-danger'), 'two-step confirm preserved');
     const afterBtns = qCls(R(), 'rc-day-actions').children.map(b => b.getBoundingClientRect());
-    assert.equal(afterBtns.length, 3);
+    assert.equal(afterBtns.length, 2, '选中日保留纪念日与亲密操作，天气编辑随天候显示');
+    assert.ok(byAria(qCls(R(), 'rc-weather'), '改这天天气'));
     for (let i = 0; i < 2; i++) assert.ok(Math.abs((beforeBtns[i].left + beforeBtns[i].width / 2) - (afterBtns[i].left + afterBtns[i].width / 2)) < 0.5, `neighbor button ${i} center unchanged on delete confirm`);
     assert.ok(qCls(monthCard(), 'rc-ity-warn'), 'pregnancy source warning still shown');
-    assert.ok(qCls(monthCard(), 'rc-preg-day') && byText(qCls(monthCard(), 'rc-preg-day'), '查看判定'), 'judgement basis and jump kept');
+    assert.equal(qCls(R(), 'rc-preg-day'), null, 'calendar heart day no longer repeats the judgement card');
+    assert.equal(allCls(monthCard(), 'rc-preg-day').length, 0, 'no judgement source/probability card inside month card');
+    assert.equal(allCls(R(), 'rc-preg-day-view').length, 0, 'no calendar judgement entry');
+    assert.ok(qCls(monthCard(), 'rc-ity-legend') && /♥ 亲密 · 本月 1 天/.test(qCls(monthCard(), 'rc-ity-legend').textContent), 'heart and month count legend stay');
+    assert.ok(byText(R(), '确认删亲密') || byText(R(), '删亲密') || byText(R(), '补记亲密'), 'intimacy edit stays on the day');
 
     // 圈只在按压时显示，星标不接收点击；原有天气角标仍有样式。
     const css = await readFile(new URL('../style.css', import.meta.url), 'utf8');
@@ -635,16 +760,16 @@ for (const where of ['popup', 'inline', 'fallback']) {
         const bInit = qCls(sheet(), 'rc-body');
         bInit.scrollTop = 70;
         const preScroll = bInit.scrollTop, mcTopBefore = qCls(R(), 'rc-month-card').getBoundingClientRect().top;
-        const firstStartBefore = byText(R(), '默认起算日 ›');
+        const firstStartBefore = qCls(R(), 'rc-first-start-link');
         assert.ok(firstStartBefore, 'default-start link present');
 
         // 1) 打开改天气：选中格、动作排与抽屉底部按钮都在可视区；月历 DOM 位置与结构未被挤动
-        byText(R(), '改这天天气').dispatch('click');
+        byAria(R(), '改这天天气').dispatch('click');
         assertDrawerInView(t);
         assert.equal(qCls(sheet(), 'rc-body').getBoundingClientRect().height, bInit.getBoundingClientRect().height, '.rc-body height unchanged by drawer');
         assert.ok(qCls(R(), 'rc-month-card').getBoundingClientRect().top < 0 || Number.isFinite(qCls(R(), 'rc-month-card').getBoundingClientRect().top), 'month card rect valid');
-        assert.ok(byText(R(), '默认起算日 ›'), 'default-start link never disappears in weather edit');
-        assert.ok(byText(R(), '改这天天气') && byText(R(), '添加纪念日'), 'both sibling action buttons still present while weather drawer open');
+        assert.ok(qCls(R(), 'rc-first-start-link'), 'default-start link never disappears in weather edit');
+        assert.ok(byAria(R(), '改这天天气') && byText(R(), '添加纪念日'), 'both sibling action buttons still present while weather drawer open');
         assert.equal(allCls(R(), 'rc-wx-day').length, 1);
         assert.equal(allCls(R(), 'rc-day-drawer').length, 1);
 
@@ -657,8 +782,8 @@ for (const where of ['popup', 'inline', 'fallback']) {
         // 2) 打开添加纪念日，切选别的日期：草稿与原日期保留；取消回到发起日与原位置
         byText(R(), '添加纪念日').dispatch('click');
         assertDrawerInView(t);
-        assert.ok(byText(R(), '添加纪念日') && byText(R(), '改这天天气'), 'sibling buttons never hide while event drawer open');
-        assert.ok(byText(R(), '默认起算日 ›'), 'default-start link never hides while event drawer open');
+        assert.ok(byText(R(), '添加纪念日') && byAria(R(), '改这天天气'), 'sibling buttons never hide while event drawer open');
+        assert.ok(qCls(R(), 'rc-first-start-link'), 'default-start link never hides while event drawer open');
         cellOf(R(), '2025-03-20').dispatch('click');
         assert.equal(allCls(R(), 'rc-ev-edit').length, 1, 'still one editor after selecting another day');
         const evBox = allCls(R(), 'rc-ev-edit')[0];
@@ -667,8 +792,9 @@ for (const where of ['popup', 'inline', 'fallback']) {
         assert.ok(hasCls(cellOf(R(), '2025-03-20'), 'rc-sel'), 'tapped cell shows selection');
         assert.equal(t.st.storyDate, '2025-03-10', 'date tapping never changes story date');
         assert.match(qCls(R(), 'rc-day-drawer').textContent, /3月14日.*的记录/, 'drawer clearly labels which day is being edited');
-        // 动作排在编辑前后标签序列不变，不横跳
-        assert.deepEqual(qCls(R(), 'rc-day-actions').children.map(b => b.textContent), ['改这天天气', '添加纪念日'], 'action button sequence unchanged across edit and cross-day click');
+        // 动作排在编辑前后标签序列不变，不横跳；天气“改当天”已移到天候卡标题旁，不再占用日期动作行
+        assert.deepEqual(qCls(R(), 'rc-day-actions').children.map(b => b.getAttribute('data-day-action')), ['event'], 'day action row keeps only the event action across edit and cross-day click');
+        assert.ok(byAria(R(), '改这天天气'), 'weather day pencil still available beside 天候 title');
         byText(evBox, '取消').dispatch('click');
         assert.equal(allCls(R(), 'rc-day-drawer').length, 0, 'event drawer closed on cancel');
         assert.equal(qCls(sheet(), 'rc-body').scrollTop, preScroll, 'cancel after cross-day click returns to original scrollTop');
@@ -706,7 +832,7 @@ test('键盘视觉视口缩小与原生 Popup 裁剪：不重建输入框不丢�
     const R = () => t.root(), sheet = () => qCls(R(), 'rc-sheet');
     cellOf(R(), '2025-03-10').dispatch('click');
     const preOpenScroll = qCls(sheet(), 'rc-body').scrollTop;
-    byText(R(), '改这天天气').dispatch('click');
+    byAria(R(), '改这天天气').dispatch('click');
     let inIn = byAria(R(), '室内°C');
     assert.equal(inIn.value, '21');
     assert.notEqual(t.doc.activeElement, inIn, 'opening drawer never auto-focuses input');
@@ -835,7 +961,7 @@ test('单日室温（按地区）：今天读数取当前场景 state.weather，
 
     // 今天：读数取当前场景 21/12，不是月快照里的 99
     cellOf(R(), '2025-03-10').dispatch('click');
-    byText(R(), '改这天天气').dispatch('click');
+    byAria(R(), '改这天天气').dispatch('click');
     assert.equal(byAria(box(), '室内°C').value, '21', 'today indoor read from current scene state.weather');
     assert.equal(byAria(box(), '室外°C').value, '12', 'today outdoor read from current scene state.weather');
     assert.equal(allCls(R(), 'rc-wx-day').length, 1, 'single weather editor rendered');
@@ -854,14 +980,14 @@ test('单日室温（按地区）：今天读数取当前场景 state.weather，
 
     // 清室内恢复自动：传 null；天气与室内一起改：一次 setWeatherDayScene 全量原子写，不拆两次
     t.api.setWeatherDayScene = async (id, date, patch, expected) => { sceneCalls.push([id, date, structuredClone(patch), structuredClone(expected)]); t.st.weather.regions[0].indoorTemperature = patch.indoorTemperature ?? 18; t.api.emit(); };
-    byText(R(), '改这天天气').dispatch('click');
+    byAria(R(), '改这天天气').dispatch('click');
     byAria(box(), '室内°C').value = ''; byAria(box(), '室内°C').dispatch('input');
     byText(box(), '保存').dispatch('click');
     await tick(); await tick();
     assert.deepEqual(sceneCalls.at(-1).slice(0, 3), ['region:cur1', '2025-03-10', { indoorTemperature: null }], 'empty indoor submits null (restore auto)');
 
     t.st.weather.regions[0].indoorTemperature = 20; t.ui.refresh();
-    byText(R(), '改这天天气').dispatch('click');
+    byAria(R(), '改这天天气').dispatch('click');
     byAria(box(), '天气').value = '雪'; byAria(box(), '天气').dispatch('input');
     byAria(box(), '室内°C').value = '23'; byAria(box(), '室内°C').dispatch('input');
     const beforeW = wxDayCalls.length;
@@ -872,7 +998,7 @@ test('单日室温（按地区）：今天读数取当前场景 state.weather，
 
     // 只改天气不动室温：用旧 setWeatherDay，只带 weather（不带模拟温度与室温）
     t.st.weather.regions[0].indoorTemperature = 23; t.ui.refresh();
-    byText(R(), '改这天天气').dispatch('click');
+    byAria(R(), '改这天天气').dispatch('click');
     byAria(box(), '天气').value = '阴'; byAria(box(), '天气').dispatch('input');
     byText(box(), '保存').dispatch('click');
     await tick(); await tick();
@@ -881,7 +1007,7 @@ test('单日室温（按地区）：今天读数取当前场景 state.weather，
     // 过去/未来只改天气与室外，室温不出现并说明仅当前场景
     for (const d of ['2025-03-09', '2025-03-15']) {
         cellOf(R(), d).dispatch('click');
-        byText(R(), '改这天天气').dispatch('click');
+        byAria(R(), '改这天天气').dispatch('click');
         assert.equal(byAria(box(), '室内°C'), undefined, `${d}: no indoor input on non-story-today`);
         assert.ok(byAria(box(), '天气') && byAria(box(), '室外°C'));
         assert.match(box().textContent, /室温只改剧情今天的当前场景/);
@@ -893,8 +1019,8 @@ test('单日室温（按地区）：今天读数取当前场景 state.weather，
     t.st.weather = { date: '2025-03-10', regions: [{ id: 'region:cur1', name: '上海', region: '上海', weather: null, temperature: null, indoorTemperature: 20, hasFacts: true, locks: {} }] };
     t.ui.refresh();
     cellOf(R(), '2025-03-10').dispatch('click');
-    assert.ok(byText(R(), '改这天天气'), 'today has entry when only indoor enabled');
-    byText(R(), '改这天天气').dispatch('click');
+    assert.ok(byAria(R(), '改这天天气'), 'today has entry when only indoor enabled');
+    byAria(R(), '改这天天气').dispatch('click');
     assert.ok(byAria(box(), '室内°C'));
     assert.equal(byAria(box(), '天气'), undefined);
     assert.equal(byAria(box(), '室外°C'), undefined);
@@ -903,7 +1029,7 @@ test('单日室温（按地区）：今天读数取当前场景 state.weather，
     await tick(); await tick();
     assert.deepEqual(sceneCalls.at(-1).slice(0, 3), ['region:cur1', '2025-03-10', { indoorTemperature: 0 }]);
     cellOf(R(), '2025-03-09').dispatch('click');
-    assert.equal(byText(R(), '改这天天气'), undefined, 'no empty outdoor-less editor offered on non-today when only indoor on');
+    assert.equal(byAria(R(), '改这天天气'), undefined, 'no empty outdoor-less editor offered on non-today when only indoor on');
     t.ui.destroy();
 });
 
@@ -915,7 +1041,7 @@ test('单日室温防错写：非法值、室内开关中途关闭、场景日�
     t.api.setWeatherPerson = async (id, patch) => { personCalls.push([id, patch]); t.api.emit(); };
     const R = () => t.root(), box = () => qCls(R(), 'rc-wx-day'), writeCount = () => wxDayCalls.length + sceneCalls.length + personCalls.length;
     cellOf(R(), '2025-03-10').dispatch('click');
-    byText(R(), '改这天天气').dispatch('click');
+    byAria(R(), '改这天天气').dispatch('click');
 
     // 非法室温与合法天气一起点保存：整单不写、局部错误可见、抽屉不关闭、输入内容保留
     byAria(box(), '天气').value = '雪'; byAria(box(), '天气').dispatch('input');
@@ -939,7 +1065,7 @@ test('单日室温防错写：非法值、室内开关中途关闭、场景日�
 
     // 重新打开写上室内与室外，然后中途改剧情日期：室内与室外整单拒绝，半保存为 0
     t.st.settings.weatherIndoor = true; t.st.weather.regions[0].indoorTemperature = 21; t.ui.refresh();
-    byText(R(), '改这天天气').dispatch('click');
+    byAria(R(), '改这天天气').dispatch('click');
     byAria(box(), '室内°C').value = '25'; byAria(box(), '室内°C').dispatch('input');
     byAria(box(), '室外°C').value = '18'; byAria(box(), '室外°C').dispatch('input');
     t.st.storyDate = '2025-03-11'; t.ui.refresh();
@@ -952,7 +1078,7 @@ test('单日室温防错写：非法值、室内开关中途关闭、场景日�
 
     // 当前场景地区 id 中途改变：不悄悄把草稿重定向到新地区 id，保存被拒
     if (!hasCls(cellOf(R(), '2025-03-11'), 'rc-sel')) cellOf(R(), '2025-03-11').dispatch('click');
-    byText(R(), '改这天天气').dispatch('click');
+    byAria(R(), '改这天天气').dispatch('click');
     assert.ok(byAria(box(), '室内°C'), 'indoor shown on new story today 3-11');
     byAria(box(), '室内°C').value = '26'; byAria(box(), '室内°C').dispatch('input');
     t.st.weather = { date: '2025-03-11', regions: [{ id: 'region:NEW', name: '杭州', region: '杭州', weather: '晴', temperature: 20, indoorTemperature: 22, hasFacts: true, locks: {} }] };
@@ -967,7 +1093,7 @@ test('单日室温防错写：非法值、室内开关中途关闭、场景日�
 
     // 写脏后换聊天：抽屉与草稿清除，屏幕外残留的旧保存按钮点击不再写入
     if (!hasCls(cellOf(R(), '2025-03-11'), 'rc-sel')) cellOf(R(), '2025-03-11').dispatch('click');
-    byText(R(), '改这天天气').dispatch('click');
+    byAria(R(), '改这天天气').dispatch('click');
     byAria(box(), '室内°C').value = '27'; byAria(box(), '室内°C').dispatch('input');
     assert.equal(t.ui.hasUnsavedWork(), true, 'dirty indoor draft marks unsaved work');
     const staleSave = byText(box(), '保存');
@@ -997,7 +1123,7 @@ test('旧宿主缺场景校验能力时拒绝保存，人物切换不串草稿',
     delete t.api.setWeatherDayScene; // 模拟旧宿主没有新原子接口
     const R = () => t.root(), box = () => qCls(R(), 'rc-wx-day');
     cellOf(R(), '2025-03-10').dispatch('click');
-    byText(R(), '改这天天气').dispatch('click');
+    byAria(R(), '改这天天气').dispatch('click');
     assert.equal(byAria(box(), '室内°C').value, '20', 'legacy today indoor read from current state.weather person');
     // 写脏室内后切人：拒绝切人并保留当前草稿，不把甲的室温写到乙
     byAria(box(), '室内°C').value = '19'; byAria(box(), '室内°C').dispatch('input');
@@ -1014,9 +1140,9 @@ test('旧宿主缺场景校验能力时拒绝保存，人物切换不串草稿',
     assert.equal(wxDayCalls.length, 0, 'indoor-only change never touches outdoor day override');
 
     // 旧宿主回退路径：非法室内 + 改了室外天气 -> 仍整单预校验，两个接口都不调用
-    byText(R(), '改这天天气').dispatch('click');
+    byAria(R(), '改这天天气').dispatch('click');
     t.st.weather.people[0].indoorTemperature = 19; t.ui.refresh();
-    byText(R(), '改这天天气').dispatch('click');
+    byAria(R(), '改这天天气').dispatch('click');
     byAria(box(), '天气').value = '雪'; byAria(box(), '天气').dispatch('input');
     byAria(box(), '室内°C').value = '120'; byAria(box(), '室内°C').dispatch('input');
     byText(box(), '保存').dispatch('click');
@@ -1070,7 +1196,7 @@ test('补记/删亲密即时操作：进行中连点只写一次、写入期间�
     assert.equal(qCls(R(), 'rc-day-note').textContent, '已删除这天的亲密记录');
     assert.equal(t.st.storyDate, '2025-03-10', 'intimacy ops never change story date');
 
-    // 怀孕来源日的撤销警告与“查看判定”跳转保留；换日再回来不残留旧确认防误删
+    // 怀孕来源日的撤销警告保留；换日再回来不残留旧确认防误删；日历不再重复判定卡，周期页详情仍可查
     cellOf(R(), '2025-03-05').dispatch('click');
     byText(R(), '删亲密').dispatch('click');
     const warn = qCls(R(), 'rc-ity-warn');
@@ -1079,11 +1205,24 @@ test('补记/删亲密即时操作：进行中连点只写一次、写入期间�
     cellOf(R(), '2025-03-05').dispatch('click'); // 再选回来：确认态不残留
     assert.equal(byText(R(), '确认删亲密'), undefined, 'stale delete confirm cleared after reselecting day');
     assert.ok(byText(R(), '删亲密'));
-    const pd = qCls(R(), 'rc-preg-day');
-    assert.ok(pd && byText(pd, '查看判定'));
-    byText(pd, '查看判定').dispatch('click');
-    assert.equal(qCls(R(), 'rc-sheet').getAttribute('data-tab'), 'cycle', '查看判定 jumps to cycle judgement list as before');
-    assert.equal(removeCalls.length, 1, 'viewing judgement never deletes');
+    assert.equal(qCls(R(), 'rc-preg-day'), null, 'no judgement card on the calendar');
+    assert.equal(allCls(R(), 'rc-preg-day-view').length, 0, 'no calendar 查看判定 entry');
+    assert.doesNotMatch(R().textContent, /这天的判定|查看判定/, 'calendar adds no replacement explanation');
+    assert.ok(qCls(R(), 'rc-day-note') || qCls(monthCard(), 'rc-day-note'), 'local day area intact');
+    assert.equal(removeCalls.length, 1, 'warnings and reselection never delete');
+    // 周期页原“亲密与判定”详情仍列出这两天和来源/概率，日期仍可跳回对应月历
+    byText(R(), '周期').dispatch('click');
+    assert.equal(qCls(R(), 'rc-sheet').getAttribute('data-tab'), 'cycle');
+    const conceivedLink = qCls(R(), 'rc-preg-conceived-link');
+    assert.ok(conceivedLink, 'pregnancy archive keeps its judgement link');
+    conceivedLink.dispatch('click');
+    const judge = qCls(R(), 'rc-preg-judge');
+    assert.ok(judge, 'cycle closeness & judgement details preserved');
+    assert.ok(qCls(judge, 'rc-preg-judge-row') && judge.findAll(n => n.getAttribute('data-preg-date') === '2025-03-05').length === 1, 'judgement row for the heart day still shown');
+    judge.findAll(n => n.getAttribute('data-preg-date') === '2025-03-05')[0].findAll(n => n.tagName === 'BUTTON')[0].dispatch('click');
+    assert.equal(qCls(R(), 'rc-sheet').getAttribute('data-tab'), 'calendar', 'cycle date link still jumps back to calendar');
+    assert.ok(hasCls(cellOf(R(), '2025-03-05'), 'rc-sel'), 'target day selected without writing story date');
+    assert.equal(t.st.storyDate, '2025-03-10');
     t.ui.destroy();
 });
 
@@ -1120,9 +1259,9 @@ test('真实 index.js 挂载真实 ui.js：日历单日表单就地同存天气+
         .replace("'/scripts/openai.js'", `'data:text/javascript,export%20const%20proxies%3D%5B%5D'`)
         .replace("'/script.js'", `'data:text/javascript,export%20function%20isGenerating()%7Breturn%20false%7D'`)
         .replace("'/scripts/group-chats.js'", `'data:text/javascript,export%20const%20is_group_generating%3Dfalse'`)
-        .replace(/'\.\/ui\.js\?v=[^']+'/, `'${new URL('../ui.js', import.meta.url).href}?v=0.1.50'`);
+        .replace(/'\.\/ui\.js\?v=[^']+'/, `'${new URL('../ui.js', import.meta.url).href}?v=0.1.51'`);
     for (const name of ['cycle-schemes.js', 'memory-source.js', 'cycle.js', 'timeline.js', 'storage.js', 'smart.js', 'custom-connections.js', 'pregnancy.js', 'date-prompt.js', 'update-reload.js', 'request-check.js', 'update-check.js', 'models.js', 'weather-context.js']) {
-        source = source.replace(`'./${name}?v=0.1.50'`, `'${new URL('../' + name + '?v=0.1.50', import.meta.url).href}'`);
+        source = source.replace(`'./${name}?v=0.1.51'`, `'${new URL('../' + name + '?v=0.1.51', import.meta.url).href}'`);
     }
     await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
     // The synthetic account can receive the existing update notice before opening the panel.
@@ -1141,7 +1280,7 @@ test('真实 index.js 挂载真实 ui.js：日历单日表单就地同存天气+
     const dayStr = '2025-03-10';
     assert.ok(cellOf(root, dayStr), `expected day grid; sheet text: ${qCls(root, 'rc-sheet')?.textContent}`);
     cellOf(root, dayStr).dispatch('click');
-    byText(root, '改这天天气').dispatch('click');
+    byAria(root, '改这天天气').dispatch('click');
     const box = qCls(root, 'rc-wx-day');
     assert.ok(box, 'real day weather drawer opened');
     assertDrawerInView({ doc: env.doc, root: () => root, metrics, winScrolls: [] });
@@ -1159,7 +1298,7 @@ test('真实 index.js 挂载真实 ui.js：日历单日表单就地同存天气+
     assert.ok(hasCls(cellOf(root, dayStr), 'rc-sel'), 'selected day still origin day');
     // 通过面板内剧情今天文字确认剧情日期没变（没调用 setStoryDate）
     assert.ok(pops.open.length === 1, 'no extra popup opened during edit/save');
-    assert.match(byAria(qCls(root, 'rc-story'), '今天').textContent, /2025-03-10|3月10日/, 'story today still 3月10日 after day weather save');
+    assert.ok(hasCls(cellOf(root, dayStr), 'rc-today'), 'story today still 2025-03-10 (month highlight) after day weather save');
     const stModel = ctxObj.chatMetadata.ruchang;
     assert.ok(stModel.weatherRegionDays?.[dayStr] && Object.values(stModel.weatherRegionDays[dayStr]).some(x => x.weather === '小雨'), 'day weather override persisted in host format');
     const rmEntries = Object.values(stModel.weatherRegionManual || {});
@@ -1178,6 +1317,8 @@ test('选日和打开编辑复用数据与面板；保存纪念日只更新相�
     t.api.getPromptView = (...args) => { calls.prompt++; return getPrompt(...args); };
     t.api.getWeatherMonth = ym => { calls.month++; return { [`${ym}-10`]: t.st.weather }; };
     t.ui.refresh();
+    Object.keys(calls).forEach(k => { calls[k] = 0; });
+    openCalSheetFlow(t, 'ann');
     Object.keys(calls).forEach(k => { calls[k] = 0; });
     const R = () => t.root(), sheet = qCls(R(), 'rc-sheet'), body = qCls(R(), 'rc-body'), ann = qCls(R(), 'rc-ann');
     const grid = qCls(R(), 'rc-grid');
@@ -1203,7 +1344,7 @@ test('切选日期后的天气草稿失效，不能改回原日期后再次提�
     t.api.setWeatherDayScene = async (...args) => { writes.push(args); };
     const R = () => t.root();
     cellOf(R(), '2025-03-10').dispatch('click');
-    byText(R(), '改这天天气').dispatch('click');
+    byAria(R(), '改这天天气').dispatch('click');
     const box = qCls(R(), 'rc-wx-day');
     byAria(box, '室内°C').value = '26.5'; byAria(box, '室内°C').dispatch('input');
     byAria(box, '室外°C').value = '22.5'; byAria(box, '室外°C').dispatch('input');
@@ -1243,17 +1384,17 @@ test('选日飞星只播放一次，重绘不重播，减弱动效直接跳过',
 test('干净的天气与纪念日草稿互切：换真实表单及返回日期，同一草稿保持节点', () => {
     const t = setupIndoorWx(), R = () => t.root();
     cellOf(R(), '2025-03-10').dispatch('click');
-    byText(R(), '改这天天气').dispatch('click');
+    byAria(R(), '改这天天气').dispatch('click');
     const weather = qCls(R(), 'rc-day-drawer');
-    byText(R(), '改这天天气').dispatch('click');
+    byAria(R(), '改这天天气').dispatch('click');
     assert.equal(qCls(R(), 'rc-day-drawer'), weather, 'same draft stays mounted');
     byText(R(), '添加纪念日').dispatch('click');
     const event = qCls(R(), 'rc-day-drawer');
     assert.notEqual(event, weather); assert.ok(qCls(event, 'rc-ev-edit')); assert.equal(qCls(event, 'rc-wx-day'), null);
-    byText(R(), '改这天天气').dispatch('click');
+    byAria(R(), '改这天天气').dispatch('click');
     assert.ok(qCls(qCls(R(), 'rc-day-drawer'), 'rc-wx-day')); assert.equal(qCls(R(), 'rc-ev-edit'), null);
     cellOf(R(), '2025-03-11').dispatch('click');
-    byText(R(), '改这天天气').dispatch('click');
+    byAria(R(), '改这天天气').dispatch('click');
     assert.match(qCls(R(), 'rc-day-drawer').textContent, /3月11日/);
     byText(qCls(R(), 'rc-wx-day'), '取消').dispatch('click');
     assert.ok(hasCls(cellOf(R(), '2025-03-11'), 'rc-sel'), 'new session returns to its own selected date');
@@ -1280,15 +1421,20 @@ test('选日编辑派生人设生日后，生日来源状态及点击内容同�
     t.api.setPersonaBirthdayOverride = async () => {};
     t.api.saveEvent = async e => { t.st.events = [structuredClone(e)]; t.st.birthdayReads.persona = 'kept'; t.api.emit(); };
     t.ui.refresh(); const R = () => t.root();
-    assert.match(qCls(R(), 'rc-bday-status').textContent, /已读到3月14日/);
+    openCalSheetFlow(t, 'ann');
+    assert.match(personaStatus(R()).textContent, /3月14日/);
+    assert.doesNotMatch(personaStatus(R()).textContent, /改/);
+    closeCalSheetFlow(t);
     cellOf(R(), '2025-03-14').dispatch('click');
     byAria(R(), '编辑 生日').dispatch('click');
     const edit = qCls(R(), 'rc-ev-edit'), title = edit.findAll(n => n.tagName === 'INPUT')[0];
     title.value = '新的生日名称'; title.dispatch('input');
     byText(edit, '保存').dispatch('click'); await tick(); await tick();
-    assert.equal(qCls(R(), 'rc-bday-status').textContent, '已有记录 · 改');
-    qCls(R(), 'rc-bday-status').dispatch('click');
-    assert.ok(qCls(R(), 'rc-persona-bday-edit'), 'updated handler opens current persona birthday editor');
+    openCalSheetFlow(t, 'ann');
+    assert.equal(personaStatus(R()).textContent, '已有记录');
+    const pPencil = openCalSheetFlow(t, 'ann').findAll(n => n.getAttribute('data-bday-pencil') === 'persona')[0];
+    pPencil.dispatch('click');
+    assert.ok(qCls(R(), 'rc-persona-bday-edit'), 'pencil opens current persona birthday editor');
     assert.equal(t.st.events[0].source, 'manual');
     t.ui.destroy();
 });
@@ -1297,7 +1443,7 @@ test('日期切换失效后不能用恢复入口清除旧日覆盖', async () =>
     const t = setupIndoorWx(), writes = [], R = () => t.root();
     t.st.weather.regions[0].dayOverride = true; t.ui.refresh();
     t.api.setWeatherDayScene = async (...args) => { writes.push(args); };
-    cellOf(R(), '2025-03-10').dispatch('click'); byText(R(), '改这天天气').dispatch('click');
+    cellOf(R(), '2025-03-10').dispatch('click'); byAria(R(), '改这天天气').dispatch('click');
     const box = qCls(R(), 'rc-wx-day'), restore = byText(box, '恢复');
     assert.ok(restore);
     cellOf(R(), '2025-03-11').dispatch('click'); cellOf(R(), '2025-03-10').dispatch('click');
@@ -1312,15 +1458,17 @@ test('手动生日取代派生生日时同步来源状态和受影响条目', as
         s.birthdayReads = { persona: 'found' }; s.personaBirthdayOverride = { scope: 'persona-a' };
     } });
     t.api.saveEvent = async e => { t.st.events = [structuredClone(e)]; t.st.birthdayReads.persona = 'kept'; t.api.emit(); };
-    t.ui.refresh(); const R = () => t.root(), ann = qCls(R(), 'rc-ann');
+    t.ui.refresh(); const R = () => t.root();
     cellOf(R(), '2025-03-14').dispatch('click'); byText(R(), '添加纪念日').dispatch('click');
     const edit = qCls(R(), 'rc-ev-edit'), title = edit.findAll(n => n.tagName === 'INPUT')[0];
     title.value = '我的生日'; title.dispatch('input'); byText(edit, '生日').dispatch('click');
-    byText(edit, '保存').dispatch('click'); await tick(); await tick();
-    assert.equal(qCls(R(), 'rc-ann'), ann, 'the card remains mounted');
-    assert.equal(qCls(R(), 'rc-bday-status').textContent, '已有记录 · 改');
-    assert.match(ann.textContent, /我的生日/);
-    assert.equal(ann.findAll(n => n.getAttribute?.('data-event-id') === 'persona-birthday-a').length, 0, 'superseded derived entry removed');
+    openCalSheetFlow(t, 'ann');
+    const ann = qCls(R(), 'rc-ann');
+    byText(qCls(R(), 'rc-day-drawer'), '保存').dispatch('click'); await tick(); await tick();
+    assert.equal(qCls(R(), 'rc-ann'), ann, 'the list container remains mounted');
+    assert.equal(personaStatus(R()).textContent, '已有记录');
+    assert.match(qCls(R(), 'rc-ann').textContent, /我的生日/);
+    assert.equal(qCls(R(), 'rc-ann').findAll(n => n.getAttribute?.('data-event-id') === 'persona-birthday-a').length, 0, 'superseded derived entry removed');
     t.ui.destroy();
 });
 
@@ -1346,7 +1494,7 @@ test('纪念日关闭时仅选中原日显示纯手动记录，浮层可新增�
     let day=qCls(R(),'rc-day-events');assert.ok(day);
     assert.deepEqual(allCls(day,'rc-day-ev').map(x=>x.getAttribute('data-ev-id')),['m-existing','manual-host']);
     for(const text of ['旧年手动','其他日期','自动覆盖','智能覆盖','角色卡生日','人设生日','自动来源','未知来源标识'])assert.doesNotMatch(day.textContent,new RegExp(text));
-    assert.ok(byText(R(),'改这天天气'));assert.ok(byText(R(),'添加纪念日'));assert.equal(t.st.storyDate,'2025-03-14');
+    assert.ok(byAria(R(),'改这天天气'));assert.ok(byText(R(),'添加纪念日'));assert.equal(t.st.storyDate,'2025-03-14');
     byText(R(),'添加纪念日').dispatch('click');
     let drawer=qCls(R(),'rc-day-drawer'),editor=qCls(drawer,'rc-ev-edit');assert.ok(editor);
     assert.match(editor.textContent,/仍可手动保存，不会告诉角色/);
@@ -1381,4 +1529,254 @@ test('关闭时旧删除按钮在换日后无效，禁止误删其他日期',asy
     const editor=qCls(R(),'rc-ev-edit');byText(editor,'删除').dispatch('click');
     cellOf(R(),'2025-03-12').dispatch('click');byText(editor,'确认删除').dispatch('click');await tick();await tick();
     assert.equal(t.calls.filter(c=>c[0]==='deleteEvent').length,0);assert.equal(t.st.events.length,1);t.ui.destroy();
+});
+
+// ---------- 0.1.51-beta.1 原生主弹窗：只滚 .rc-body，标题/页签/关闭键固定，外层祖先不滚 ----------
+test('0.1.51-beta.1 原生主弹窗点纪念日编辑铅笔：编辑面板替换列表区、取消保存固定可见、祖先不滚、标题固定，取消/保存/再开正常', async () => {
+    const t = setupFlow({ where: 'popup', mutate: s => {
+        s.settings.weatherEnabled = false;
+        s.events = [
+            { id: 'm-1', title: '普通纪念日', date: '2025-03-14', type: 'anniversary', source: 'manual' },
+            { id: 'card-bday', title: '角色生日', date: '2025-03-14', type: 'birthday', source: 'card' },
+        ];
+    } });
+    const R = () => t.root(), sheet = () => qCls(R(), 'rc-sheet'), listBox = () => qCls(R(), 'rc-ann');
+    const paneBox = () => qCls(R(), 'rc-ann-edit-pane'), midBox = () => paneBox() || listBox();
+    openCalSheetFlow(t, 'ann');
+    const p = t.pops.open[0], dlg = p.dlg, outer = [dlg, dlg.querySelector('.popup-body'), dlg.querySelector('.popup-content'), R()];
+    const outerTops = () => outer.map(n => n.scrollTop || 0);
+    const evEdits = () => allCls(R(), 'rc-ev-edit');
+    const brBg = qCls(R(), 'rc-body').getBoundingClientRect();
+    const bgTopBefore = qCls(R(), 'rc-body').scrollTop;
+    const cardRow = listBox().findAll(n => n.getAttribute('data-event-id') === 'card-bday')[0];
+    evEditFlow(cardRow).dispatch('click');
+    assert.equal(evEdits().length, 1, 'one editor opened for the list item');
+    assert.equal(listBox(), null, 'scrolling list replaced by editor pane while editing');
+    assert.ok(paneBox() && paneBox().contains(evEdits()[0]), 'editor mounted inside fixed pane replacing list');
+    assert.ok(!paneBox().contains(qCls(paneBox(), 'rc-ann')), 'no nested scrolling list around editor');
+    const editor = evEdits()[0];
+    assert.equal(t.doc.scrollIntoViewCalls.length, 0, 'no scrollIntoView anywhere (inner or outer)');
+    const save = byText(editor, '保存'), cancel = byText(editor, '取消');
+    assert.ok(save && cancel, 'save and cancel rendered');
+    const saveR = save.getBoundingClientRect(), canR = cancel.getBoundingClientRect();
+    const shR = sheet().getBoundingClientRect(), dr0 = dlg.getBoundingClientRect(), edR = editor.getBoundingClientRect();
+    assert.ok(saveR.width > 0 && saveR.height > 0 && canR.width > 0 && canR.height > 0);
+    assert.ok(saveR.top >= shR.top - 0.5 && saveR.bottom <= shR.bottom + 0.5 && saveR.bottom <= dr0.bottom + 0.5, 'save visible inside sheet and popup without scrolling');
+    assert.ok(canR.top >= shR.top - 0.5 && canR.bottom <= shR.bottom + 0.5 && canR.bottom <= dr0.bottom + 0.5, 'cancel visible inside sheet and popup without scrolling');
+    assert.ok(saveR.top >= edR.top - 0.5 && saveR.bottom <= edR.bottom + 0.5, 'save inside editor bounds');
+    const nameIn = editor.findAll(n => n.tagName === 'INPUT' && n.getAttribute('placeholder') === '纪念日名称')[0];
+    const dateIn = editor.findAll(n => n.tagName === 'INPUT' && n !== nameIn)[0];
+    const nameR = nameIn.getBoundingClientRect(), dateR = dateIn.getBoundingClientRect(), fieldsR = qCls(editor, 'rc-drawer-fields').getBoundingClientRect();
+    assert.ok(fieldsR.height > 0 && nameR.top >= fieldsR.top - 0.5 && nameR.bottom <= fieldsR.bottom + 0.5, 'name input directly visible at top of editor fields');
+    assert.ok(dateR.top >= fieldsR.top - 0.5 && dateR.bottom <= fieldsR.bottom + 0.5, 'date input directly visible on first screen without scrolling');
+    assert.equal(qCls(R(), 'rc-body').getBoundingClientRect().top, brBg.top, 'background .rc-body position unchanged');
+    assert.equal(qCls(R(), 'rc-body').scrollTop, bgTopBefore, 'background .rc-body scrollTop unchanged');
+    const hr = qCls(sheet(), 'rc-head').getBoundingClientRect();
+    assert.ok(hr.top >= dlg.getBoundingClientRect().top && hr.bottom <= dlg.getBoundingClientRect().bottom, 'header, tabs and close stay inside the fixed popup');
+    assert.ok(qCls(sheet(), 'rc-head').contains(byText(R(), '×')), 'main close button stays inside fixed header');
+    assert.deepEqual(outerTops(), [0, 0, 0, 0], 'native dialog, popup-body, popup-content and host never scroll');
+    assert.equal(t.winScrolls.length, 0, 'window never scrolls');
+    // 取消：不写库并恢复纪念日列表
+    cancel.dispatch('click');
+    assert.equal(evEdits().length, 0, 'cancel closes editor');
+    assert.ok(listBox() && !paneBox(), 'cancel restores scrolling list');
+    assert.equal(t.st.events.find(e => e.id === 'card-bday').title, '角色生日', 'cancel never writes');
+    assert.equal(qCls(R(), 'rc-body').scrollTop, bgTopBefore, 'cancel keeps background .rc-body scrollTop');
+    assert.deepEqual(outerTops(), [0, 0, 0, 0], 'cancel never moves outer ancestors');
+    // 重新打开编辑 m-1 并保存：只更新这条且弹窗标题仍在、列表恢复
+    const item = listBox().findAll(n => n.getAttribute('data-event-id') === 'm-1' && n.tagName === 'DIV')[0];
+    evEditFlow(item).dispatch('click');
+    assert.equal(evEdits().length, 1, 'reopened after cancel');
+    const shortEd = evEdits()[0];
+    assert.ok(byText(shortEd, '保存').getBoundingClientRect().bottom <= sheet().getBoundingClientRect().bottom + 0.5, 'save visible immediately after reopen');
+    const noteIn = shortEd.findAll(n => n.tagName === 'TEXTAREA' && n.getAttribute('aria-label') === '纪念日内容')[0];
+    noteIn.value = '保存后的备注'; noteIn.dispatch('input');
+    byText(shortEd, '保存').dispatch('click');
+    await tick(); await tick();
+    assert.equal(t.st.events.find(e => e.id === 'm-1').note, '保存后的备注', 'save writes edited record');
+    assert.equal(evEdits().length, 0, 'editor closes after save');
+    assert.ok(listBox() && !paneBox(), 'save restores list');
+    assert.equal(t.pops.open.length, 1, 'same native popup remains open');
+    assert.ok(qCls(R(), 'rc-head')?.getBoundingClientRect().top >= dlg.getBoundingClientRect().top, 'header stays fixed after save');
+    assert.deepEqual(outerTops(), [0, 0, 0, 0], 'save never scrolls outer ancestors');
+    // 关闭主面板再打开：新弹窗从顶部开始，标题/页签/关闭键都在
+    byAria(R(), '关闭').dispatch('click');
+    await tick(); await tick();
+    assert.equal(t.pops.open.length, 0, 'closed');
+    t.ui.open('calendar', 'popup');
+    assert.equal(t.pops.open.length, 1, 'reopened new native popup');
+    const root2 = t.root(), b2 = qCls(root2, 'rc-body');
+    assert.ok(qCls(root2, 'rc-sheet') && qCls(root2, 'rc-head') && byAria(root2, '关闭'), 'header, tabs and close present after reopen');
+    assert.equal(b2.scrollTop, 0, 'reopened calendar starts at top');
+    t.ui.destroy();
+});
+
+test('0.1.51-beta.1 原生弹窗手机尺寸 320×475 与主题 fit-content 高优先级：纪念日编辑面板固定可见，主面板标题固定不被卷走', async () => {
+    const t = setupFlow({ where: 'popup', mutate: s => {
+        s.settings.weatherEnabled = false;
+        s.events = [{ id: 'card-bday', title: '角色生日', date: '2025-03-14', type: 'birthday', source: 'card' }];
+    } });
+    const p = t.pops.open[0], dlg = p.dlg, R = () => t.root();
+    t.metrics.width = 320; t.metrics.height = 475;
+    dlg._fixedRect = { left: 0, top: 123, width: 320, height: 352, right: 320, bottom: 475 };
+    t.metrics.sheetRect = { left: 0, top: 123, width: 320, height: 352, right: 320, bottom: 475 };
+    t.ui.refresh();
+    const body0 = qCls(R(), 'rc-body');
+    assert.ok(Math.abs(body0.getBoundingClientRect().height - (352 - 40)) < 0.5, 'body fills remaining popup height');
+    openCalSheetFlow(t, 'ann');
+    const row = qCls(R(), 'rc-ann').findAll(n => n.getAttribute('data-event-id') === 'card-bday')[0];
+    evEditFlow(row).dispatch('click');
+    const pane = qCls(R(), 'rc-ann-edit-pane'), editor = qCls(R(), 'rc-ev-edit'), br = pane.getBoundingClientRect(), er = editor.getBoundingClientRect();
+    assert.ok(pane && editor && qCls(R(), 'rc-ann') === null, 'editor pane replaces list at 320x475');
+    assert.ok(br.height > 0, `editor pane has positive visible height (${br.height})`);
+    assert.ok(er.top >= br.top - 0.5 && er.bottom <= br.bottom + 0.5, `320×475 editor inside pane bounds (editor ${er.top}..${er.bottom}, pane ${br.top}..${br.bottom})`);
+    const dr = dlg.getBoundingClientRect(), bodyR = qCls(R(), 'rc-body').getBoundingClientRect();
+    for (const label of ['取消', '保存']) {
+        const b = byText(editor, label), r = b.getBoundingClientRect();
+        assert.ok(r.width > 0 && r.height > 0, label + ' has positive size at 320x475');
+        assert.ok(r.top >= Math.max(br.top, bodyR.top, dr.top) - 0.5 && r.bottom <= Math.min(br.bottom, bodyR.bottom, dr.bottom) + 0.5, label + ' fully inside visible pane and panel at 320x475');
+    }
+    assert.equal(dlg.scrollTop || 0, 0, 'native dialog never scrolled');
+    assert.equal(p.content.scrollTop || 0, 0, 'rc-popup host never scrolled');
+    const hr = qCls(R(), 'rc-head').getBoundingClientRect();
+    assert.ok(hr.top >= dr.top - 0.5 && hr.bottom <= dr.top + 60, 'main header/tabs/close remain pinned at top of popup');
+    byText(qCls(R(), 'rc-ev-edit'), '取消').dispatch('click');
+    assert.equal(qCls(R(), 'rc-ev-edit'), null, 'cancel returns to list');
+    assert.ok(qCls(R(), 'rc-ann'), 'list visible again after cancel');
+    assert.ok(qCls(R(), 'rc-head').getBoundingClientRect().top >= dr.top - 0.5, 'header still pinned after cancel');
+    // 样式：原生主面板局部高优先级 min-height:0 !important 压过主题 fit-content，且只在 .rc-native-contained 内生效
+    const css = await readFile(new URL('../style.css', import.meta.url), 'utf8');
+    assert.match(css, /\.rc-native-contained \.rc-sheet\s*\{[^}]*min-height:\s*0 !important/, 'contained sheet overrides theme fit-content min-height');
+    assert.match(css, /\.rc-native-contained \.rc-body\s*\{[^}]*min-height:\s*0 !important/, 'contained body keeps internal scroll despite theme min-height');
+    assert.match(css, /dialog\.popup\[open\]\.rc-native-contained\s*\{[^}]*overflow:\s*clip !important/, 'native main dialog clips outer scrolling');
+    assert.match(css, /\.rc-native-contained \.popup-content\s*\{[^}]*overflow:\s*clip !important/, 'contained popup-content clips outer scrolling');
+    assert.doesNotMatch(css, /(^|\n)\.popup\s*\{[^}]*overflow:\s*clip/, 'never restyles tavern global popup');
+    assert.doesNotMatch(css, /(^|\n)\.rc-sheet\s*\{[^}]*min-height:\s*0 !important/, 'global sheet rule untouched');
+    t.ui.destroy();
+});
+
+test('0.1.51-beta.1 列表编辑面板内滚与旧帧作废：滚轮只动编辑器内部字段区，关闭/换页后旧 RAF 不抢滚动、不换回编辑器', async () => {
+    const t = setupFlow({ where: 'popup', mutate: s => {
+        s.settings.weatherEnabled = false;
+        s.events = [
+            { id: 'm-1', title: '普通纪念日', date: '2025-03-14', type: 'anniversary', source: 'manual' },
+            { id: 'card-bday', title: '角色生日', date: '2025-03-14', type: 'birthday', source: 'card' },
+        ];
+    } });
+    const rafQ = [];
+    globalThis.requestAnimationFrame = cb => { rafQ.push(cb); return rafQ.length; };
+    globalThis.cancelAnimationFrame = () => {};
+    const flush = () => { for (const cb of rafQ.splice(0)) cb(); };
+    try {
+        const R = () => t.root(), body = () => qCls(R(), 'rc-body'), listBox = () => qCls(R(), 'rc-ann'), paneBox = () => qCls(R(), 'rc-ann-edit-pane');
+        const p = t.pops.open[0], dlg = p.dlg;
+        const outerTop = () => [dlg.scrollTop || 0, R().scrollTop || 0, body().scrollTop || 0];
+        openCalSheetFlow(t, 'ann');
+        const rowM = () => listBox().findAll(n => n.getAttribute('data-event-id') === 'm-1' && n.tagName === 'DIV')[0];
+        const rowB = () => listBox().findAll(n => n.getAttribute('data-event-id') === 'card-bday' && n.tagName === 'DIV')[0];
+        evEditFlow(rowM()).dispatch('click');
+        assert.ok(paneBox() && !listBox(), 'editor pane replaces list');
+        assert.deepEqual(outerTop(), [0, 0, 0], 'opening editor never scrolls outer or background');
+        flush();
+        assert.ok(qCls(R(), 'rc-ev-edit'), 'editor still open after frames');
+        assert.equal(t.doc.scrollIntoViewCalls.length, 0, 'never uses scrollIntoView');
+        assert.deepEqual(outerTop(), [0, 0, 0], 'outer ancestors stay at 0 after frames');
+        // 1) 编辑器内部字段区手动 wheel + 滚动：旧帧不把内部滚动或外层滚动抢走
+        const fields = qCls(paneBox(), 'rc-drawer-fields');
+        fields.scrollTop = Math.max(0, fields.scrollHeight - fields.clientHeight);
+        const innerTop = fields.scrollTop;
+        fields.dispatch('wheel');
+        flush();
+        assert.equal(fields.scrollTop, innerTop, 'manual inner fields scroll preserved after frames');
+        assert.deepEqual(outerTop(), [0, 0, 0], 'wheel inside editor never scrolls outer ancestors or body');
+        // 2) 取消回列表后再开另一条：只有当前编辑器保留，外层不动
+        byText(qCls(R(), 'rc-ev-edit'), '取消').dispatch('click');
+        assert.ok(listBox() && !paneBox(), 'cancel restores list');
+        evEditFlow(rowB()).dispatch('click');
+        const editB = qCls(R(), 'rc-ev-edit');
+        assert.ok(editB && editB.findAll(n => n.tagName === 'INPUT').some(n => n.value === '角色生日'), 'opened second record editor');
+        assert.equal(allCls(R(), 'rc-ev-edit').length, 1, 'only one editor at a time');
+        flush();
+        assert.equal(qCls(R(), 'rc-ev-edit'), editB, 'current editor preserved after frames');
+        assert.deepEqual(outerTop(), [0, 0, 0]);
+        // 3) 换页后旧 RAF 不复活编辑器、不抢滚动
+        closeCalSheetFlow(t);
+        body().scrollTop = 0;
+        byText(R(), '周期').dispatch('click');
+        const beforeCycle = body().scrollTop;
+        flush();
+        assert.equal(qCls(R(), 'rc-sheet').getAttribute('data-tab'), 'cycle', 'stayed on cycle page');
+        assert.equal(body().scrollTop, beforeCycle, 'stale RAF does not scroll after tab switch');
+        assert.equal(qCls(R(), 'rc-ev-edit'), null, 'stale RAF does not resurrect editor');
+        assert.deepEqual([dlg.scrollTop || 0, R().scrollTop || 0], [0, 0]);
+        // 4) 关闭主弹窗后旧 RAF 不重开/不滚动
+        byText(R(), '日历').dispatch('click');
+        openCalSheetFlow(t, 'ann');
+        evEditFlow(rowM()).dispatch('click');
+        byAria(R(), '关闭').dispatch('click');
+        flush();
+        assert.equal(t.pops.open.length, 0, 'closed popup stays closed after stale frame');
+        t.ui.destroy();
+    } finally {
+        delete globalThis.requestAnimationFrame; delete globalThis.cancelAnimationFrame;
+    }
+});
+
+test('0.1.51-beta.1 正文内定位统一收口：天气、选中日记录、周期判定行、默认起算日、智能识别都只滚 .rc-body，原生弹窗外层祖先不动；外链入口保留', async () => {    const t = setupFlow({ where: 'popup', mutate: s => {
+        s.settings.smartEnabled = true; s.settings.weatherEnabled = true;
+        s.weather = { date: '2025-03-10', regions: [{ id: 'region:cur1', region: '上海', weather: '晴', hasFacts: true }] };
+        s.intimacy = { enabled: true, days: { '2025-03-05': { count: 1, manual: 1 } } };
+        s.cycle.pregnancy = { enabled: true, probability: 0.2, conceivedDate: '2025-03-05' };
+    } });
+    t.api.addIntimacy = async () => {};
+    t.api.removeIntimacy = async () => {};
+    t.api.pregnancyDetails = () => ({ status: 'ok', days: [
+        ...Array.from({ length: 12 }, (_, i) => ({ date: `2025-03-${String(17 - i).padStart(2, '0')}`, sources: ['story'], judged: false })),
+        { date: '2025-03-05', sources: ['story'], judged: true, probability: 0.2, phase: 'ovulation', protection: 'switch-off' },
+    ] });
+    const R = () => t.root(), body = () => qCls(R(), 'rc-body'), p = t.pops.open[0], dlg = p.dlg;
+    const outerTop = () => [dlg.scrollTop || 0, p.content.scrollTop || 0];
+    const noScrollInto = () => assert.equal(t.doc.scrollIntoViewCalls.length, 0, 'no scrollIntoView on internal panel navigation');
+    // 1) 细栏/状态栏天候入口：打开日历定位天候，只滚正文
+    byText(R(), '×').dispatch('click'); await tick(); await tick();
+    const weatherChip = t.doc.body.findAll(n => n.getAttribute('data-rc-focus') === 'weather')[0];
+    assert.ok(weatherChip, 'weather entry exists');
+    weatherChip.dispatch('click');
+    assert.equal(t.pops.open.length, 1);
+    const b1 = qCls(t.root(), 'rc-body');
+    assert.ok(qCls(t.root(), 'rc-weather'), 'weather card shown');
+    noScrollInto();
+    assert.equal(t.pops.open[0].dlg.scrollTop || 0, 0, 'weather focus never scrolls native dialog');
+    // 2) 选中日记录区（点击日期后定位选中日/动作）只滚正文
+    cellOf(t.root(), '2025-03-14').dispatch('click');
+    noScrollInto();
+    assert.equal(t.pops.open[0].dlg.scrollTop || 0, 0);
+    // 3) 周期页判定行定位：从受孕日链接展开并定位，只滚正文
+    byText(t.root(), '周期').dispatch('click');
+    qCls(t.root(), 'rc-preg-conceived-link').dispatch('click');
+    noScrollInto();
+    assert.ok(qCls(t.root(), 'rc-preg-judge-row'), 'judgement row rendered');
+    assert.equal(t.pops.open[0].dlg.scrollTop || 0, 0);
+    // 4) 默认起算日：从日历链接去周期页方案并定位，只滚正文（未孕档案才有该入口）
+    const tPlan = setupFlow({ where: 'popup' });
+    const planLink = qCls(tPlan.root(), 'rc-first-start-link');
+    assert.ok(planLink, 'calendar first-start link present');
+    planLink.dispatch('click');
+    assert.ok(qCls(tPlan.root(), 'rc-plan-start'), 'plan start field present');
+    assert.equal(tPlan.doc.scrollIntoViewCalls.length, 0, 'plan focus never uses scrollIntoView');
+    assert.equal(tPlan.pops.open[0].dlg.scrollTop || 0, 0, 'plan focus never scrolls native dialog');
+    // 5) 智能识别开关：设置页定位只滚正文
+    byText(tPlan.root(), '设置').dispatch('click');
+    const toggle = qCls(tPlan.root(), 'rc-smart-toggle');
+    assert.ok(toggle, 'smart switch exists');
+    assert.equal(tPlan.doc.scrollIntoViewCalls.length, 0, 'smart focus never uses scrollIntoView');
+    assert.equal(tPlan.pops.open[0].dlg.scrollTop || 0, 0, 'smart focus never scrolls native dialog');
+    tPlan.ui.destroy();
+    // 6) 外部内嵌入口仍可正常打开内嵌面板（保留既有 slot scrollIntoView 行为）
+    const inlineEnv = setupFlow({ where: 'inline' });
+    const slot = qCls(inlineEnv.doc.getElementById('rc_settings'), 'rc-inline');
+    assert.ok(slot && qCls(slot, 'rc-sheet'), 'inline entry renders panel');
+    assert.ok(inlineEnv.doc.scrollIntoViewCalls.some(([n]) => n === slot), 'inline entry keeps its own slot reveal');
+    inlineEnv.ui.destroy();
+    t.ui.destroy();
 });

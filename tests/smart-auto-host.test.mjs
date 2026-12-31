@@ -7,13 +7,15 @@ test('自动智能识别：每轮有效角色回复一次，串行排队，边�
  const handlers={},listeners={},shared={},notices=[],prePassPrompts=[];let active,requestHandler=null,started=0,activeRequests=0,maxActive=0;
  // 前置轻量识别在本文件之外由 0148 专项测试验证；这里由合成宿主即时答完，避免干扰原有后置识别计数。
  const isPrepass=prompt=>typeof prompt==='string'&&prompt.includes('玩家新消息：\n');
- const defaultRequest=async({prompt})=>{started++;activeRequests++;maxActive=Math.max(maxActive,activeRequests);try{return JSON.stringify({storyDate:'2026-05-22',events:[]});}finally{activeRequests--;}};
+ const defaultRequest=async({prompt})=>{started++;activeRequests++;maxActive=Math.max(maxActive,activeRequests);try{return JSON.stringify({storyDate:'2026-05-22',dateEvidence:{kind:'exact',value:'2026-05-22'},events:[]});}finally{activeRequests--;}};
  const mk=(id,chat,extra={})=>{
   const ctx={chatId:id,characterId:0,groupId:null,characters:[{name:'阿舟',avatar:'card.png'}],name1:'小满',name2:'阿舟',chat,chatMetadata:{},extensionSettings:shared,
    mainApi:'openai',
    eventTypes:{CHAT_CHANGED:'chat',MESSAGE_SENT:'sent',MESSAGE_RECEIVED:'received',MESSAGE_DELETED:'deleted',PERSONA_CHANGED:'persona',GENERATION_STARTED:'generating',GENERATION_ENDED:'ended',GENERATION_STOPPED:'stopped',CHARACTER_MESSAGE_RENDERED:'rendered',USER_MESSAGE_RENDERED:'userrendered',MESSAGE_EDITED:'edited',MESSAGE_SWIPED:'swiped',MESSAGE_UPDATED:'updated',WORLD_INFO_ACTIVATED:'world'},
    eventSource:{on:(k,fn)=>handlers[k]=fn,makeLast:(k,fn)=>handlers[k]=fn},
    saveSettingsDebounced(){},saveMetadataDebounced(){},setExtensionPrompt(){},
+   chatCompletionSettings:{chat_completion_source:'openai'},getChatCompletionModel:()=> 'mock-model',
+   ChatCompletionService:{sendRequest:async body=>{const opts={prompt:body.messages[0].content,responseLength:body.max_tokens};if(isPrepass(opts.prompt)){prePassPrompts.push(opts.prompt);return JSON.stringify({storyDate:null,storyTime:null,weatherRegions:[]});}return (requestHandler?requestHandler(opts):defaultRequest(opts));}},
    generateRaw:opts=>isPrepass(opts?.prompt)?(prePassPrompts.push(opts.prompt),Promise.resolve(JSON.stringify({storyDate:null,storyTime:null,weatherRegions:[]}))):(requestHandler?requestHandler(opts):defaultRequest(opts)),...extra};
   return ctx;
  };
@@ -27,11 +29,11 @@ test('自动智能识别：每轮有效角色回复一次，串行排队，边�
  source=source.replace("'/scripts/personas.js'", "'data:text/javascript,export%20let%20user_avatar%3D%22alice%22'")
   .replace("'/scripts/user.js'", "'data:text/javascript,export%20function%20getCurrentUserHandle()%7Breturn%20%22account%22%7D'")
   .replace("'/scripts/extensions.js'", "'data:text/javascript,export%20const%20extensionTypes%3D%7B%7D'")
-  .replace("'/scripts/openai.js'", "'data:text/javascript,export%20const%20proxies%3D%5B%5D'")
+  .replace("'/scripts/openai.js'", "'data:text/javascript,export%20const%20proxies%3D%5B%5D%3Bexport%20function%20createGenerationParameters(settings,model,type,messages)%7Breturn%20%7Bchat_completion_source%3A%22openai%22%2Cmodel%3Amodel%7C%7C%22mock-model%22%2Cmessages%2Cstream%3Atrue%2Cmax_tokens%3A16%7D%3B%7D'")
   .replace("'/script.js'", "'data:text/javascript,export%20function%20isGenerating()%7Breturn%20false%7D'")
   .replace("'/scripts/group-chats.js'", "'data:text/javascript,export%20const%20is_group_generating%3Dfalse'")
   .replace(/'\.\/ui\.js\?v=[^']+'/, "'data:text/javascript,export%20function%20mountUI(api)%7BglobalThis.__smartAutoApi%3Dapi%3Breturn%20%7Brefresh()%7B%7D%7D%7D'");
- for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.50'`,`'${new URL('../'+name+'?v=0.1.50',import.meta.url).href}'`);
+ for(const name of ['cycle-schemes.js','memory-source.js','cycle.js','timeline.js','storage.js','smart.js','custom-connections.js','pregnancy.js','date-prompt.js','update-reload.js','request-check.js','update-check.js','models.js','weather-context.js']) source=source.replace(`'./${name}?v=0.1.51'`,`'${new URL('../'+name+'?v=0.1.51',import.meta.url).href}'`);
  await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
  const api=globalThis.__smartAutoApi;
  const flush=async()=>{for(let i=0;i<15;i++)await Promise.resolve();await new Promise(r=>setTimeout(r,0));for(let i=0;i<15;i++)await Promise.resolve();};
@@ -286,7 +288,7 @@ test('自动智能识别：每轮有效角色回复一次，串行排队，边�
   const requestIndex=started++;
   prompts.push(prompt);
   activeRequests++;maxActive=Math.max(maxActive,activeRequests);
-  return new Promise(resolve=>pending.push(()=>{activeRequests--;resolve(JSON.stringify({storyDate:`2026-05-${20+requestIndex}`,events:[]}));}));
+  return new Promise(resolve=>pending.push(()=>{activeRequests--;const date=`2026-05-${20+requestIndex}`;resolve(JSON.stringify({storyDate:date,dateEvidence:{kind:'exact',value:date},events:[]}));}));
  };
  handlers.generating('normal',{},false);
  active.chat.push({mes:'2026-05-20 回复一',is_user:false});
@@ -339,7 +341,7 @@ test('自动智能识别：每轮有效角色回复一次，串行排队，边�
  assert.equal(smartSaved()[0].storyDate,null);assert.equal(api.getState().storyDate,'2030-01-02');assert.equal(smartSaved()[0].events[0].title,'保留事件');
  // A no-op late memory notification does not invalidate the request or its unrelated fields.
  await reset('queued-memory-refresh');api.updateSettings({readMemoryPlugins:true,weatherEnabled:true,weatherAuto:true});
- requestHandler=()=>{started++;return new Promise(resolve=>held.push(()=>resolve(JSON.stringify({storyDate:'2026-05-23',dateEvidence:{kind:'exact',value:'2026-05-23'},events:[{title:'领证结婚',date:'2026-05-23',type:'other',evidence:'今天两人领证结婚了'}],weatherRegions:[{region:'楼兰',weather:'雪'}],intimacy:{happened:true,protection:'unknown',dream:false}}))));};
+ requestHandler=()=>{started++;return new Promise(resolve=>held.push(()=>resolve(JSON.stringify({storyDate:'2026-05-23',dateEvidence:{kind:'exact',value:'2026-05-23'},events:[{title:'领证结婚',date:'2026-05-23',type:'other',evidence:'今天两人领证结婚了'}],weatherRegions:[{region:'楼兰',weather:'雪',weatherEvidence:'下雪'}],intimacy:{happened:true,protection:'unknown',dream:false}}))));};
  handlers.generating('normal',{},false);active.chat.push({mes:'2026-05-23。楼兰下雪。今天两人领证结婚了，并明确发生了性关系。',is_user:false});handlers.received(1,'normal');handlers.rendered(1);await flush();assert.equal(started,1);
  listeners['st-baibai-book:changed']?.({detail:{chatId:active.chatId,revision:71}});held.shift()();await flush();
  assert.equal(started,1);assert.equal(smartSaved().length,1);assert.equal(smartSaved()[0].storyDate,'2026-05-23');assert.equal(smartSaved()[0].events[0].title,'领证结婚');assert.equal(smartSaved()[0].weatherRegions[0].weather,'雪');assert.equal(smartSaved()[0].intimacy.happened,true);
@@ -434,13 +436,10 @@ test('自动智能识别：每轮有效角色回复一次，串行排队，边�
  assert.equal(started,2);
  await reset('relative-fold');autoOn();
  active.chat=[{mes:'2030-01-04。清晨。',is_user:false},{mes:'继续。',is_user:true},{mes:'次日。第一次当轮事件。',is_user:false}];handlers.chat();
- requestHandler=async()=>{started++;return JSON.stringify({storyDate:'2030-01-05',dateEvidence:{kind:'relative',value:'次日'},events:[{title:'当轮事件',date:'2030-01-05',type:'other',evidence:'第一次当轮事件'}]});};
- await api.recognizeOnce();assert.equal(smartSaved()[0].storyDate,'2030-01-05');
- fold(active.chat[0]);handlers.chat();assert.equal(api.getState().storyDate,'2030-01-05');
- assert.notEqual(api.getState().smartStatus.rows.find(row=>row.key==='date').status,'ignored','旧折叠不应让有效日期日志作废');
- active.chat[0]={mes:'2030-02-04。',is_user:false};assert.equal(api.getState().storyDate,'2030-02-04','旧相对日失效后首屏使用新开场明确日期');
- const changedDateRow=api.getState().smartStatus.rows?.find(row=>row.key==='date');
- assert.ok(!changedDateRow||!['same','local','updated','received'].includes(changedDateRow.status),'依赖锚点变化后旧相对日不再显示为已采用');
+ requestHandler=async()=>{started++;return JSON.stringify({storyDate:'2030-01-05',dateEvidence:{kind:'relative',advanced:true,amount:1,unit:'day',value:'次日'},events:[{title:'当轮事件',date:'2030-01-05',type:'other',evidence:'第一次当轮事件'}]});};
+ await api.recognizeOnce();assert.equal(smartSaved()[0].storyDate,null,'独占不再以本地 firstDate 开场锚点做相对推进');
+ fold(active.chat[0]);handlers.chat();assert.equal(api.getState().storyDate,null);
+ active.chat[0]={mes:'2030-02-04。',is_user:false};assert.equal(api.getState().storyDate,'2030-02-04','拒绝相对推进后首屏仍可使用新开场明确日期');
  assert.equal(api.getState().smartStatus.kind,'ok');assert.equal(started,1);
  // 老格式回放：旧插件每两楼移动一次折叠边界。第 46 楼沿用下一轮边界，且只有旧摘要能核对归属。
  await reset('legacy-window');autoOn();

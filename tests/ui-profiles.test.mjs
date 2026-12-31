@@ -269,7 +269,7 @@ test('specialOf: custom only, normalized copy with summed length', () => {
 test('ui.js imports cycle/weather plus the canonical smart connection prefix', async () => {
     const src = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
     const imports = [...src.matchAll(/^import[^;]*from\s+'([^']+)'/gm)].map(m => m[1]);
-    assert.deepEqual([...new Set(imports)].sort(), ['./cycle.js?v=0.1.50', './smart.js?v=0.1.50', './weather-context.js?v=0.1.50']);
+    assert.deepEqual([...new Set(imports)].sort(), ['./cycle.js?v=0.1.51', './smart.js?v=0.1.51', './weather-context.js?v=0.1.51']);
     assert.doesNotMatch(src, /profile-copy/);
 });
 
@@ -436,12 +436,12 @@ test('dual: a queued cycle write is dropped when the chat changes before it runs
 });
 
 test('dual: character archive uses its own wording; pregnancy test and result stay with the archive', async () => {
-    const { doc, api, ui } = setup(s => { s.owner = 'character'; s.character.cycle.enabled = true; s.character.cycle.pregnancy.enabled = true; s.user.cycle.pregnancy.enabled = true; });
+    const { doc, api, ui } = setup(s => { s.owner = 'character'; s.character.cycle.enabled = true; s.character.cycle.pregnancy.enabled = true; s.character.cycle.discovery = 'random'; s.user.cycle.pregnancy.enabled = true; });
     ui.open('cycle');
     const ov = ovOf(doc);
     assert.ok(byAria(ov, '怎么告诉角色'), 'one editor for the character too');
     const disc = segBtns(ov, '谁先发现');
-    assert.ok(disc.includes('本人') && disc.includes('小雪') && !disc.includes('自己') && !disc.includes('阿岚'));
+    assert.deepEqual(disc, ['本人', '小雪', '自定义'], 'character: self / player name / custom only');
     byText(byAria(ov, '谁先发现'), '本人').dispatch('click');
     await settle();
     assert.deepEqual(writes(api).at(-1), ['updateCycle', 'character', { discovery: 'self' }]);
@@ -452,7 +452,7 @@ test('dual: character archive uses its own wording; pregnancy test and result st
     ownerBtn(doc, 'user').dispatch('click');
     await settle();
     assert.equal(ovOf(doc).findAll(n => hasCls(n, 'rc-preg-result')).length, 0, 'result not shown on the player archive');
-    assert.ok(segBtns(ovOf(doc), '谁先发现').includes('自己'), 'player wording back');
+    assert.deepEqual(segBtns(ovOf(doc), '谁先发现'), ['自己', '阿岚', '自定义'], 'player wording back');
     ui.destroy();
 });
 

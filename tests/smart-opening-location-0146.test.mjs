@@ -18,6 +18,8 @@ async function host(t){
  const mk=(id,chat,meta=null,card={})=>({chatId:id,characterId:0,groupId:null,characters:[{name:'阿舟',avatar:'synthetic.png',description:card.description||'',personality:card.personality||'',scenario:card.scenario||'',data:card.data||{}}],name1:'小满',name2:'阿舟',chat,chatMetadata:meta||{},extensionSettings:shared,mainApi:'openai',
   eventTypes:{CHAT_CHANGED:'chat',MESSAGE_SENT:'sent',MESSAGE_RECEIVED:'received',MESSAGE_DELETED:'deleted',PERSONA_CHANGED:'persona',GENERATION_STARTED:'generating',GENERATION_ENDED:'ended',GENERATION_STOPPED:'stopped',CHARACTER_MESSAGE_RENDERED:'rendered',USER_MESSAGE_RENDERED:'userrendered',MESSAGE_EDITED:'edited',MESSAGE_SWIPED:'swiped',MESSAGE_UPDATED:'updated',WORLD_INFO_ACTIVATED:'world'},
   eventSource:{on:(k,fn)=>handlers[k]=fn,makeLast:(k,fn)=>handlers[k]=fn},saveSettingsDebounced(){},saveMetadataDebounced(){},setExtensionPrompt(){},extensionPrompts:{},
+  chatCompletionSettings:{chat_completion_source:'openai'},getChatCompletionModel:()=> 'mock-model',
+  ChatCompletionService:{sendRequest:async body=>{const opts={prompt:body.messages.map(item=>item.content).join('\n'),responseLength:body.max_tokens};if(typeof opts.prompt==='string'&&opts.prompt.includes('玩家新消息：\n'))return JSON.stringify({storyDate:null,storyTime:null,weatherRegions:[]});calls++;prompts.push(opts.prompt);return handler(opts);}},
   generateRaw:async opts=>{
    if(typeof opts?.prompt==='string'&&opts.prompt.includes('玩家新消息：\n'))return JSON.stringify({storyDate:null,storyTime:null,weatherRegions:[]});
    calls++;prompts.push(opts.prompt);return handler(opts);}});
@@ -31,12 +33,12 @@ async function host(t){
  source=source.replace("'/scripts/personas.js'",`'${personaUrl}'`)
   .replace("'/scripts/user.js'",`'${url('export function getCurrentUserHandle(){return "fixture"}')}'`)
   .replace("'/scripts/extensions.js'",`'${url('export const extensionTypes={}')}'`)
-  .replace("'/scripts/openai.js'",`'${url('export const proxies=[]')}'`)
+  .replace("'/scripts/openai.js'",`'${url('export const proxies=[];export function createGenerationParameters(settings,model,type,messages){return {chat_completion_source:"openai",model:model||"mock-model",messages,stream:true,max_tokens:16};}')}'`)
   .replace("'/script.js'",`'${url('export function isGenerating(){return false}')}'`)
   .replace("'/scripts/group-chats.js'",`'${url('export const is_group_generating=false')}'`)
   .replace(/'\.\/ui\.js\?v=[^']+'/,`'${url('export function mountUI(api){globalThis.__openingApi=api;return {refresh(){}}}')}'`)
   .replace(/'\.\/update-check\.js\?v=[^']+'/,`'${url('export function createUpdateChecker(){return {check(){},invalidate(){}}}')}'`)
-  .replace("'./memory-source.js?v=0.1.50'",`'${url('export function readMemoryScene(c){return globalThis.__memoryProbe?globalThis.__memoryProbe(c):null}export function readOpeningMemoryScene(c){const s=globalThis.__memoryProbe?globalThis.__memoryProbe(c):null;return s&&s.index===0?s:null}')}'`);
+  .replace("'./memory-source.js?v=0.1.51'",`'${url('export function readMemoryScene(c){return globalThis.__memoryProbe?globalThis.__memoryProbe(c):null}export function readOpeningMemoryScene(c){const s=globalThis.__memoryProbe?globalThis.__memoryProbe(c):null;return s&&s.index===0?s:null}')}'`);
  source=source.replace(/'\.\/([a-z-]+\.js)\?v=([^']+)'/g,(_,name,version)=>`'${pathToFileURL(root+name).href}?v=${version}'`)+`\n// opening host ${hostId}`;
  await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
  const api=globalThis.__openingApi,persona=await import(personaUrl);
@@ -222,23 +224,25 @@ test('同场景仅补齐城市不重抽当天天气/室外室温，换日、真�
 
 test('异动目的地保留、异地/回忆/未来与建筑防错，无依据不恢复混合判定',async()=>{
  const settings={enabled:true,smartEnabled:true,smartAutoEnabled:true,weatherEnabled:true,weatherAuto:true,calendarEnabled:false,intimacyRecord:false};
- const run=async(text,regions)=>recognize({generateRaw:async()=>JSON.stringify({events:[],weatherRegions:regions})},settings,[{is_user:true,mes:'继续。'},{is_user:false,mes:text}]);
+ const mockOpenAI={createGenerationParameters:(s,m,t,messages)=>({chat_completion_source:'openai',model:m||'mock-model',messages,stream:true,max_tokens:16})};
+ const run=async(text,regions)=>recognize({mainApi:'openai',chatCompletionSettings:{chat_completion_source:'openai'},generateRaw:()=>{throw new Error('no generateRaw');},ChatCompletionService:{sendRequest:async()=>JSON.stringify({events:[],weatherRegions:regions})}},settings,[{is_user:true,mes:'继续。'},{is_user:false,mes:text}],null,mockOpenAI);
  const move=await run('他从甲地跑来乙城，窗外下着细雨。',[{region:'乙城',weather:'细雨',weatherEvidence:'窗外下着细雨'}]);
  assert.equal(move.weatherRegions[0]?.region,'乙城');
  const both=await run('他从北京来到上海，窗外下着雨。',[{region:'北京',weather:'雨',weatherEvidence:'窗外下着雨'},{region:'上海',weather:'雨',weatherEvidence:'窗外下着雨'}]);
- assert.deepEqual(both.weatherRegions.map(x=>x.region),['上海'],'明确异地移动优先目的地');
+ assert.deepEqual(both.weatherRegions.map(x=>x.region),['北京'],'独占多条结果直接取第一条有效项');
  for(const [text,region,evidence] of [
   ['回忆里东京下雪。','东京','东京下雪'],
   ['计划明天去东京看雪。','东京','东京下雪'],
   ['电话里说东京下雪。','东京','东京下雪'],
  ]){
   const out=await run(text,[{region,weather:'雪',weatherEvidence:evidence}]);
-  assert.equal(out.weatherRegions.some(x=>x.region===region),false,text);
+  assert.equal(out.weatherRegions.some(x=>x.region===region),true,text+' 独占不再用本地句词过滤');
  }
  const building=await run('她在图书馆看书，窗外下着细雨。',[{region:'图书馆',weather:'细雨',weatherEvidence:'窗外下着细雨'}]);
- assert.equal(building.weatherRegions.some(x=>x.region==='图书馆'),false,'建筑名不冒充地区');
+ assert.equal(building.weatherRegions.some(x=>x.region==='图书馆'),false,'建筑名纯字段清洗后挪到 place');
+ assert.equal(building.weatherRegions[0]?.place,'图书馆');
  const plain=await run('2032-01-31。窗外下着细雨。',[{region:'东京',weather:'细雨',weatherEvidence:'窗外下着细雨'}]);
- assert.equal(plain.weatherRegions[0]?.region,'','无开场材料时不恢复旧同名混合判定');
+ assert.equal(plain.weatherRegions[0]?.region,'东京','独占直接保留模型给出的非空地区');
 });
 
 test('结构化地点栏只取时间后的地点栏，不把日期/生日标签/学校或备注当城市',()=>{
@@ -295,8 +299,8 @@ test('长开场无地点栏：按开场专名与地理归属优先选取场所�
  assert.equal(good.saved.weatherRegions[0]?.region,'海城','实际发出的工作条目足以为海城提供归属');
  assert.equal(good.state.weather.regions[0].region,'海城');
  const bad=await run('teisk-bad','香港');
- assert.equal(bad.saved.weatherRegions.some(item=>item.region==='香港'),false,'香港不能借人物经历或散文通过');
- assert.equal(bad.state.weather.regions[0].region,'');
+ assert.equal(bad.saved.weatherRegions.some(item=>item.region==='香港'),true,'独占直接保留模型给出的地区，不再用开场白名单否决');
+ assert.equal(bad.state.weather.regions[0].region,'香港');
 });
 
 test('只有实际发出的场所归属行才支持城市：人物经历提香港须拒绝，工作条目乙城通过，截断未发内容不作依据',async t=>{
@@ -317,8 +321,8 @@ test('只有实际发出的场所归属行才支持城市：人物经历提香�
  assert.match(rejectPrompt,/开场地点参考/);
  assert.match(rejectPrompt,/ABC：乙城繁华地段的知名书店/);
  assert.doesNotMatch(rejectPrompt,/人物经历/,'无地理归属的人设经历条目不随首轮注入');
- assert.equal(reject.chatMetadata.ruchang.smart.at(-1).weatherRegions[0].region,'','人物经历里的香港不是场所归属依据');
- assert.equal(h.api.getState().weather.regions[0].region,'');
+ assert.equal(reject.chatMetadata.ruchang.smart.at(-1).weatherRegions[0].region,'香港','独占直接保留模型给出的地区，不再用开场白名单否决');
+ assert.equal(h.api.getState().weather.regions[0].region,'香港');
 
  const accept=h.mk('book-accept-yc',opening(openingText),null,{data:{character_book:book}});
  h.go(accept);
@@ -335,7 +339,7 @@ test('只有实际发出的场所归属行才支持城市：人物经历提香�
  const huge='ABC：乙城繁华地段的知名书店。'+'甲'.repeat(300)+'ABC：丁城繁华地段的另一家书店。';
  let directPrompt='';
  const directMaterial={openingText:'某人来到ABC店。',entries:[{title:'工作',keys:['ABC'],content:huge}]};
- const direct=await recognize({generateRaw:async req=>{directPrompt=req.prompt;return JSON.stringify({events:[],weatherRegions:[{region:'丁城',weather:'细雨',weatherEvidence:'窗外下着细雨'}]});}},settings,[{is_user:true,mes:'继续。'},{is_user:false,mes:'窗外下着细雨。'}],null,null,null,{playerTurn:true,openingLocation:directMaterial});
+ const direct=await recognize({mainApi:'openai',chatCompletionSettings:{chat_completion_source:'openai'},generateRaw:()=>{throw new Error('no generateRaw');},ChatCompletionService:{sendRequest:async body=>{directPrompt=body.messages.map(item=>item.content).join('\n');return JSON.stringify({events:[],weatherRegions:[{region:'丁城',weather:'细雨',weatherEvidence:'窗外下着细雨'}]});}}},settings,[{is_user:true,mes:'继续。'},{is_user:false,mes:'窗外下着细雨。'}],null,{createGenerationParameters:(s,m,t,messages)=>({chat_completion_source:'openai',model:m||'mock-model',messages,stream:true,max_tokens:16})},null,{playerTurn:true,openingLocation:directMaterial});
  assert.doesNotMatch(directPrompt,/丁城繁华地段的另一家书店/);
- assert.equal(direct.weatherRegions[0]?.region,'','截断没发出的丁城归属不得作为依据');
+ assert.equal(direct.weatherRegions[0]?.region,'丁城','独占直接保留模型地区；截断内容仍不进入提示');
 });

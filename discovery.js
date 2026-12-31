@@ -1,4 +1,4 @@
-import { CHARACTER_DISCOVERY_TEXTS } from './profile-copy.js?v=0.1.50';
+import { CHARACTER_DISCOVERY_TEXTS } from './profile-copy.js?v=0.1.51';
 
 // Story-only discovery instructions. The caller also gates on global settings
 // and the current story date before including this in a cycle notification.
@@ -45,7 +45,7 @@ export function discoveryInstruction(cycle,partnerName='角色',owner='user') {
         || !validDate(cycle.pregnancy.conceivedDate)
         || !['notice', 'care', 'custom'].includes(cycle.mode ?? 'notice')) return '';
 
-    const choice = cycle.discovery ?? 'random';
+    const choice = cycle.discovery || 'self';
     if (choice === 'known') return '';
     let plan;
     if (choice === 'custom') {

@@ -150,11 +150,16 @@ test('酒馆当前 deepseek：官方默认高、关闭保留原方式；当前 c
     assert.equal(has(sentData2, 'thinking'), false);
     assert.equal(has(sentData2, 'reasoning_effort'), false);
   }
-  // 当前 deepseek 走代理、无 payload 能力＝保留 generateRaw，不强行控档
-  let raw;
-  const proxy = {mainApi: 'openai', chatCompletionSettings: {chat_completion_source: 'deepseek', reverse_proxy: 'https://p'}, getChatCompletionModel: () => 'deepseek-flash', generateRaw: async r => {raw = r; return '{"events":[]}';}};
-  await recognize(proxy, {...opts, smartThinkingLevel: 'high'}, [{mes: 'x'}]);
-  assert.equal(has(raw, 'overridePayload'), false, 'unsupported host keeps native route');
+  // 当前 deepseek 走代理、无 payload 能力＝安全直发也不强行塞 payload 控档，不走 generateRaw
+  let sentProxy = null, rawCalled = false;
+  const proxy = {mainApi: 'openai', chatCompletionSettings: {chat_completion_source: 'deepseek', reverse_proxy: 'https://p'}, getChatCompletionModel: () => 'deepseek-flash',
+    ChatCompletionService: { sendRequest: async body => { sentProxy = body; return '{"events":[]}'; } },
+    generateRaw: async r => { rawCalled = true; return '{"events":[]}'; },
+    openai: { createGenerationParameters: (s, m, t, msgs) => ({ chat_completion_source: 'deepseek', model: m, messages: msgs }) }};
+  await recognize(proxy, {...opts, smartThinkingLevel: 'high'}, [{mes: 'x'}], null, proxy.openai);
+  assert.equal(rawCalled, false, '不走 generateRaw');
+  assert.ok(sentProxy, '经安全直发发送');
+  assert.equal(has(sentProxy, 'overridePayload'), false, '不强行写 overridePayload');
 });
 
 test('getSmartThinkingSupport（index.js，UI 的实际能力来源）与请求选路一致', async t => {
