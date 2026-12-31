@@ -1,5 +1,5 @@
 // 共享测试工具（非 .test.mjs，不会被测试运行器当用例执行）。
-// 仅读 D:\新建文件夹\酒馆自用\卡 下的真实角色卡；测试进程内禁止真实 fetch 外发，模型回包全由测试钩子给出。
+// 默认使用合成卡。仅显式提供 RUCHANG_TEST_CARD_DIR 时才读取本机图片，模型回包一律使用测试替身。
 import fs from 'node:fs';
 import path from 'node:path';
 import { inflateSync } from 'node:zlib';
@@ -7,7 +7,7 @@ import { pathToFileURL, fileURLToPath } from 'node:url';
 import { cardBirthday } from '../card-birthday.js';
 
 export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-export const CARD_DIR = 'D:/新建文件夹/酒馆自用/卡';
+export const CARD_DIR = process.env.RUCHANG_TEST_CARD_DIR?.trim() || '';
 
 function readPngChunks(file) {
     const buf = fs.readFileSync(file);
@@ -45,6 +45,7 @@ function readPngChunks(file) {
 
 let cachedCards = null;
 export function loadRealCards() {
+    if (!CARD_DIR) throw new Error('读取本机卡片须先指定 RUCHANG_TEST_CARD_DIR');
     if (cachedCards) return cachedCards.map(c => structuredClone(c));
     const walk = dir => fs.readdirSync(dir, { withFileTypes: true }).flatMap(e => {
         const p = path.join(dir, e.name);
@@ -57,7 +58,7 @@ export function loadRealCards() {
         for (const k of ['ccv3', 'chara']) {
             if (t[k]) { try { const j = JSON.parse(Buffer.from(t[k], 'base64').toString('utf8')); if (j && (j.name || j.data?.name)) { raw = j; break; } } catch {} }
         }
-        if (!raw) throw new Error('无法解析角色卡 PNG: ' + file);
+        if (!raw) throw new Error('无法解析角色卡 PNG #' + (idx + 1));
         const d = raw.data || raw;
         const desc = d.description || '', pers = d.personality || '';
         const firstMes = d.first_mes || '';
@@ -86,6 +87,24 @@ export function loadRealCards() {
     return out.map(c => structuredClone(c));
 }
 
+// 多卡用例按下标选取不同档案。常规回归不依赖本机文件，额外回放也可使用不足 13 张的目录。
+export function loadSuiteCards() {
+    const cards = CARD_DIR ? loadRealCards() : [];
+    if (CARD_DIR && !cards.length) throw new Error('指定目录中没有 PNG 角色卡');
+    const cities = ['香港', '北京', '南京', '杭州', '上海', '广州', '成都', '哈尔滨', '三亚', '昆明', '武汉', '台北', '深圳'];
+    for (let i = cards.length; i < cities.length; i++) {
+        const city = cities[i], name = '测试角色' + (i + 1);
+        const description = '现居：' + city + '\n生日：5月' + (i + 1) + '日';
+        const firstMes = '2031年3月' + (i + 1) + '日。地点：' + city + '。天气：小雨。';
+        const alternateGreetings = ['地点：' + city + '市中心医院。', '地点：' + city + '咖啡馆。', '清晨，窗边放着一束花。', '2032年2月29日，地点：' + city + '。'];
+        const data = { name, description, personality: '', first_mes: firstMes, alternate_greetings: alternateGreetings };
+        const card = { ...data, avatar: 'fixture-' + i + '.png', data };
+        cards.push({ index: i, key: 'fixture-' + i, name, card, description, personality: '', firstMes,
+            alternateGreetings, openings: [firstMes, ...alternateGreetings] });
+    }
+    return cards;
+}
+
 const url = s => 'data:text/javascript,' + encodeURIComponent(s);
 let hostSeq = 0;
 
@@ -105,7 +124,6 @@ export function makeDefaultReplies() {
 export async function createHost(tag = 'h') {
     const idTag = (++hostSeq) + '-' + tag.replace(/[^a-zA-Z0-9_-]/g, '');
     const listeners = {};
-    const handlers = listeners;
     const shared = {};
     const power = { persona_description: '' };
     const sends = [], prepassPrompts = [], fullPrompts = [], birthdayPrompts = [];
@@ -158,7 +176,7 @@ export async function createHost(tag = 'h') {
       };
     };
 
-    active = mkChat('boot-' + idTag, loadRealCards()[0].card, []);
+    active = mkChat('boot-' + idTag, { name: '测试角色', avatar: 'boot.png' }, []);
     active.chatId = undefined;
     globalThis.SillyTavern = { getContext: () => active };
     globalThis.document = { readyState: 'complete', addEventListener() {}, removeEventListener() {}, querySelector() { return null; }, querySelectorAll() { return []; } };
@@ -209,7 +227,6 @@ export async function createHost(tag = 'h') {
         const idx = active.chat.length;
         active.chat.push({ mes: text, is_user: true, send_date: 'p-' + (++globalSent.chat) });
         for (const fn of (listeners.sent || [])) fn(idx);
-        for (const fn of (handlers.sent || [])) fn(idx);
         await flush();
         return api.getState();
     };

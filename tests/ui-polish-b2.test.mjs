@@ -411,6 +411,11 @@ test('B2 功能保留：谁先发现收敛为三项、可改提示句、自定�
     const foldBodyKids = whoDetails.parentNode.children;
     assert.ok(foldBodyKids.indexOf(timing) > foldBodyKids.indexOf(whoDetails), '最早察觉 sits below 谁先发现 fold');
     const delayIn = t.byAria(timing, '最早察觉天数');
+    const extras = timing.findAll(n => hasCls(n, 'rc-disc-extra'));
+    assert.deepEqual(extras.map(n => n.textContent.trim()), ['受孕满', '后'], '窄屏只收冗字，保留最早察觉与天数单位');
+    assert.match(extras[0].parentNode.textContent, /^最早察觉/);
+    assert.match(extras[1].parentNode.textContent, /^天/);
+    assert.match(t.qCls(timing, 'rc-info-body').textContent, /受孕满/, '收短标签后仍可查看计时起点');
     assert.ok(delayIn && !delayIn.hasAttribute('disabled'), 'delay input editable (not disabled by legacy discoveryWait)');
     assert.ok(hasCls(delayIn, 'rc-num-tight'), 'delay input uses narrow compact class');
     t.byAria(timing, '增加察觉天数').dispatch('click'); await tick();
@@ -539,10 +544,13 @@ test('B2 周期页：允许怀孕情节完整顺序、谁先发现/概率/孕期
     await t.destroy();
 });
 
-test('周期页紧凑数字框：默认起算日 与 最早察觉 为 44x28px，按阶段概率为对齐网格 56x28px', async () => {
+test('周期页紧凑数字框：默认起算日、提前天数、最早察觉同为小号 36x23 数字框（随字放大、支持三位数），按阶段概率仍为对齐网格 56x28px', async () => {
     const css = await readFile(new URL('../style.css', import.meta.url), 'utf8');
     const tightRule = /\.rc-root input\.rc-input\.rc-num\.rc-num-tight\s*\{([^}]*)\}/.exec(css)[1];
-    assert.match(tightRule, /width:\s*44px/); assert.match(tightRule, /height:\s*28px/); assert.match(tightRule, /font-size:\s*14px/);
+    // 视觉宽约 34–38、高约 22–24（em 随字放大不截断），支持三位数，字体继承行字、普通字重
+    assert.match(tightRule, /width:\s*2\.8em/); assert.match(tightRule, /min-width:\s*34px/); assert.match(tightRule, /max-width:\s*3\.4em/);
+    assert.match(tightRule, /height:\s*1\.72em/); assert.match(tightRule, /min-height:\s*24px/); assert.match(tightRule, /max-height:\s*2em/);
+    assert.match(tightRule, /font-size:\s*inherit/); assert.match(tightRule, /font-weight:\s*400/);
     const phaseRule = [...css.matchAll(/\.rc-root \.rc-preg-phases input\.rc-input\.rc-num\s*\{([^}]*)\}/g)].map(m => m[1]).join('\n');
     assert.match(phaseRule, /width:\s*56px/); assert.match(phaseRule, /height:\s*28px/);
     const numRule = /\.rc-root input\.rc-input\.rc-num\s*\{([^}]*)\}/.exec(css)[1];
@@ -552,6 +560,8 @@ test('周期页紧凑数字框：默认起算日 与 最早察觉 为 44x28px，
     await t.open('cycle');
     const delayIn = t.byAria(null, '最早察觉天数');
     assert.ok(hasCls(delayIn, 'rc-num-tight'), '最早察觉 input tight');
+    const noticeIn = t.byAria(null, '提前天数');
+    assert.ok(noticeIn && hasCls(noticeIn, 'rc-num-tight'), '提前天数 input shares the same small box');
     const tune = t.qCls(null, 'rc-preg-tune');
     for (const inp of tune.findAll(n => n.tagName === 'INPUT' && n.type !== 'checkbox')) assert.ok(!hasCls(inp, 'rc-num-tight'), 'probability inputs never narrowed');
     const reactProb = t.byAria(null, '概率');
@@ -958,10 +968,13 @@ test('B2 天气编辑与手动校正：铅笔图标、chips 4 等分网格、地
     assert.match(/\.rc-wx-edit-foot\s*\{([^}]*)\}/.exec(css)[1], /justify-content:\s*flex-end/);
     assert.doesNotMatch(/\.rc-root \.rc-day-ev-edit-word\s*\{([^}]*)\}/.exec(css)[1], /underline/);
 
-    // 选中日天气铅笔打开 openDay 表单并支持恢复/取消
+    // 选中日天气铅笔已移到天候卡标题旁，带“改当天”短字，与同一卡里的“校正当前场景”区分
     t.byAria(t.qCls(null, 'rc-grid'), '2025-03-12').dispatch('click'); await tick();
     const dayPencil = t.byAria(null, '改这天天气');
-    assert.ok(dayPencil && hasCls(dayPencil, 'rc-day-wx-pencil') && dayPencil.textContent === '', 'selected day weather entry is pencil with original aria-label');
+    assert.ok(dayPencil && hasCls(dayPencil, 'rc-day-wx-pencil') && /改当天/.test(dayPencil.textContent), 'selected day weather entry is pencil + 改当天 beside 天候 title');
+    assert.equal(dayPencil.getAttribute('data-day-action'), 'weather');
+    const wxHead = t.qCls(t.qCls(null, 'rc-weather'), 'rc-wx-head');
+    assert.ok(wxHead && wxHead.findAll(n => n === dayPencil).length === 1, 'day weather pencil lives in the 天候 title row');
     dayPencil.dispatch('click'); await tick();
     const dEd = t.qCls(null, 'rc-wx-day');
     assert.ok(dEd, 'day weather drawer opens via pencil');
@@ -1177,7 +1190,7 @@ test('R1-4 天候「天候」与 head 同一行且不重复，「回到今天」
         cell.dispatch('click');
         const w2 = t.qCls(null, 'rc-weather'), head2 = t.qCls(w2, 'rc-wx-head');
         assert.equal(w2.findAll(n => hasCls(n, 'rc-wx-head')).length, 1, 'still one head after month-local weather update');
-        assert.match(t.qCls(head2, 'rc-wx-when').textContent, /^所选日期 · 3月12日/);
+        assert.match(t.qCls(head2, 'rc-wx-when').textContent, /^3月12日/);
         const back = t.byText(head2, '回到今天');
         assert.ok(back && back.textContent === '回到今天', '回到今天 pure text button');
         assert.ok(!/[›>→]/.test(back.textContent), '回到今天 has no arrow');
@@ -1212,7 +1225,7 @@ test('R1-5 非激活铅笔与垃圾桶不带 rc-on，CSS 默认 var(--rc-muted)�
         assert.ok(t.qCls(null, 'rc-weather').findAll(n => hasCls(n, 'rc-wx-fix') || hasCls(n, 'rc-pencil-btn')).every(b => !hasCls(b, 'rc-on')), 'weather pencils inactive default');
         const css = await readFile(new URL('../style.css', import.meta.url), 'utf8');
         assert.match(css, /\.rc-root \.rc-btn\.rc-pencil-btn, \.rc-root \.rc-btn\.rc-trash-btn\s*\{[^}]*color:\s*var\(--rc-muted\)/, 'pencil/trash default color var(--rc-muted)');
-        assert.match(css, /\.rc-root \.rc-day-row \.rc-day-actions > \.rc-btn\.rc-day-wx-pencil\s*\{[^}]*color:\s*var\(--rc-muted\)/, 'day weather pencil also muted');
+        assert.match(css, /\.rc-root \.rc-card\.rc-weather > \.rc-wx-head > \.rc-btn\.rc-day-wx-pencil\s*\{[^}]*color:\s*var\(--rc-muted\)/, 'day weather pencil muted in 天候 head');
         assert.match(css, /\.rc-root \.rc-btn\.rc-pencil-btn\.rc-on\s*\{[^}]*color:\s*var\(--rc-accent\)/, 'rc-on active highlight rule exists');
     } finally { await t.destroy(); }
 });

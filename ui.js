@@ -1,11 +1,11 @@
 // 潮汐月信 UI 模块：只通过注入的 api 读写状态；所有节点用 createElement/textContent 构建，不使用 innerHTML。
-import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.51-beta.3';
+import { DEFAULT_DESCRIPTIONS, DEFAULT_PHASE_PROBABILITIES, DEFAULT_PREGNANCY_DESCRIPTIONS, DEFAULT_DISCOVERY_TEXTS, pregnancyChance } from './cycle.js?v=0.1.51-beta.4';
 // 命名空间读取可选导出（如 DEFAULT_LACTATION_DESCRIPTION）：周期模块未提供时不影响加载
-import * as cycleModule from './cycle.js?v=0.1.51-beta.3';
+import * as cycleModule from './cycle.js?v=0.1.51-beta.4';
 // 命名空间导入：主线的 sceneWeatherPeople 只用于显示分组；缺失时按各人原地区分组。
 // hasSeparateOutdoorScenes(people) 判断这一批人是否确认异地；缺失时只按真实地区保守判断
-import * as weatherContext from './weather-context.js?v=0.1.51-beta.3';
-import { CUSTOM_PREFIX, smartLimits, smartOutputTokens, smartRetryCount, smartFailureText, smartThinkingLevel, smartThinkingChoice, customThinkingControllable } from './smart.js?v=0.1.51-beta.3';
+import * as weatherContext from './weather-context.js?v=0.1.51-beta.4';
+import { CUSTOM_PREFIX, smartLimits, smartOutputTokens, smartRetryCount, smartFailureText, smartThinkingLevel, smartThinkingChoice, customThinkingControllable } from './smart.js?v=0.1.51-beta.4';
 
 const TYPE_LABELS = {
     first_meet: '初遇',
@@ -207,7 +207,7 @@ const MODULES = [
 export const UI_INFO_COPY = {
     manageScheme: '新建或套用周期偏好方案，不改已有日期与孕期记录。',
     smartReread: '发送角色卡或人设资料给所选模型一次，可能计费，仅手动点击才发。',
-    bdaySource: '开启智能后由模型首次或变动时读取，没读到可手填，可能计费。',
+    bdaySource: '智能读取时，角色卡（含世界书生日片段）与人设分开发给所选模型，可能计费。',
     planScope: '选择周期参数用哪套方案偏好，下面显示当前生效范围。',
     firstStart: '只填几号，按剧情今天往前最近一次起算，当月没这天用月底，之后按周期天数推算，留空自动。',
 };
@@ -215,6 +215,12 @@ export const UI_INFO_COPY = {
 const FIRST_START_INFO = UI_INFO_COPY.firstStart;
 // 更新日志：随插件内置，离线可看；新版本在最前，每版几句用户能懂的话
 export const CHANGELOG = [
+    ['0.1.51-beta.4', [
+        '点选日历上的日期时，面板会按需滑到当天的天气。「改当天」移到天候旁，已确定的自动日期不再重复显示。',
+        '细栏改回小圆角，统一周期页字号，缩小三处天数框。周期模式说明直接显示，窄屏大字下也能看清「最早察觉」和亲密记录摘要。',
+        '关闭纪念日后不再自动读取生日。切换聊天或手填生日后，先前的识别结果不会覆盖新设置。',
+        '改善世界书里的生日归属判断，修复超长人设的生日读取可能一直显示加载中的问题。',
+    ]],
     ['0.1.51-beta.3', [
         '面板、细栏与状态栏恢复原来的大小和字号，设置页保持原样。',
         '「谁先发现」收为自己、角色和自定义三项，自定义可直接写朋友、意外或其他发现方式，说明收进 ⓘ。',
@@ -1937,7 +1943,7 @@ export function mountUI(api) {
     }
     // 怎么告诉角色：只有一段默认的话，可以随意改。旧存档选过的“主动关心 / 参与剧情 / 自定义”照旧发送原来的话，
     // 点“恢复默认”回到统一的默认说法。“不告诉”由各页的开关决定
-    // 提示词默认只露 1–2 行发送效果预览 + 小铅笔；编辑器按 kind:mode 记在 ui.promptEditOpen（关闭主面板重置），默认 hidden 收起不占高度
+    // 预览显示本次内容，预览和小铅笔都能打开编辑器。编辑器按 kind:mode 记录展开状态。
     function modeBlock(kind, mode, onSave, label) {
         if (mode === 'off' || mode === 'player') return null;
         // 非默认说法恢复默认：清掉这一种的模板并回到默认说法（仅告知），一次写入
@@ -1946,10 +1952,10 @@ export function mountUI(api) {
         ui.promptEditOpen ??= new Map();
         const open = ui.promptEditOpen.get(dk) === true;
         const view = promptView(kind, mode);
-        // 日期只有时刻没完整日期时 actual 会把时刻拼进日期行，按原规则不单独露时刻，退回示例；有真实日期/日期标签才用真实发送内容
+        // 空预览仍可点开编辑，示例与模板占位符不充当本轮发送的内容。
         const dateActual = (toDays(state?.storyDate) != null || str(state?.storyDateLabel)) ? str(view?.actual) : '';
-        const rawPreview = (kind === 'date' ? dateActual : str(view?.actual)) || str(view?.example) || str(view?.template) || '';
-        const previewText = '发送预览：' + (rawPreview.replace(/\s+/g, ' ').trim() || '按默认模板发送当前事实');
+        const rawPreview = kind === 'date' ? dateActual : str(view?.actual);
+        const previewText = '发送预览：' + (rawPreview.replace(/\s+/g, ' ').trim() || '本次没有要发送给角色的内容。');
         const wrap = el('div', { class: 'rc-tpl-wrap' }, templateEditor(kind, mode, onSave, label, reset));
         setNodeHidden(wrap, !open);
         let pencil = null, preview = null;
@@ -2482,10 +2488,15 @@ export function mountUI(api) {
             : ui.storyAsk ? '要自己设日期，先点“手动”。'
             : noDay && (dateLabel() || storyTime()) ? ['还缺完整年月日，周期暂不推算。', lockNote].filter(Boolean).join('')
                 : lockNote || estimatedNote || (mode === 'auto' && state?.dateSource === 'none' ? '剧情里还没有可识别的日期。' : '');
+        // 自动模式已有完整且确定的剧情日：月历上的今天高亮已经表明是哪天，去掉“自动/手动”与“告诉角色日期”之间
+        // 重复的只读“今天”日期行（不留空槽）。手动、无日期/不完整、估算、架空特殊日期仍保留必要状态行。
+        const hideTodayRow = mode === 'auto' && toDays(story) != null
+            && !(state?.dateEstimated === true && state?.storyDatePrecision !== 'exact')
+            && !fictional(story);
         return el('div', { class: 'rc-card rc-story', 'data-mode': mode },
             // 自动/手动整组铺满、两个按钮等宽居中；不再放左侧标签挤偏（组的无障碍名称仍是“日期”）
             el('div', { class: 'rc-story-mode' }, segPick(mode, STORY_MODE_LABELS, k => setStoryMode(k), '日期')),
-            row,
+            hideTodayRow ? null : row,
             note ? el('small', { class: 'rc-hint rc-story-note', text: note }) : null,
             // 聊天日期关闭：日历照常可调，只说明不进聊天也不发送；开着时“告诉角色日期”就在日期区
             S().timeEnabled === false ? el('small', { class: 'rc-hint rc-story-private', text: '聊天日期已关闭：聊天里不显示，也不告诉角色。' }) : dateTell());
@@ -2698,7 +2709,7 @@ export function mountUI(api) {
                 el('span', { class: 'rc-wx-name', 'data-region': r.id, title: label, text: label }, r.locks?.location && regionRealName(r, s) ? lockIcon('location') : null),
                 el('span', { class: 'rc-wx-info' },
                     temps ? el('span', { class: 'rc-wx-sky', title: skyTitle || null }, temps, locks) : null,
-                    range ? el('span', { class: 'rc-wx-today', text: `今日${range}` }) : null),
+                    range ? el('span', { class: 'rc-wx-today', text: `${ui.selected && ui.selected !== state?.storyDate ? '当天' : '今日'}${range}` }) : null),
                 fix),
             editing ? weatherEditor(r, label) : null);
     }
@@ -2730,7 +2741,7 @@ export function mountUI(api) {
         return [
             spot ? el('span', { class: 'rc-wx-spot rc-item-title' }, el('b', { text: spot }), locLock) : null,
             sky ? el('span', { class: 'rc-wx-sky' }, sky, skyLocks(g)) : null,
-            r ? el('span', { class: 'rc-wx-today', text: `今日${r}` }) : null,
+            r ? el('span', { class: 'rc-wx-today', text: `${ui.selected && ui.selected !== state?.storyDate ? '当天' : '今日'}${r}` }) : null,
             common ? el('span', { class: 'rc-wx-common', text: common }) : null,
         ].filter(Boolean);
     }
@@ -2901,9 +2912,10 @@ export function mountUI(api) {
     }
     function changedKey(w, k) { return String(w.vals[k] ?? '').trim() !== String(w.orig?.[k] ?? '').trim(); }
     // 按地区的天候卡只列当前场景；地名仍由日历的地区开关控制。
-    function weatherHeadLine(head, date, story, sharedNow = null) {
+    function weatherHeadLine(head, date, story, sharedNow = null, dayEdit = null) {
         return el('div', { class: 'rc-wx-head' },
             el('b', { class: 'rc-wx-title', text: '天候' }),
+            dayEdit || null,
             el('span', { class: 'rc-wx-when' }, el('span', { class: 'rc-sub', text: head }), sharedNow || null),
             date ? btn('回到今天', () => { ui.selected = null; if (story) { ui.view = story.slice(0, 7); ui.viewManual = false; } refresh(); }, 'rc-link') : null);
     }
@@ -2915,13 +2927,13 @@ export function mountUI(api) {
         if (ui.wEdit && !rows.some(r => r.id === ui.wEdit.id)) ui.wEdit = null;
         const day = date || (toDays(data?.date) != null ? data.date : story);
         const when = !date && day === story && dateEstimated() && dateLabel() ? dateLabel() : dayText(day);
-        const head = date ? `所选日期 · ${when}` : when ? `今天 · ${when}` : '今天';
+        const head = date ? when : when ? `今天 · ${when}` : '今天';
         const empty = !note && !facts.length;
         const hidden = empty && regionMode(data) && data.regions[0]?.hasHiddenPlace === true;
         const skyOn = s.weatherCondition !== false || outdoorTempOn(s) || indoorTempOn(s);
         const unseen = `还没识别到${skyOn ? '天候和地点' : '地点'}。`;
         const emptyText = hidden ? '' : date ? '这天没有可靠记录。' : unseen;
-        d.appendChild(weatherHeadLine(head, date, story));
+        d.appendChild(weatherHeadLine(head, date, story, null, dayWeatherPencil(ui.selected)));
         d.appendChild(el('div', { class: 'rc-wx-body' },
             note ? el('small', { class: 'rc-hint' + (note.startsWith('读取失败') ? ' rc-warn' : ''), text: note }) : null,
             empty && emptyText ? el('small', { class: 'rc-hint rc-wx-empty', text: emptyText }) : null,
@@ -2961,6 +2973,48 @@ export function mountUI(api) {
                 toggle('告诉角色天候', tellOn, v => setS(!v ? { weatherInject: false } : mode === 'player' ? { weatherInject: true, weatherMode: 'notice' } : { weatherInject: true })),
                 tellOn ? modeBlock('weather', mode, (t, m) => api.updateSettings({ weatherTemplate: t, ...(m ? { weatherMode: m } : {}) })) : null));
     }
+    // 选日可改天候：有天气功能、宿主支持单日写入，且这一天真能改（天气/室外温度开，或就是剧情今天的室内）
+    function canDayFor(date) {
+        const s = S();
+        const storyOk = toDays(state?.storyDate) != null ? state.storyDate : null;
+        return !!(date && weatherOn() && typeof api.setWeatherDay === 'function'
+            && (s.weatherCondition !== false || outdoorTempOn(s) || (date === storyOk && indoorOn(s))));
+    }
+    // 打开选中日的单日天气抽屉（与列表编辑共用同一底部抽屉）；月份取该日所在月，避免用旧视图缓存写错上下文
+    function openDayWeather(date) {
+        if (!date || !canDayFor(date) || ui.busy) return;
+        const scope = wxScope(state);
+        const month = monthWeather(String(date).slice(0, 7));
+        const storyOk = toDays(state?.storyDate) != null ? state.storyDate : null;
+        if (ui.wDay) {
+            if (ui.wDay.date === date && ui.wDay.scope === scope) { layoutDayDrawer(); return; }
+            if (wDayDirty(ui.wDay)) { showLocalDrawerMsg('先保存或取消正在改的天气'); return; }
+        }
+        if (ui.editing) {
+            if (eventTouched(ui.editing)) {
+                if (ui.editing.at === 'day') showLocalDrawerMsg('先保存或取消正在写的纪念日');
+                else showDayNoteMsg(date, '先保存或取消正在写的纪念日');
+                return;
+            }
+            ui.editing = null;
+        }
+        ui.wDay = makeDayWeatherDraft(date, storyOk, month);
+        ui.confirmDel = null;
+        beginDrawerSession('weather', date, { action: 'weather' });
+        updateCalendarMonth(true);
+    }
+    // 天候标题旁的“改当天”入口：小铅笔 + 短字，和同一卡里的“校正当前场景”区分；只在选中且可改时出现
+    function dayWeatherPencil(date) {
+        if (!date || !canDayFor(date)) return null;
+        const scope = wxScope(state);
+        const b = el('button', { type: 'button', class: 'rc-btn rc-pencil-btn rc-day-wx-pencil', 'aria-label': '改这天天气', title: '只改这一天的天气',
+            onclick: () => { if (ui.selected === date && wxScope(state) === scope) openDayWeather(date); } },
+            iconSvg('pencil', 14), el('span', { class: 'rc-day-wx-pencil-text', text: '改当天' }));
+        setBtnDisabled(b, ui.busy);
+        b.setAttribute('data-day-action', 'weather');
+        b.setAttribute('aria-expanded', String(!!ui.wDay && ui.wDay.date === date));
+        return b;
+    }
     function weatherFold(story, month) {
         const date = ui.selected && ui.selected !== story ? ui.selected : null;
         const cur = state?.weather && typeof state.weather === 'object' ? state.weather : null;
@@ -2981,7 +3035,7 @@ export function mountUI(api) {
         const day = date || (toDays(data?.date) != null ? data.date : story);
         const when = !date && day === story && dateEstimated() && dateLabel() ? dateLabel() : dayText(day);
         // 明确标出是哪一天：剧情今天与月历上另选的日子是两个日期
-        const head = date ? `所选日期 · ${when}` : when ? `今天 · ${when}` : '今天';
+        const head = date ? when : when ? `今天 · ${when}` : '今天';
         const has = sceneFacts(data?.people);
         const empty = !note && !people.some(has);
         // 完全空但有场所被开关隐藏（只读 hasHiddenPlace）：不说“没识别到”，也不露出场所
@@ -2996,7 +3050,7 @@ export function mountUI(api) {
         const one = sharedGroup(groups, data?.people);
         const shared = !!one;
         const rest = editable ? people.filter(p => !has(p)) : [];
-        d.appendChild(weatherHeadLine(head, date, story, shared ? nowSky(one) : null));
+        d.appendChild(weatherHeadLine(head, date, story, shared ? nowSky(one) : null, dayWeatherPencil(ui.selected)));
         d.appendChild(el('div', { class: 'rc-wx-body' },
             note ? el('small', { class: 'rc-hint' + (note.startsWith('读取失败') ? ' rc-warn' : ''), text: note }) : null,
             empty && emptyText ? el('small', { class: 'rc-hint rc-wx-empty', text: emptyText }) : null,
@@ -3341,13 +3395,44 @@ export function mountUI(api) {
             run();
         });
     }
+    // 天候卡里的第一条事实：标题行（含所选日与共同室外读数）为起点，能取到正文第一条事实就延伸到它。
+    function weatherFirstFact(body) {
+        const card = q(body, 'rc-weather');
+        if (!card) return null;
+        const head = rectOf(q(card, 'rc-wx-head'));
+        if (!head) return null;
+        let bottom = head.bottom;
+        const bodyEl = q(card, 'rc-wx-body');
+        for (const n of Array.from(bodyEl?.children || [])) {
+            if (n.hidden) continue;
+            const r = rectOf(hasRcCls(n, 'rc-wx-list') ? (n.firstElementChild || n) : n);
+            if (r && r.height > 0) { bottom = Math.max(bottom, r.bottom); break; }
+        }
+        return { top: head.top, bottom };
+    }
+    // 选中日要露出的范围：选中格与动作排往下延伸到天候卡的第一条事实（标题、所选日与首条读数/空态）。
+    // 天气关闭或没有天候卡时只到动作排与提示行；没有选中格/动作排（未选日）时不动。
+    function dayRevealSpan(body) {
+        const cell = rectOf(findDayCell(body, ui.selected));
+        const actions = rectOf(q(body, 'rc-day-row'));
+        if (!cell && !actions) return null;
+        const note = rectOf(q(body, 'rc-day-note'));
+        const wx = weatherFirstFact(body);
+        const tops = [cell?.top, actions?.top, wx?.top].filter(Number.isFinite);
+        const bottoms = [cell?.bottom, actions?.bottom, note?.bottom, wx?.bottom].filter(Number.isFinite);
+        if (!tops.length || !bottoms.length) return null;
+        return { cell, actions, note, wx, top: Math.min(...tops), bottom: Math.max(...bottoms) };
+    }
     let selectScrollRaf = null;
     function revealSelectedActions() {
         const body = currentBody(), vis = bodyVisibleRect(body);
-        const cell = rectOf(findDayCell(body, ui.selected)), actions = rectOf(q(body, 'rc-day-row')), note = rectOf(q(body, 'rc-day-note'));
-        if (!body || !vis || !cell || !actions) return;
-        const top = Math.min(cell.top, actions.top), bottom = Math.max(cell.bottom, actions.bottom, note?.bottom ?? -Infinity);
+        if (!body || !vis) return;
+        const span = dayRevealSpan(body);
+        if (!span) return;
         const lo = vis.top + 8, hi = vis.bottom - 8;
+        // 天候第一条事实已完整可见：不移动（“已可见不移动”，也避免与玩家手动滑动抢滚动）。
+        if (span.wx && span.wx.top >= lo && span.wx.bottom <= hi) return;
+        const top = span.top, bottom = span.bottom;
         const delta = bottom - top <= hi - lo ? (top < lo ? top - lo : Math.max(0, bottom - hi)) : Math.max(0, bottom - hi);
         if (!delta) return;
         const start = body.scrollTop || 0, max = Math.max(0, body.scrollHeight - body.clientHeight);
@@ -3359,7 +3444,8 @@ export function mountUI(api) {
         const frame = now => {
             if (ui.destroyed || ui.calSheet || dayDrawerOpen() || ui.selected !== date || (ui.manualScrollTick || 0) !== tick || !connected(body)) { selectScrollRaf = null; return; }
             began ??= now;
-            const t = Math.min(1, Math.max(0, (now - began) / 150));
+            // 给连续点选留一个短暂停顿，下一次按下时旧目标不会继续滑动。
+            const t = Math.min(1, Math.max(0, (now - began - 105) / 150));
             scrollBodyTo(body, start + (dest - start) * (1 - (1 - t) ** 2));
             selectScrollRaf = t < 1 ? globalThis.requestAnimationFrame(frame) : null;
         };
@@ -3904,6 +3990,7 @@ export function mountUI(api) {
         const s = S();
         const story = state?.storyDate || null;
         const out = [];
+        let dayListNode = null;
         // 剧情今天与自动/手动始终可用；timeEnabled 只管聊天里显示和发给角色
         if (!monthOnly) out.push(storyCard(story));
         // 剧情今天卡可能刚收起自动模式下残留的输入，之后再看是否在选日
@@ -3940,8 +4027,6 @@ export function mountUI(api) {
         const scopeAtRender = wxScope(state);
         // 底部列表内联编辑（at='list'）只渲染一份；at='day' 的编辑只在抽屉里渲染，不进列表
         let editorRendered = false;
-        const canDayFor = date => !!(date && wxOn && typeof api.setWeatherDay === 'function'
-            && (s.weatherCondition !== false || outdoorTempOn(s) || (date === storyOk && indoorOn(s))));
         if (ui.view) {
             // 月历：平时与细栏同一份（玩家优先）；进阶模式两份都开时跟随正在编辑的档案并标名，可在图例上一键改看另一人
             const shown = s.cycleEnabled !== false ? calendarProfile() : { info: null, cycle: {}, name: '' };
@@ -4019,31 +4104,10 @@ export function mountUI(api) {
                         wx ? el('i', { class: 'rc-wx-ico', 'data-wx': weatherKind(wx), 'aria-hidden': 'true', text: weatherIcon(wx) }) : null);
                 }));
             const gridWrap = el('div', { class: 'rc-grid-wrap', 'data-month': ui.view }, grid);
-            // 按地区只改当天第一行；旧宿主默认改玩家，仍可在编辑里换人。重复点同一动作不重开草稿、不吞已写内容。
-            const openDay = () => {
-                const date = ui.selected, sNow = S();
-                if (!date || !canDayFor(date) || ui.busy) return;
-                if (ui.wDay) {
-                    if (ui.wDay.date === date && ui.wDay.scope === scopeAtRender) { layoutDayDrawer(); return; }
-                    if (wDayDirty(ui.wDay)) { showLocalDrawerMsg('先保存或取消正在改的天气'); return; }
-                }
-                if (ui.editing) {
-                    if (eventTouched(ui.editing)) {
-                        if (ui.editing.at === 'day') showLocalDrawerMsg('先保存或取消正在写的纪念日');
-                        else showDayNoteMsg(date, '先保存或取消正在写的纪念日');
-                        return;
-                    }
-                    ui.editing = null;
-                }
-                ui.wDay = makeDayWeatherDraft(date, storyOk, month);
-                ui.confirmDel = null;
-                beginDrawerSession('weather', date, { action: 'weather' });
-                updateCalendarMonth(true);
-            };
             const showDayEvents = !!ui.selected && !picking;
             const dayEvents = showDayEvents ? events.filter(ev => s.calendarEnabled === false ? isPureManualEvent(ev) && ev.date === ui.selected : eventOnDay(ev, ui.selected)) : [];
-            const dayListNode = dayEvents.length
-                ? el('div', { class: 'rc-day-events', 'data-date': ui.selected }, dayEvents.map(ev => {
+            dayListNode = dayEvents.length
+                ? el('div', { class: wxOn ? 'rc-day-events rc-card' : 'rc-day-events', 'data-date': ui.selected }, dayEvents.map(ev => {
                     const tag = eventTag(ev), title = ev.title || TYPE_LABELS[ev.type] || '未命名';
                     const startEdit = () => {
                         if (!ui.selected || wxScope(state) !== scopeAtRender) return;
@@ -4064,12 +4128,6 @@ export function mountUI(api) {
                 : null;
             const actionBtns = [];
             if (ui.selected && !picking) {
-                if (canDayFor(ui.selected)) {
-                    const wb = pencilBtn(openDay, '改这天天气', 'rc-ghost rc-day-wx-pencil', '只改这一天的天气');
-                    setBtnDisabled(wb, ui.busy);
-                    wb.setAttribute('data-day-action', 'weather'); wb.setAttribute('aria-expanded', String(!!ui.wDay && ui.wDay.date === ui.selected));
-                    actionBtns.push(wb);
-                }
                 const eb = btn('添加纪念日', () => { if (ui.selected) openEvent(newEventDraft(ui.selected, 'day')); }, 'rc-ghost', undefined, ui.busy);
                 eb.setAttribute('data-day-action', 'event'); eb.setAttribute('aria-expanded', String(!!ui.editing && ui.editing.at === 'day'));
                 actionBtns.push(eb);
@@ -4121,15 +4179,16 @@ export function mountUI(api) {
                     s.cycleEnabled !== false && !picking && shown.owner === 'user' && !isChar() && firstStartShown()
                         ? el('button', { type: 'button', class: 'rc-btn rc-plain-btn rc-first-start-link', 'aria-label': '去周期页方案里设默认起算日', title: '去周期页方案里设默认起算日', onclick: goCyclePlan },
                             el('span', { text: '默认起算日' }), iconSvg('chevR', 14)) : null, setTodayBtn),
-                // 选中日行去掉大字日期：非今天“设为今天”靠右一行，下面 0–3 个动作自然宽成组居中；按钮在编辑中也不消失，动作不左右跳
+                // 选中日的纪念日与亲密操作留在月历，单日天气入口随天候显示。
                 dayRowNode,
                 dayNoteNode,
-                // 选中日记录仍在原处查看；点“编辑”在底部抽屉里改，列表本身不插入/抽走编辑器而上下跳
-                dayListNode,
+                wxOn ? null : dayListNode,
                 monthHearts ? el('div', { class: 'rc-legend rc-ity-legend' }, el('span', { class: 'rc-lg rc-ity', text: `♥ 亲密 · 本月 ${Object.keys(ityDays).filter(d => d.slice(0, 7) === ui.view).length} 天` })) : null));
         }
+        // 选日先露出天候和当天操作，再接可能很长的记录。局部刷新不重建正在编辑的天候卡。
+        if (wxOn && !monthOnly) out.push(weatherFold(story, month));
+        if (wxOn && dayListNode) out.push(dayListNode);
         if (monthOnly) return out;
-        if (wxOn) out.push(weatherFold(story, month));
         out.push(el('div', { class: 'rc-foot-bar', role: 'group', 'aria-label': '日历底部入口' },
             el('button', { type: 'button', class: 'rc-btn rc-cal-entry-btn', 'data-cal-sheet': 'ann', 'aria-expanded': String(ui.calSheet === 'ann'), onclick: () => toggleCalSheet('ann') },
                 iconSvg('book', 15), el('span', { text: '纪念日与亲密' })),
@@ -4362,14 +4421,10 @@ export function mountUI(api) {
         };
         const note = cur === 'abo' ? 'ABO：玩家和当前角色各自选身份，分别记录。'
             : cur === 'advanced' ? '进阶：可为当前角色卡单独记录周期，并自定义阶段。' : '只记录玩家的常规周期。';
-        // 三种模式的区别收进对应 ⓘ（默认收起零占位）
-        const modeInfo = infoText('周期模式', note, 'cycle-mode');
+        // 三种模式的区别直接写在下面，随选择常显一条（不折叠、不堆三条）；无 ⓘ、不重复标题
         return el('div', { class: (inline ? 'rc-plan-mode ' : 'rc-card ') + 'rc-cycle-mode', 'data-mode': cur },
-            el('div', { class: 'rc-opt rc-mode-opt' },
-                el('div', { class: 'rc-cycle-mode-head' },
-                    el('span', { class: 'rc-field-label', text: '周期模式' }),
-                    modeInfo),
-                segPick(cur, labels, pickMode, '周期模式')));
+            optRow('周期模式', cur, labels, pickMode, 'rc-mode-opt'),
+            el('small', { class: 'rc-hint rc-mode-note', text: note }));
     }
     // 共享周期与我的方案：双人档案时共享只管玩家，方案跟随正在编辑的档案
     function shareCard() {
@@ -4574,7 +4629,7 @@ export function mountUI(api) {
         const nd = noticeDays();
         // 告诉角色收成一行；“不告诉”与产后暂停时不显示提前天数（产后没有下次经期可提前）
         const tell = cycleTell(c, cMode === 'player' || postpartum ? null : el('div', { class: 'rc-notice-days' },
-            field('提前几天告诉下次' + periodName(), el('input', { class: 'rc-input rc-num', type: 'number', min: '0', max: '90', step: '1', inputmode: 'numeric', 'aria-label': '提前天数', value: nd,
+            field('提前几天告诉下次' + periodName(), el('input', { class: 'rc-input rc-num rc-num-tight', type: 'number', min: '0', max: '90', step: '1', inputmode: 'numeric', 'aria-label': '提前天数', value: nd,
                 onchange: e => { const v = clampNum(e.target.value, 0, 90, 3); e.target.value = String(v); if (v !== nd) setC({ periodNoticeDays: v }); } }), 'rc-preg-prob'),
             el('small', { class: 'rc-hint rc-notice-hint', text: nd === 0 ? '0 天：不提前，只说当下。' : `距下次${periodName()} ${nd} 天内才告诉日期。` })));
         // 产后暂停：不显示怀孕、四个日常阶段与随机反应
@@ -4650,7 +4705,8 @@ export function mountUI(api) {
     function pregAccordion(key, label, value, lit, body, handlers = {}) {
         const open = ui.folds.has(key);
         const d = el('details', { class: 'rc-fold rc-tell-fold rc-preg-tell', open, 'data-tell': key },
-            el('summary', { class: 'rc-tell-sum' }, el('span', { class: 'rc-tell-k', text: label }), el('span', { class: 'rc-tell-v' + (lit ? ' rc-on' : ''), text: value })),
+            el('summary', { class: 'rc-tell-sum', 'aria-label': value?.nodeType ? `${label}，${value.textContent}` : null },
+                el('span', { class: 'rc-tell-k', text: label }), el('span', { class: 'rc-tell-v' + (lit ? ' rc-on' : '') }, value)),
             el('div', { class: 'rc-fold-body' }, body));
         d.addEventListener('toggle', () => {
             if (d.open === open) return; // 重建时浏览器补发的 toggle 不重复处理
@@ -4673,7 +4729,8 @@ export function mountUI(api) {
         if (pd.status === 'disabled') return '未开启怀孕';
         if (pd.status === 'no-date') return '先设日期';
         const days = Array.isArray(pd.days) ? pd.days : [];
-        return days.length ? `近12周 ${days.length} 天 · 最近 ${shortDate(days[0].date)}` : '无';
+        return days.length ? el('span', {}, `近12周 ${days.length} 天`,
+            el('span', { class: 'rc-tell-recent' }, ` · 最近 ${shortDate(days[0].date)}`)) : '无';
     }
     function pregCard(c, preg, story, special) {
         const pProb = pregProb(preg);
@@ -5504,8 +5561,8 @@ export function mountUI(api) {
     const DISCOVERY_KEYS = ['self', 'partner', 'friend', 'accident'];
     // 界面只露这三个按钮；老存档的 random/friend/accident/known 仍按原键保留显示，不渲染时改写
     const VISIBLE_DISCOVERY_KEYS = ['self', 'partner', 'custom'];
-    const CUSTOM_DISCOVERY_PLACEHOLDER = '如：朋友打趣、意外查出、别的角色先察觉';
-    const CUSTOM_DISCOVERY_HINT = '自定义内容按你写的注入；留空则不发送发现安排。';
+    const CUSTOM_DISCOVERY_PLACEHOLDER = '如朋友告知、意外察觉';
+    const CUSTOM_DISCOVERY_HINT = '填写谁先发现，留空则不安排发现线索。';
     const discoveryOf = c => (Object.hasOwn(DISCOVERY_LABELS, c.discovery) ? c.discovery : 'self');
     // 泌乳：宿主 cycle.lactation.available 决定是否出现；关着时只有开关；开后一条状态，留空恢复本阶段默认
     // inline（孕期）：返回 { sw, body }，开关与孕期记录并排，body 含开始孕月；产后为独立卡片，不要开始孕月
@@ -5570,15 +5627,15 @@ export function mountUI(api) {
         const commit = n => { if (Number.isSafeInteger(n) && n >= 0 && n !== value) setC({ discoveryDelayDays: n }); };
         const input = el('input', { class: 'rc-input rc-num rc-num-tight', type: 'number', min: '0', step: '1', inputmode: 'numeric', 'aria-label': '最早察觉天数', value: String(value),
             onchange: e => { const raw = String(e.target.value || '').trim(), n = /^\d+$/.test(raw) ? Number(raw) : NaN; if (!Number.isSafeInteger(n) || n < 0) { e.target.value = String(value); ui.msg = '察觉天数请填非负整数。'; refresh(); return; } commit(n); } });
-        const hint = '从这天起才可能察觉孕情，不一定当天发现。';
+        const hint = '受孕满设定的天数后才可能察觉孕情，不一定当天发现。';
         return el('div', { class: 'rc-discovery-timing' },
             el('div', { class: 'rc-disc-delay-grid' },
                 el('div', { class: 'rc-variation' },
-                    el('span', { text: '最早察觉 受孕后满' }),
+                    el('span', {}, '最早察觉', el('span', { class: 'rc-disc-extra' }, ' 受孕满')),
                     btn('−', () => commit(value - 1), '', '减少察觉天数', value === 0),
                     input,
                     btn('+', () => commit(value + 1), '', '增加察觉天数', value === Number.MAX_SAFE_INTEGER),
-                    el('span', { text: '天' })),
+                    el('span', {}, '天', el('span', { class: 'rc-disc-extra' }, '后'))),
                 infoDot('最早察觉', () => el('small', { class: 'rc-hint', text: hint }), 'discovery')));
     }
     function discoveryBlock(c, bare = false) {
@@ -6589,6 +6646,7 @@ export function mountUI(api) {
             el('small', { class: 'rc-current-version', text: `v${CHANGELOG[0][0]}` })));
         const reset = resetBlock();
         out.push(el('div', { class: 'rc-row rc-end rc-settings-actions' },
+            el('small', { class: 'rc-byline', text: 'by MadeByVega' }),
             btn('重新看引导', () => { ui.resetAsk = null; ui.onboardHidden = false; ui.obReview = true; ui.ob = null; ui.open = false; setS({ onboardingDone: false }); }, 'rc-link'),
             typeof api.resetSettings === 'function' ? btn('恢复默认设置', () => { ui.resetAsk = cycleToken(); refresh(); }, 'rc-link') : null));
         if (reset) out.push(reset);
@@ -6655,9 +6713,14 @@ export function mountUI(api) {
             }
         }
         old.parentNode.insertBefore(next, old); old.remove();
-        // The selected-day weather detail is the only other area bound to the
-        // selection. Keep the controls and an unrelated active editor intact.
         const weather = q(root, 'rc-weather');
+        if (weather) {
+            const foot = q(root, 'rc-foot-bar');
+            const newList = nodes.find(n => hasRcCls(n, 'rc-day-events'));
+            const oldList = q(root, 'rc-day-events');
+            if (oldList) oldList.remove();
+            if (newList && foot?.parentNode) foot.parentNode.insertBefore(newList, foot);
+        }
         if (weather && q(weather, 'rc-wx-body') && !ui.wEdit) {
             // 标题行（含「天候」+ head 日期灰字 + 回到今天）与正文一起按选中日期更新，保留 .rc-weather 卡片节点
             const freshWeather = weatherFold(state?.storyDate || null, monthWeather(ui.view));
@@ -6761,9 +6824,8 @@ export function mountUI(api) {
                 const vis = bodyVisibleRect(body);
                 if (vis) {
                     if (rv.kind === 'select') {
-                        const cr = rectOf(findDayCell(body, ui.selected || rv.date)), ar = rectOf(q(body, 'rc-day-actions'));
-                        if (cr && ar) revealSpanInBody(body, Math.min(cr.top, ar.top), Math.max(cr.bottom, ar.bottom), vis.top, vis.bottom);
-                        else if (cr) revealSpanInBody(body, cr.top, cr.bottom, vis.top, vis.bottom);
+                        const span = dayRevealSpan(body);
+                        if (span) revealSpanInBody(body, span.top, span.bottom, vis.top, vis.bottom);
                     } else {
                         const fr = rectOf(q(body, 'rc-day-note') || q(body, 'rc-day-actions'));
                         if (fr) revealSpanInBody(body, fr.top, fr.bottom, vis.top, vis.bottom);

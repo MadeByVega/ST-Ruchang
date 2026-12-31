@@ -1,9 +1,9 @@
-// 真实卡综合用例：周期数学 / 注入与隐私 / 多轮亲密受孕 / 纪念日生日 / 方案与多卡隔离。
+// 样例卡综合用例：周期数学 / 注入与隐私 / 多轮亲密受孕 / 纪念日生日 / 方案与多卡隔离。
 // 全部使用共享宿主工具，禁止真实 fetch 外发；宿主 generateRaw 必须为 0 次。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    loadRealCards, createHost, validDateStr, dayDiff, addDaysStr,
+    loadSuiteCards, createHost, validDateStr, dayDiff, addDaysStr,
     exactDateEvidence, relDateEvidence,
 } from './card-suite-helper.mjs';
 import {
@@ -11,7 +11,7 @@ import {
     pregnancyChance, protectedRate, DEFAULT_PROTECTED_RATE,
 } from '../cycle.js';
 
-const CARDS = loadRealCards();
+const CARDS = loadSuiteCards();
 const card = i => CARDS[i % CARDS.length].card;
 
 // ---- 通用宿主：开一个手动日期的普通周期聊天 ----

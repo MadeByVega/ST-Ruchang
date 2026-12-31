@@ -146,3 +146,24 @@ test('P4 真实模型误伤反例：「你还记得今天是我的生日」不�
   assert.equal(r.events[0].title, '纪予知的生日');
   assert.equal(r.storyDate, null, '生日月日不把 storyDate 从基准日拽走');
 });
+
+test('同一条生日事实换长短引文不改变结果，片段不能偷换主角', async () => {
+  const scope = scopeFor('2031-05-20', '阿夏', '林溪');
+  for (const [text, quotes, count] of [
+    ['今天是我的生日吗？', ['今天是我的生日吗', '今天是我的生日'], 0],
+    ['今天不是我的生日。', ['生日', '我的生日', '今天不是我的生日'], 0],
+    ['明天才是我的生日。', ['我的生日', '明天才是我的生日'], 0],
+    ['今天是小青的生日。', ['今天是小青的生日'], 0],
+    ['灯亮了。', ['灯亮了'], 0],
+    ['你还记得今天是我的生日。', ['今天是我的生日'], 1],
+    ['今天是我的生日，开心吗？', ['今天是我的生日'], 1],
+    ['原来今天是我生日？我都忙忘了。', ['今天是我生日', '今天是我生日？'], 1],
+  ]) {
+    for (const evidence of quotes) {
+      const h = mockHost(() => reply({ events: [{ title: '林溪的生日', date: '2031-05-20', type: 'birthday', evidence }] }));
+      const r = await recognize(h.context, baseSettings, [{ mes: '嗯。', is_user: true }, { mes: text, is_user: false }], null, h.openai, null, scope);
+      assert.equal(r.events.length, count, text + ' / ' + evidence);
+      assert.equal(r.storyDate, null);
+    }
+  }
+});

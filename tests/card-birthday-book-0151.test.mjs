@@ -212,6 +212,22 @@ test('反方评审回归：描述超过 12000 字时仍为世界书生日片段�
   assert.ok(bodyPart.length <= 12000, '送给模型的资料总长不超过 12000，实际=' + bodyPart.length);
 });
 
+test('反方评审回归：通用世界书生日习俗不挤掉主描述尾部的生日（主描述优先于通用条目，仍不超预算）', async () => {
+  const h = await host('main-tail-bday');
+  h.api.updateSettings({ smartEnabled: true, cardBirthday: true });
+  let promptSeen = '';
+  h.setSend(async prompt => { promptSeen = prompt; return JSON.stringify({ month: 9, day: 9, evidence: '生日：9月9日' }); });
+  const generic = [];
+  for (let i = 0; i < 6; i++) generic.push({ content: '生日习俗第' + i + '篇：逢年过节大家喜欢热闹庆祝，仪式感很重要。' + 'f'.repeat(900), constant: true });
+  const desc = '长设定。'.repeat(2900) + '\n生日：9月9日'; // 11608 字，生日写在尾部
+  h.go(h.mk('mt-1', { card: { name: '小舟', description: desc, data: { character_book: { entries: generic } } } }));
+  await h.api.flushSmartBirthdays();
+  assert.ok(promptSeen.includes('生日：9月9日'), '主描述尾部生日没被通用世界书条目挤掉');
+  const bodyPart = promptSeen.slice(promptSeen.indexOf('资料：\n') + 4);
+  assert.ok(bodyPart.length <= 12000, '资料总长仍不超过 12000，实际=' + bodyPart.length);
+  assert.equal(h.api.getState().birthdayReads.card, 'found');
+});
+
 test('反方评审回归：data.character_book 为空对象时不短路顶层 character_book，且两边都读并去重', async () => {
   const h = await host('dual-book-paths');
   h.api.updateSettings({ smartEnabled: true, cardBirthday: true });

@@ -1,9 +1,9 @@
-// 潮汐月信「天气、地区与室内外温度」真实角色卡逻辑离线测试。
-// 只读真实角色卡与生产纯函数/真实宿主，进程内禁止真实 fetch（宿主 generateRaw 桩会抛错，rawCalls 必须为 0）。
-// 覆盖：361 条开场地点扫描、真实城市气候合理性、地区补全与场景插接、多轮剧情连续性、场景隔离与室内外读数。
+// 潮汐月信「天气、地区与室内外温度」角色卡逻辑离线测试。
+// 只读角色卡与生产纯函数/真实宿主，进程内禁止真实 fetch（宿主 generateRaw 桩会抛错，rawCalls 必须为 0）。
+// 覆盖：当前全部开场地点扫描、真实城市气候合理性、地区补全与场景插接、多轮剧情连续性、场景隔离与室内外读数。
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadRealCards, createHost, validDateStr } from './card-suite-helper.mjs';
+import { loadSuiteCards, createHost, validDateStr } from './card-suite-helper.mjs';
 import {
     deriveWeatherEngine, openingLocationOf, openingLocationFromText, openingLocationFromParts,
     cardResidenceRegion, splitAutoLocation, effectiveWeatherOptions, weatherPromptRegions,
@@ -11,7 +11,7 @@ import {
 } from '../weather-context.js';
 import { simulateWeather, displayTemperature } from '../weather.js';
 
-const CARDS = loadRealCards();
+const CARDS = loadSuiteCards();
 const ALL_OPENINGS = CARDS.flatMap(card => card.openings.map((text, index) => ({ card, index, text })));
 
 const FDATE = '2031-03-10';
@@ -43,11 +43,11 @@ const turnOnWeather = h => h.api.updateSettings({ enabled: true, weatherEnabled:
 const sceneOf = h => { const w = h.api.getState().weather; return (w && w.regions && w.regions[0]) || null; };
 const SIMULATED_SKY = ['晴', '多云', '阴', '雨', '雪', '雾', '雷雨'];
 
-// ───────────────────────── 1. 361 条真实开场地点与天气提取 ─────────────────────────
+// ───────────────────────── 1. 当前全部样例开场地点与天气提取 ─────────────────────────
 
-test('真实开场扫描：361 条开场全部不抛异常，返回 null 或合法地点结构', () => {
-    assert.equal(ALL_OPENINGS.length, 361, '真实卡开场总数应为 361');
-    assert.equal(CARDS.length, 13, '真实卡应为 13 张');
+test('逐条扫描开场，返回 null 或合法地点结构', () => {
+    assert.ok(ALL_OPENINGS.length >= CARDS.length, '逐卡扫描非空开场');
+    assert.ok(CARDS.length >= 13, '多卡用例至少需要 13 个档案');
     let withRegion = 0, withPlace = 0, nulls = 0;
     for (const { card, index, text } of ALL_OPENINGS) {
         let a, b;
@@ -67,7 +67,7 @@ test('真实开场扫描：361 条开场全部不抛异常，返回 null 或合�
     assert.ok(nulls < ALL_OPENINGS.length, '并非全部开场都无地点');
 });
 
-test('纯室内场所/房间不会被塞成室外城市地区（含全部真实开场复核）', () => {
+test('纯室内场所/房间不会被塞成室外城市地区（含全部样例开场复核）', () => {
     for (const word of ['卧室', '客厅', '浴室', '办公室', '车内', '被窝', '厨房', '书房', '卫生间', '家里', '家中']) {
         const r = openingLocationFromParts([word]);
         assert.ok(!r || !r.region, `「${word}」被误判为室外地区 ${r && r.region}`);
@@ -218,9 +218,9 @@ test('未来生效的手动锁在生效日前不替换当天数值', () => {
     assert.equal(after.temperature, -8);
 });
 
-// ───────────────────────── 4. 多轮剧情天气连续性（≥8 张真实卡） ─────────────────────────
+// ───────────────────────── 4. 多轮剧情天气连续性（≥8 张样例卡） ─────────────────────────
 
-test('多张真实卡多轮天气回放：同日稳定、雨停、转晴、转雨与跨天推进（≥8 卡 8 轮）', async () => {
+test('多张样例卡多轮天气回放：同日稳定、雨停、转晴、转雨与跨天推进（≥8 卡 8 轮）', async () => {
     const CASES = [[0, '香港'], [2, '北京'], [4, '上海'], [5, '广州'], [7, '哈尔滨'], [8, '三亚'], [11, '台北'], [12, '深圳']];
     const h = await createHost('multi-continuity');
     turnOnWeather(h);
@@ -270,7 +270,7 @@ test('多张真实卡多轮天气回放：同日稳定、雨停、转晴、转�
         assert.equal(past.region, city, `card#${idx} 旧日历史丢失地区`);
         assert.ok(past.weather, `card#${idx} 旧日历史丢失天气`);
     }
-    assert.equal(seenCards.size, 8, '宿主多轮回放应覆盖 8 张不同真实卡');
+    assert.equal(seenCards.size, 8, '宿主多轮回放应覆盖 8 张不同样例卡');
     assert.equal(h.rawCalls, 0, '全程不得调用 generateRaw');
 });
 

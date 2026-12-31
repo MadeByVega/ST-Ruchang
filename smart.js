@@ -1,7 +1,7 @@
-import { validDate, fingerprint, smartDateEvidence, verifiedDateQuote, verifiedNextYearMonthDay, verifiedRelativeDate, verifiedRelativeAdvance, verifiedTextQuote, relativeAdvanceFrom, evidenceDateFrom, relativeDateFrom, parseSceneClock, hasBirthdayEvidence, contradictedEvent, historicalEventTime, bbsEndTimeAnchor } from './timeline.js?v=0.1.51-beta.3';
-import { smartWeatherFact, normalizeWeatherFact, withoutIncidentalSky } from './weather.js?v=0.1.51-beta.3';
-import { fixedSceneFields, supportsTemperatureReadings, indoorTemperatureFitsRoom, splitAutoLocation, cityPattern } from './weather-context.js?v=0.1.51-beta.3';
-export { buildSmartStatusRows } from './smart-status.js?v=0.1.51-beta.3';
+import { validDate, fingerprint, smartDateEvidence, verifiedDateQuote, verifiedNextYearMonthDay, verifiedRelativeDate, verifiedRelativeAdvance, verifiedTextQuote, relativeAdvanceFrom, evidenceDateFrom, relativeDateFrom, parseSceneClock, hasBirthdayEvidence, contradictedEvent, historicalEventTime, bbsEndTimeAnchor } from './timeline.js?v=0.1.51-beta.4';
+import { smartWeatherFact, normalizeWeatherFact, withoutIncidentalSky } from './weather.js?v=0.1.51-beta.4';
+import { fixedSceneFields, supportsTemperatureReadings, indoorTemperatureFitsRoom, splitAutoLocation, cityPattern } from './weather-context.js?v=0.1.51-beta.4';
+export { buildSmartStatusRows } from './smart-status.js?v=0.1.51-beta.4';
 export const CUSTOM_PREFIX = 'ruchang-custom:';
 // 可信的完整 Flash 别名：大小写无关、允许首尾空格、允许 deepseek/ 前缀与 vX.Y / 日期后缀；
 // 用整串匹配而不是子串，避免把 my-deepseek-flash、deepseek-flash-xyz、deepseek-reasoner 误判成 Flash。
@@ -882,16 +882,19 @@ function verifiedSmartEvent(event,latestText) {
         const historicalClause=eventClausePattern
             ?(clause.split(/[，,]/).find(part=>eventClausePattern.test(part))||clause)
             :clause;
-        // 独占模式生日交模型判断回忆/虚构/计划语义；宿主只核对引文存在、紧邻否定截片段与吗型真问句底线（不做词表二审）。
+        // 同一引文有时带上句尾“吗”，有时在前一字结束。统一按引文所在的分句核对直接矛盾。
         if(event.type==='birthday'){
-            if(/(?:不是|并非|不算|算不上|没过|未过|不曾过)$/.test(before.trimEnd()))return false;
-            if(/(?:不是|并非|不算|算不上|没过|未过|没有过|不曾过|没做过|未做过)[^，,。！？!?；;]{0,4}生日/.test(evidence)
-                ||/(?:明天|明日|后天|下次|改天|将来|未来|将要|即将|打算|计划|准备)[^，,。！？!?；;]{0,4}生日/.test(evidence)
-                ||/生日[^，,。！？!?；;]{0,4}(?:还没到|未到|没到|是假的|不存在|并未发生)/.test(evidence))return false;
-            const bTail=text.slice(at+evidence.length),bStop=bTail.search(/[，,。！？!?；;]/),bSeg=bStop>=0?bTail.slice(0,bStop+1):bTail;
-            if(/吗/.test(bSeg)||/[？?]/.test(evidence))return false;
-            if(/^(?:并)?(?:不是真的|是假的|不存在|并未发生|没有发生|没发生|才怪)[。！？!?；;]?$/.test(after))return false;
-            return true;
+            const birthdayField=/(?:生日|生辰|诞辰|庆生|过生|birthday)/i;
+            const owner=String(event.title||'').replace(/(?:的)?生日.*$/,'').trim();
+            if(!birthdayField.test(evidence)||!evidence.replace(birthdayField,'').replace(/[\s，,。！？!?；;、]/g,''))return false;
+            const statement=clause.replace(/[。！？!?；;，,]+$/,'');
+            if(/(?:不是|并非|不算|算不上|没过|未过|没有过|不曾过|没做过|未做过|明天|明日|后天|下次|改天|将来|未来|将要|即将|打算|计划|准备(?!了))[^，,。！？!?；;]{0,4}(?:生日|生辰|诞辰|庆生|过生|birthday)/i.test(statement))return false;
+            if(/(?:生日|生辰|诞辰|庆生|过生|birthday)[^，,。！？!?；;]{0,4}(?:还没到|未到|没到|是假的|不存在|并未发生|不是真的|才怪|没有发生|没发生)/i.test(statement)||/吗$/.test(statement))return false;
+            const ownerMatch=statement.match(/(?:今天|今日)(?:是|就是)([^，,。！？!?；;]{0,12}?)(?:的)?(?:过)?(?:生日|生辰|诞辰|庆生|过生|birthday)/i);
+            if(!ownerMatch)return true;
+            const subject=ownerMatch[1].replace(/的$/,'').trim();
+            return /^(?:我|你|本人|玩家|主角|角色)(?:(?:\d+|[零〇一二两三四五六七八九十百]+)岁)?$/.test(subject)
+                || subject===owner;
         }
         if(historicalEventTime(text.slice(ss,se),historicalClause,at-ss))return false;
         // 只在证据指代的子句内核对直接否定、未发生、计划/过去/虚构或疑问，不对整句做词表否决。
@@ -901,24 +904,16 @@ function verifiedSmartEvent(event,latestText) {
         if(/(?:不是|并非|不算|算不上|并没有|并未|从未|不曾|未曾|尚未|哪有|哪有什么)[^，,。！？!?；;]{0,10}$/.test(before))return false;
         if(/(?:没有|没|未)过?$/.test(before))return false;
         if(/(?:没有|没|未)(?:发生|进行|举办|有过|成为|开始)/.test(before))return false;
-        // 生日证据内部直接否定或未来/计划（如“不是我的生日”“明天才是我生日”），堵住 evidence 自身含否定/未来却因 before 为空而漏过。
-        if(event.type==='birthday'&&(
-            /(?:不是|并非|不算|算不上|没过|未过|没有过|不曾过|没做过|未做过)[^，,。！？!?；;]{0,4}生日/.test(evidence)
-            ||/(?:明天|明日|后天|下次|改天|将来|未来|将要|即将|打算|计划|准备)[^，,。！？!?；;]{0,4}生日/.test(evidence)
-            ||/生日[^，,。！？!?；;]{0,4}(?:还没到|未到|没到|是假的|不存在|并未发生)/.test(evidence)))return false;
         const sentenceTail=text.slice(at+evidence.length);
         const stop=sentenceTail.search(/[。！？!?]/);
         const tail=stop>=0?sentenceTail.slice(0,stop+1):sentenceTail;
-        if(event.type==='birthday'){
-            // 陈述性生日子句尾的「？」（如“今天是我生日？”）不是询问，可放行；但含「吗」的真正询问或证据本身带问号仍拒绝。
-            if(/吗(?:[？?。！!]?)$/.test(clause)||/吗/.test(tail)||/[？?]/.test(evidence))return false;
-        }else if(/[？?]/.test(tail)||/吗(?:[？?。！!]?)$/.test(clause)||/[？?]$/.test(clause))return false;
+        if(/[？?]/.test(tail)||/吗(?:[？?。！!]?)$/.test(clause)||/[？?]$/.test(clause))return false;
         if(/^(?:并)?(?:不是真的|是假的|不存在|并未发生|没有发生|没发生|才怪)[。！？!?；;]?$/.test(after))return false;
         if(event.type==='first_meet')return /(?:初次|第一次|首次|头一次)[^。]{0,10}(?:见面|相遇|相识|遇见|碰面)|初见|初次见面|初次相识/.test(clause);
         if(event.type==='first_date')return /(?:初次|第一次|首次|头一次)[^。]{0,10}约会|初次约会|首次约会/.test(clause);
         if(event.type==='relationship')return /(?:从今天起|从今天开始|今天起|现在起|正式|开始|已经|确定|确立|成为)[^。]{0,10}(?:交往|恋爱|恋人|情侣|女朋友|男朋友|女友|男友|在一起)|(?:你|我|他|她|两人|我们|他们)(?:现在|已经|就)?是[^。]{0,6}(?:女朋友|男朋友|女友|男友|恋人|情侣)了?|成为(?:情侣|男女朋友|恋人)|情侣关系|恋爱关系|相恋|在一起了/.test(clause);
         if(event.type==='anniversary')return /(?:纪念|周年|满[^。]{0,4}年|第[^。]{0,4}年)/.test(clause);
-        if(event.type==='other'||event.type==='birthday')return true;
+        if(event.type==='other')return true;
         return false;
     };
     for(let from=0;from<=text.length;){

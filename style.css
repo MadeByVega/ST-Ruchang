@@ -56,6 +56,9 @@
     text-align: left;
     text-overflow: clip;
     overflow: visible;
+    /* 细栏胶囊收成小圆角矩形（约 6px），日期/天气/周期/事件统一；摘要紧凑不加高，保留点击热区 */
+    border-radius: 6px;
+    padding: 1px 8px;
 }
 .rc-root.rc-bar > .rc-icon { flex: 0 0 auto; align-self: center; }
 
@@ -701,7 +704,7 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 .rc-root .rc-model-more { align-self: flex-start; }
 .rc-period-pref { display: flex; flex-direction: column; gap: 4px; }
 /* 怀孕：开启后首行显示当前概率，规则一行 */
-.rc-preg-now { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; row-gap: 2px; font-weight: 600; }
+.rc-preg-now { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; row-gap: 2px; font-weight: 400; }
 .rc-preg-now > .rc-preg-testnow { font-weight: normal; font-size: 0.9em; color: var(--rc-muted); }
 .rc-preg-rule { line-height: 1.35; }
 .rc-date-src { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
@@ -906,7 +909,7 @@ dialog.rc-dialog.rc-fallback { z-index: 2147483000; }
 .rc-preg-peek .rc-preg-try { gap: 6px; row-gap: 4px; }
 .rc-root .rc-preg-peek .rc-preg-try > .rc-btn { flex: 0 0 auto; padding-inline: 14px; }
 .rc-root .rc-preg-peek .rc-preg-try > .rc-btn.rc-link { min-height: 36px; padding-inline: 6px; }
-.rc-preg-peek-k { flex: 0 0 auto; font-weight: 600; white-space: nowrap; }
+.rc-preg-peek-k { flex: 0 0 auto; font-weight: 400; white-space: nowrap; }
 .rc-root .rc-hint.rc-preg-peek-note { display: inline; flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rc-preg-peek .rc-preg-out { padding: 6px 10px; border-radius: 10px; background: var(--rc-soft); }
 .rc-root .rc-preg-peek + .rc-preg-tells { margin-top: 0; }
@@ -1297,8 +1300,15 @@ dialog.popup[open].rc-native-contained { height: min(76vh, 76dvh); max-height: m
 .rc-root .rc-cell .rc-heart { font-size: 0.72em; }
 .rc-root .rc-ity-legend { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
 .rc-root [data-tell="ity"] .rc-switch-text { font-size: .94em; font-weight: 400; }
-.rc-root .rc-settings-actions { flex-wrap: nowrap; align-items: center; gap: .5em; }
+.rc-root .rc-settings-actions { container: rc-settings / inline-size; flex-wrap: wrap; align-items: center; gap: .5em; }
 .rc-root .rc-settings-actions > .rc-link { min-width: 0; font-size: .9em; }
+.rc-root .rc-settings-actions .rc-byline {
+    margin-right: auto; color: var(--rc-muted); font-size: .82em;
+    line-height: 1.2; white-space: nowrap; text-align: left;
+}
+@container rc-settings (width < 305px) {
+    .rc-root .rc-settings-actions .rc-byline { order: 1; flex: 0 0 100%; margin-right: 0; }
+}
 .rc-root .rc-ity-legend .rc-ity { color: var(--rc-accent); }
 
 /* 0.1.41-beta.2 日历顶部：自动/手动整组铺满、等宽居中；日期框与 −1 +1 垂直居中对齐 */
@@ -1546,6 +1556,9 @@ dialog.popup[open].rc-native-contained { height: min(76vh, 76dvh); max-height: m
 }
 /* ================= B2 A 版统一视觉皮肤（只改视觉与排版，不改业务） ================= */
 .rc-root .rc-sheet { font-size: inherit; line-height: 1.4; }
+/* 主面板日历与周期：继承主题、略轻巧，主文字约 0.86–0.88 倍 --mainFontSize；设置页与引导各自字号不变 */
+.rc-root .rc-sheet[data-tab="calendar"],
+.rc-root .rc-sheet[data-tab="cycle"] { font-size: calc(var(--mainFontSize, 15px) * 0.87); }
 .rc-root .rc-body { font-size: inherit; gap: 10px; }
 .rc-root .rc-card {
     padding: 10px 12px;
@@ -1592,9 +1605,11 @@ dialog.popup[open].rc-native-contained { height: min(76vh, 76dvh); max-height: m
 .rc-root .rc-story .rc-tell-block { padding-top: 4px; }
 
 /* 月历格子：保留原版天气 mask 图标、心形、圆点位置；圆角、字级统一 */
-.rc-root .rc-cell { font-size: inherit; font-weight: inherit; }
+.rc-root .rc-cell { font-size: inherit; font-weight: inherit; padding-top: 3px; }
+.rc-root .rc-cell .rc-wx-ico[data-wx] { max-width: 9px; max-height: 9px; }
 .rc-root .rc-cell.rc-today { font-weight: 700; }
-.rc-root .rc-month-card { gap: 8px; }
+.rc-root .rc-month-card { gap: 6px; }
+.rc-root .rc-month-card .rc-day-note:empty { display: none; }
 .rc-root .rc-month-card > .rc-row.rc-between > b { font-size: 14px; font-weight: 500; }
 .rc-root .rc-wd { font-size: 0.78em; }
 
@@ -1602,8 +1617,13 @@ dialog.popup[open].rc-native-contained { height: min(76vh, 76dvh); max-height: m
 .rc-root .rc-first-start-go { align-items: center; }
 .rc-root .rc-btn.rc-first-start-link { color: var(--rc-fg); font-size: 13px; min-height: 30px; padding: 2px 4px; background: transparent; }
 
-/* 选中日动作行内铅笔 */
-.rc-root .rc-day-row .rc-day-actions > .rc-btn.rc-day-wx-pencil { min-width: 34px; width: 34px; padding: 0; }
+/* 天候标题旁的“改当天”铅笔：小铅笔 + 短字，和同名卡里的“校正当前场景”区分 */
+.rc-root .rc-card.rc-weather > .rc-wx-head > .rc-btn.rc-day-wx-pencil {
+    display: inline-flex; align-items: center; gap: 3px;
+    width: auto; min-width: 0; height: auto; min-height: 28px; padding: 2px 5px;
+    color: var(--rc-muted); font-size: 12px; font-weight: 400; white-space: nowrap;
+}
+.rc-root .rc-card.rc-weather > .rc-wx-head > .rc-btn.rc-day-wx-pencil.rc-on { color: var(--rc-accent); }
 .rc-root .rc-day-ev-open { min-height: 32px; }
 
 /* 日历底部两个轻入口（A 版 foot-bar） */
@@ -1755,12 +1775,13 @@ dialog.popup[open].rc-native-contained { height: min(76vh, 76dvh); max-height: m
 .rc-root .rc-drawer-foot > .rc-btn.rc-restore-left { margin-right: auto; }
 
 /* 周期页 */
-.rc-root input.rc-input.rc-num.rc-num-tight { width: 44px; min-width: 44px; max-width: 44px; flex: 0 0 44px; height: 28px; min-height: 28px; max-height: 28px; padding: 1px 3px; font-size: 14px; font-weight: 400; line-height: 1.2; border-radius: 7px; appearance: textfield; -moz-appearance: textfield; }
+/* 同款小数字框（默认起算日 / 提前天数 / 最早察觉）：视觉约 36×23，随字放大不截断，支持三位数；保留点击与键盘 */
+.rc-root input.rc-input.rc-num.rc-num-tight { width: 2.8em; min-width: 34px; max-width: 3.4em; flex: 0 0 auto; height: 1.72em; min-height: 24px; max-height: 2em; padding: 1px 4px; font-size: inherit; font-weight: 400; line-height: 1.2; text-align: center; border-radius: 7px; box-sizing: border-box; appearance: textfield; -moz-appearance: textfield; }
 .rc-root input.rc-input.rc-num.rc-num-tight::-webkit-outer-spin-button, .rc-root input.rc-input.rc-num.rc-num-tight::-webkit-inner-spin-button, .rc-root .rc-preg-phases input.rc-input.rc-num::-webkit-outer-spin-button, .rc-root .rc-preg-phases input.rc-input.rc-num::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 .rc-root .rc-input:disabled { opacity: 0.5; cursor: not-allowed; }
 .rc-root select.rc-input:disabled { opacity: 0.55; cursor: not-allowed; background: var(--rc-soft); }
 .rc-disc-delay-grid { display: grid; grid-template-columns: minmax(0, 1fr) 24px; align-items: center; column-gap: 4px; row-gap: 4px; min-width: 0; padding: 2px 0; }
-.rc-root .rc-disc-delay-grid > .rc-variation { grid-column: 1; grid-row: 1; flex-wrap: wrap; margin-top: 0; gap: 6px; min-width: 0; font-size: 14px; }
+.rc-root .rc-disc-delay-grid > .rc-variation { grid-column: 1; grid-row: 1; flex-wrap: nowrap; margin-top: 0; gap: 3px; min-width: 0; max-width: 100%; }
 .rc-root .rc-disc-delay-grid > .rc-info .rc-info-btn { grid-column: 2; grid-row: 1; }
 .rc-root .rc-disc-delay-grid > .rc-info .rc-info-body { grid-column: 1 / -1; grid-row: 2; }
 .rc-root .rc-discovery-timing .rc-variation .rc-btn { min-width: 32px; width: 32px; min-height: 32px; height: 32px; padding: 0; flex: 0 0 32px; }
@@ -1892,20 +1913,20 @@ dialog.popup[open].rc-native-contained { height: min(76vh, 76dvh); max-height: m
 /* 天候卡标题行合并：<b>天候</b> 在左，head 小灰字靠右，「回到今天」最右；下方不再重复 head */
 .rc-root .rc-card.rc-weather { padding-top: 6px; gap: 6px; }
 .rc-root .rc-card.rc-weather > .rc-wx-head {
-    display: flex; flex-wrap: nowrap; align-items: center; justify-content: flex-start; gap: 6px;
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; column-gap: 5px; row-gap: 2px;
     min-height: 26px; margin: 0; padding: 0; min-width: 0;
 }
-.rc-root .rc-card.rc-weather > .rc-wx-head > .rc-wx-title { flex: 0 0 auto; font-size: 14px; font-weight: 500; color: var(--rc-fg); white-space: nowrap; margin: 0; }
+.rc-root .rc-card.rc-weather > .rc-wx-head > .rc-wx-title { flex: 0 0 auto; font-size: inherit; font-weight: 500; color: var(--rc-fg); white-space: nowrap; margin: 0; }
 .rc-root .rc-card.rc-weather > .rc-wx-head > .rc-wx-when {
-    margin-left: auto; display: inline-flex; flex-wrap: nowrap; align-items: baseline; gap: 6px;
-    min-width: 0; overflow: hidden; flex: 0 1 auto;
+    margin-left: auto; display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 6px;
+    min-width: 0; max-width: 100%; flex: 0 1 auto;
 }
 .rc-root .rc-card.rc-weather > .rc-wx-head .rc-wx-when > .rc-sub {
     margin: 0; font-size: 12px; font-weight: 400; color: var(--rc-muted);
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0;
 }
 .rc-root .rc-card.rc-weather > .rc-wx-head .rc-wx-when > .rc-wx-now { flex: 0 0 auto; font-size: 12px; font-weight: 400; color: var(--rc-fg); }
-.rc-root .rc-card.rc-weather > .rc-wx-head > .rc-btn { flex: 0 0 auto; min-height: 28px; padding: 2px 4px; white-space: nowrap; }
+.rc-root .rc-card.rc-weather > .rc-wx-head > .rc-btn { flex: 0 0 auto; min-height: 28px; padding: 2px 2px; white-space: nowrap; }
 
 /* 「显示」内室外/室内温度子开关靠左紧凑 */
 .rc-root .rc-wx-temp-kids { display: flex; flex-wrap: wrap; gap: 4px 16px; justify-content: flex-start; align-items: center; }
@@ -1913,9 +1934,7 @@ dialog.popup[open].rc-native-contained { height: min(76vh, 76dvh); max-height: m
 
 /* 铅笔与垃圾桶：非激活统一淡色 var(--rc-muted)，只有展开编辑器的当前一颗可 rc-on 高亮 */
 .rc-root .rc-btn.rc-pencil-btn, .rc-root .rc-btn.rc-trash-btn { color: var(--rc-muted); background-color: transparent; border-color: transparent; }
-.rc-root .rc-day-row .rc-day-actions > .rc-btn.rc-day-wx-pencil { color: var(--rc-muted); }
 .rc-root .rc-btn.rc-pencil-btn.rc-on { color: var(--rc-accent); background: color-mix(in srgb, var(--rc-accent) 12%, transparent); }
-.rc-root .rc-day-row .rc-day-actions > .rc-btn.rc-day-wx-pencil.rc-on { color: var(--rc-accent); }
 
 /* 设置页 320px「开启智能识别（强烈推荐）」单行不折行、开关/ⓘ/可能计费紧凑右排不溢出 */
 .rc-root .rc-explained.rc-smart-toggle {
@@ -1948,8 +1967,16 @@ dialog.popup[open].rc-native-contained { height: min(76vh, 76dvh); max-height: m
 .rc-root .rc-explained.rc-first-start .rc-info-btn { flex: 0 0 24px; width: 24px; height: 24px; margin: 0; }
 .rc-root .rc-explained.rc-first-start .rc-info-body { flex: 1 1 100%; width: 100%; min-width: 0; margin: 0; }
 .rc-root .rc-disc-delay-grid { grid-template-columns: minmax(0, 1fr) 24px; column-gap: 4px; }
-.rc-root .rc-disc-delay-grid > .rc-variation { flex-wrap: nowrap; gap: 4px; margin-top: 0; font-size: 0.92em; min-width: 0; }
 .rc-root .rc-disc-delay-grid > .rc-variation > span { white-space: nowrap; flex: 0 0 auto; }
+/* 以每行实际的可用宽度和字号决定是否留长文案，保留标题、操作与单位。 */
+.rc-root .rc-discovery-timing { container: rc-disc / inline-size; }
+.rc-root .rc-preg-tells .rc-tell-v { container: rc-records / inline-size; flex: 1; }
+@container rc-disc (width < calc(12.5em + 90px)) {
+    .rc-root .rc-disc-delay-grid .rc-disc-extra { display: none; }
+}
+@container rc-records (width < 14em) {
+    .rc-root .rc-tell-recent { display: none; }
+}
 .rc-root .rc-discovery-timing .rc-variation .rc-btn { min-width: 24px; width: 24px; min-height: 28px; height: 28px; flex: 0 0 24px; padding: 0; border: 0; background: transparent; font-size: 15px; }
 .rc-root .rc-preg-mode .rc-seg .rc-btn { min-height: 28px; height: 28px; padding: 2px 8px; font-size: inherit; }
 .rc-root .rc-preg-phases { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px; width: 100%; min-width: 0; }
@@ -1962,12 +1989,44 @@ dialog.popup[open].rc-native-contained { height: min(76vh, 76dvh); max-height: m
 .rc-root .rc-preg-peek .rc-preg-try > .rc-btn.rc-preg-testone { flex: 0 0 auto; min-height: 28px; height: 28px; max-height: 28px; padding: 0 10px; font-size: 0.92em; border-radius: 8px; }
 .rc-root .rc-preg-peek .rc-preg-try > .rc-btn.rc-preg-peek-hide { min-height: 28px; height: 28px; padding: 0 4px; font-size: 0.88em; }
 
-/* 周期模式 ⓘ 与说明同行右侧展开 */
-.rc-root .rc-cycle-mode-head { display: flex; flex-wrap: nowrap; align-items: center; gap: 2px; min-width: 0; }
-.rc-root .rc-cycle-mode-head > .rc-field-label { flex: 0 0 auto; white-space: nowrap; }
-.rc-root .rc-cycle-mode-head > .rc-info { display: flex; flex: 1 1 auto; flex-wrap: nowrap; align-items: center; gap: 2px; min-width: 0; }
-.rc-root .rc-cycle-mode-head .rc-info-btn { flex: 0 0 24px; margin: 0; }
-.rc-root .rc-cycle-mode-head .rc-info-body { flex: 1 1 auto; min-width: 0; margin: 0; font-size: 0.86em; line-height: 1.35; white-space: normal; overflow-wrap: anywhere; }
+/* 周期页字号统一：标签/值/开关文案/折叠标题与值/先发现/概率/最早察觉/测一下/登记/概率输入
+   统一用同字号、普通字重，去掉硬编码放大与嵌套 em；辅助说明（.rc-hint/.rc-sub/.rc-phase-info）保持一档弱，
+   阶段标题仍略突出。设置页与引导另有字号，不受影响。 */
+.rc-root .rc-sheet[data-tab="cycle"] .rc-field-label,
+.rc-root .rc-sheet[data-tab="cycle"] .rc-tell-k,
+.rc-root .rc-sheet[data-tab="cycle"] .rc-plan-k,
+.rc-root .rc-sheet[data-tab="cycle"] .rc-plan-v,
+.rc-root .rc-sheet[data-tab="cycle"] .rc-switch-text,
+.rc-root .rc-sheet[data-tab="cycle"] .rc-scheme-title-k,
+.rc-root .rc-sheet[data-tab="cycle"] .rc-scheme-toggle,
+.rc-root .rc-sheet[data-tab="cycle"] .rc-scheme-row > .rc-btn,
+.rc-root .rc-sheet[data-tab="cycle"] .rc-preg-judge-head,
+.rc-root .rc-sheet[data-tab="cycle"] .rc-preg-judge-list,
+.rc-root .rc-sheet[data-tab="cycle"] .rc-preg-judge-date,
+.rc-root .rc-sheet[data-tab="cycle"] .rc-preg-prob > .rc-field-label,
+.rc-root .rc-sheet[data-tab="cycle"] .rc-preg-phases .rc-preg-prob > .rc-field-label,
+.rc-root .rc-sheet[data-tab="cycle"] .rc-disc-delay-grid > .rc-variation,
+.rc-root .rc-sheet[data-tab="cycle"] .rc-disc-delay-grid > .rc-variation > span,
+.rc-root .rc-sheet[data-tab="cycle"] .rc-tell-fold > summary.rc-tell-sum .rc-tell-v {
+    font-size: inherit;
+    font-weight: 400;
+}
+.rc-root .rc-sheet[data-tab="cycle"] .rc-btn.rc-preg-reg-link,
+.rc-root .rc-sheet[data-tab="cycle"] .rc-btn.rc-preg-testone { font-size: inherit; font-weight: 400; }
+/* 数字与概率输入和行字同字号，不再比行字大 */
+.rc-root .rc-sheet[data-tab="cycle"] input.rc-input,
+.rc-root .rc-sheet[data-tab="cycle"] .rc-preg-phases input.rc-input.rc-num,
+.rc-root .rc-sheet[data-tab="cycle"] .rc-preg-mode > .rc-field.rc-preg-prob input.rc-input.rc-num { font-size: inherit; font-weight: 400; }
+/* 概率网格按自身宽度留出四个字的标签位置，极窄时再改为单列。 */
+.rc-root .rc-preg-mode { container: rc-prob / inline-size; }
+@container rc-prob (width < calc(8em + 126px)) {
+    .rc-root .rc-preg-phases { column-gap: 8px; }
+    .rc-root .rc-preg-phases .rc-preg-prob { grid-template-columns: minmax(0, 1fr) min(56px, calc(100% - 4.1em)); gap: 2px; }
+    .rc-root .rc-preg-phases input.rc-input.rc-num { width: 100%; min-width: 0; padding-inline: 1px; }
+}
+@container rc-prob (width < calc(12.8em + 8px)) {
+    .rc-root .rc-sheet[data-tab="cycle"] .rc-preg-phases { grid-template-columns: minmax(0, 1fr); }
+}
 
 /* 模板编辑器与紧凑操作按钮 */
 

@@ -1,5 +1,5 @@
-// 真实角色卡「时间日期 + 开场日期 + 柏宝书时间锚共存」离线逻辑测试。
-// 仅读真实卡与真实生产模块；不发真实网络，模型回包全部由宿主钩子给出。
+// 角色卡「时间日期 + 开场日期 + 柏宝书时间锚共存」离线逻辑测试。
+// 仅读样例卡与真实生产模块；不发真实网络，模型回包全部由宿主钩子给出。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -7,9 +7,9 @@ import {
     openingFirstDate, openingTimeConstraint, smartDateEvidence,
 } from '../timeline.js';
 import { getPromptView, buildInjection } from '../cycle.js';
-import { loadRealCards, createHost, validDateStr, addDaysStr } from './card-suite-helper.mjs';
+import { loadSuiteCards, createHost, validDateStr, addDaysStr } from './card-suite-helper.mjs';
 
-const cards = loadRealCards();
+const cards = loadSuiteCards();
 
 // 智能自动模式的稳定开关：关掉生日读取/亲密，避免额外请求噪声影响计时断言。
 const AUTO = {
@@ -39,7 +39,7 @@ function assertValidAnchor(a, where) {
     assert.equal(back, a.date, where + ' 该日在该月不存在: ' + a.date);
 }
 
-// 让一张真实卡进入隔离宿主一次新聊天。返回 { host, card, state }。
+// 让一张样例卡进入隔离宿主一次新聊天。返回 { host, card, state }。
 function cardChat(h, id, c, opening, opts = {}) {
     const card = { ...c.card, avatar: 'card-' + id + '.png', data: { ...c.card.data } };
     return h.newChat('chat-' + id, card, [{ mes: opening, is_user: false, send_date: 'open' }], opts);
@@ -47,16 +47,16 @@ function cardChat(h, id, c, opening, opts = {}) {
 function openingText(c) { return c.firstMes || c.openings[0] || '普通场景。'; }
 
 // --------------------------------------------------------------
-// 一、361 条真实开场的本地时间/日期读取（纯函数扫描）
+// 一、当前全部样例开场的本地时间/日期读取（纯函数扫描）
 // --------------------------------------------------------------
-test('真实卡规模：13 张卡、361 条非空开场（工具包约定）', () => {
-    assert.equal(cards.length, 13, '真实卡数量应为 13');
+test('回放数据覆盖不同档案，并有足够的非空开场', () => {
+    assert.ok(cards.length >= 13, '多卡用例至少需要 13 个档案');
     const total = cards.reduce((n, c) => n + c.openings.length, 0);
-    assert.equal(total, 361, '全部非空开场总数应为 361');
+    assert.ok(total >= cards.length, '逐卡扫描全部开场');
     for (const c of cards) assert.ok(c.openings.length >= 1, c.name + ' 至少一条开场');
 });
 
-test('全部 361 条开场：openingTimeConstraint 不抛异常且结构合法/确定', () => {
+test('全部开场：openingTimeConstraint 不抛异常且结构合法/确定', () => {
     const kinds = new Set(['exact', 'era', 'year', 'month_day', 'season', 'relative']);
     let produced = 0;
     for (const c of cards) {
@@ -79,7 +79,7 @@ test('全部 361 条开场：openingTimeConstraint 不抛异常且结构合法/�
     assert.ok(produced > 0, '至少有一条开场能读出时间线索');
 });
 
-test('全部 361 条开场：openingFirstDate 不抛异常、非空即真实公历、重复一致', () => {
+test('全部开场：openingFirstDate 不抛异常、非空即真实公历、重复一致', () => {
     let anchored = 0;
     for (const c of cards) {
         for (const text of c.openings) {
@@ -92,7 +92,7 @@ test('全部 361 条开场：openingFirstDate 不抛异常、非空即真实公�
             else assert.equal(d1, null);
         }
     }
-    // 真实开场里应有相当一部分能读出场次日期，否则说明扫描逻辑退化
+    // 样例开场里应有相当一部分能读出场次日期，否则说明扫描逻辑退化
     assert.ok(anchored >= 10, '应有多条开场读到开场日期，实际 ' + anchored);
 });
 
@@ -390,7 +390,7 @@ test('模型给出正文里不存在的相对推进引文时不采纳，保留�
     assert.equal(h.rawCalls, 0);
 });
 
-test('宿主多卡回放：至少 8 张不同真实卡，每卡多轮连续剧情日期累积推进', async () => {
+test('宿主多卡回放：至少 8 张不同样例卡，每卡多轮连续剧情日期累积推进', async () => {
     const h = await createHost('replay');
     h.api.updateSettings(AUTO);
     const picks = cards.slice(0, 8);

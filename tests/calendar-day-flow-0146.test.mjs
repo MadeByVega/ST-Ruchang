@@ -709,7 +709,7 @@ test('选中日：临时星标唯一且动画后消失，动作居中与删除�
     for (const [label, mutateSettings, selDate, expectedCount] of [
         ['one', s => { s.settings.calendarEnabled = false; s.settings.weatherEnabled = false; s.intimacy.enabled = false; }, '2025-03-06', 1],
         ['two', s => { s.settings.calendarEnabled = false; s.settings.weatherEnabled = false; s.intimacy.enabled = true; }, '2025-03-06', 2],
-        ['three', s => { s.settings.calendarEnabled = false; s.settings.weatherEnabled = true; s.intimacy.enabled = true; }, '2025-03-06', 3],
+        ['three', s => { s.settings.calendarEnabled = false; s.settings.weatherEnabled = true; s.intimacy.enabled = true; }, '2025-03-06', 2],
     ]) {
         mutateSettings(t.st); t.ui.refresh();
         if (hasCls(cellOf(R(), selDate), 'rc-sel')) cellOf(R(), selDate).dispatch('click');
@@ -727,7 +727,8 @@ test('选中日：临时星标唯一且动画后消失，动作居中与删除�
     const confirmBtn = byText(R(), '确认删亲密');
     assert.ok(confirmBtn && hasCls(confirmBtn, 'rc-danger'), 'two-step confirm preserved');
     const afterBtns = qCls(R(), 'rc-day-actions').children.map(b => b.getBoundingClientRect());
-    assert.equal(afterBtns.length, 3);
+    assert.equal(afterBtns.length, 2, '选中日保留纪念日与亲密操作，天气编辑随天候显示');
+    assert.ok(byAria(qCls(R(), 'rc-weather'), '改这天天气'));
     for (let i = 0; i < 2; i++) assert.ok(Math.abs((beforeBtns[i].left + beforeBtns[i].width / 2) - (afterBtns[i].left + afterBtns[i].width / 2)) < 0.5, `neighbor button ${i} center unchanged on delete confirm`);
     assert.ok(qCls(monthCard(), 'rc-ity-warn'), 'pregnancy source warning still shown');
     assert.equal(qCls(R(), 'rc-preg-day'), null, 'calendar heart day no longer repeats the judgement card');
@@ -791,8 +792,9 @@ for (const where of ['popup', 'inline', 'fallback']) {
         assert.ok(hasCls(cellOf(R(), '2025-03-20'), 'rc-sel'), 'tapped cell shows selection');
         assert.equal(t.st.storyDate, '2025-03-10', 'date tapping never changes story date');
         assert.match(qCls(R(), 'rc-day-drawer').textContent, /3月14日.*的记录/, 'drawer clearly labels which day is being edited');
-        // 动作排在编辑前后标签序列不变，不横跳
-        assert.deepEqual(qCls(R(), 'rc-day-actions').children.map(b => b.getAttribute('data-day-action')), ['weather', 'event'], 'action button sequence unchanged across edit and cross-day click');
+        // 动作排在编辑前后标签序列不变，不横跳；天气“改当天”已移到天候卡标题旁，不再占用日期动作行
+        assert.deepEqual(qCls(R(), 'rc-day-actions').children.map(b => b.getAttribute('data-day-action')), ['event'], 'day action row keeps only the event action across edit and cross-day click');
+        assert.ok(byAria(R(), '改这天天气'), 'weather day pencil still available beside 天候 title');
         byText(evBox, '取消').dispatch('click');
         assert.equal(allCls(R(), 'rc-day-drawer').length, 0, 'event drawer closed on cancel');
         assert.equal(qCls(sheet(), 'rc-body').scrollTop, preScroll, 'cancel after cross-day click returns to original scrollTop');
@@ -1257,9 +1259,9 @@ test('真实 index.js 挂载真实 ui.js：日历单日表单就地同存天气+
         .replace("'/scripts/openai.js'", `'data:text/javascript,export%20const%20proxies%3D%5B%5D'`)
         .replace("'/script.js'", `'data:text/javascript,export%20function%20isGenerating()%7Breturn%20false%7D'`)
         .replace("'/scripts/group-chats.js'", `'data:text/javascript,export%20const%20is_group_generating%3Dfalse'`)
-        .replace(/'\.\/ui\.js\?v=[^']+'/, `'${new URL('../ui.js', import.meta.url).href}?v=0.1.51-beta.3'`);
+        .replace(/'\.\/ui\.js\?v=[^']+'/, `'${new URL('../ui.js', import.meta.url).href}?v=0.1.51-beta.4'`);
     for (const name of ['cycle-schemes.js', 'memory-source.js', 'cycle.js', 'timeline.js', 'storage.js', 'smart.js', 'custom-connections.js', 'pregnancy.js', 'date-prompt.js', 'update-reload.js', 'request-check.js', 'update-check.js', 'models.js', 'weather-context.js']) {
-        source = source.replace(`'./${name}?v=0.1.51-beta.3'`, `'${new URL('../' + name + '?v=0.1.51-beta.3', import.meta.url).href}'`);
+        source = source.replace(`'./${name}?v=0.1.51-beta.4'`, `'${new URL('../' + name + '?v=0.1.51-beta.4', import.meta.url).href}'`);
     }
     await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
     // The synthetic account can receive the existing update notice before opening the panel.
@@ -1296,7 +1298,7 @@ test('真实 index.js 挂载真实 ui.js：日历单日表单就地同存天气+
     assert.ok(hasCls(cellOf(root, dayStr), 'rc-sel'), 'selected day still origin day');
     // 通过面板内剧情今天文字确认剧情日期没变（没调用 setStoryDate）
     assert.ok(pops.open.length === 1, 'no extra popup opened during edit/save');
-    assert.match(byAria(qCls(root, 'rc-story'), '今天').textContent, /2025-03-10|3月10日/, 'story today still 3月10日 after day weather save');
+    assert.ok(hasCls(cellOf(root, dayStr), 'rc-today'), 'story today still 2025-03-10 (month highlight) after day weather save');
     const stModel = ctxObj.chatMetadata.ruchang;
     assert.ok(stModel.weatherRegionDays?.[dayStr] && Object.values(stModel.weatherRegionDays[dayStr]).some(x => x.weather === '小雨'), 'day weather override persisted in host format');
     const rmEntries = Object.values(stModel.weatherRegionManual || {});

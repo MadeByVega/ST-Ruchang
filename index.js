@@ -4,26 +4,26 @@ import * as stScript from '/script.js';
 import * as stGroup from '/scripts/group-chats.js';
 import * as stExtensions from '/scripts/extensions.js';
 import * as stOpenAI from '/scripts/openai.js';
-import * as uiModule from './ui.js?v=0.1.51-beta.3';
-import { getCycleInfo, projectAutomaticCycleDate, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind, intimacyEvent, pregnancyOpportunityEvent, intimacyOf, intimacyBelongs, smartIntimacyBelongs, cardBirthday } from './cycle.js?v=0.1.51-beta.3';
-import { addDays, deriveTimeline, deriveTimelineWithMessageDates, openingTimeConstraint, openingFirstDate, memoryFirstDate, recentFirstDate, fingerprint, messagesHashPrefixes, legacyFoldMatches, validDate, stripHiddenSceneBlocks, bbsEndTimeAnchor } from './timeline.js?v=0.1.51-beta.3';
-import { defaults, settings as storedSettings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.51-beta.3';
-import * as smartModule from './smart.js?v=0.1.51-beta.3';
-import { createCustomConnections } from './custom-connections.js?v=0.1.51-beta.3';
-import { currentPregnancySnapshot, currentPregnancyIdentity, changePregnancyNotice, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, judgeIntimacy, tryManualPregnancy, pregnancyDetails, pregnancyOpportunityOwner, pregnancyLossPlan, lossDismissed, dismissLoss, lossAnnounced, announceLoss, messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './pregnancy.js?v=0.1.51-beta.3';
-import { getDatePromptView } from './date-prompt.js?v=0.1.51-beta.3';
-import { createUpdateReloadGuard } from './update-reload.js?v=0.1.51-beta.3';
-import { expectedLines, checkAssembled } from './request-check.js?v=0.1.51-beta.3';
-import { createUpdateChecker } from './update-check.js?v=0.1.51-beta.3';
-import { listModels, getSavedProfile } from './models.js?v=0.1.51-beta.3';
-import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId, cardResidenceRegion, fixedSceneFields, openingLocationOf, openingLocationFromScene } from './weather-context.js?v=0.1.51-beta.3';
-import * as memorySource from './memory-source.js?v=0.1.51-beta.3';
-import { cycleSchemeSnapshot, applyCycleSchemeSnapshot, schemeModeOf, firstStartDayOf, firstStartDate } from './cycle-schemes.js?v=0.1.51-beta.3';
+import * as uiModule from './ui.js?v=0.1.51-beta.4';
+import { getCycleInfo, projectAutomaticCycleDate, buildInjection, getPromptView, lactationTiming, cycleModeOf, effectiveCycleKind, intimacyEvent, pregnancyOpportunityEvent, intimacyOf, intimacyBelongs, smartIntimacyBelongs, cardBirthday } from './cycle.js?v=0.1.51-beta.4';
+import { addDays, deriveTimeline, deriveTimelineWithMessageDates, openingTimeConstraint, openingFirstDate, memoryFirstDate, recentFirstDate, fingerprint, messagesHashPrefixes, legacyFoldMatches, validDate, stripHiddenSceneBlocks, bbsEndTimeAnchor } from './timeline.js?v=0.1.51-beta.4';
+import { defaults, settings as storedSettings, globalData, chatData, cycleData, characterProfileData, characterCycleData, readAboManual, writeAboManual, mergeAboPatch, detectAboStory, extractAboTableSchema, parseAboCard } from './storage.js?v=0.1.51-beta.4';
+import * as smartModule from './smart.js?v=0.1.51-beta.4';
+import { createCustomConnections } from './custom-connections.js?v=0.1.51-beta.4';
+import { currentPregnancySnapshot, currentPregnancyIdentity, changePregnancyNotice, detectStoryPregnancy, hasSuspectedStoryPregnancy, resetPregnancy, registerPregnancy, registerPregnancyMonths, considerPregnancy, judgeIntimacy, tryManualPregnancy, pregnancyDetails, pregnancyOpportunityOwner, pregnancyLossPlan, lossDismissed, dismissLoss, lossAnnounced, announceLoss, messageToken, intimacyRecords, intimacyDays, recordIntimacy, addManualIntimacy, removeIntimacyDay, isManualToken } from './pregnancy.js?v=0.1.51-beta.4';
+import { getDatePromptView } from './date-prompt.js?v=0.1.51-beta.4';
+import { createUpdateReloadGuard } from './update-reload.js?v=0.1.51-beta.4';
+import { expectedLines, checkAssembled } from './request-check.js?v=0.1.51-beta.4';
+import { createUpdateChecker } from './update-check.js?v=0.1.51-beta.4';
+import { listModels, getSavedProfile } from './models.js?v=0.1.51-beta.4';
+import { deriveWeatherEngine, getWeatherPromptView, principalWeatherNames, worldClimateHints, weatherRegionId, cardResidenceRegion, fixedSceneFields, openingLocationOf, openingLocationFromScene } from './weather-context.js?v=0.1.51-beta.4';
+import * as memorySource from './memory-source.js?v=0.1.51-beta.4';
+import { cycleSchemeSnapshot, applyCycleSchemeSnapshot, schemeModeOf, firstStartDayOf, firstStartDate } from './cycle-schemes.js?v=0.1.51-beta.4';
 const readMemoryScene=memorySource.readMemoryScene;
 
 const {recognize,testSmartConnection,buildSmartStatusRows,smartFailureKind,smartFailureText,CUSTOM_PREFIX}=smartModule;
 // The version belongs to the running code, not to the currently selected reply.
-const PLUGIN_VERSION='0.1.51-beta.3';
+const PLUGIN_VERSION='0.1.51-beta.4';
 // One stable account-scoped id for the "smart recognition is now either/or" notice.
 // It intentionally contains no version, chat, card or persona identity.
 const RECOGNITION_UPDATE_SEEN='anniversary-birthdays-v2';
@@ -1984,9 +1984,64 @@ const BDAY_CHAR_TEXT_MAX=12000,BDAY_PERSONA_TEXT_MAX=8000,BDAY_CACHE_MAX=60;
 const BDAY_BOOK_KEY_RE=/(?:生日|生辰|诞辰|出生日期|birthday|date\s+of\s+birth)/i;
 const BDAY_BOOK_MONTH_DAY_RE=/(?:\d{1,2}\s*[月.\/\-]\s*\d{1,2}|[一二三四五六七八九十]{1,3}\s*月\s*[一二三四五六七八九十]{1,3}\s*[日号]?)/;
 const BDAY_BOOK_MAX_ITEMS=6,BDAY_BOOK_BUDGET=3000,BDAY_BOOK_SNIPPET=1200,BDAY_BOOK_MIN_BUDGET=80;
+// 世界书条目的归属只看条目自带的 comment/名称/关键词和正文里的“姓名：/name:”字段：
+// own=明确是主角本人，other=明确是别人，unknown=没写清是谁。智能模式只把这层归属当作资料标签交给模型判断，
+// 不用本地正则替模型下结论；本地模式只采信明确归属本人的条目，避免把旁人日期记成主角生日。
+const BDAY_BOOK_OTHER_LABEL=/(?:配角|路人|龙套|群演|NPC|其他角色|其他人物|其他成员|第三方|第三人|次要角色|背景角色|家人|家属|亲属|家庭成员|朋友|好友|同学|同事|上司|下属|老师|学生|室友|邻居|宠物|父亲|母亲|爸爸|妈妈|父母|爷爷|奶奶|外公|外婆|祖父|祖母|哥哥|弟弟|姐姐|妹妹|兄长|姐妹|兄弟|儿子|女儿|孩子|丈夫|妻子|老公|老婆|恋人|对象|男友|女友|other\s+characters?)/i;
+function bdayBookEntryMeta(e) {
+    const comment=typeof e?.comment==='string'?e.comment:'';
+    const name=typeof e?.name==='string'?e.name:'';
+    const keys=(Array.isArray(e?.keys)?e.keys:Array.isArray(e?.key)?e.key:[]).filter(x=>typeof x==='string'&&x.trim());
+    return {comment,name,keys,labels:[comment,name,...keys].filter(x=>typeof x==='string'&&x.trim())};
+}
+const BDAY_BOOK_NAME_FIELD_RE=/(?:^|[\s\n|｜，,；;。])(?:姓名|名字|名称|char_name|chinese_name|name)\s*[:：]\s*["'“”‘’]?([^\s\n"'“”‘’，,；;。|｜]{1,20})/gi;
+const BDAY_BOOK_RELATION_FIELD_RE=new RegExp('(?:^|[\\s\\n|｜，,；;。])(?:'+BDAY_BOOK_OTHER_LABEL.source+')\\s*[:：]\\s*["\'“”‘’]?([^\\s\\n"\'“”‘’，,；;。|｜]{1,20})','gi');
+const BDAY_BOOK_CHAR_BIRTHDAY_RE=new RegExp('\\{\\{char\\}\\}\\s*(?:的)?\\s*(?:'+BDAY_BOOK_KEY_RE.source+')','i');
+function bdayBookFieldNames(content,re) {
+    const text=String(content||''),names=[];names.matches=[];re.lastIndex=0;let m;
+    while((m=re.exec(text))){const value=(m[1]||'').trim();if(value){names.matches.push({value,index:m.index});if(!names.includes(value))names.push(value);}if(re.lastIndex===m.index)re.lastIndex++;}
+    return names;
+}
+function bdayBookSubjectName(content) {
+    const names=bdayBookFieldNames(content,BDAY_BOOK_NAME_FIELD_RE);
+    return names.length?names[0]:'';
+}
+function bdayBookOwner(e,content,ownName,birthdayIndex) {
+    const {comment,name,labels}=bdayBookEntryMeta(e),own=String(ownName||'').trim(),text=String(content||'');
+    const isOwnName=value=>!!own&&(value===own||value==='主角'+own);
+    const isOwnSubject=value=>value==='{{char}}'||isOwnName(value);
+    const subjects=bdayBookFieldNames(text,BDAY_BOOK_NAME_FIELD_RE);
+    const relations=bdayBookFieldNames(text,BDAY_BOOK_RELATION_FIELD_RE);
+    const hasBirthday=Number.isFinite(birthdayIndex);
+    const before=hasBirthday?relations.matches.filter(x=>x.index<birthdayIndex):relations.matches;
+    const localRelations=hasBirthday?(before.length?[before[before.length-1].value]:[]):relations;
+    if(subjects.length) {
+        if(subjects.length>1)return 'unknown';
+        const subject=subjects[0];
+        if(!isOwnSubject(subject))return 'other';
+        if(localRelations.some(value=>!isOwnSubject(value)))return 'unknown';
+        return 'own';
+    }
+    if(localRelations.length) {
+        const ownCount=localRelations.filter(isOwnSubject).length;
+        return ownCount&&ownCount<localRelations.length?'unknown':'other';
+    }
+    if(isOwnName(comment.trim())||isOwnName(name.trim()))return 'own';
+    if(BDAY_BOOK_CHAR_BIRTHDAY_RE.test(text)||labels.some(x=>x.includes('{{char}}')))return 'own';
+    if(labels.some(x=>BDAY_BOOK_OTHER_LABEL.test(x)))return 'other';
+    return 'unknown';
+}
+function bdayBookLabel(e,subject) {
+    const {comment,keys,name}=bdayBookEntryMeta(e);
+    const who=String(subject||'').trim();
+    const mark=comment.trim()||name.trim();
+    if(who)return `【词条：${mark&&!mark.includes(who)?`${mark}｜${who}`:mark||who}】`;
+    const fallback=mark||keys.slice(0,4).join('、');
+    return fallback?`【词条：${fallback}】`:'';
+}
 // 只取启用条目里明确写到生日的连续原文片段（不拼接非连续字段，保证逐字引用可核验）。
-// 排序只做输入优先级：本人名/{{char}} 与含具体月日的条目优先，通用“生日习俗”类无日期条目靠后，避免挤占名额。
-function cardBirthdayBookTexts(c) {
+// 排序只做输入优先级：明确本人的条目与含具体月日的条目优先，通用“生日习俗”类无日期条目靠后，避免挤占名额。
+function cardBirthdayBookCandidates(c) {
     const card=c.characters?.[c.characterId];if(!card)return [];
     const books=[card.data?.character_book,card.character_book];
     const entries=[];
@@ -1999,10 +2054,11 @@ function cardBirthdayBookTexts(c) {
         if(!content.trim())continue;
         const m=BDAY_BOOK_KEY_RE.exec(content);
         if(!m)continue;
+        const owner=bdayBookOwner(e,content,ownName,m.index);
         let score=0;
-        if((ownName&&content.includes(ownName))||content.includes('{{char}}'))score+=4;
+        if(owner==='own')score+=4;
         if(BDAY_BOOK_MONTH_DAY_RE.test(content.slice(Math.max(0,m.index-60),m.index+160)))score+=4;
-        candidates.push({content,index:candidates.length,score,m});
+        candidates.push({content,index:candidates.length,score,m,owner,label:bdayBookLabel(e,bdayBookSubjectName(content))});
     }
     candidates.sort((a,b)=>b.score-a.score||a.index-b.index);
     const out=[],seen=new Set();
@@ -2013,15 +2069,39 @@ function cardBirthdayBookTexts(c) {
         let piece=content;
         if(piece.length>budget||piece.length>BDAY_BOOK_SNIPPET) {
             const limit=Math.min(budget,BDAY_BOOK_SNIPPET,content.length);
-            if(limit<BDAY_BOOK_MIN_BUDGET)continue;
             const lead=Math.min(Math.floor(limit/2),m.index);
             let start=Math.max(0,m.index-lead);
             if(start+limit>content.length)start=Math.max(0,content.length-limit);
             piece=content.slice(start,start+limit);
         }
+        if (item.owner === 'own' && piece.includes('\n') && piece.split(BDAY_BOOK_KEY_RE).length === 2) {
+            const nameRe=BDAY_BOOK_NAME_FIELD_RE;nameRe.lastIndex=0;
+            const rel=Math.max(0,piece.indexOf(m[0]));
+            const bStart=piece.lastIndexOf('\n',rel-1)+1;
+            const bEnd=piece.indexOf('\n',rel);
+            const bLine=piece.slice(bStart,bEnd<0?piece.length:bEnd);
+            const parts=[];let nm;
+            while((nm=nameRe.exec(piece))){
+                const nStart=piece.lastIndexOf('\n',nm.index)+1;
+                const nEnd=piece.indexOf('\n',nm.index+nm[0].length);
+                const line=piece.slice(nStart,nEnd<0?piece.length:nEnd);
+                if(line&&!parts.includes(line))parts.push(line);
+                if(nameRe.lastIndex===nm.index)nameRe.lastIndex++;
+            }
+            if(parts.length&&bLine&&bLine.includes(m[0])&&BDAY_BOOK_MONTH_DAY_RE.test(bLine)&&!parts.includes(bLine))parts.push(bLine);
+            if(parts.some(line=>line.includes(m[0]))) {
+                parts.sort((a,b)=>piece.indexOf(a)-piece.indexOf(b));
+                piece=parts.join('\n');
+            }
+        }
         // 任何返回片段都必须包含关键词本身，绝不产出切掉关键词的残片
         if(!piece.includes(m[0])||!piece.trim()||seen.has(piece))continue;
-        seen.add(piece);out.push(piece);budget-=piece.length;
+        seen.add(piece);
+        let text=item.label?`${item.label}\n${piece}`:piece;
+        if(text.length>budget)text=piece;
+        if(text.length>budget)continue;
+        out.push({piece,text,owner:item.owner});
+        budget-=text.length;
     }
     return out;
 }
@@ -2033,29 +2113,27 @@ function cardBirthdayText(c) {
         seen.add(value);parts.push(value);
     }
     const fullMain=parts.join('\n');
-    const bookParts=[];
-    for(const value of cardBirthdayBookTexts(c)) {
-        if(seen.has(value)||bookParts.includes(value))continue;
-        bookParts.push(value);
-    }
-    const extraText=bookParts.length?bookParts.join('\n'):'';
-    // 世界书生日片段先占预算，剩余额度留给描述，保证长描述不会把世界书补漏整段挤掉
-    const mainCap=extraText.length?Math.max(0,BDAY_CHAR_TEXT_MAX-extraText.length-bookParts.length):BDAY_CHAR_TEXT_MAX;
-    const mainText=fullMain.slice(0,mainCap);
-    if(!extraText)return mainText;
-    const extraArr=[];let len=mainText.length;
-    for(const value of bookParts) {
-        if(len+value.length+1>BDAY_CHAR_TEXT_MAX)continue;
-        len+=value.length+1;extraArr.push(value);
-    }
-    return extraArr.length?(mainText?mainText+'\n':'')+extraArr.join('\n'):mainText;
+    const candidates=cardBirthdayBookCandidates(c);
+    const ownParts=candidates.filter(x=>x.owner==='own'&&!seen.has(x.text)).map(x=>x.text);
+    const otherParts=candidates.filter(x=>x.owner!=='own'&&!seen.has(x.text)).map(x=>x.text);
+    const out=[];let len=0;
+    const push=value=>{if(!value)return false;const add=(out.length?1:0)+value.length;if(len+add>BDAY_CHAR_TEXT_MAX)return false;out.push(value);len+=add;return true;};
+    // 本人世界书条目先占预算，保证补漏不被长描述挤掉；主描述紧随；通用/旁人条目最后填剩余，避免通用内容挤掉主资料写在尾部的生日
+    for(const value of ownParts)push(value);
+    if(fullMain)push(fullMain.slice(0,Math.max(0,BDAY_CHAR_TEXT_MAX-len-(out.length?1:0))));
+    for(const value of otherParts)push(value);
+    return out.join('\n');
 }
-// 本地识别：描述与人格已读出唯一生日时绝不混入世界书旁人日期；只有主字段没读出时才用生日相关世界书条目兜底。
-function localCardBirthday(c,fields,name) {
-    const direct=cardBirthday(fields,name,'char');
-    if(direct)return direct;
-    const book=cardBirthdayBookTexts(c);
-    return book.length?cardBirthday(book,name,'char'):null;
+// 本地识别：描述与人格已读出唯一生日时绝不混入世界书旁人日期；只有主字段没读出时，才用明确归属本人的世界书条目兜底。
+function localCardBirthday(c,card,avatar,name) {
+    const fields=[card.description,card.personality,card.data?.description,card.data?.personality].filter(x=>typeof x==='string');
+    const own=cardBirthdayBookCandidates(c).filter(x=>x.owner==='own').map(x=>x.piece);
+    const key=JSON.stringify([avatar,name,fields,own]);
+    if(key!==cardBirthdayKey) {
+        cardBirthdayValue=cardBirthday(fields,name,'char') || (own.length?cardBirthday(own,name,'char'):null);
+        cardBirthdayKey=key;
+    }
+    return cardBirthdayValue;
 }
 function personaBirthdayText(c) {const text=personaText(c);return typeof text==='string'?text.slice(0,BDAY_PERSONA_TEXT_MAX):'';}
 let bdayJobs=[],bdayChain=Promise.resolve(),bdayTimer=null;
@@ -2089,6 +2167,73 @@ function smartBirthdayConnections(c,opts) {
     const saved=id&&!custom?getSavedProfile(c,id,stOpenAI):null;
     return {custom,saved};
 }
+function bdayAccountId() {
+    try {
+        if(stUser.accountsEnabled && !stUser.currentUser)return '';
+        return stUser.getCurrentUserHandle?.() || stUser.currentUser?.handle || 'default-user';
+    } catch { return ''; }
+}
+function bdayOverrideSnapshot(c,side) {
+    const value=side==='card'?readCardBirthdayOverride(c):readPersonaBirthdayOverride(c);
+    const valid=validBirthdayMonthDay(value);
+    return JSON.stringify([value?.scope||null,valid?value.month:null,valid?value.day:null]);
+}
+function bdaySwitchSnapshot(opts,side) {
+    return JSON.stringify([
+        opts?.enabled!==false,
+        opts?.smartEnabled===true,
+        opts?.calendarEnabled!==false,
+        side==='card'?opts?.cardBirthday!==false:opts?.personaBirthday!==false
+    ]);
+}
+function bdayRequestState(c,opts,side) {
+    if(!c)return null;
+    if(side==='card'&&!c.characters?.[c.characterId])return null;
+    const scope=side==='card'?cardBirthdayScope(c):personaBirthdayScope();
+    if(!scope)return null;
+    const role=side==='user'?'user':'char';
+    const name=side==='card'?(c.name2||c.characters?.[c.characterId]?.name||'角色'):(c.name1||c.userName||'玩家');
+    const text=side==='card'?cardBirthdayText(c):personaBirthdayText(c);
+    if(!text.trim())return null;
+    return {role,name,text,scope,cacheKey:smartBirthdayKey(c,opts,role,name,text)};
+}
+function bdayConnectionSnapshot(c,opts) {
+    try {
+        const {custom,saved}=smartBirthdayConnections(c,opts);
+        return smartConnectionSnapshot(opts,custom,saved);
+    } catch { return ''; }
+}
+function bdayRequestSnapshot(c,opts,side,state) {
+    const current=state||bdayRequestState(c,opts,side);
+    if(!current)return null;
+    return {
+        account:bdayAccountId(),
+        chat:c.chatId||'',
+        chatKey:chatKey(c),
+        side,
+        scope:current.scope,
+        cacheKey:current.cacheKey,
+        switches:bdaySwitchSnapshot(opts,side),
+        connection:bdayConnectionSnapshot(c,opts),
+        override:bdayOverrideSnapshot(c,side)
+    };
+}
+function bdaySnapshotCurrent(snapshot) {
+    if(!snapshot)return false;
+    try {
+        const c=context();
+        if(!c||!c.chatId)return false;
+        if(bdayAccountId()!==snapshot.account)return false;
+        if(c.chatId!==snapshot.chat||chatKey(c)!==snapshot.chatKey)return false;
+        const opts=settings(c),side=snapshot.side;
+        if(bdaySwitchSnapshot(opts,side)!==snapshot.switches)return false;
+        const state=bdayRequestState(c,opts,side);
+        if(!state||state.cacheKey!==snapshot.cacheKey||state.scope!==snapshot.scope)return false;
+        if(bdayConnectionSnapshot(c,opts)!==snapshot.connection)return false;
+        if(bdayOverrideSnapshot(c,side)!==snapshot.override)return false;
+        return true;
+    } catch { return false; }
+}
 function scheduleBdayTimer(ms) {
     if(bdayTimer!=null)clearTimeout(bdayTimer);
     bdayTimer=setTimeout(()=>{bdayTimer=null;runBdayJobs();},ms);
@@ -2107,6 +2252,7 @@ function runBdayJobs() {
             if(bdayInflight.has(job.cacheKey))continue;
             const c=context(),opts=settings(c),side=job.side;
             if(opts.enabled===false||opts.smartEnabled!==true||!c.chatId)continue;
+            if(opts.calendarEnabled===false)continue;
             if(side==='card'&&opts.cardBirthday===false)continue;
             if(side==='user'&&opts.personaBirthday===false)continue;
             const scope=side==='card'?cardBirthdayScope(c):personaBirthdayScope();
@@ -2120,38 +2266,48 @@ function runBdayJobs() {
             if(!text.trim())continue;
             const cacheKey=smartBirthdayKey(c,opts,role,name,text);
             if(cacheKey!==job.cacheKey||readSmartBirthdayCache(c,cacheKey)||bdayFailed.has(cacheKey))continue;
-            bdayInflight.set(cacheKey,true);
-            try {
+            const state={role,name,text,scope,cacheKey};
+            const snapshot=bdayRequestSnapshot(c,opts,side,state);
+            let task;
+            task=(async()=>{
                 const {custom,saved}=smartBirthdayConnections(c,opts);
                 const retries=typeof smartModule.smartRetryCount==='function'?smartModule.smartRetryCount(opts):0;
-                let result;
-                try {
-                    const executed=await smartModule.retrySmartRequest(()=>smartModule.recognizeBirthday(c,opts,{role,name,text},custom,stOpenAI,saved),{retries});
-                    result=executed?.value||executed;
-                } catch(error) {
-                    if(/识别正在进行/.test(String(error?.message||''))||smartModule.smartFailureKind(error)==='busy') {
-                        if((job.busyRetries||0)<5){job.busyRetries=(job.busyRetries||0)+1;if(!bdayScheduled.has(cacheKey)){bdayScheduled.add(cacheKey);bdayJobs.push(job);}scheduleBdayTimer(1500);}
-                        continue;
-                    }
-                    bdayFailed.add(cacheKey);
-                    try{refresh();}catch{}
-                    continue;
-                }
+                const executed=await smartModule.retrySmartRequest(
+                    ()=>smartModule.recognizeBirthday(c,opts,{role,name,text},custom,stOpenAI,saved),
+                    {retries,isCurrent:()=>bdaySnapshotCurrent(snapshot)}
+                );
+                const result=executed?.value||executed;
+                if(!bdaySnapshotCurrent(snapshot))throw staleSmartError('生日读取已取消或失效');
                 if(result&&(result.status==='found'||result.status==='none')) {
-                    writeSmartBirthdayCache(c,cacheKey,{status:result.status,month:result.status==='found'?result.month:null,day:result.status==='found'?result.day:null});
+                    const outcome={status:result.status,month:result.status==='found'?result.month:null,day:result.status==='found'?result.day:null};
+                    writeSmartBirthdayCache(c,cacheKey,outcome);
                     bdayFailed.delete(cacheKey);
                     try{refresh();}catch{}
-                } else {
-                    bdayFailed.add(cacheKey);
-                    try{refresh();}catch{}
+                    return outcome;
                 }
-            } finally {bdayInflight.delete(cacheKey);}
+                const formatError=smartModule.smartFailureKind?Object.assign(new Error('生日读取格式不符'),{smartFailureKind:'format'}):new Error('生日读取格式不符');
+                throw formatError;
+            })();
+            task.bdaySnapshot=snapshot;
+            bdayInflight.set(cacheKey,task);
+            try {
+                await task;
+            } catch(error) {
+                if(error?.code==='RUCHANG_SMART_STALE'||!bdaySnapshotCurrent(snapshot))continue;
+                if(/识别正在进行/.test(String(error?.message||''))||smartModule.smartFailureKind(error)==='busy') {
+                    if((job.busyRetries||0)<5){job.busyRetries=(job.busyRetries||0)+1;if(!bdayScheduled.has(cacheKey)){bdayScheduled.add(cacheKey);bdayJobs.push(job);}scheduleBdayTimer(1500);}
+                    continue;
+                }
+                bdayFailed.add(cacheKey);
+                try{refresh();}catch{}
+                continue;
+            } finally {if(bdayInflight.get(cacheKey)===task)bdayInflight.delete(cacheKey);}
         }
     }).catch(()=>{});
     return bdayChain;
 }
 function scheduleMissingBirthdayJobs(c,opts,names) {
-    if(opts.enabled===false||opts.smartEnabled!==true||!c.chatId)return;
+    if(opts.enabled===false||opts.smartEnabled!==true||opts.calendarEnabled===false||!c.chatId)return;
     const check=side=>{
         if(side==='card'?opts.cardBirthday===false:opts.personaBirthday===false)return;
         const role=side==='user'?'user':'char';
@@ -2198,18 +2354,13 @@ function cardBirthdayEvent(c,opts,data,events,storyDate,name,read={},override={}
     read.cardManual=manual;
     const id=`card-birthday-${fingerprint(avatar)}`;
     const who=typeof name==='string'?name.trim():'';
-    const text=cardBirthdayText(c);
-    const cacheKey=smartBirthdayKey(c,opts,'char',name||'',text);
+    const text=smartOn?cardBirthdayText(c):'';
+    const cacheKey=smartOn?smartBirthdayKey(c,opts,'char',name||'',text):'';
     let md=null,auto=null,status='none',shouldSchedule=false;
     if(manual) {
         md=manual;
         if(smartOn){const hit=readSmartBirthdayCache(c,cacheKey);auto=hit&&hit.status==='found'?{month:hit.month,day:hit.day}:null;}
-        else {
-            const fields=[card.description,card.personality,card.data?.description,card.data?.personality].filter(x=>typeof x==='string'),bookFields=cardBirthdayBookTexts(c);
-            const localKey=JSON.stringify([avatar,name,fields,bookFields]);
-            if(localKey!==cardBirthdayKey){cardBirthdayKey=localKey;cardBirthdayValue=localCardBirthday(c,fields,name);}
-            auto=cardBirthdayValue;
-        }
+        else auto=localCardBirthday(c,card,avatar,name);
     } else if(smartOn) {
         if(!text.trim()){status='none';}
         else {
@@ -2217,13 +2368,11 @@ function cardBirthdayEvent(c,opts,data,events,storyDate,name,read={},override={}
             if(hit&&hit.status==='found'){md={month:hit.month,day:hit.day};auto=md;status='found';}
             else if(hit&&hit.status==='none'){status='none';}
             else if(bdayFailed.has(cacheKey)){status='failed';}
+            else if(opts.calendarEnabled===false){status='none';}
             else {status='loading';shouldSchedule=true;}
         }
     } else {
-        const fields=[card.description,card.personality,card.data?.description,card.data?.personality].filter(x=>typeof x==='string'),bookFields=cardBirthdayBookTexts(c);
-        const localKey=JSON.stringify([avatar,name,fields,bookFields]);
-        if(localKey!==cardBirthdayKey){cardBirthdayKey=localKey;cardBirthdayValue=localCardBirthday(c,fields,name);}
-        md=cardBirthdayValue;auto=md;
+        md=localCardBirthday(c,card,avatar,name);auto=md;
     }
     read.cardAutoMonthDay=auto||null;
     const event=canDerive&&md ? derivedBirthday({id,md,who,fallback:'角色'},data,events,storyDate) : null;
@@ -2252,7 +2401,8 @@ function personaBirthdayEvent(c,opts,data,events,storyDate,name,override,read={}
     read.personaManual=manual;
     const id=personaBirthdayEventId(name);
     const who=typeof name==='string'?name.trim():'';
-    const text=personaText(c);
+    // 界面查缓存和后台写缓存必须用同一份资料。仅本地模式读取全部人设。
+    const text=smartOn ? personaBirthdayText(c) : personaText(c);
     const cacheKey=smartBirthdayKey(c,opts,'user',name||'',text);
     let md=null,auto=null,status='none',shouldSchedule=false;
     if(manual) {
@@ -2270,6 +2420,7 @@ function personaBirthdayEvent(c,opts,data,events,storyDate,name,override,read={}
             if(hit&&hit.status==='found'){md={month:hit.month,day:hit.day};auto=md;status='found';}
             else if(hit&&hit.status==='none'){status='none';}
             else if(bdayFailed.has(cacheKey)){status='failed';}
+            else if(opts.calendarEnabled===false){status='none';}
             else {status='loading';shouldSchedule=true;}
         }
     } else {
@@ -3225,12 +3376,18 @@ const api={
         if(!text.trim())return Promise.reject(new Error('没有可读取的资料文本。'));
         const name=side==='card'?(c.name2||c.characters?.[c.characterId]?.name||'角色'):(c.name1||c.userName||'玩家');
         const cacheKey=smartBirthdayKey(c,opts,role,name,text);
-        if(bdayInflight.has(cacheKey))return bdayInflight.get(cacheKey);
+        const pending=bdayInflight.get(cacheKey);
+        if(pending&&typeof pending.then==='function'&&(!pending.bdaySnapshot||bdaySnapshotCurrent(pending.bdaySnapshot)))return pending;
+        if(pending)bdayInflight.delete(cacheKey);
         bdayJobs=bdayJobs.filter(job=>job.cacheKey!==cacheKey);bdayScheduled.delete(cacheKey);
-        const task=(async()=>{
+        const state={role,name,text,scope,cacheKey};
+        const snapshot=bdayRequestSnapshot(c,opts,side,state);
+        let task;
+        task=(async()=>{
             try {
                 const {custom,saved}=smartBirthdayConnections(c,opts);
                 const result=await smartModule.recognizeBirthday(c,opts,{role,name,text},custom,stOpenAI,saved);
+                if(!bdaySnapshotCurrent(snapshot))throw staleSmartError('生日读取已取消或失效');
                 if(result&&result.status==='found'&&validBirthdayMonthDay(result)) {
                     writeSmartBirthdayCache(c,cacheKey,{status:'found',month:result.month,day:result.day});
                     const root=globalData(c),stored=side==='card'?root.cardBirthdayOverrides:root.personaBirthdayOverrides;
@@ -3257,11 +3414,15 @@ const api={
                 }
                 throw smartModule.smartFailureKind?Object.assign(new Error('生日读取格式不符'),{smartFailureKind:'format'}):new Error('生日读取格式不符');
             } catch(error) {
-                bdayFailed.add(cacheKey);
-                try{refresh();}catch{}
+                if(!bdaySnapshotCurrent(snapshot))throw error?.code==='RUCHANG_SMART_STALE'?error:staleSmartError('生日读取已取消或失效');
+                if(error?.code!=='RUCHANG_SMART_STALE') {
+                    bdayFailed.add(cacheKey);
+                    try{refresh();}catch{}
+                }
                 throw error;
-            } finally {bdayInflight.delete(cacheKey);}
+            } finally {if(bdayInflight.get(cacheKey)===task)bdayInflight.delete(cacheKey);}
         })();
+        task.bdaySnapshot=snapshot;
         bdayInflight.set(cacheKey,task);
         return task;
     },

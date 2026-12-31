@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHost, loadRealCards } from './card-suite-helper.mjs';
+import { createHost, loadSuiteCards } from './card-suite-helper.mjs';
 import { cycleSchemeSnapshot, applyCycleSchemeSnapshot } from '../cycle-schemes.js';
 
 test('旧档 discoveryWait=true 字段保留不删，但不再阻断线索；可见的 discoveryDelayDays 仍生效', async () => {
   const h = await createHost('legacy-discovery-wait');
-  const c = loadRealCards()[0].card;
+  const c = loadSuiteCards()[0].card;
   h.newChat('legacy-wait-chat', c, [{ mes: '占位。', is_user: false, send_date: 'm0' }]);
   h.api.updateSettings({ enabled: true, cycleEnabled: true, injectEnabled: true, smartEnabled: false, smartAutoEnabled: false, weatherEnabled: false, onboardingDone: true });
   h.api.setDateMode('manual');
